@@ -1,0 +1,287 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { ConfirmDialog } from '@/components/ui/Modal';
+import { PageLoader } from '@/components/feedback/PageLoader';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatMoney, formatRate } from '@/lib/money';
+import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
+import { statusTone, statusLabel } from '@/features/orders/orderStatus';
+
+/**
+ * Order detail and tracking.
+ *
+ * Everything shown is the SNAPSHOT taken at placement — the prices charged and
+ * the address used, not whatever those are today. That is what makes this page
+ * a record rather than a re-render of the current catalogue.
+ *
+ * "Pay now" hands off to /orders/:orderId/pay, which owns the whole payment
+ * conversation. This page deliberately does not initiate anything itself: an
+ * order screen that could open a gateway session would give a customer two
+ * places to start a payment from, and the second one is always the one that
+ * gets clicked twice.
+ */
+export function OrderDetail() {
+  const { orderId } = useParams();
+  const { data, isPending, isError, error } = useOrder(orderId);
+  const cancelOrder = useCancelOrder();
+  const confirmDelivery = useConfirmDelivery();
+  const [confirmCancel, setConfirmCancel] = useState(false);
+
+  useDocumentTitle(data?.order ? `Order ${data.order.orderNumber}` : 'Order');
+
+  if (isPending) return <PageLoader label="Loading your order…" />;
+
+  if (isError) {
+    return (
+      <Container className="flex flex-col items-center gap-4 py-16 text-center">
+        <h1 className="text-xl font-semibold text-ink">
+          {error.status === 404 ? 'Order not found' : 'Could not load this order'}
+        </h1>
+        <p className="max-w-md text-sm text-muted">
+          {error.status === 404
+            ? 'This order does not exist, or it is not yours.'
+            : error.message}
+        </p>
+        <Link to="/orders">
+          <Button variant="secondary">Back to your orders</Button>
+        </Link>
+      </Container>
+    );
+  }
+
+  const { order, canCancel, canConfirmDelivery } = data;
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" className="text-sm text-muted">
+        <Link to="/orders">Your orders</Link>
+        <span aria-hidden="true"> / </span>
+        <span className="font-mono text-ink">{order.orderNumber}</span>
+      </nav>
+
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="font-mono text-xl font-semibold text-ink">{order.orderNumber}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+            Placed{' '}
+            {new Date(order.placedAt).toLocaleString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+              year: 'numeric',
+            })}
+            <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/*
+            Phase O. Confirming receipt is what moves the order to DELIVERED,
+            and DELIVERED is what releases the seller's earnings. Until this
+            existed a retail order could be shipped and then stop for ever.
+
+            `canConfirmDelivery` comes from the server rather than being
+            inferred here — duplicating the state machine in the client is how
+            a button appears on an order that cannot accept it.
+          */}
+          {canConfirmDelivery && (
+            <Button
+              size="sm"
+              isLoading={confirmDelivery.isPending}
+              onClick={() => confirmDelivery.mutate({ orderId: order.id })}
+            >
+              Confirm delivery
+            </Button>
+          )}
+
+          {canCancel && (
+            <Button variant="secondary" size="sm" onClick={() => setConfirmCancel(true)}>
+              Cancel order
+            </Button>
+          )}
+        </div>
+      </header>
+
+      {cancelOrder.isError && <Alert tone="danger">{cancelOrder.error.message}</Alert>}
+      {confirmDelivery.isError && (
+        <Alert tone="danger">{confirmDelivery.error.message}</Alert>
+      )}
+
+      {order.status === 'PAYMENT_PENDING' && (
+        <Alert tone="warning" title="Awaiting payment">
+          <p>
+            This order is held until payment is completed
+            {order.stockReserved ? ', and the stock is reserved for you in the meantime' : ''}.
+          </p>
+          <Link to={`/orders/${order.id}/pay`}>
+            <Button variant="secondary" size="sm" className="mt-2">
+              Pay now
+            </Button>
+          </Link>
+        </Alert>
+      )}
+
+      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
+        <Alert tone="danger" title="The last payment did not go through">
+          <p>Nothing was charged. You can try again from the payment page.</p>
+        </Alert>
+      )}
+
+      {!order.stockReserved && !['CANCELLED'].includes(order.status) && (
+        <Alert tone="info">
+          Stock for this order has not been reserved yet. Availability is confirmed when the
+          seller accepts the order.
+        </Alert>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div className="flex flex-col gap-5">
+          <Card>
+            <Card.Header title="Items" description="Prices as charged at the time you ordered." />
+            <Card.Body>
+              <ul className="flex flex-col divide-y divide-border-subtle">
+                {order.items.map((item) => (
+                  <li key={item.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                      {item.image && (
+                        <img src={item.image} alt={item.name} className="size-full object-cover" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to={`/products/${item.productId}`}
+                        className="text-sm font-medium text-ink no-underline hover:underline"
+                      >
+                        {item.name}
+                      </Link>
+                      <p className="text-xs text-muted">SKU {item.sku}</p>
+                      <p className="mt-1 text-xs text-muted">
+                        {item.quantity} × {formatMoney(item.unitPrice)}
+                        {item.taxRateBasisPoints > 0 &&
+                          ` · ${formatRate(item.taxRateBasisPoints)} tax ${formatMoney(item.taxAmount)}`}
+                      </p>
+                    </div>
+                    <p className="text-sm font-medium tabular-nums text-ink">
+                      {formatMoney(item.lineTotal)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Card.Body>
+          </Card>
+
+          <Card>
+            <Card.Header title="Tracking" description="Every status change on this order." />
+            <Card.Body>
+              <ol className="flex flex-col gap-3">
+                {order.timeline.map((event, index) => (
+                  <li key={`${event.status}-${index}`} className="flex gap-3">
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-600"
+                    />
+                    <div>
+                      <p className="text-sm font-medium text-ink">{statusLabel(event.status)}</p>
+                      <p className="text-xs text-muted">
+                        {new Date(event.at).toLocaleString('en-IN')}
+                        {event.note ? ` · ${event.note}` : ''}
+                      </p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            </Card.Body>
+          </Card>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Card>
+            <Card.Header title="Payment summary" />
+            <Card.Body className="flex flex-col gap-2 text-sm">
+              <Row label="Subtotal" value={formatMoney(order.totals.subtotal)} />
+              <Row label="Tax" value={formatMoney(order.totals.taxTotal)} />
+              <Row
+                label="Delivery"
+                value={
+                  order.totals.deliveryTotal === 0
+                    ? 'Free'
+                    : formatMoney(order.totals.deliveryTotal)
+                }
+              />
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+                <span className="font-semibold text-ink">Total</span>
+                <span className="text-lg font-semibold tabular-nums text-ink">
+                  {formatMoney(order.totals.grandTotal)}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-muted">
+                Payment status: {statusLabel(order.paymentStatus)}
+              </p>
+            </Card.Body>
+          </Card>
+
+          <Card>
+            <Card.Header title="Delivery address" />
+            <Card.Body>
+              <address className="not-italic text-sm text-muted">
+                <span className="block text-ink">{order.shippingAddress.recipientName}</span>
+                <span className="block">
+                  {[
+                    order.shippingAddress.line1,
+                    order.shippingAddress.line2,
+                    order.shippingAddress.landmark,
+                    order.shippingAddress.city,
+                    order.shippingAddress.state,
+                    order.shippingAddress.pincode,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+                <span className="block">{order.shippingAddress.country}</span>
+                <span className="mt-1 block">{order.shippingAddress.recipientPhone}</span>
+              </address>
+            </Card.Body>
+          </Card>
+
+          {order.customerNote && (
+            <Card>
+              <Card.Header title="Your note" />
+              <Card.Body>
+                <p className="text-sm text-muted">{order.customerNote}</p>
+              </Card.Body>
+            </Card>
+          )}
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmCancel}
+        onCancel={() => setConfirmCancel(false)}
+        onConfirm={async () => {
+          await cancelOrder.mutateAsync({ orderId: order.id });
+          setConfirmCancel(false);
+        }}
+        title="Cancel this order?"
+        description="The order will be cancelled and nothing will be charged. This cannot be undone."
+        confirmLabel="Cancel order"
+        cancelLabel="Keep order"
+        isLoading={cancelOrder.isPending}
+      />
+    </Container>
+  );
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-muted">{label}</span>
+      <span className="tabular-nums text-ink">{value}</span>
+    </div>
+  );
+}
+
+export default OrderDetail;

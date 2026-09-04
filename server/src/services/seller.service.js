@@ -1,0 +1,601 @@
+import mongoose from 'mongoose';
+import User from '../models/User.js';
+import SellerProfile from '../models/SellerProfile.js';
+import SellerVerification, {
+  VERIFICATION_DECISION,
+  statusForDecision,
+} from '../models/SellerVerification.js';
+import SellerDocument from '../models/SellerDocument.js';
+import ApiError from '../utils/ApiError.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
+import sellerVisibilityService from './sellerVisibility.service.js';
+import { createStateMachine } from '../utils/stateMachine.js';
+import { withTransaction } from '../utils/withTransaction.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { ROLES } from '../constants/roles.js';
+import { SELLER_STATUS, CHANNELS, CHANNEL_VALUES } from '../constants/status.js';
+
+/**
+ * ==========================================================================
+ *  SELLER CORE SERVICE — Person 2 (supply side)
+ *
+ *  Owns the vendor lifecycle: registration, profile, channels, verification
+ *  and the approval decisions taken on them. Person 1 reads SellerProfile for
+ *  supplier discovery through the read helpers at the bottom, and never writes
+ *  to it. docs/MODULE_OWNERSHIP.md
+ * ==========================================================================
+ *
+ * ONE ACCOUNT, ONE IDENTITY (§1, §68.1-5)
+ * ---------------------------------------
+ * Registering as a seller does NOT create a second account. It creates a
+ * SellerProfile against the user who is already signed in and adds the VENDOR
+ * role to their existing roles array. A person who shops and also sells has one
+ * email, one password and one session — and the unique index on
+ * SellerProfile.user makes a second seller identity impossible at the database
+ * level rather than by convention.
+ */
+
+/* ========================================================================== *
+ * Lifecycle
+ * ========================================================================== */
+
+/**
+ * Seller status transitions (§67).
+ *
+ * Note what is absent: there is no PENDING -> APPROVED edge. A seller reaches
+ * APPROVED only through UNDER_REVIEW, which means only through a submitted
+ * verification an admin actually decided on. Approving a seller who never
+ * submitted documents is not a shortcut this table permits.
+ */
+export const sellerStateMachine = createStateMachine('Seller', {
+  [SELLER_STATUS.PENDING]: [SELLER_STATUS.UNDER_REVIEW],
+  [SELLER_STATUS.UNDER_REVIEW]: [
+    SELLER_STATUS.APPROVED,
+    SELLER_STATUS.REJECTED,
+    SELLER_STATUS.CHANGES_REQUIRED,
+  ],
+  [SELLER_STATUS.CHANGES_REQUIRED]: [SELLER_STATUS.UNDER_REVIEW],
+  [SELLER_STATUS.REJECTED]: [SELLER_STATUS.UNDER_REVIEW],
+  [SELLER_STATUS.APPROVED]: [SELLER_STATUS.SUSPENDED],
+  [SELLER_STATUS.SUSPENDED]: [SELLER_STATUS.APPROVED],
+});
+
+/** Statuses from which a seller may (re)submit for review. */
+const SUBMITTABLE = [
+  SELLER_STATUS.PENDING,
+  SELLER_STATUS.CHANGES_REQUIRED,
+  SELLER_STATUS.REJECTED,
+];
+
+/* ========================================================================== *
+ * Registration
+ * ========================================================================== */
+
+/**
+ * Register the signed-in user as a seller.
+ *
+ * The VENDOR role is added rather than replacing what the user already has —
+ * a customer who starts selling stays a customer.
+ *
+ * `tokenVersion` is deliberately NOT bumped. `middleware/authenticate.js`
+ * re-reads the user from the database on every request and resolves permissions
+ * from the live roles array, so the new role takes effect on the very next
+ * call. Bumping would invalidate the session and force a needless re-login for
+ * no security gain.
+ */
+export async function registerSeller(userId, input, { req } = {}) {
+  const existing = await SellerProfile.findOne({ user: userId });
+  if (existing) {
+    throw ApiError.conflict('This account is already registered as a seller');
+  }
+
+  const seller = await withTransaction(async (session) => {
+    const [created] = await SellerProfile.create(
+      [
+        {
+          ...input,
+          user: userId,
+          status: SELLER_STATUS.PENDING,
+          // Channels are chosen during onboarding, not at signup.
+          sellingChannels: input.sellingChannels ?? [],
+        },
+      ],
+      { session },
+    );
+
+    await User.updateOne(
+      { _id: userId },
+      { $addToSet: { roles: ROLES.VENDOR } },
+      { session },
+    );
+
+    return created;
+  }, { label: 'registerSeller' });
+
+  await recordAudit({
+    req,
+    actor: userId,
+    seller: seller._id,
+    action: AUDIT_ACTIONS.SELLER_REGISTERED,
+    resourceType: 'SellerProfile',
+    resourceId: seller._id,
+    after: { businessName: seller.businessName, sellerType: seller.sellerType },
+  });
+
+  return seller;
+}
+
+/* ========================================================================== *
+ * Profile and channels
+ * ========================================================================== */
+
+export async function getByUser(userId) {
+  return SellerProfile.findOne({ user: userId });
+}
+
+export async function requireByUser(userId) {
+  const seller = await getByUser(userId);
+  if (!seller) throw ApiError.forbidden('This account is not registered as a seller');
+  return seller;
+}
+
+/**
+ * Update the business profile.
+ *
+ * Status, approval timestamps and the user link are not patchable here — a
+ * seller must never be able to approve themselves by PATCHing their own
+ * status, which is why the whitelist below is explicit rather than a blanket
+ * Object.assign.
+ */
+const SELLER_EDITABLE_FIELDS = Object.freeze([
+  'businessName',
+  'sellerType',
+  'businessType',
+  'about',
+  'contactPerson',
+  'businessEmail',
+  'businessPhone',
+  'gstNumber',
+  'businessRegistrationNumber',
+  'address',
+  'yearsInBusiness',
+  'productionCapacity',
+  'certifications',
+]);
+
+export async function updateProfile(userId, patch, { req } = {}) {
+  const seller = await requireByUser(userId);
+  const before = seller.toObject();
+
+  for (const field of SELLER_EDITABLE_FIELDS) {
+    if (patch[field] !== undefined) seller[field] = patch[field];
+  }
+
+  await seller.save();
+
+  await recordAudit({
+    req,
+    actor: userId,
+    seller: seller._id,
+    action: AUDIT_ACTIONS.SELLER_UPDATED,
+    resourceType: 'SellerProfile',
+    resourceId: seller._id,
+    before,
+    after: seller.toObject(),
+  });
+
+  return seller;
+}
+
+/**
+ * Set which channels this seller operates.
+ *
+ * B2C, B2B or BOTH on ONE account (§5, §7). Choosing BOTH never creates a
+ * second seller, a second login or a duplicated catalogue — it is a capability
+ * flag on this single identity.
+ *
+ * Removing a channel is allowed here; the products still listed in it are
+ * handled by the catalog module in Phase C, which is where that consequence
+ * belongs.
+ */
+export async function setChannels(userId, channels, { req } = {}) {
+  const seller = await requireByUser(userId);
+
+  const unique = [...new Set(channels)];
+  for (const channel of unique) {
+    if (!CHANNEL_VALUES.includes(channel)) {
+      throw ApiError.badRequest(`Unknown selling channel: ${channel}`);
+    }
+  }
+  if (unique.length === 0) {
+    throw ApiError.badRequest('Choose at least one selling channel');
+  }
+
+  const before = [...seller.sellingChannels];
+  seller.sellingChannels = unique;
+  await seller.save();
+
+  await recordAudit({
+    req,
+    actor: userId,
+    seller: seller._id,
+    action: AUDIT_ACTIONS.SELLER_CHANNEL_CHANGED,
+    resourceType: 'SellerProfile',
+    resourceId: seller._id,
+    before: { sellingChannels: before },
+    after: { sellingChannels: unique },
+  });
+
+  return seller;
+}
+
+/* ========================================================================== *
+ * Verification
+ * ========================================================================== */
+
+/**
+ * Submit (or resubmit) for review.
+ *
+ * Opens a new round rather than editing the last, so a rejection and the
+ * evidence behind it stay readable. Moving the seller to UNDER_REVIEW goes
+ * through the state machine, so a seller who is already APPROVED or SUSPENDED
+ * cannot re-enter the queue by calling this.
+ */
+export async function submitVerification(userId, { note } = {}, { req } = {}) {
+  const seller = await requireByUser(userId);
+
+  if (!SUBMITTABLE.includes(seller.status)) {
+    throw ApiError.badRequest(
+      `Your account is ${seller.status} and cannot be submitted for review right now.`,
+    );
+  }
+
+  const documents = await SellerDocument.find({ seller: seller._id, deletedAt: null });
+  if (documents.length === 0) {
+    throw ApiError.badRequest('Upload at least one verification document before submitting');
+  }
+
+  const lastRound = await SellerVerification.findOne({ seller: seller._id }).sort({ round: -1 });
+  const round = (lastRound?.round ?? 0) + 1;
+
+  const submission = await withTransaction(async (session) => {
+    const [created] = await SellerVerification.create(
+      [
+        {
+          seller: seller._id,
+          round,
+          submittedBy: userId,
+          documents: documents.map((document) => document._id),
+          submittedSnapshot: {
+            businessName: seller.businessName,
+            sellerType: seller.sellerType,
+            gstNumber: seller.gstNumber,
+            businessRegistrationNumber: seller.businessRegistrationNumber,
+          },
+          reviewNote: note ?? null,
+        },
+      ],
+      { session },
+    );
+
+    sellerStateMachine.assertTransition(seller.status, SELLER_STATUS.UNDER_REVIEW);
+    seller.status = SELLER_STATUS.UNDER_REVIEW;
+    seller.statusReason = null;
+    await seller.save({ session });
+
+    return created;
+  }, { label: 'submitVerification' });
+
+  /**
+   * Phase N10. UNDER_REVIEW is NOT a sellable status, so this transition takes
+   * the seller off the storefront — and the storefront's exclusion cache has to
+   * be told, or it keeps serving their listings for up to fifteen seconds.
+   *
+   * Invalidated AFTER the commit, never inside it. A cache dropped inside a
+   * transaction that then aborts leaves the cache reflecting a state the
+   * database never reached — and the next request would repopulate it from the
+   * rolled-back read, which is worse than being stale.
+   */
+  sellerVisibilityService.invalidate();
+
+  await recordAudit({
+    req,
+    actor: userId,
+    seller: seller._id,
+    action: AUDIT_ACTIONS.SELLER_VERIFICATION_SUBMITTED,
+    resourceType: 'SellerVerification',
+    resourceId: submission._id,
+    after: { round, documentCount: documents.length },
+  });
+
+  // After the commit. Tells the seller we have their documents, and puts the
+  // application on the administrators' queue.
+  await emit(DOMAIN_EVENTS.SELLER_SUBMITTED, { sellerId: seller._id });
+
+  return { seller, submission };
+}
+
+export async function listVerifications(sellerId) {
+  return SellerVerification.find({ seller: sellerId }).sort({ round: -1 });
+}
+
+/* ========================================================================== *
+ * Admin decisions — Person 2, ADMIN permission required at the route
+ * ========================================================================== */
+
+/**
+ * Decide a pending verification.
+ *
+ * The decision is recorded on the round AND the seller's status is moved
+ * through the state machine, in one transaction. Splitting them would allow a
+ * seller marked APPROVED whose latest round still reads PENDING, which is the
+ * state that makes an audit unanswerable.
+ *
+ * SELLER APPROVAL PUBLISHES NOTHING (§4, §68.16). Approving a seller lets them
+ * list products; each product still needs its own approval. That separation is
+ * enforced in the catalog module, not weakened here.
+ */
+export async function reviewVerification(
+  verificationId,
+  { decision, reviewNote, changesRequested = [] },
+  adminUserId,
+  { req } = {},
+) {
+  if (!mongoose.isValidObjectId(verificationId)) {
+    throw ApiError.notFound('Verification not found');
+  }
+  if (!Object.values(VERIFICATION_DECISION).includes(decision) ||
+      decision === VERIFICATION_DECISION.PENDING) {
+    throw ApiError.badRequest('Decision must be APPROVED, REJECTED or CHANGES_REQUIRED');
+  }
+
+  const submission = await SellerVerification.findById(verificationId);
+  if (!submission) throw ApiError.notFound('Verification not found');
+
+  if (submission.decision !== VERIFICATION_DECISION.PENDING) {
+    throw ApiError.badRequest(`This submission was already decided (${submission.decision})`);
+  }
+
+  const seller = await SellerProfile.findById(submission.seller);
+  if (!seller) throw ApiError.notFound('Seller not found');
+
+  const nextStatus = statusForDecision(decision);
+  const previousStatus = seller.status;
+
+  await withTransaction(async (session) => {
+    sellerStateMachine.assertTransition(seller.status, nextStatus);
+
+    submission.decision = decision;
+    submission.reviewedBy = adminUserId;
+    submission.reviewedAt = new Date();
+    submission.reviewNote = reviewNote ?? null;
+    submission.changesRequested = changesRequested;
+    await submission.save({ session });
+
+    seller.status = nextStatus;
+    seller.statusReason = reviewNote ?? null;
+    if (nextStatus === SELLER_STATUS.APPROVED) seller.approvedAt = new Date();
+    await seller.save({ session });
+  }, { label: 'reviewVerification' });
+
+  /**
+   * Phase N10. Every outcome of a review crosses the sellable boundary in one
+   * direction or the other:
+   *
+   *   APPROVED          -> sellable    listings must appear
+   *   REJECTED          -> NOT sellable  listings must disappear
+   *   CHANGES_REQUIRED  -> NOT sellable  listings must disappear
+   *
+   * Only `setSuspension` used to invalidate the cache. A seller REJECTED at
+   * review therefore kept selling for up to fifteen seconds — the same leak
+   * Phase M closed for suspension, through a door nobody had checked. Fifteen
+   * seconds is a much smaller window than "forever", but it is the same bug.
+   *
+   * The reverse direction matters too, if less urgently: without this, a seller
+   * who has just been approved is told they are live while their storefront is
+   * still empty.
+   */
+  sellerVisibilityService.invalidate();
+
+  const action =
+    decision === VERIFICATION_DECISION.APPROVED
+      ? AUDIT_ACTIONS.SELLER_APPROVED
+      : decision === VERIFICATION_DECISION.REJECTED
+        ? AUDIT_ACTIONS.SELLER_REJECTED
+        : AUDIT_ACTIONS.SELLER_CHANGES_REQUESTED;
+
+  await recordAudit({
+    req,
+    actor: adminUserId,
+    seller: seller._id,
+    action,
+    resourceType: 'SellerProfile',
+    resourceId: seller._id,
+    before: { status: previousStatus },
+    after: { status: nextStatus },
+    message: reviewNote ?? undefined,
+  });
+
+  /**
+   * After the commit. The decision is already final; this only tells the
+   * seller about it, and a notification failure cannot undo an approval.
+   */
+  await emit(
+    decision === VERIFICATION_DECISION.APPROVED
+      ? DOMAIN_EVENTS.SELLER_APPROVED
+      : decision === VERIFICATION_DECISION.REJECTED
+        ? DOMAIN_EVENTS.SELLER_REJECTED
+        : DOMAIN_EVENTS.SELLER_CHANGES_REQUESTED,
+    { sellerId: seller._id, reason: reviewNote },
+  );
+
+  return { seller, submission };
+}
+
+/** Suspend an approved seller, or reinstate a suspended one. */
+export async function setSuspension(sellerId, suspended, { reason, adminUserId, req } = {}) {
+  if (!mongoose.isValidObjectId(sellerId)) throw ApiError.notFound('Seller not found');
+
+  const seller = await SellerProfile.findById(sellerId);
+  if (!seller) throw ApiError.notFound('Seller not found');
+
+  const nextStatus = suspended ? SELLER_STATUS.SUSPENDED : SELLER_STATUS.APPROVED;
+  const previousStatus = seller.status;
+
+  sellerStateMachine.assertTransition(seller.status, nextStatus);
+
+  seller.status = nextStatus;
+  seller.statusReason = reason ?? null;
+  seller.suspendedAt = suspended ? new Date() : null;
+  await seller.save();
+
+  await recordAudit({
+    req,
+    actor: adminUserId,
+    seller: seller._id,
+    action: suspended ? AUDIT_ACTIONS.SELLER_SUSPENDED : AUDIT_ACTIONS.SELLER_APPROVED,
+    resourceType: 'SellerProfile',
+    resourceId: seller._id,
+    before: { status: previousStatus },
+    after: { status: nextStatus },
+    message: reason ?? undefined,
+  });
+
+  /**
+   * Drop the storefront's cached exclusion set immediately, so a suspension
+   * takes the shop down on the next request rather than up to fifteen seconds
+   * later. An operator suspending a fraudulent seller expects it to be gone.
+   */
+  sellerVisibilityService.invalidate();
+
+  await emit(
+    suspended ? DOMAIN_EVENTS.SELLER_SUSPENDED : DOMAIN_EVENTS.SELLER_REACTIVATED,
+    { sellerId: seller._id, reason },
+  );
+
+  return seller;
+}
+
+/** The admin review queue. */
+export async function listPendingVerifications({ page = 1, limit = 20 } = {}) {
+  const filter = { decision: VERIFICATION_DECISION.PENDING };
+
+  const [items, total] = await Promise.all([
+    SellerVerification.find(filter)
+      .sort({ submittedAt: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('seller', 'businessName sellerType status gstNumber createdAt'),
+    SellerVerification.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+export async function listSellers({ page = 1, limit = 20, status, search } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (search) {
+    const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.businessName = { $regex: safe, $options: 'i' };
+  }
+
+  const [items, total] = await Promise.all([
+    SellerProfile.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    SellerProfile.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+/* ========================================================================== *
+ * Read helpers — the surface Person 1 consumes for supplier discovery
+ * ========================================================================== */
+
+/** Public storefront shape. Carries no GST, bank or contact detail. */
+export function toPublicProfile(seller) {
+  if (!seller) return null;
+  return Object.freeze({
+    id: seller._id.toString(),
+    businessName: seller.businessName,
+    slug: seller.slug,
+    sellerType: seller.sellerType,
+    about: seller.about,
+    city: seller.address?.city ?? null,
+    state: seller.address?.state ?? null,
+    country: seller.address?.country ?? null,
+    yearsInBusiness: seller.yearsInBusiness,
+    certifications: [...(seller.certifications ?? [])],
+    sellingChannels: [...(seller.sellingChannels ?? [])],
+    isVerified: seller.status === SELLER_STATUS.APPROVED,
+    memberSince: seller.createdAt,
+  });
+}
+
+/** The seller's own dashboard shape. Includes what they submitted. */
+export function toOwnerProfile(seller) {
+  if (!seller) return null;
+  return {
+    id: seller._id.toString(),
+    businessName: seller.businessName,
+    slug: seller.slug,
+    sellerType: seller.sellerType,
+    businessType: seller.businessType,
+    about: seller.about,
+    contactPerson: seller.contactPerson,
+    businessEmail: seller.businessEmail,
+    businessPhone: seller.businessPhone,
+    gstNumber: seller.gstNumber,
+    businessRegistrationNumber: seller.businessRegistrationNumber,
+    address: seller.address,
+    yearsInBusiness: seller.yearsInBusiness,
+    productionCapacity: seller.productionCapacity,
+    certifications: [...(seller.certifications ?? [])],
+    sellingChannels: [...(seller.sellingChannels ?? [])],
+    status: seller.status,
+    statusReason: seller.statusReason,
+    approvedAt: seller.approvedAt,
+    suspendedAt: seller.suspendedAt,
+    canSell: seller.status === SELLER_STATUS.APPROVED,
+    createdAt: seller.createdAt,
+  };
+}
+
+/** Approved sellers only, for Person 1's supplier discovery. */
+export async function findPublicSellers({ page = 1, limit = 20, channel, search } = {}) {
+  const filter = { status: SELLER_STATUS.APPROVED };
+  if (channel) filter.sellingChannels = channel;
+  if (search) {
+    const safe = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    filter.businessName = { $regex: safe, $options: 'i' };
+  }
+
+  const [items, total] = await Promise.all([
+    SellerProfile.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    SellerProfile.countDocuments(filter),
+  ]);
+
+  return { items: items.map(toPublicProfile), total, page, limit };
+}
+
+export const sellerService = Object.freeze({
+  sellerStateMachine,
+  registerSeller,
+  getByUser,
+  requireByUser,
+  updateProfile,
+  setChannels,
+  submitVerification,
+  listVerifications,
+  reviewVerification,
+  setSuspension,
+  listPendingVerifications,
+  listSellers,
+  toPublicProfile,
+  toOwnerProfile,
+  findPublicSellers,
+  CHANNELS,
+});
+
+export default sellerService;

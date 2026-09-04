@@ -1,0 +1,113 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import apiClient, { api } from '@/api/client';
+import { ENDPOINTS } from '@/api/endpoints';
+import { useAuth } from '@/features/auth/useAuth';
+import { cartKeys } from '@/features/cart/useCart';
+
+/**
+ * Checkout and order hooks.
+ *
+ * Nothing here computes money. The checkout summary arrives fully priced from
+ * the server and is rendered as-is; placing an order sends an address id and a
+ * note and nothing else. A client that could propose a total is a client that
+ * will eventually be made to (master spec rule 11).
+ */
+
+export const orderKeys = {
+  all: ['orders'],
+  list: (params) => ['orders', 'list', params],
+  detail: (orderId) => ['orders', 'detail', orderId],
+  checkoutSummary: ['orders', 'checkout-summary'],
+};
+
+/** Priced by the server, recomputed on every open. */
+export function useCheckoutSummary() {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: orderKeys.checkoutSummary,
+    queryFn: () => api.get(ENDPOINTS.customer.orders.checkoutSummary),
+    enabled: isAuthenticated,
+    // Prices and availability move; a stale summary would mislead at the worst
+    // possible moment.
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export function useOrders(params = { page: 1, limit: 10 }) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: orderKeys.list(params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.customer.orders.base, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+      };
+    },
+    enabled: isAuthenticated,
+  });
+}
+
+export function useOrder(orderId) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: orderKeys.detail(orderId),
+    queryFn: () => api.get(ENDPOINTS.customer.orders.byId(orderId)),
+    enabled: isAuthenticated && Boolean(orderId),
+  });
+}
+
+export function usePlaceOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (payload) => api.post(ENDPOINTS.customer.orders.base, payload),
+    onSuccess: () => {
+      // The cart was emptied server-side in the same transaction, and the
+      // order list now has one more entry.
+      queryClient.setQueryData(cartKeys.all, undefined);
+      queryClient.invalidateQueries({ queryKey: cartKeys.all });
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
+    },
+  });
+}
+
+export function useCancelOrder() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId, reason }) =>
+      api.post(ENDPOINTS.customer.orders.cancel(orderId), { reason }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+  });
+}
+
+/**
+ * PHASE O — the retail buyer confirms they received their order.
+ *
+ * DELIVERED is the event settlement listens for. Until this existed, a retail
+ * order could be paid and shipped and then sit in SHIPPED for ever: the seller
+ * was never credited and any affiliate commission never became payable.
+ */
+export function useConfirmDelivery() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: ({ orderId, note }) =>
+      api.post(ENDPOINTS.customer.orders.confirmDelivery(orderId), { note }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+  });
+}
+
+/**
+ * Payment moved to `@/features/payments/usePayments` in Phase E.
+ *
+ * There was a `useInitiatePayment` here while payment was an unbuilt seam. It
+ * is gone rather than kept as an alias: two hooks that both open a payment is
+ * how a customer ends up with two attempts, and a deprecated one left in place
+ * is a hook somebody will import next month.
+ */

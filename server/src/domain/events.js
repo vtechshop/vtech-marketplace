@@ -1,0 +1,236 @@
+import logger from '../config/logger.js';
+
+/**
+ * ==========================================================================
+ *  DOMAIN EVENTS — the seam between what happened and what reacts to it.
+ * ==========================================================================
+ *
+ * WHY THIS FILE REPLACED `orderEvents.js` AS THE REGISTRY
+ * -------------------------------------------------------
+ * Phase H introduced an order-shaped event bus because affiliate commission was
+ * the only thing that needed one. Phase K added settlement to it. Phase L needs
+ * to react to roughly forty things that are not orders at all — a seller being
+ * approved, a quotation being accepted, a campaign running out of budget.
+ *
+ * The wrong answer is a second bus. Two registries means two `emit` semantics,
+ * two failure policies, two places to look when something did not fire, and a
+ * subscriber that has to know which bus its event lives on. So there is ONE
+ * registry, here, and `domain/orderEvents.js` is now a thin facade over it that
+ * keeps `ORDER_EVENTS` exactly where Phases E, F, G, H and K already import it
+ * from. Nothing in those phases changed.
+ *
+ * -------------------------------------------------------------------------
+ * THE THREE RULES THAT MAKE THIS SAFE (unchanged from Phase H)
+ * -------------------------------------------------------------------------
+ *  1. EMIT AFTER THE COMMIT. Never inside a transaction. A subscriber must not
+ *     be able to roll back a payment, and a slow subscriber must not hold a
+ *     database lock. For Phase L this is the difference between "the email
+ *     provider timed out" and "the order failed".
+ *
+ *  2. A SUBSCRIBER CANNOT BREAK THE EMITTER. Every handler is wrapped: a throw
+ *     is logged and swallowed. A notification that fails to send is a problem;
+ *     an order that cannot be placed because an SMTP host is down is a much
+ *     bigger one.
+ *
+ *  3. HANDLERS MUST BE IDEMPOTENT AND DERIVABLE. Because rule 2 means an event
+ *     CAN be lost, every handler must be safe to run twice AND its effect must
+ *     be reconstructible from domain state alone. That is what makes the
+ *     notification reconciliation sweep possible, and it is why a lost event
+ *     costs nothing.
+ *
+ * -------------------------------------------------------------------------
+ * WHAT THIS IS NOT
+ * -------------------------------------------------------------------------
+ * Not a message queue, not persistence, not cross-process. It is an in-process
+ * fan-out for effects that must not be able to fail the transaction they
+ * follow. When a real broker is warranted, the emitters do not change — only
+ * this file.
+ */
+
+/**
+ * Order lifecycle. The original four, kept under their original names so every
+ * existing import continues to resolve to the same strings.
+ */
+export const ORDER_EVENTS = Object.freeze({
+  /** Payment verified. The order reached CONFIRMED and stock was committed. */
+  PAID: 'order.paid',
+  /** Goods received. The sale is real; the return window starts here. */
+  DELIVERED: 'order.delivered',
+  /** Called off before fulfilment, by either party. */
+  CANCELLED: 'order.cancelled',
+  /** Money went back, in whole or in part. Carries the refunded total. */
+  REFUNDED: 'order.refunded',
+});
+
+/**
+ * Everything else that a downstream effect may care about.
+ *
+ * Each name is `<domain>.<past tense fact>`. A fact, not a command: an event
+ * says what happened, never what should happen next. `seller.approved` is a
+ * fact; `notify_seller` would be an instruction, and an instruction in an event
+ * name means the emitter has decided what the subscriber is for.
+ *
+ * PAYLOADS CARRY IDS, NEVER DOCUMENTS. A handler that received a Mongoose
+ * document could mutate the emitter's state, and a payload that carried a whole
+ * record would eventually carry something private into a place nobody audited.
+ */
+export const DOMAIN_EVENTS = Object.freeze({
+  ...ORDER_EVENTS,
+
+  // --- Orders, beyond the original four -------------------------------------
+  ORDER_PLACED: 'order.placed',
+  ORDER_PAYMENT_FAILED: 'order.payment_failed',
+  ORDER_SHIPPED: 'order.shipped',
+  ORDER_REFUND_REQUESTED: 'order.refund_requested',
+
+  // --- Accounts -------------------------------------------------------------
+  ACCOUNT_CREATED: 'account.created',
+  ACCOUNT_STATUS_CHANGED: 'account.status_changed',
+
+  // --- Sellers --------------------------------------------------------------
+  SELLER_SUBMITTED: 'seller.submitted',
+  SELLER_APPROVED: 'seller.approved',
+  SELLER_REJECTED: 'seller.rejected',
+  SELLER_CHANGES_REQUESTED: 'seller.changes_requested',
+  SELLER_SUSPENDED: 'seller.suspended',
+  SELLER_REACTIVATED: 'seller.reactivated',
+
+  // --- Catalogue ------------------------------------------------------------
+  PRODUCT_SUBMITTED: 'product.submitted',
+  PRODUCT_APPROVED: 'product.approved',
+  PRODUCT_REJECTED: 'product.rejected',
+  PRODUCT_SUSPENDED: 'product.suspended',
+
+  // --- B2B procurement ------------------------------------------------------
+  RFQ_SUBMITTED: 'rfq.submitted',
+  RFQ_CLARIFICATION_REQUESTED: 'rfq.clarification_requested',
+  RFQ_RESPONDED: 'rfq.responded',
+  RFQ_REJECTED: 'rfq.rejected',
+  QUOTATION_SUBMITTED: 'quotation.submitted',
+  QUOTATION_REVISED: 'quotation.revised',
+  QUOTATION_ACCEPTED: 'quotation.accepted',
+  QUOTATION_REJECTED: 'quotation.rejected',
+  B2B_ORDER_CREATED: 'b2b.order_created',
+
+  // --- Disputes -------------------------------------------------------------
+  DISPUTE_OPENED: 'dispute.opened',
+  DISPUTE_RESPONDED: 'dispute.responded',
+  DISPUTE_RESOLVED: 'dispute.resolved',
+
+  // --- Affiliate ------------------------------------------------------------
+  AFFILIATE_APPROVED: 'affiliate.approved',
+  AFFILIATE_REJECTED: 'affiliate.rejected',
+  AFFILIATE_SUSPENDED: 'affiliate.suspended',
+  AFFILIATE_REACTIVATED: 'affiliate.reactivated',
+  COMMISSION_APPROVED: 'commission.approved',
+  COMMISSION_PAYABLE: 'commission.payable',
+  COMMISSION_PAID: 'commission.paid',
+  COMMISSION_REVERSED: 'commission.reversed',
+
+  // --- Settlement and payout ------------------------------------------------
+  SETTLEMENT_PAYABLE: 'settlement.payable',
+  SETTLEMENT_REVERSED: 'settlement.reversed',
+  PAYOUT_REQUESTED: 'payout.requested',
+  PAYOUT_PAID: 'payout.paid',
+  PAYOUT_FAILED: 'payout.failed',
+  PAYOUT_UNKNOWN: 'payout.unknown',
+
+  // --- Sponsored ads --------------------------------------------------------
+  CAMPAIGN_SUBMITTED: 'campaign.submitted',
+  CAMPAIGN_APPROVED: 'campaign.approved',
+  CAMPAIGN_REJECTED: 'campaign.rejected',
+  CAMPAIGN_PAUSED: 'campaign.paused',
+  CAMPAIGN_ENDED: 'campaign.ended',
+  CAMPAIGN_BUDGET_EXHAUSTED: 'campaign.budget_exhausted',
+});
+
+export const DOMAIN_EVENT_VALUES = Object.freeze(Object.values(DOMAIN_EVENTS));
+export const ORDER_EVENT_VALUES = Object.freeze(Object.values(ORDER_EVENTS));
+
+/** event name -> handlers */
+const subscribers = new Map();
+
+/**
+ * Register a handler.
+ *
+ * Returns an unsubscribe function, which the tests use to keep one spec's
+ * subscription out of another's. Production subscribes once, at boot.
+ *
+ * The event name is CHECKED against the catalogue. A typo in a subscriber would
+ * otherwise be a handler that silently never runs — the worst kind of bug in a
+ * system whose whole job is reacting to things.
+ */
+export function on(event, handler) {
+  if (!DOMAIN_EVENT_VALUES.includes(event)) {
+    throw new TypeError(`Unknown domain event: ${event}`);
+  }
+  if (typeof handler !== 'function') {
+    throw new TypeError('A domain event handler must be a function');
+  }
+
+  const handlers = subscribers.get(event) ?? [];
+  handlers.push(handler);
+  subscribers.set(event, handlers);
+
+  return () => {
+    const current = subscribers.get(event) ?? [];
+    subscribers.set(
+      event,
+      current.filter((registered) => registered !== handler),
+    );
+  };
+}
+
+/**
+ * Fire an event.
+ *
+ * AWAITED, not fire-and-forget. A floating promise here would mean a test
+ * asserting on a notification could run before it was written and — worse — an
+ * unhandled rejection if a handler threw after the request finished. Handlers
+ * are individually guarded, so awaiting them cannot fail the caller; it only
+ * makes the ordering deterministic.
+ *
+ * Handlers run SEQUENTIALLY. They are few, they are cheap, and a serial order
+ * makes a failure attributable to one handler rather than to a race between
+ * several.
+ *
+ * @param {string} event    a DOMAIN_EVENTS value
+ * @param {object} payload  ids and primitives ONLY — never a document
+ */
+export async function emit(event, payload = {}) {
+  const handlers = subscribers.get(event) ?? [];
+  if (handlers.length === 0) return { delivered: 0, failed: 0 };
+
+  let delivered = 0;
+  let failed = 0;
+
+  for (const handler of handlers) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await handler(payload);
+      delivered += 1;
+    } catch (error) {
+      failed += 1;
+      /**
+       * Rule 2: a subscriber never breaks the emitter.
+       *
+       * Logged loudly, because a silently dropped notification is exactly what
+       * this must not become. The MESSAGE only — a payload could carry an email
+       * address, and an error log is not a place for one.
+       */
+      logger.error('Domain event handler failed', {
+        event,
+        message: error.message,
+      });
+    }
+  }
+
+  return { delivered, failed };
+}
+
+/** Remove every subscription. Test isolation only — never call in production. */
+export function __clearSubscribers() {
+  subscribers.clear();
+}
+
+export default { DOMAIN_EVENTS, ORDER_EVENTS, on, emit };

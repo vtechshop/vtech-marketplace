@@ -1,0 +1,312 @@
+import { Router } from 'express';
+import { authenticate } from '../../../middleware/authenticate.js';
+import { authorize } from '../../../middleware/authorize.js';
+import { validate } from '../../../middleware/validate.js';
+import { PERMISSIONS } from '../../../constants/permissions.js';
+import * as controller from './buyerB2B.controller.js';
+import * as orders from './buyerOrders.controller.js';
+import {
+  createRfqSchema,
+  listRfqSchema,
+  rfqIdSchema,
+  withdrawRfqSchema,
+  answerClarificationSchema,
+  quotationIdSchema,
+  listQuotationSchema,
+  counterQuotationSchema,
+  rejectQuotationSchema,
+  acceptQuotationSchema,
+  conversationIdSchema,
+  listConversationsSchema,
+  listMessagesSchema,
+  openConversationSchema,
+  sendMessageSchema,
+  attachmentSchema,
+} from '../../b2b/b2b.validation.js';
+import {
+  orderIdSchema,
+  shipmentIdSchema,
+  disputeIdSchema,
+  evidenceSchema,
+  listOrdersSchema,
+  cancelSchema,
+  confirmDeliverySchema,
+  requestRefundSchema,
+  openDisputeSchema,
+  respondToDisputeSchema,
+  withdrawDisputeSchema,
+  listDisputesSchema,
+} from '../../b2b/fulfillment.validation.js';
+
+/**
+ * /api/v1/customer/b2b — the buyer's procurement surface. Person 1.
+ *
+ * PERMISSIONS, NOT ROLE NAMES
+ * ---------------------------
+ * `B2B_QUOTE_REQUEST` guards the RFQ and quotation routes; `CHAT_READ` and
+ * `CHAT_SEND` guard the conversation routes. Both belong to the B2B_BUYER
+ * bundle. Nothing checks `roles.includes('B2B_BUYER')` — an account can hold
+ * several roles, and the audience of a request is decided by the URL it chose,
+ * not by what its owner also happens to be.
+ *
+ * Ordering note: the static `/quotations/compare/:rfqId` sits before
+ * `/quotations/:quotationId`, or "compare" would be read as a quotation id.
+ */
+
+const router = Router();
+
+router.use(authenticate);
+
+/* --- RFQ ------------------------------------------------------------------ */
+
+router
+  .route('/rfqs')
+  .get(
+    authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+    validate({ query: listRfqSchema }),
+    controller.listRfqs,
+  )
+  .post(
+    authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+    validate({ body: createRfqSchema }),
+    controller.createRfq,
+  );
+
+router.get(
+  '/rfqs/:rfqId',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: rfqIdSchema }),
+  controller.getRfq,
+);
+
+router.post(
+  '/rfqs/:rfqId/submit',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: rfqIdSchema }),
+  controller.submitRfq,
+);
+
+router.post(
+  '/rfqs/:rfqId/withdraw',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: rfqIdSchema, body: withdrawRfqSchema }),
+  controller.withdrawRfq,
+);
+
+router.post(
+  '/rfqs/:rfqId/clarifications/answer',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: rfqIdSchema, body: answerClarificationSchema }),
+  controller.answerClarification,
+);
+
+/* --- Quotations ----------------------------------------------------------- */
+
+router.get(
+  '/quotations',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ query: listQuotationSchema }),
+  controller.listQuotations,
+);
+
+// Static segment first — see the ordering note above.
+router.get(
+  '/quotations/compare/:rfqId',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: rfqIdSchema }),
+  controller.compareQuotations,
+);
+
+router.get(
+  '/quotations/:quotationId',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: quotationIdSchema }),
+  controller.getQuotation,
+);
+
+router.post(
+  '/quotations/:quotationId/counter',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: quotationIdSchema, body: counterQuotationSchema }),
+  controller.counterQuotation,
+);
+
+router.post(
+  '/quotations/:quotationId/reject',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: quotationIdSchema, body: rejectQuotationSchema }),
+  controller.rejectQuotation,
+);
+
+/**
+ * Acceptance also PLACES AN ORDER, so it needs the order-placing capability as
+ * well as the quotation one. Two permissions on one route is deliberate: a
+ * buyer who may negotiate but not commit spend is a real arrangement in
+ * procurement, and this is where that distinction lands.
+ */
+router.post(
+  '/quotations/:quotationId/accept',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: quotationIdSchema, body: acceptQuotationSchema }),
+  controller.acceptQuotation,
+);
+
+/* --- Conversations -------------------------------------------------------- */
+
+router
+  .route('/conversations')
+  .get(
+    authorize(PERMISSIONS.CHAT_READ),
+    validate({ query: listConversationsSchema }),
+    controller.listConversations,
+  )
+  .post(
+    authorize(PERMISSIONS.CHAT_SEND),
+    validate({ body: openConversationSchema }),
+    controller.openConversation,
+  );
+
+router.get(
+  '/conversations/:conversationId',
+  authorize(PERMISSIONS.CHAT_READ),
+  validate({ params: conversationIdSchema }),
+  controller.getConversation,
+);
+
+router
+  .route('/conversations/:conversationId/messages')
+  .get(
+    authorize(PERMISSIONS.CHAT_READ),
+    validate({ params: conversationIdSchema, query: listMessagesSchema }),
+    controller.listMessages,
+  )
+  .post(
+    authorize(PERMISSIONS.CHAT_SEND),
+    validate({ params: conversationIdSchema, body: sendMessageSchema }),
+    controller.sendMessage,
+  );
+
+router.post(
+  '/conversations/:conversationId/read',
+  authorize(PERMISSIONS.CHAT_READ),
+  validate({ params: conversationIdSchema }),
+  controller.markConversationRead,
+);
+
+/**
+ * A signed link to a private attachment.
+ *
+ * Membership is established inside the service before any URL is minted — a
+ * signed URL is a bearer token, so the order matters.
+ */
+router.get(
+  '/conversations/:conversationId/messages/:messageId/attachments/:attachmentId',
+  authorize(PERMISSIONS.CHAT_READ),
+  validate({ params: attachmentSchema }),
+  controller.signAttachment,
+);
+
+/* --- Orders and fulfilment tracking (Phase G) ----------------------------- */
+
+/**
+ * These sit under /customer/b2b rather than beside the B2C order routes on
+ * purpose: the audience of a request is decided by the URL it chose, and an
+ * account may hold both roles. A wholesale buyer tracking a pallet and a
+ * shopper tracking a parcel are different jobs with different affordances.
+ *
+ * ORDER_READ_OWN guards reading; acting on an order additionally needs
+ * B2B_ORDER_PLACE, because a buyer who may look at spend is not necessarily one
+ * who may cancel it.
+ */
+router.get(
+  '/orders',
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  validate({ query: listOrdersSchema }),
+  orders.listOrders,
+);
+
+router.get(
+  '/orders/:orderId',
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  validate({ params: orderIdSchema }),
+  orders.getOrder,
+);
+
+router.get(
+  '/orders/:orderId/shipments/:shipmentId',
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  validate({ params: shipmentIdSchema }),
+  orders.getShipment,
+);
+
+router.post(
+  '/orders/:orderId/cancel',
+  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: orderIdSchema, body: cancelSchema }),
+  orders.cancelOrder,
+);
+
+router.post(
+  '/orders/:orderId/confirm-delivery',
+  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: orderIdSchema, body: confirmDeliverySchema }),
+  orders.confirmDelivery,
+);
+
+router.post(
+  '/orders/:orderId/refund-request',
+  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: orderIdSchema, body: requestRefundSchema }),
+  orders.requestRefund,
+);
+
+/* --- Disputes ------------------------------------------------------------- */
+
+router
+  .route('/disputes')
+  .get(
+    authorize(PERMISSIONS.ORDER_READ_OWN),
+    validate({ query: listDisputesSchema }),
+    orders.listDisputes,
+  )
+  .post(
+    authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+    validate({ body: openDisputeSchema }),
+    orders.openDispute,
+  );
+
+router.get(
+  '/disputes/:disputeId',
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  validate({ params: disputeIdSchema }),
+  orders.getDispute,
+);
+
+router.post(
+  '/disputes/:disputeId/responses',
+  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: disputeIdSchema, body: respondToDisputeSchema }),
+  orders.respondToDispute,
+);
+
+router.post(
+  '/disputes/:disputeId/withdraw',
+  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  validate({ params: disputeIdSchema, body: withdrawDisputeSchema }),
+  orders.withdrawDispute,
+);
+
+/**
+ * A signed link to private evidence.
+ *
+ * Participation is established inside the service before any URL is minted —
+ * a signed URL is a bearer token, so the order matters.
+ */
+router.get(
+  '/disputes/:disputeId/evidence/:evidenceId',
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  validate({ params: evidenceSchema }),
+  orders.signEvidence,
+);
+
+export default router;

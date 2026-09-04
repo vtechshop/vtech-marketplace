@@ -1,0 +1,260 @@
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Spinner } from '@/components/ui/Spinner';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatMoney, formatRate } from '@/lib/money';
+import { useCheckoutSummary, usePlaceOrder } from '@/features/orders/useOrders';
+
+/**
+ * Checkout.
+ *
+ * Every figure shown here was computed by the server and is rendered verbatim —
+ * this page does not multiply, sum, or apply a tax rate. Placing the order
+ * sends a shipping address id and an optional note; there is no field in the
+ * request through which a total could be proposed.
+ *
+ * Placing the order and paying for it are two steps on purpose. Placement
+ * reserves the stock and fixes the price; payment happens on the next screen
+ * against the provider, and the page says exactly that.
+ */
+export function Checkout() {
+  useDocumentTitle('Checkout');
+
+  const navigate = useNavigate();
+  const { data, isPending, isError, error, refetch } = useCheckoutSummary();
+  const placeOrder = usePlaceOrder();
+
+  // null means "the customer has not chosen yet", not "no address". The
+  // preselection is DERIVED during render rather than pushed into state by an
+  // effect: an effect here would render once with nothing selected, set state,
+  // and render again — a cascading render for a value already in hand.
+  const [chosenAddressId, setChosenAddressId] = useState(null);
+  const [note, setNote] = useState('');
+
+  const addresses = data?.addresses ?? [];
+  const defaultAddressId =
+    addresses.find((address) => address.isDefault)?.id ?? addresses[0]?.id ?? null;
+  const selectedAddressId = chosenAddressId ?? defaultAddressId;
+
+  if (isPending) {
+    return (
+      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
+        <Spinner size="sm" /> Preparing your order…
+      </Container>
+    );
+  }
+
+  if (isError) {
+    const emptyCart = /cart is empty/i.test(error.message);
+
+    return (
+      <Container className="py-8">
+        {emptyCart ? (
+          <EmptyState
+            title="Your cart is empty"
+            description="Add something to your cart before checking out."
+            action={
+              <Link to="/products">
+                <Button>Browse products</Button>
+              </Link>
+            }
+          />
+        ) : (
+          <Alert tone="danger" title="Could not prepare your order">
+            <p>{error.message}</p>
+            <div className="mt-2 flex gap-2">
+              <Button variant="secondary" size="sm" onClick={() => refetch()}>
+                Try again
+              </Button>
+              <Link to="/cart">
+                <Button variant="ghost" size="sm">
+                  Back to cart
+                </Button>
+              </Link>
+            </div>
+          </Alert>
+        )}
+      </Container>
+    );
+  }
+
+  const { lines, totals, sellerCount } = data;
+
+  const handlePlaceOrder = async () => {
+    const order = await placeOrder.mutateAsync({
+      shippingAddressId: selectedAddressId,
+      note: note.trim() || undefined,
+    });
+    // Straight to payment, and `replace` so the back button cannot return to a
+    // checkout whose cart the server has already emptied.
+    navigate(`/orders/${order.order.id}/pay`, { replace: true });
+  };
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-ink">Checkout</h1>
+        <p className="mt-1 text-sm text-muted">
+          {lines.length} {lines.length === 1 ? 'item' : 'items'}
+          {sellerCount > 1 ? ` from ${sellerCount} sellers` : ''}
+        </p>
+      </header>
+
+      {placeOrder.isError && <Alert tone="danger">{placeOrder.error.message}</Alert>}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+        <div className="flex flex-col gap-5">
+          <Card>
+            <Card.Header
+              title="Delivery address"
+              action={
+                <Link to="/account/addresses" className="text-sm">
+                  Manage
+                </Link>
+              }
+            />
+            <Card.Body>
+              {addresses.length === 0 ? (
+                <div className="flex flex-col items-start gap-3">
+                  <p className="text-sm text-muted">
+                    You need a delivery address before you can place an order.
+                  </p>
+                  <Link to="/account/addresses">
+                    <Button size="sm">Add an address</Button>
+                  </Link>
+                </div>
+              ) : (
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="sr-only">Choose a delivery address</legend>
+                  {addresses.map((address) => (
+                    <label
+                      key={address.id}
+                      className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${
+                        selectedAddressId === address.id
+                          ? 'border-brand-600 bg-brand-50'
+                          : 'border-border-subtle hover:bg-surface-muted'
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="shippingAddress"
+                        value={address.id}
+                        checked={selectedAddressId === address.id}
+                        onChange={() => setChosenAddressId(address.id)}
+                        className="mt-1"
+                      />
+                      <span className="text-sm">
+                        <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                          {address.recipientName}
+                          {address.isDefault && <Badge tone="brand">Default</Badge>}
+                        </span>
+                        <span className="block text-muted">{address.singleLine}</span>
+                        <span className="block text-muted">{address.recipientPhone}</span>
+                      </span>
+                    </label>
+                  ))}
+                </fieldset>
+              )}
+            </Card.Body>
+          </Card>
+
+          <Card>
+            <Card.Header title="Items" />
+            <Card.Body>
+              <ul className="flex flex-col divide-y divide-border-subtle">
+                {lines.map((line) => (
+                  <li key={line.productId} className="flex gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="size-14 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                      {line.image && (
+                        <img src={line.image} alt={line.name} className="size-full object-cover" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium text-ink">{line.name}</p>
+                      <p className="text-xs text-muted">
+                        {line.quantity} × {formatMoney(line.unitPrice)}
+                        {line.taxRateBasisPoints > 0 &&
+                          ` · ${formatRate(line.taxRateBasisPoints)} tax`}
+                      </p>
+                    </div>
+                    <p className="text-sm font-medium tabular-nums text-ink">
+                      {formatMoney(line.lineTotal)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            </Card.Body>
+          </Card>
+
+          <Card>
+            <Card.Header title="Order note" description="Optional. Anything the seller should know." />
+            <Card.Body>
+              <textarea
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={1000}
+                rows={3}
+                aria-label="Order note"
+                className="w-full rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+              />
+            </Card.Body>
+          </Card>
+        </div>
+
+        <aside className="lg:sticky lg:top-20 lg:self-start">
+          <Card>
+            <Card.Header title="Order summary" />
+            <Card.Body className="flex flex-col gap-2 text-sm">
+              <Row label="Subtotal" value={formatMoney(totals.subtotal)} />
+              <Row label="Tax" value={formatMoney(totals.taxTotal)} />
+              <Row
+                label="Delivery"
+                value={totals.deliveryTotal === 0 ? 'Free' : formatMoney(totals.deliveryTotal)}
+              />
+              {totals.discountTotal > 0 && (
+                <Row label="Discount" value={`− ${formatMoney(totals.discountTotal)}`} />
+              )}
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+                <span className="font-semibold text-ink">Total</span>
+                <span className="text-lg font-semibold tabular-nums text-ink">
+                  {formatMoney(totals.grandTotal)}
+                </span>
+              </div>
+            </Card.Body>
+            <Card.Footer className="flex flex-col gap-2">
+              <Button
+                fullWidth
+                onClick={handlePlaceOrder}
+                isLoading={placeOrder.isPending}
+                disabled={!selectedAddressId || addresses.length === 0}
+              >
+                Place order
+              </Button>
+              <p className="text-center text-xs text-muted">
+                Your order is created and its stock reserved at this step; you pay on the next
+                one. Nothing is charged until the payment provider confirms it.
+              </p>
+            </Card.Footer>
+          </Card>
+        </aside>
+      </div>
+    </Container>
+  );
+}
+
+function Row({ label, value }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-muted">{label}</span>
+      <span className="tabular-nums text-ink">{value}</span>
+    </div>
+  );
+}
+
+export default Checkout;

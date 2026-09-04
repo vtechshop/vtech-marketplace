@@ -1,0 +1,204 @@
+import asyncHandler from '../../../utils/asyncHandler.js';
+import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
+import fulfillmentService from '../../../services/fulfillment.service.js';
+import disputeService from '../../../services/dispute.service.js';
+import { CHANNELS } from '../../../constants/status.js';
+
+/**
+ * Buyer-side B2B order tracking and disputes. Person 1.
+ *
+ * Thin, as every controller here is: it resolves the audience's identity from
+ * `req.auth`, hands it to the service, and shapes the response. Not one line
+ * below decides whether a transition is legal — the state machine does, in
+ * `fulfillment.service.js`.
+ *
+ * OWNERSHIP IS STRUCTURAL
+ * -----------------------
+ * No handler reads a buyer id from the request. Every service call passes
+ * `req.auth.userId` and the service scopes its QUERY with it, so another
+ * buyer's order, shipment or dispute is not found rather than found-and-refused.
+ *
+ * WHAT THE BUYER IS TOLD THEY MAY DO
+ * ----------------------------------
+ * `canCancel`, `canConfirmDelivery`, `canRequestRefund` and `canDispute` are
+ * computed here from the SERVER's guard lists and sent with the order. The UI
+ * renders buttons from them — but the server re-checks every one of them on the
+ * action itself. These flags exist so the interface does not offer an action
+ * that will be refused; they are not the check.
+ */
+
+/* -------------------------------------------------------------------------- *
+ * Orders
+ * -------------------------------------------------------------------------- */
+
+export const listOrders = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await fulfillmentService.listForBuyer(req.auth.userId, {
+    ...req.validated.query,
+    channel: CHANNELS.B2B,
+  });
+
+  return sendPaginated(res, {
+    items: items.map((order) => order.toCustomerJSON()),
+    page,
+    limit,
+    total,
+    message: 'Orders fetched',
+  });
+});
+
+export const getOrder = asyncHandler(async (req, res) => {
+  const order = await fulfillmentService.getForBuyerOrThrow(
+    req.validated.params.orderId,
+    req.auth.userId,
+  );
+
+  const shipments = await fulfillmentService.listShipments(order._id, { buyerId: req.auth.userId });
+
+  return sendSuccess(res, {
+    message: 'Order fetched',
+    data: {
+      order: order.toCustomerJSON(),
+      shipments: shipments.map((shipment) => shipment.toBuyerJSON()),
+      canCancel: fulfillmentService.BUYER_CANCELLABLE.includes(order.status),
+      canConfirmDelivery: ['SHIPPED', 'IN_TRANSIT'].includes(order.status),
+      canRequestRefund: fulfillmentService.REFUNDABLE_STATES.includes(order.status),
+      canDispute:
+        fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !order.dispute,
+    },
+  });
+});
+
+/**
+ * Cancel.
+ *
+ * The server decides whether this is allowed, refunds if the order was paid,
+ * and puts the stock back through the right inventory operation. A repeat
+ * returns the same result rather than erroring.
+ */
+export const cancelOrder = asyncHandler(async (req, res) => {
+  const { order, changed, refund } = await fulfillmentService.cancelB2BOrder(
+    req.validated.params.orderId,
+    {
+      buyerId: req.auth.userId,
+      actorId: req.auth.userId,
+      reason: req.validated.body.reason,
+      req,
+    },
+  );
+
+  return sendSuccess(res, {
+    message: changed ? 'Order cancelled' : 'This order was already cancelled',
+    data: { order: order.toCustomerJSON(), refunded: Boolean(refund?.refunded) },
+  });
+});
+
+export const confirmDelivery = asyncHandler(async (req, res) => {
+  const { order, changed } = await fulfillmentService.confirmDelivery(
+    req.validated.params.orderId,
+    {
+      buyerId: req.auth.userId,
+      actorId: req.auth.userId,
+      note: req.validated.body.note,
+      req,
+    },
+  );
+
+  return sendSuccess(res, {
+    message: changed ? 'Delivery confirmed' : 'Delivery was already confirmed',
+    data: { order: order.toCustomerJSON() },
+  });
+});
+
+/** Records a request. Moves no money — see `requestRefund` in the service. */
+export const requestRefund = asyncHandler(async (req, res) => {
+  const { order, changed } = await fulfillmentService.requestRefund(
+    req.validated.params.orderId,
+    req.auth.userId,
+    { ...req.validated.body, req },
+  );
+
+  return sendSuccess(res, {
+    message: changed ? 'Refund requested' : 'A refund was already requested for this order',
+    data: { order: order.toCustomerJSON() },
+  });
+});
+
+export const getShipment = asyncHandler(async (req, res) => {
+  const shipment = await fulfillmentService.loadShipmentForBuyer(
+    req.validated.params.shipmentId,
+    req.auth.userId,
+  );
+
+  return sendSuccess(res, { message: 'Shipment fetched', data: { shipment: shipment.toBuyerJSON() } });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Disputes
+ * -------------------------------------------------------------------------- */
+
+export const openDispute = asyncHandler(async (req, res) => {
+  const { orderId, ...input } = req.validated.body;
+
+  const { dispute, created } = await disputeService.open(orderId, req.auth.userId, input, { req });
+
+  return created
+    ? sendCreated(res, { message: 'Dispute opened', data: { dispute: dispute.toBuyerJSON() } })
+    : sendSuccess(res, {
+        message: 'A dispute is already open on this order',
+        data: { dispute: dispute.toBuyerJSON() },
+      });
+});
+
+export const listDisputes = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await disputeService.listForBuyer(
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: items.map((dispute) => dispute.toBuyerJSON()),
+    page,
+    limit,
+    total,
+    message: 'Disputes fetched',
+  });
+});
+
+export const getDispute = asyncHandler(async (req, res) => {
+  const dispute = await disputeService.getForBuyer(
+    req.validated.params.disputeId,
+    req.auth.userId,
+  );
+
+  return sendSuccess(res, { message: 'Dispute fetched', data: { dispute: dispute.toBuyerJSON() } });
+});
+
+export const respondToDispute = asyncHandler(async (req, res) => {
+  const dispute = await disputeService.respondAsBuyer(
+    req.validated.params.disputeId,
+    req.auth.userId,
+    req.validated.body,
+    { req },
+  );
+
+  return sendCreated(res, { message: 'Response added', data: { dispute: dispute.toBuyerJSON() } });
+});
+
+export const withdrawDispute = asyncHandler(async (req, res) => {
+  const dispute = await disputeService.withdraw(req.validated.params.disputeId, req.auth.userId, {
+    reason: req.validated.body.reason,
+    req,
+  });
+
+  return sendSuccess(res, { message: 'Dispute withdrawn', data: { dispute: dispute.toBuyerJSON() } });
+});
+
+/** Participation is established inside the service BEFORE a URL is signed. */
+export const signEvidence = asyncHandler(async (req, res) => {
+  const asset = await disputeService.signEvidence(req.validated.params.disputeId, {
+    buyerId: req.auth.userId,
+    evidenceId: req.validated.params.evidenceId,
+  });
+
+  return sendSuccess(res, { message: 'Evidence link created', data: { asset } });
+});

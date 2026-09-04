@@ -1,0 +1,148 @@
+# Render blueprint for the marketplace API.
+#
+# Secrets are marked `sync: false` so Render prompts for them in the dashboard
+# and they are never committed. Everything with a literal `value` here is
+# non-secret configuration.
+#
+# ---------------------------------------------------------------------------
+# TWO THINGS THIS BLUEPRINT DELIBERATELY DOES NOT DO
+# ---------------------------------------------------------------------------
+#
+# 1. IT DOES NOT RUN MIGRATIONS. `npm run migrate` is an operator step, run
+#    against the target cluster before or after the deploy (either order is
+#    safe — the migrations are index-only, additive and idempotent, and no
+#    backfill exists). It is not in `buildCommand` because a build runs on
+#    every deploy including a rollback, and a rollback must not be the thing
+#    that changes the database.
+#
+# 2. IT DOES NOT DECLARE A CRON SERVICE. The notification delivery sweep
+#    (`POST /api/v1/admin/notification-deliveries/process`) needs a periodic
+#    caller — see §4 of docs/RELEASE_READINESS.md. A Render cron job is a
+#    separate billable service, so it is an operator decision rather than
+#    something a blueprint should create silently. Any scheduler works: a
+#    Render cron, a GitHub Actions schedule, or an external uptime pinger.
+#
+# ---------------------------------------------------------------------------
+# WITHOUT THE `sync: false` VALUES BELOW
+# ---------------------------------------------------------------------------
+# The service will not start at all without MONGODB_URI, the two JWT secrets or
+# CORS_ORIGINS — production fails closed (src/config/productionSafety.js).
+#
+# It WILL start without the payment, payout, email and ads secrets, and will
+# then refuse to take money, pay anybody, send email or serve sponsored
+# placements — loudly, in the boot log. That is deliberate: a marketplace that
+# cannot pay affiliates is degraded, one that will not boot is an outage.
+services:
+  - type: web
+    name: marketplace-api
+    runtime: node
+    rootDir: server
+    plan: free
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      # --- Runtime -------------------------------------------------------
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: API_PREFIX
+        value: /api
+
+      # --- Cookies -------------------------------------------------------
+      # Cross-site Vercel -> Render requires SameSite=None over HTTPS.
+      # Production refuses to boot with COOKIE_SECURE=false, and browsers
+      # silently discard a SameSite=None cookie that is not Secure.
+      - key: COOKIE_SAME_SITE
+        value: none
+      - key: COOKIE_SECURE
+        value: "true"
+
+      # --- Auth ----------------------------------------------------------
+      - key: JWT_ACCESS_EXPIRES_IN
+        value: 15m
+      - key: JWT_REFRESH_EXPIRES_IN
+        value: 30d
+      - key: BCRYPT_SALT_ROUNDS
+        value: "12"
+
+      # --- Rate limiting -------------------------------------------------
+      # Stated explicitly rather than left to the defaults, because the test
+      # harness raises these to 100000 and a value copied from a `.env` used
+      # for debugging would switch rate limiting off. Production refuses any
+      # value above its ceiling at boot.
+      - key: RATE_LIMIT_WINDOW_MS
+        value: "900000"
+      - key: RATE_LIMIT_MAX
+        value: "300"
+      - key: AUTH_RATE_LIMIT_MAX
+        value: "20"
+      - key: SEARCH_RATE_LIMIT_MAX
+        value: "60"
+      - key: SEARCH_RATE_LIMIT_WINDOW_MS
+        value: "60000"
+
+      # --- Providers -----------------------------------------------------
+      # `mock` is REFUSED in production with no override, so these must name a
+      # real implementation before the corresponding rail will operate.
+      - key: PAYMENT_PROVIDER
+        sync: false
+      - key: PAYOUT_PROVIDER
+        sync: false
+      - key: EMAIL_PROVIDER
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+
+      # --- Required to start ---------------------------------------------
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      # Must be a DIFFERENT value from the access secret; production refuses to
+      # boot if they match, because one secret means a leaked access secret can
+      # also mint refresh tokens.
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      # Must be the deployed frontend origin over HTTPS. The schema default is
+      # a localhost origin and production refuses it.
+      - key: CORS_ORIGINS
+        sync: false
+
+      # --- Secrets each rail needs ---------------------------------------
+      # Authenticates gateway callbacks. Without it a live gateway's webhook
+      # cannot be told from anyone else's request, so production will not boot
+      # with a live PAYMENT_PROVIDER and no secret.
+      - key: PAYMENT_WEBHOOK_SECRET
+        sync: false
+      # Keys the HMAC that fingerprints a payout destination without storing an
+      # account number. Payout destinations cannot be registered without it.
+      - key: PAYOUT_FINGERPRINT_SECRET
+        sync: false
+      # The email transport credential. Never in the database, never in a
+      # notification payload.
+      - key: EMAIL_API_KEY
+        sync: false
+      # Signs the placement token that makes a click attributable. Must be
+      # STABLE across instances — a per-process value would mean a token minted
+      # by one instance is rejected by another.
+      - key: ADS_PLACEMENT_SECRET
+        sync: false
+
+      # --- Push notifications --------------------------------------------
+      # `mock` is refused in production with no override, so this must name a
+      # real service before any push is delivered. Without the secret, push
+      # deliveries are recorded as SKIPPED and the in-app inbox is unaffected.
+      - key: PUSH_PROVIDER
+        sync: false
+      - key: PUSH_PROVIDER_SECRET
+        sync: false
+
+      # --- Media ---------------------------------------------------------
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

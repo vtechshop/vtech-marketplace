@@ -1,0 +1,198 @@
+import cloudinary, { isCloudinaryConfigured } from './cloudinary.js';
+import env from './env.js';
+import logger from './logger.js';
+import ApiError from '../utils/ApiError.js';
+import { ERROR_CODES } from '../constants/httpStatus.js';
+
+/**
+ * Public vs PRIVATE asset storage (§34, §50, decision 7).
+ *
+ * The problem this solves
+ * ----------------------
+ * The existing `uploadToCloudinary` helper uploads with Cloudinary's default
+ * delivery type, which produces a permanent, guessable, world-readable CDN URL.
+ * That is correct for a product photo and catastrophic for the files §34 and
+ * §50 describe: GST certificates, bank details, signed contracts, purchase
+ * orders, and B2B chat attachments between two businesses. Anyone who obtains
+ * or guesses the URL reads another seller's documents — a direct violation of
+ * §33 and §58.
+ *
+ * The rule
+ * --------
+ *   PUBLIC   product images and video, public store media
+ *            -> normal upload, CDN URL stored, served directly
+ *
+ *   PRIVATE  everything else
+ *            -> type: 'authenticated', NO public URL is ever stored, access
+ *               only through a short-lived signed URL minted per request AFTER
+ *               an ownership check
+ *
+ * A private asset's `publicId` is stored; its URL is not, because there is no
+ * URL that is safe to persist. `signPrivateUrl()` mints one that expires.
+ *
+ * Callers MUST NOT call `signPrivateUrl` before checking ownership. The signed
+ * URL is the last step of an authorised request, never a convenience for
+ * building a list response.
+ */
+
+export const VISIBILITY = Object.freeze({
+  PUBLIC: 'PUBLIC',
+  PRIVATE: 'PRIVATE',
+});
+
+/** How long a minted private URL stays valid. Short by design. */
+const PRIVATE_URL_TTL_SECONDS = 300;
+
+/** Folder layout keeps private material in its own tree, never mixed in. */
+export const FOLDERS = Object.freeze({
+  PRODUCT_MEDIA: 'products',
+  SELLER_PUBLIC: 'sellers/public',
+  SELLER_DOCUMENTS: 'sellers/documents',
+  VERIFICATION: 'sellers/verification',
+  CONTRACTS: 'b2b/contracts',
+  QUOTES: 'b2b/quotes',
+  PURCHASE_ORDERS: 'b2b/purchase-orders',
+  CHAT_ATTACHMENTS: 'b2b/chat',
+  /** Phase G. Damaged-goods photos and commercial documents. Always private. */
+  DISPUTE_EVIDENCE: 'b2b/disputes',
+});
+
+/** Folders whose contents are private, regardless of what a caller passes. */
+const ALWAYS_PRIVATE = new Set([
+  FOLDERS.SELLER_DOCUMENTS,
+  FOLDERS.VERIFICATION,
+  FOLDERS.CONTRACTS,
+  FOLDERS.QUOTES,
+  FOLDERS.PURCHASE_ORDERS,
+  FOLDERS.CHAT_ATTACHMENTS,
+  FOLDERS.DISPUTE_EVIDENCE,
+]);
+
+function assertConfigured() {
+  if (!isCloudinaryConfigured()) {
+    throw ApiError.serviceUnavailable(
+      'Media storage is not configured. Set the CLOUDINARY_* environment variables.',
+      { code: ERROR_CODES.UPLOAD_FAILED },
+    );
+  }
+}
+
+/** A folder's visibility is decided here, not by the caller. */
+export function resolveVisibility(folder, requested) {
+  if (ALWAYS_PRIVATE.has(folder)) return VISIBILITY.PRIVATE;
+  return requested === VISIBILITY.PRIVATE ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC;
+}
+
+/**
+ * Upload a buffer.
+ *
+ * For PRIVATE assets the returned object deliberately has NO `url` — there is
+ * nothing safe to persist. Store `publicId` and mint a URL per request.
+ *
+ * @param {Buffer} buffer
+ * @param {object} options
+ * @param {string} options.folder          One of FOLDERS
+ * @param {string} [options.visibility]    Ignored for always-private folders
+ * @param {string} [options.publicId]
+ * @param {'image'|'video'|'raw'|'auto'} [options.resourceType]
+ */
+export function uploadAsset(
+  buffer,
+  { folder, visibility, publicId, resourceType = 'auto', filename } = {},
+) {
+  assertConfigured();
+  if (!folder) throw new TypeError('uploadAsset requires a folder');
+
+  const effectiveVisibility = resolveVisibility(folder, visibility);
+  const isPrivate = effectiveVisibility === VISIBILITY.PRIVATE;
+
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: `${env.CLOUDINARY_FOLDER}/${folder}`,
+        public_id: publicId,
+        resource_type: resourceType,
+        // 'authenticated' means the asset is NOT reachable without a signature.
+        type: isPrivate ? 'authenticated' : 'upload',
+        overwrite: false,
+        // Private business documents must not be indexed or transformed by
+        // anonymous requests.
+        access_mode: isPrivate ? 'authenticated' : 'public',
+      },
+      (error, result) => {
+        if (error) {
+          logger.error('Asset upload failed', { folder, message: error.message });
+          reject(
+            new ApiError(502, 'Failed to upload file', {
+              code: ERROR_CODES.UPLOAD_FAILED,
+              cause: error,
+            }),
+          );
+          return;
+        }
+
+        resolve({
+          publicId: result.public_id,
+          visibility: effectiveVisibility,
+          // A private asset intentionally carries no stored URL.
+          url: isPrivate ? null : result.secure_url,
+          resourceType: result.resource_type,
+          deliveryType: result.type,
+          format: result.format,
+          bytes: result.bytes,
+          width: result.width,
+          height: result.height,
+          originalFilename: filename ?? result.original_filename ?? null,
+          uploadedAt: new Date(),
+        });
+      },
+    );
+
+    stream.end(buffer);
+  });
+}
+
+/**
+ * Mint a short-lived signed URL for a private asset.
+ *
+ * CALL THIS ONLY AFTER AN OWNERSHIP CHECK. It is the final step of an
+ * authorised request — never used to decorate a list response, because that
+ * would hand out access to every row the caller can see the id of.
+ */
+export function signPrivateUrl(publicId, { resourceType = 'image', ttlSeconds } = {}) {
+  assertConfigured();
+  if (!publicId) throw new TypeError('signPrivateUrl requires a publicId');
+
+  const expiresAt = Math.floor(Date.now() / 1000) + (ttlSeconds ?? PRIVATE_URL_TTL_SECONDS);
+
+  return cloudinary.utils.private_download_url
+    ? cloudinary.utils.private_download_url(publicId, undefined, {
+        resource_type: resourceType,
+        expires_at: expiresAt,
+      })
+    : cloudinary.url(publicId, {
+        resource_type: resourceType,
+        type: 'authenticated',
+        sign_url: true,
+        secure: true,
+        expires_at: expiresAt,
+      });
+}
+
+export async function deleteAsset(publicId, { resourceType = 'image', visibility } = {}) {
+  assertConfigured();
+  try {
+    return await cloudinary.uploader.destroy(publicId, {
+      resource_type: resourceType,
+      type: visibility === VISIBILITY.PRIVATE ? 'authenticated' : 'upload',
+    });
+  } catch (error) {
+    logger.error('Asset delete failed', { publicId, message: error.message });
+    throw new ApiError(502, 'Failed to delete file', {
+      code: ERROR_CODES.UPLOAD_FAILED,
+      cause: error,
+    });
+  }
+}
+
+export default { uploadAsset, signPrivateUrl, deleteAsset, VISIBILITY, FOLDERS, resolveVisibility };

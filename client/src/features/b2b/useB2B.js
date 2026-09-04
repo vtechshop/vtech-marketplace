@@ -1,0 +1,320 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import apiClient, { api } from '@/api/client';
+import { ENDPOINTS } from '@/api/endpoints';
+import { useAuth } from '@/features/auth/useAuth';
+import { orderKeys } from '@/features/orders/useOrders';
+
+/**
+ * B2B procurement hooks.
+ *
+ * ONE FILE, TWO AUDIENCES
+ * -----------------------
+ * Buyer hooks call `/customer/b2b`, supplier hooks call `/vendor/b2b`, and both
+ * reach the same core services on the server. Keeping them together mirrors
+ * that: a change to the quotation shape has one place to land on the client, so
+ * the two sides cannot drift into rendering different ideas of the same object.
+ *
+ * NOTHING HERE COMPUTES MONEY
+ * ---------------------------
+ * Quoted prices are entered by the seller in paise and sent as integers; every
+ * total arrives already computed from the server. There is no multiplication
+ * anywhere in this file, which is the property that keeps a screen from
+ * disagreeing with an invoice.
+ *
+ * MUTATIONS DO NOT RETRY
+ * ----------------------
+ * `retry: false` on everything that changes state. React Query's automatic
+ * retry is right for reads and wrong for accepting a quotation: a retried
+ * accept that the server did receive would be a second acceptance were the
+ * server not idempotent, and leaning on that is the wrong way round.
+ */
+
+export const b2bKeys = {
+  all: ['b2b'],
+  rfqs: (params) => ['b2b', 'rfqs', params],
+  rfq: (id) => ['b2b', 'rfq', id],
+  quotations: (params) => ['b2b', 'quotations', params],
+  quotation: (id) => ['b2b', 'quotation', id],
+  compare: (rfqId) => ['b2b', 'compare', rfqId],
+  conversations: (scope, params) => ['b2b', 'conversations', scope, params],
+  conversation: (scope, id) => ['b2b', 'conversation', scope, id],
+  messages: (scope, id) => ['b2b', 'messages', scope, id],
+};
+
+function usePaginated(queryKey, url, params, enabled = true) {
+  return useQuery({
+    queryKey,
+    queryFn: async () => {
+      const response = await apiClient.get(url, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+      };
+    },
+    enabled,
+  });
+}
+
+/* ========================================================================== *
+ * Buyer
+ * ========================================================================== */
+
+export function useMyRfqs(params = { page: 1, limit: 20 }) {
+  const { isAuthenticated } = useAuth();
+  return usePaginated(b2bKeys.rfqs(params), ENDPOINTS.customer.b2b.rfqs, params, isAuthenticated);
+}
+
+export function useRfq(rfqId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.rfq(rfqId),
+    queryFn: () => api.get(ENDPOINTS.customer.b2b.rfqById(rfqId)),
+    enabled: isAuthenticated && Boolean(rfqId),
+  });
+}
+
+export function useCreateRfq() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: (payload) => api.post(ENDPOINTS.customer.b2b.rfqs, payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
+export function useWithdrawRfq() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ rfqId, reason }) =>
+      api.post(ENDPOINTS.customer.b2b.withdrawRfq(rfqId), { reason }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
+export function useAnswerClarification() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ rfqId, clarificationId, answer }) =>
+      api.post(ENDPOINTS.customer.b2b.answerClarification(rfqId), { clarificationId, answer }),
+    onSuccess: (_data, variables) =>
+      queryClient.invalidateQueries({ queryKey: b2bKeys.rfq(variables.rfqId) }),
+  });
+}
+
+export function useMyQuotations(params = { page: 1, limit: 20 }) {
+  const { isAuthenticated } = useAuth();
+  return usePaginated(
+    b2bKeys.quotations(params),
+    ENDPOINTS.customer.b2b.quotations,
+    params,
+    isAuthenticated,
+  );
+}
+
+/** One quotation WITH its full negotiation history. */
+export function useQuotation(quotationId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.quotation(quotationId),
+    queryFn: () => api.get(ENDPOINTS.customer.b2b.quotationById(quotationId)),
+    enabled: isAuthenticated && Boolean(quotationId),
+  });
+}
+
+/** Every quotation against one RFQ, side by side. */
+export function useQuotationComparison(rfqId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.compare(rfqId),
+    queryFn: () => api.get(ENDPOINTS.customer.b2b.compare(rfqId)),
+    enabled: isAuthenticated && Boolean(rfqId),
+  });
+}
+
+export function useCounterQuotation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ quotationId, ...payload }) =>
+      api.post(ENDPOINTS.customer.b2b.counter(quotationId), payload),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
+export function useRejectQuotation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ quotationId, reason }) =>
+      api.post(ENDPOINTS.customer.b2b.reject(quotationId), { reason }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
+/**
+ * Accept, and convert to an order.
+ *
+ * The response carries `alreadyAccepted`, which the UI shows rather than
+ * hiding: a buyer whose double click resolved to the existing order should be
+ * told that is what happened, not shown a second confirmation.
+ */
+export function useAcceptQuotation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ quotationId, shippingAddressId }) =>
+      api.post(ENDPOINTS.customer.b2b.accept(quotationId), { shippingAddressId }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: b2bKeys.all });
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
+    },
+  });
+}
+
+/* ========================================================================== *
+ * Supplier
+ * ========================================================================== */
+
+export function useVendorRfqs(params = { page: 1, limit: 20 }) {
+  const { isAuthenticated } = useAuth();
+  return usePaginated(
+    ['b2b', 'vendor', 'rfqs', params],
+    ENDPOINTS.vendor.b2b.rfqs,
+    params,
+    isAuthenticated,
+  );
+}
+
+export function useVendorRfq(rfqId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: ['b2b', 'vendor', 'rfq', rfqId],
+    queryFn: () => api.get(ENDPOINTS.vendor.b2b.rfqById(rfqId)),
+    enabled: isAuthenticated && Boolean(rfqId),
+  });
+}
+
+function useVendorRfqMutation(fn) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: fn,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
+export const useRequestClarification = () =>
+  useVendorRfqMutation(({ rfqId, question }) =>
+    api.post(ENDPOINTS.vendor.b2b.clarify(rfqId), { question }),
+  );
+
+export const useRejectRfq = () =>
+  useVendorRfqMutation(({ rfqId, reason }) =>
+    api.post(ENDPOINTS.vendor.b2b.rejectRfq(rfqId), { reason }),
+  );
+
+export const useCreateQuotation = () =>
+  useVendorRfqMutation(({ rfqId, ...payload }) =>
+    api.post(ENDPOINTS.vendor.b2b.createQuotation(rfqId), payload),
+  );
+
+export const useSubmitQuotation = () =>
+  useVendorRfqMutation(({ quotationId }) =>
+    api.post(ENDPOINTS.vendor.b2b.submitQuotation(quotationId), {}),
+  );
+
+/** Revise, counter, or issue a final — one endpoint, `final` decides which. */
+export const useReviseQuotation = () =>
+  useVendorRfqMutation(({ quotationId, ...payload }) =>
+    api.post(ENDPOINTS.vendor.b2b.reviseQuotation(quotationId), payload),
+  );
+
+export const useWithdrawQuotation = () =>
+  useVendorRfqMutation(({ quotationId, reason }) =>
+    api.post(ENDPOINTS.vendor.b2b.withdrawQuotation(quotationId), { reason }),
+  );
+
+export function useVendorQuotations(params = { page: 1, limit: 20 }) {
+  const { isAuthenticated } = useAuth();
+  return usePaginated(
+    ['b2b', 'vendor', 'quotations', params],
+    ENDPOINTS.vendor.b2b.quotations,
+    params,
+    isAuthenticated,
+  );
+}
+
+export function useVendorQuotation(quotationId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: ['b2b', 'vendor', 'quotation', quotationId],
+    queryFn: () => api.get(ENDPOINTS.vendor.b2b.quotationById(quotationId)),
+    enabled: isAuthenticated && Boolean(quotationId),
+  });
+}
+
+/* ========================================================================== *
+ * Conversations — same hooks, both audiences
+ * ========================================================================== */
+
+/**
+ * `scope` picks the URL prefix, and nothing else differs.
+ *
+ * The server scopes a thread by MEMBERSHIP, not by audience, so a buyer and a
+ * supplier reading the same conversation get the same messages through
+ * different prefixes. The prefix exists because the audience of a request is
+ * decided by the URL it chose — an account can hold both roles.
+ */
+const conversationRoutes = (scope) =>
+  scope === 'vendor' ? ENDPOINTS.vendor.b2b : ENDPOINTS.customer.b2b;
+
+export function useConversations(scope = 'customer', params = { page: 1, limit: 20 }) {
+  const { isAuthenticated } = useAuth();
+  return usePaginated(
+    b2bKeys.conversations(scope, params),
+    conversationRoutes(scope).conversations,
+    params,
+    isAuthenticated,
+  );
+}
+
+export function useMessages(scope, conversationId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.messages(scope, conversationId),
+    queryFn: async () => {
+      const response = await apiClient.get(conversationRoutes(scope).messages(conversationId));
+      return response.data?.data ?? [];
+    },
+    enabled: isAuthenticated && Boolean(conversationId),
+    // A procurement thread is not live chat; polling every few seconds would
+    // cost far more than it is worth. Refetching on focus covers the real case:
+    // the user comes back to the tab.
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useSendMessage(scope) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ conversationId, body }) =>
+      api.post(conversationRoutes(scope).messages(conversationId), { body }),
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: b2bKeys.messages(scope, variables.conversationId) });
+      queryClient.invalidateQueries({ queryKey: ['b2b', 'conversations', scope] });
+    },
+  });
+}
+
+export function useMarkConversationRead(scope) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: ({ conversationId }) =>
+      api.post(conversationRoutes(scope).readConversation(conversationId), {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['b2b', 'conversations', scope] }),
+  });
+}

@@ -1,0 +1,127 @@
+/**
+ * Mirror of `server/src/constants/roles.js` and the parts of
+ * `server/src/constants/permissions.js` the UI needs.
+ *
+ * These values drive what is RENDERED. They are never the security boundary —
+ * the server re-checks every permission on every request, because anything
+ * shipped to a browser can be edited by whoever is holding it.
+ *
+ * When you change the backend role or permission list, change this file in the
+ * same commit.
+ */
+
+export const ROLES = Object.freeze({
+  CUSTOMER: 'CUSTOMER',
+  B2B_BUYER: 'B2B_BUYER',
+  VENDOR: 'VENDOR',
+  AFFILIATE: 'AFFILIATE',
+  ADMIN: 'ADMIN',
+});
+
+/** Roles a visitor may choose during signup. ADMIN is granted, never claimed. */
+export const SELF_ASSIGNABLE_ROLES = Object.freeze([
+  ROLES.CUSTOMER,
+  ROLES.B2B_BUYER,
+  ROLES.VENDOR,
+  ROLES.AFFILIATE,
+]);
+
+export const ROLE_LABELS = Object.freeze({
+  [ROLES.CUSTOMER]: 'Customer',
+  [ROLES.B2B_BUYER]: 'Business buyer',
+  [ROLES.VENDOR]: 'Vendor',
+  [ROLES.AFFILIATE]: 'Affiliate',
+  [ROLES.ADMIN]: 'Administrator',
+});
+
+export const ROLE_DESCRIPTIONS = Object.freeze({
+  [ROLES.CUSTOMER]: 'Shop and track your orders.',
+  [ROLES.B2B_BUYER]: 'Buy at wholesale terms and request quotes.',
+  [ROLES.VENDOR]: 'Sell to both retail and business buyers.',
+  [ROLES.AFFILIATE]: 'Promote listings and earn commission.',
+  [ROLES.ADMIN]: 'Operate and moderate the platform.',
+});
+
+export const PERMISSIONS = Object.freeze({
+  PROFILE_READ: 'profile:read',
+  PROFILE_UPDATE: 'profile:update',
+  MEDIA_UPLOAD: 'media:upload',
+  CATALOG_READ: 'catalog:read',
+  CATALOG_MANAGE: 'catalog:manage',
+  ORDER_READ_OWN: 'order:read:own',
+  ORDER_MANAGE: 'order:manage',
+  INVENTORY_READ: 'inventory:read',
+  INVENTORY_MANAGE: 'inventory:manage',
+  B2B_QUOTE_REQUEST: 'b2b:quote:request',
+  B2B_ORDER_PLACE: 'b2b:order:place',
+  B2B_RFQ_READ: 'b2b:rfq:read',
+  B2B_RFQ_RESPOND: 'b2b:rfq:respond',
+  B2B_NEGOTIATION_MANAGE: 'b2b:negotiation:manage',
+  CHAT_READ: 'chat:read',
+  CHAT_SEND: 'chat:send',
+  B2B_QUOTE_MANAGE: 'b2b:quote:manage',
+  AFFILIATE_DASHBOARD_READ: 'affiliate:dashboard:read',
+  AFFILIATE_PROFILE_MANAGE: 'affiliate:profile:manage',
+  AFFILIATE_MANAGE: 'affiliate:manage',
+  COMMISSION_READ_OWN: 'commission:read:own',
+  SPONSORSHIP_MANAGE: 'sponsorship:manage',
+  SPONSORSHIP_MODERATE: 'sponsorship:moderate',
+  SELLER_PROFILE_MANAGE: 'seller:profile:manage',
+  SELLER_VERIFICATION_SUBMIT: 'seller:verification:submit',
+  SELLER_CHANNEL_MANAGE: 'seller:channel:manage',
+  SELLER_DOCUMENT_MANAGE: 'seller:document:manage',
+  SELLER_APPROVE: 'seller:approve',
+  SELLER_SUSPEND: 'seller:suspend',
+  ADMIN_PANEL_ACCESS: 'admin:panel:access',
+  USER_READ_ANY: 'user:read:any',
+  USER_MANAGE: 'user:manage',
+  ROLE_MANAGE: 'role:manage',
+  PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
+
+  /* Phase J — the Super Admin console.
+   *
+   * READ and WRITE are separate here exactly as they are on the server, and
+   * the strings are copied from `server/src/constants/permissions.js` verbatim.
+   * A client gate that names a permission the API does not check is a gate that
+   * hides a button while leaving the endpoint open, which is worse than no gate
+   * at all — it makes the hole invisible in the UI. */
+  SELLER_READ_ANY: 'seller:read:any',
+  PRODUCT_READ_ANY: 'product:read:any',
+  PRODUCT_APPROVE: 'product:approve',
+  CATEGORY_MANAGE: 'category:manage',
+  ORDER_READ_ANY: 'order:read:any',
+  PAYMENT_READ_ANY: 'payment:read:any',
+  PAYMENT_REFUND: 'payment:refund',
+  B2B_READ_ANY: 'b2b:read:any',
+  DISPUTE_MANAGE: 'dispute:manage',
+  AFFILIATE_READ_ANY: 'affiliate:read:any',
+  COMMISSION_MANAGE: 'commission:manage',
+  AUDIT_LOG_READ: 'audit:log:read',
+
+  /* Phase K — settlement and payout. Copied verbatim from the server matrix;
+   * a client gate naming a permission the API does not check would hide a
+   * button while leaving the endpoint open. */
+  SETTLEMENT_READ_OWN: 'settlement:read:own',
+  SETTLEMENT_READ_ANY: 'settlement:read:any',
+  PAYOUT_READ_OWN: 'payout:read:own',
+  PAYOUT_READ_ANY: 'payout:read:any',
+  PAYOUT_REQUEST_OWN: 'payout:request:own',
+  PAYOUT_MANAGE: 'payout:manage',
+  RECONCILIATION_MANAGE: 'reconciliation:manage',
+
+  /* Phase L — notifications. Reading your OWN needs no permission; these guard
+   * the operational surface over everybody else's. */
+  NOTIFICATION_READ_ANY: 'notification:read:any',
+  NOTIFICATION_MANAGE: 'notification:manage',
+  NOTIFICATION_TEMPLATE_MANAGE: 'notification:template:manage',
+  PLATFORM_SETTINGS_READ: 'platform:settings:read',
+});
+
+/** Where each role lands after signing in. */
+export const ROLE_HOME_ROUTE = Object.freeze({
+  [ROLES.CUSTOMER]: '/dashboard',
+  [ROLES.B2B_BUYER]: '/dashboard',
+  [ROLES.VENDOR]: '/dashboard',
+  [ROLES.AFFILIATE]: '/dashboard',
+  [ROLES.ADMIN]: '/dashboard',
+});

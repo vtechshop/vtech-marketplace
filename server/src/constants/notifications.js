@@ -1,0 +1,641 @@
+/**
+ * ==========================================================================
+ *  NOTIFICATION VOCABULARY
+ * ==========================================================================
+ *
+ * The single place that decides what can be sent, down which channel, to whom,
+ * and whether the recipient may switch it off. Everything else in the
+ * notification domain reads from here.
+ *
+ * WHY THE CATALOGUE IS A TABLE RATHER THAN SCATTERED LOGIC
+ * --------------------------------------------------------
+ * Every notification type declares its category, its default channels, its
+ * audience and its template variables in ONE row. A subscriber that wanted to
+ * send an email a user had switched off would have to change this table to do
+ * it, in a diff somebody reviews — rather than by passing a flag at a call site
+ * nobody looks at again.
+ *
+ * It is also what makes the preference screen possible: the categories a user
+ * sees are derived from this table, so a new notification type cannot appear
+ * with no way to control it.
+ */
+
+/* ========================================================================== *
+ * Channels
+ * ========================================================================== */
+
+/**
+ * Only two, deliberately.
+ *
+ * SMS, WhatsApp and push are not implemented in this phase. The provider
+ * interface is shaped so adding one is a new module rather than a change to
+ * every notification service — but a half-written SMS integration that looks
+ * finished is how a platform silently fails to reach anybody.
+ */
+export const NOTIFICATION_CHANNEL = Object.freeze({
+  /** Persisted and read in the app. Never fails, never retries. */
+  IN_APP: 'IN_APP',
+  /** Handed to an external provider. Fails, retries, and can end up UNKNOWN. */
+  EMAIL: 'EMAIL',
+  /**
+   * Phase P. Delivered to a registered handset through a push service.
+   *
+   * Shares EMAIL's entire lifecycle — lease, retry, UNKNOWN, permanent
+   * failure — because it has the same shape: an external transport that can
+   * fail, be slow, or not answer. The only push-specific behaviour is that a
+   * permanently rejected token deactivates the DEVICE, which email has no
+   * equivalent of.
+   *
+   * A push body is deliberately thin. See notification.push.service.js.
+   */
+  PUSH: 'PUSH',
+});
+
+/**
+ * The notification's own aggregate state — "has dispatch finished".
+ *
+ * NOTE this does NOT gate in-app visibility. A notification whose email failed
+ * is still in the recipient's list, because the in-app copy was never in doubt.
+ * See the header of `models/Notification.js`.
+ */
+export const NOTIFICATION_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  PROCESSING: 'PROCESSING',
+  SENT: 'SENT',
+  FAILED: 'FAILED',
+  CANCELLED: 'CANCELLED',
+});
+
+/**
+ * One channel's delivery attempt.
+ *
+ * `UNKNOWN` earns its place for the same reason it does in Phase K's payouts: a
+ * provider that times out may or may not have sent the message. Recording it as
+ * FAILED invites a retry that double-sends; recording it as SENT hides a
+ * message that never arrived. So it says what it knows.
+ */
+export const DELIVERY_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  PROCESSING: 'PROCESSING',
+  SENT: 'SENT',
+  /** Failed, but eligible for another attempt. */
+  RETRYING: 'RETRYING',
+  /** Out of attempts, or a failure no retry could fix. */
+  PERMANENTLY_FAILED: 'PERMANENTLY_FAILED',
+  /** The provider did not say. Not retried automatically. */
+  UNKNOWN: 'UNKNOWN',
+  /** Suppressed by preference. Not a failure. */
+  SKIPPED: 'SKIPPED',
+});
+
+/**
+ * How a provider failure should be treated.
+ *
+ * The distinction is the whole of the retry policy: retrying a permanent
+ * failure burns attempts and, for something like an invalid address, damages
+ * sender reputation with the provider. Retrying a transient one is the only way
+ * the message ever arrives.
+ */
+export const FAILURE_KIND = Object.freeze({
+  /** Timeout, rate limit, 5xx. Worth another attempt. */
+  TRANSIENT: 'TRANSIENT',
+  /** Invalid address, blocked recipient, rejected content. Never retry. */
+  PERMANENT: 'PERMANENT',
+  /** No usable answer. Recoverable, but never retried automatically. */
+  UNKNOWN: 'UNKNOWN',
+});
+
+/* ========================================================================== *
+ * Categories
+ * ========================================================================== */
+
+/**
+ * What a user can switch off, and what they cannot.
+ *
+ * `critical: true` means the category is required for account safety or names a
+ * movement of the user's own money. Those are exempt from preference
+ * suppression on EMAIL — not because they are more important to us, but because
+ * a person who has silenced email and then loses access to their account, or is
+ * paid the wrong amount, has no other way to find out.
+ *
+ * Everything else is genuinely optional and defaults to on.
+ *
+ * There is no MARKETING category. None is implemented and none should be added
+ * here without a consent mechanism to go with it.
+ */
+export const NOTIFICATION_CATEGORY = Object.freeze({
+  ACCOUNT: 'ACCOUNT',
+  ORDER: 'ORDER',
+  PAYMENT: 'PAYMENT',
+  CATALOG: 'CATALOG',
+  SELLER: 'SELLER',
+  B2B: 'B2B',
+  DISPUTE: 'DISPUTE',
+  AFFILIATE: 'AFFILIATE',
+  SETTLEMENT: 'SETTLEMENT',
+  PAYOUT: 'PAYOUT',
+  ADS: 'ADS',
+  /** Operational alerts for administrators. Never sent to a customer. */
+  ADMIN_OPS: 'ADMIN_OPS',
+});
+
+/**
+ * The categories a person may not silence by email.
+ *
+ * ACCOUNT because it carries security state. PAYMENT and PAYOUT because they
+ * are money moving to or from the person reading it, and "I turned off emails"
+ * is not informed consent to miss a failed payout.
+ */
+export const CRITICAL_CATEGORIES = Object.freeze([
+  NOTIFICATION_CATEGORY.ACCOUNT,
+  NOTIFICATION_CATEGORY.PAYMENT,
+  NOTIFICATION_CATEGORY.PAYOUT,
+]);
+
+/** Who a notification is addressed to. Used to scope route listings. */
+export const RECIPIENT_TYPE = Object.freeze({
+  CUSTOMER: 'CUSTOMER',
+  VENDOR: 'VENDOR',
+  AFFILIATE: 'AFFILIATE',
+  ADMIN: 'ADMIN',
+});
+
+/* ========================================================================== *
+ * The type catalogue
+ * ========================================================================== */
+
+const { IN_APP, EMAIL } = NOTIFICATION_CHANNEL;
+const C = NOTIFICATION_CATEGORY;
+const R = RECIPIENT_TYPE;
+
+/**
+ * Every notification this platform can send.
+ *
+ * `variables` is an ALLOWLIST, and it is enforced. A template may reference
+ * nothing outside its own list, and a subscriber may supply nothing outside it
+ * either — see `services/notificationTemplate.service.js`. That is what stops a
+ * notification payload from quietly growing to hold an order document, a bank
+ * detail or an internal id.
+ *
+ * `channels` is the DEFAULT set. A user's preference can narrow it; nothing can
+ * widen it, so a type declared IN_APP-only can never start sending email.
+ */
+export const NOTIFICATION_TYPES = Object.freeze({
+  /* --- Account ---------------------------------------------------------- */
+  ACCOUNT_CREATED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['name', 'platformName'],
+  },
+  ACCOUNT_STATUS_CHANGED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['name', 'status', 'reason'],
+  },
+
+  /* --- Seller onboarding ------------------------------------------------ */
+  SELLER_SUBMITTED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['businessName'],
+  },
+  SELLER_APPROVED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName'],
+    link: () => '/vendor/dashboard',
+  },
+  SELLER_REJECTED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+    link: () => '/vendor',
+  },
+  SELLER_CHANGES_REQUESTED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+    link: () => '/vendor',
+  },
+  SELLER_SUSPENDED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+  },
+  SELLER_REACTIVATED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName'],
+    link: () => '/vendor/dashboard',
+  },
+
+  /* --- Catalogue -------------------------------------------------------- */
+  PRODUCT_APPROVED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['productName'],
+    link: (data) => `/vendor/products/${data.productId}`,
+  },
+  PRODUCT_REJECTED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['productName', 'reason'],
+    link: (data) => `/vendor/products/${data.productId}`,
+  },
+  PRODUCT_SUSPENDED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['productName', 'reason'],
+    link: (data) => `/vendor/products/${data.productId}`,
+  },
+
+  /* --- Orders, buyer side ----------------------------------------------- */
+  ORDER_PAYMENT_SUCCESS: {
+    category: C.PAYMENT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'amount'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+  ORDER_SHIPPED: {
+    category: C.ORDER,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'carrier', 'trackingReference'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+  ORDER_DELIVERED: {
+    category: C.ORDER,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+  ORDER_CANCELLED: {
+    category: C.ORDER,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'reason'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+  ORDER_REFUNDED: {
+    category: C.PAYMENT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'amount'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+
+  /* --- Orders, seller side ---------------------------------------------- */
+  SELLER_ORDER_RECEIVED: {
+    category: C.ORDER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'itemCount'],
+    link: (data) => `/vendor/b2b/orders/${data.orderId}`,
+  },
+  SELLER_ORDER_CANCELLED: {
+    category: C.ORDER,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['orderNumber', 'reason'],
+    link: (data) => `/vendor/b2b/orders/${data.orderId}`,
+  },
+
+  /* --- B2B procurement -------------------------------------------------- */
+  B2B_RFQ_SUBMITTED: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber', 'lineCount'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_RFQ_CLARIFICATION: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_RFQ_DECLINED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP],
+    variables: ['rfqNumber', 'reason'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_QUOTATION_SUBMITTED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['quotationNumber', 'rfqNumber', 'amount'],
+    link: (data) => `/b2b/quotations/${data.quotationId}`,
+  },
+  B2B_QUOTATION_REVISED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['quotationNumber', 'amount'],
+    link: (data) => `/b2b/quotations/${data.quotationId}`,
+  },
+  B2B_QUOTATION_ACCEPTED: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['quotationNumber', 'orderNumber'],
+    link: (data) => `/vendor/b2b/orders/${data.orderId}`,
+  },
+  B2B_QUOTATION_REJECTED: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['quotationNumber', 'reason'],
+    link: (data) => `/vendor/b2b/quotations/${data.quotationId}`,
+  },
+
+  /* --- Disputes --------------------------------------------------------- */
+  B2B_DISPUTE_OPENED: {
+    category: C.DISPUTE,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    // NOTE: no evidence, no correspondence, no claim detail. A reason code and
+    // a case number, and a link to the case itself. See L39.
+    variables: ['disputeNumber', 'orderNumber', 'reason'],
+    link: (data) => `/vendor/b2b/disputes/${data.disputeId}`,
+  },
+  B2B_DISPUTE_RESPONSE: {
+    category: C.DISPUTE,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['disputeNumber'],
+    link: (data) => `/b2b/disputes/${data.disputeId}`,
+  },
+  B2B_DISPUTE_RESOLVED: {
+    category: C.DISPUTE,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['disputeNumber', 'outcome'],
+    link: (data) => `/b2b/disputes/${data.disputeId}`,
+  },
+
+  /* --- Affiliate -------------------------------------------------------- */
+  AFFILIATE_APPROVED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['displayName'],
+    link: () => '/affiliate',
+  },
+  AFFILIATE_REJECTED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['displayName', 'reason'],
+  },
+  AFFILIATE_SUSPENDED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['displayName', 'reason'],
+  },
+  AFFILIATE_REACTIVATED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['displayName'],
+    link: () => '/affiliate',
+  },
+  /**
+   * Commission notifications carry the ORDER NUMBER and the amount, never the
+   * customer, never the seller, never the order id. Phase H made that choice
+   * for the commission DTO; it holds here too.
+   */
+  AFFILIATE_COMMISSION_APPROVED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP],
+    variables: ['orderNumber', 'amount'],
+    link: () => '/affiliate/commissions',
+  },
+  AFFILIATE_COMMISSION_PAYABLE: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'amount'],
+    link: () => '/affiliate/payouts',
+  },
+  AFFILIATE_COMMISSION_REVERSED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP],
+    variables: ['orderNumber', 'amount', 'reason'],
+    link: () => '/affiliate/commissions',
+  },
+
+  /* --- Settlement ------------------------------------------------------- */
+  SETTLEMENT_PAYABLE: {
+    category: C.SETTLEMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['amount'],
+    link: () => '/vendor/settlements',
+  },
+  SETTLEMENT_REVERSED: {
+    category: C.SETTLEMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['orderNumber', 'amount', 'reason'],
+    link: () => '/vendor/settlements',
+  },
+
+  /* --- Payout ----------------------------------------------------------- */
+  PAYOUT_REQUESTED: {
+    category: C.PAYOUT,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['payoutNumber', 'amount'],
+    link: () => '/vendor/settlements',
+  },
+  PAYOUT_PAID: {
+    category: C.PAYOUT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    // The masked account only. Never the full number — it is not stored anyway.
+    variables: ['payoutNumber', 'amount', 'maskedAccount'],
+    link: () => '/vendor/settlements',
+  },
+  PAYOUT_FAILED: {
+    category: C.PAYOUT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['payoutNumber', 'amount', 'reason'],
+    link: () => '/vendor/settlements',
+  },
+
+  /* --- Sponsored ads ---------------------------------------------------- */
+  AD_CAMPAIGN_APPROVED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['campaignName'],
+    link: (data) => `/vendor/ads/${data.campaignId}`,
+  },
+  AD_CAMPAIGN_REJECTED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['campaignName', 'reason'],
+    link: (data) => `/vendor/ads/${data.campaignId}`,
+  },
+  AD_CAMPAIGN_PAUSED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['campaignName', 'reason'],
+    link: (data) => `/vendor/ads/${data.campaignId}`,
+  },
+  AD_CAMPAIGN_ENDED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['campaignName', 'reason'],
+    link: (data) => `/vendor/ads/${data.campaignId}`,
+  },
+  AD_BUDGET_EXHAUSTED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['campaignName'],
+    link: (data) => `/vendor/ads/${data.campaignId}`,
+  },
+
+  /* --- Administrative operations ---------------------------------------- *
+   *
+   * IN_APP ONLY, all of them, and that is a deliberate choice rather than an
+   * oversight. These fire on operational exceptions, which arrive in bursts —
+   * a provider outage produces one per failed payout. Emailing every
+   * administrator on every one turns the alert into noise within a week, and a
+   * noisy alert is one nobody reads when it matters.
+   */
+  ADMIN_PAYOUT_FAILED: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['payoutNumber', 'amount', 'reason'],
+    link: () => '/admin/payouts',
+  },
+  ADMIN_PAYOUT_UNKNOWN: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['payoutNumber', 'amount'],
+    link: () => '/admin/reconciliation',
+  },
+  ADMIN_DISPUTE_OPENED: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['disputeNumber', 'reason'],
+    link: () => '/admin/disputes',
+  },
+  ADMIN_SELLER_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['businessName'],
+    link: () => '/admin/sellers',
+  },
+  ADMIN_CAMPAIGN_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['campaignName'],
+    link: () => '/admin/ads',
+  },
+});
+
+/* ========================================================================== *
+ * PUSH — added by RULE, not by hand  (Phase P C7)
+ * ========================================================================== */
+
+/**
+ * Which categories are worth interrupting somebody for.
+ *
+ * A push is not another copy of an email. It buzzes a phone that may be in a
+ * pocket, on a bedside table, or on a wrist — so the bar is "would a reasonable
+ * person want to be interrupted by this?", not "is this true?".
+ *
+ * The categories below are all TIME-SENSITIVE and ACTIONABLE: money moved, an
+ * order changed state, somebody is waiting on a reply, a dispute needs an
+ * answer. The ones deliberately absent are just as considered:
+ *
+ *   CATALOG    a product was approved. It can wait for the app to be opened.
+ *   SELLER     onboarding and verification. Not urgent to the minute.
+ *   ADS        campaign lifecycle. A dashboard concern.
+ *   ADMIN_OPS  operational alerts. Administrators use a console, and paging
+ *              somebody's personal phone for a sweep failure is how push
+ *              permission gets revoked.
+ *
+ * Applied as a RULE rather than by editing forty entries by hand, so a type
+ * added later gets the right channels automatically and nobody has to remember.
+ * The rule can only ADD push to a type — it never removes a declared channel.
+ */
+const PUSH_CATEGORIES = new Set([
+  NOTIFICATION_CATEGORY.ACCOUNT,
+  NOTIFICATION_CATEGORY.ORDER,
+  NOTIFICATION_CATEGORY.PAYMENT,
+  NOTIFICATION_CATEGORY.B2B,
+  NOTIFICATION_CATEGORY.DISPUTE,
+  NOTIFICATION_CATEGORY.PAYOUT,
+  NOTIFICATION_CATEGORY.AFFILIATE,
+]);
+
+/**
+ * Every type in a push-worthy category gains PUSH, keeping whatever it already
+ * declared. A type that only ever wanted IN_APP keeps that, because the rule
+ * reads the category and never overrides an explicit choice to stay quiet:
+ * an IN_APP-only type is one somebody deliberately kept off external channels.
+ */
+for (const definition of Object.values(NOTIFICATION_TYPES)) {
+  const wantsPush =
+    PUSH_CATEGORIES.has(definition.category) &&
+    definition.channels.includes(NOTIFICATION_CHANNEL.EMAIL);
+
+  if (wantsPush && !definition.channels.includes(NOTIFICATION_CHANNEL.PUSH)) {
+    definition.channels = Object.freeze([
+      ...definition.channels,
+      NOTIFICATION_CHANNEL.PUSH,
+    ]);
+  }
+}
+
+export const NOTIFICATION_TYPE_VALUES = Object.freeze(Object.keys(NOTIFICATION_TYPES));
+export const NOTIFICATION_CHANNEL_VALUES = Object.freeze(Object.values(NOTIFICATION_CHANNEL));
+export const NOTIFICATION_STATUS_VALUES = Object.freeze(Object.values(NOTIFICATION_STATUS));
+export const DELIVERY_STATUS_VALUES = Object.freeze(Object.values(DELIVERY_STATUS));
+export const NOTIFICATION_CATEGORY_VALUES = Object.freeze(Object.values(NOTIFICATION_CATEGORY));
+export const RECIPIENT_TYPE_VALUES = Object.freeze(Object.values(RECIPIENT_TYPE));
+export const FAILURE_KIND_VALUES = Object.freeze(Object.values(FAILURE_KIND));
+
+/** The catalogue row for a type, or undefined. Never throws — callers decide. */
+export function typeDefinition(type) {
+  return NOTIFICATION_TYPES[type];
+}
+
+/** Whether a category may be silenced by a recipient. */
+export function isCriticalCategory(category) {
+  return CRITICAL_CATEGORIES.includes(category);
+}
+
+export default NOTIFICATION_TYPES;

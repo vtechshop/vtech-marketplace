@@ -1,0 +1,183 @@
+import { Router } from 'express';
+import { authenticate } from '../../middleware/authenticate.js';
+import { authorize } from '../../middleware/authorize.js';
+import { validate } from '../../middleware/validate.js';
+import { requireSellerContext, attachSellerContext } from '../../middleware/sellerContext.js';
+import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
+import { PERMISSIONS } from '../../constants/permissions.js';
+import * as vendorController from './vendor.controller.js';
+import productRoutes from './products/vendorProducts.routes.js';
+import inventoryRoutes from './inventory/vendorInventory.routes.js';
+import b2bRoutes from './b2b/vendorB2B.routes.js';
+import adsRoutes from './ads/vendorAds.routes.js';
+import settlementRoutes from './settlements/vendorSettlements.routes.js';
+import {
+  registerSellerSchema,
+  updateSellerSchema,
+  setChannelsSchema,
+  uploadDocumentSchema,
+  submitVerificationSchema,
+  documentIdSchema,
+} from './vendor.validation.js';
+import { createNotificationRouter } from '../shared/notification.controller.js';
+import { RECIPIENT_TYPE } from '../../constants/notifications.js';
+import * as vendorPickers from './pickers/vendorPickers.controller.js';
+import {
+  vendorProductPickerSchema,
+  categoryPickerSchema,
+} from '../catalog/search.validation.js';
+
+/**
+ * /api/v1/vendor — the seller's own account. Person 2 (supply side).
+ *
+ * TWO DIFFERENT GATES, DELIBERATELY
+ * ---------------------------------
+ * `attachSellerContext` — onboarding routes. A PENDING or CHANGES_REQUIRED
+ *   seller MUST reach these: they are how you read your own status, see what
+ *   an admin asked you to fix, upload the fix and resubmit. Locking an
+ *   unapproved seller out of them would strand them permanently (§2).
+ *
+ * `requireSellerContext` — everything that acts as a live business. Rejects
+ *   anything but APPROVED, with a distinct message per status so the portal can
+ *   route to the right screen.
+ *
+ * Registration itself needs only `authenticate`: the caller is a signed-in
+ * customer who does not have a seller profile yet, by definition.
+ */
+
+const router = Router();
+
+router.use(authenticate);
+
+// --- Registration: any authenticated user may apply to sell ---
+router.post(
+  '/register',
+  validate({ body: registerSellerSchema }),
+  vendorController.registerSeller,
+);
+
+// --- Onboarding: reachable in every seller status except SUSPENDED ---
+router.get('/me', attachSellerContext, vendorController.getMySeller);
+
+router.patch(
+  '/profile',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_PROFILE_MANAGE),
+  validate({ body: updateSellerSchema }),
+  vendorController.updateProfile,
+);
+
+router.put(
+  '/channels',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_CHANNEL_MANAGE),
+  validate({ body: setChannelsSchema }),
+  vendorController.setChannels,
+);
+
+router
+  .route('/documents')
+  .get(
+    attachSellerContext,
+    authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
+    vendorController.listDocuments,
+  )
+  .post(
+    attachSellerContext,
+    authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
+    // Memory storage; the buffer streams to private authenticated delivery.
+    uploadImage.single('file'),
+    // Phase N11. A seller document lands in PRIVATE authenticated delivery and
+    // is opened later by a human reviewer, so the content check matters more
+    // here than on a product photo, not less.
+    verifyImageContent,
+    validate({ body: uploadDocumentSchema }),
+    vendorController.uploadDocument,
+  );
+
+router.get(
+  '/documents/:documentId/link',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
+  validate({ params: documentIdSchema }),
+  vendorController.getDocumentLink,
+);
+
+router.delete(
+  '/documents/:documentId',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
+  validate({ params: documentIdSchema }),
+  vendorController.deleteDocument,
+);
+
+router.post(
+  '/verification/submit',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_VERIFICATION_SUBMIT),
+  validate({ body: submitVerificationSchema }),
+  vendorController.submitVerification,
+);
+
+// --- Live business: APPROVED sellers only ---
+router.use('/products', productRoutes);
+router.use('/inventory', inventoryRoutes);
+
+// Phase F. The supplier half of B2B procurement: RFQ inbox, quotations,
+// negotiation and the buyer conversation. Same core services the buyer uses.
+router.use('/b2b', b2bRoutes);
+
+// Phase I. Sponsored placement for products the seller already lists. There is
+// no sponsor role: a campaign belongs to this SellerProfile and is managed by
+// an authorised vendor user holding SPONSORSHIP_MANAGE.
+router.use('/ads', adsRoutes);
+
+// Phase K. Settlement statement, payable balance, payouts and the payout
+// destination. Every route resolves the seller from the token — see the router.
+router.use('/', settlementRoutes);
+
+/**
+ * Phase L. Reachable with `attachSellerContext` rather than
+ * `requireSellerContext`, deliberately: a PENDING or REJECTED seller must be
+ * able to read the notification that TELLS them they were rejected. Locking
+ * them out of it would strand them with no explanation.
+ */
+router.use(
+  '/notifications',
+  attachSellerContext,
+  createNotificationRouter({ recipientType: RECIPIENT_TYPE.VENDOR }),
+);
+
+/**
+ * Phase M pickers. Typeahead for forms that currently want a raw ObjectId.
+ *
+ * `requireSellerContext` supplies the seller from the TOKEN, so no query can
+ * list another vendor's catalogue.
+ *
+ * The picker authorises NOTHING. Every downstream endpoint re-checks ownership,
+ * lifecycle and channel against the authenticated seller — see the controller.
+ *
+ * `CATALOG_MANAGE` is the permission the vendor product routes already use, so
+ * anybody who can see their catalogue can search it. Inventing a narrower
+ * permission for a read that returns strictly less than the list they already
+ * have would be a gate with nothing behind it.
+ */
+router.get(
+  '/pickers/products',
+  requireSellerContext,
+  authorize(PERMISSIONS.CATALOG_MANAGE),
+  validate({ query: vendorProductPickerSchema }),
+  vendorPickers.pickProducts,
+);
+
+router.get(
+  '/pickers/categories',
+  requireSellerContext,
+  authorize(PERMISSIONS.CATALOG_MANAGE),
+  validate({ query: categoryPickerSchema }),
+  vendorPickers.pickCategories,
+);
+
+router.get('/dashboard', requireSellerContext, vendorController.getDashboard);
+
+export default router;

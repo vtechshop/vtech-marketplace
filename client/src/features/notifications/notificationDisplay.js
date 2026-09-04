@@ -1,0 +1,153 @@
+import { ENDPOINTS } from '@/api/endpoints';
+import { ROLES } from '@/constants/roles';
+
+/**
+ * Presentation helpers for notifications.
+ *
+ * A plain module rather than a component file: exporting a non-component
+ * alongside components breaks React Fast Refresh. Same arrangement as
+ * `features/b2b/disputeDisplay.js` and `features/settlement/settlementDisplay.js`.
+ */
+
+/**
+ * Which notification surface the current route belongs to.
+ *
+ * The four audiences are separate inboxes on the server — an account that both
+ * sells and promotes has genuinely different lists, and mixing them would mean
+ * a seller's order notifications burying their affiliate commission ones.
+ *
+ * Derived from the PATH rather than from the user's roles, deliberately: roles
+ * cannot answer "which hat is this person wearing right now", and a
+ * multi-role account would otherwise get an arbitrary one.
+ */
+export function scopeForPath(pathname = '') {
+  if (pathname.startsWith('/admin')) return 'admin';
+  if (pathname.startsWith('/vendor')) return 'vendor';
+  if (pathname.startsWith('/affiliate')) return 'affiliate';
+  return 'customer';
+}
+
+/** The endpoint group for a scope. */
+export function groupForScope(scope) {
+  return (
+    {
+      admin: ENDPOINTS.admin.notifications,
+      vendor: ENDPOINTS.vendor.notifications,
+      affiliate: ENDPOINTS.affiliate.notifications,
+      customer: ENDPOINTS.customer.notifications,
+    }[scope] ?? ENDPOINTS.customer.notifications
+  );
+}
+
+/**
+ * Whether this account could plausibly have notifications on this surface.
+ *
+ * Used to decide whether to POLL, not to decide what the API returns — the
+ * server scopes every query by the authenticated user regardless. A customer
+ * who never sells should not be issuing a vendor unread-count request every
+ * minute for a number that will always be zero.
+ */
+export function canUseScope(scope, roles = []) {
+  if (scope === 'admin') return roles.includes(ROLES.ADMIN);
+  if (scope === 'vendor') return roles.includes(ROLES.VENDOR);
+  if (scope === 'affiliate') return roles.includes(ROLES.AFFILIATE);
+  return true;
+}
+
+/** Category labels, in the words a person would use. */
+export const CATEGORY_LABELS = Object.freeze({
+  ACCOUNT: 'Account and security',
+  ORDER: 'Orders and delivery',
+  PAYMENT: 'Payments and refunds',
+  CATALOG: 'My products',
+  SELLER: 'Selling account',
+  B2B: 'Wholesale enquiries',
+  DISPUTE: 'Disputes',
+  AFFILIATE: 'Affiliate programme',
+  SETTLEMENT: 'Earnings',
+  PAYOUT: 'Payouts',
+  ADS: 'Sponsored campaigns',
+  ADMIN_OPS: 'Platform operations',
+});
+
+/** What each category actually covers, so a toggle is not a guess. */
+export const CATEGORY_DESCRIPTIONS = Object.freeze({
+  ACCOUNT: 'Sign-in, account status and security changes.',
+  ORDER: 'Dispatch, delivery and cancellation.',
+  PAYMENT: 'Payment outcomes and refunds.',
+  CATALOG: 'Product approvals and moderation decisions.',
+  SELLER: 'Your seller application and account status.',
+  B2B: 'Requests for quotation, quotations and negotiation.',
+  DISPUTE: 'Cases opened, responded to and decided.',
+  AFFILIATE: 'Your affiliate account and commission.',
+  SETTLEMENT: 'Earnings becoming available, and adjustments.',
+  PAYOUT: 'Money sent to your bank account.',
+  ADS: 'Campaign moderation and budget.',
+  ADMIN_OPS: 'Operational alerts for administrators.',
+});
+
+export const categoryLabel = (category) =>
+  CATEGORY_LABELS[category] ??
+  String(category ?? '')
+    .toLowerCase()
+    .split('_')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+
+/** A tone per category, so a list scans by colour rather than by reading. */
+export const CATEGORY_TONES = Object.freeze({
+  ACCOUNT: 'brand',
+  PAYMENT: 'success',
+  PAYOUT: 'success',
+  SETTLEMENT: 'success',
+  DISPUTE: 'danger',
+  ADMIN_OPS: 'warning',
+});
+
+export const categoryTone = (category) => CATEGORY_TONES[category] ?? 'neutral';
+
+/**
+ * "3 minutes ago". Falls back to a date beyond a week.
+ *
+ * Relative time is right for a notification list — "2 hours ago" answers the
+ * question a reader actually has — but it stops being useful past a few days,
+ * where an absolute date is easier to place.
+ */
+export function relativeTime(value) {
+  const at = new Date(value).getTime();
+  if (Number.isNaN(at)) return '';
+
+  const seconds = Math.floor((Date.now() - at) / 1000);
+
+  if (seconds < 60) return 'just now';
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)}h ago`;
+  if (seconds < 604_800) return `${Math.floor(seconds / 86_400)}d ago`;
+
+  return new Date(value).toLocaleDateString();
+}
+
+/** Delivery statuses, for the admin monitoring screen. */
+export const DELIVERY_LABELS = Object.freeze({
+  PENDING: 'Queued',
+  PROCESSING: 'Sending',
+  SENT: 'Sent',
+  RETRYING: 'Retrying',
+  PERMANENTLY_FAILED: 'Failed',
+  UNKNOWN: 'Needs checking',
+  SKIPPED: 'Not sent',
+});
+
+export const DELIVERY_TONES = Object.freeze({
+  PENDING: 'neutral',
+  PROCESSING: 'brand',
+  SENT: 'success',
+  RETRYING: 'warning',
+  PERMANENTLY_FAILED: 'danger',
+  // Warning, not danger. UNKNOWN is an open question, not a failure — colouring
+  // it red would say the message failed when it may well have arrived.
+  UNKNOWN: 'warning',
+  SKIPPED: 'neutral',
+});
+
+export const deliveryLabel = (status) => DELIVERY_LABELS[status] ?? status;

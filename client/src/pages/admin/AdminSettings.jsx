@@ -1,0 +1,261 @@
+import { useState } from 'react';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Alert } from '@/components/ui/Alert';
+import { Modal } from '@/components/ui/Modal';
+import { Spinner } from '@/components/ui/Spinner';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
+import { useAdminSettings, useUpdateSettings } from '@/features/admin/useAdmin';
+
+/**
+ * ==========================================================================
+ *  PLATFORM SETTINGS
+ * ==========================================================================
+ *
+ * WHAT IS NOT ON THIS PAGE
+ * ------------------------
+ * No database connection string, no JWT secret, no payment webhook secret, no
+ * Cloudinary key, no ad-placement secret. Not because the fields were left for
+ * later — because a credential that can be edited from a browser is a
+ * credential that anybody who reaches an admin session owns. Those live in the
+ * environment and change by deploy.
+ *
+ * If somebody asks where to put an API key, the answer is `server/.env`, and
+ * this page is deliberately unable to accept one.
+ *
+ * MAINTENANCE MODE IS REAL, NOT A BANNER
+ * --------------------------------------
+ * Turning it on returns 503 to every write across the whole API — a browser
+ * banner would stop nobody with curl. Reads, sign-in and the admin console stay
+ * open so the platform can be fixed and the switch turned back off. The toggle
+ * asks for confirmation because its effect is an outage.
+ */
+
+/**
+ * The form, mounted only once the server's values are in hand.
+ *
+ * State is INITIALISED FROM PROPS rather than seeded by an effect. An effect
+ * that calls setState runs after a render that showed empty fields, so the
+ * operator sees the form flash blank and then fill — and the same effect
+ * silently discards whatever they had typed if the query refetches mid-edit.
+ * The parent gives this component a `key` derived from the saved record, so a
+ * successful save remounts it with the stored values and nothing else does.
+ */
+function SettingsForm({ settings, canEdit }) {
+  const update = useUpdateSettings();
+
+  const [platformName, setPlatformName] = useState(settings.platformName ?? '');
+  const [supportEmail, setSupportEmail] = useState(settings.supportEmail ?? '');
+  const [maintenanceMessage, setMaintenanceMessage] = useState(
+    settings.maintenance?.message ?? '',
+  );
+  const [confirmingMaintenance, setConfirmingMaintenance] = useState(false);
+
+  const maintenanceOn = settings.maintenance?.enabled ?? false;
+
+  const saveGeneral = () =>
+    update.mutate({
+      platformName,
+      supportEmail: supportEmail.trim() || null,
+    });
+
+  const toggleMaintenance = () => {
+    update.mutate({
+      maintenance: {
+        enabled: !maintenanceOn,
+        ...(maintenanceMessage.trim() && { message: maintenanceMessage.trim() }),
+      },
+    });
+    setConfirmingMaintenance(false);
+  };
+
+  const setLimit = (key, value) => update.mutate({ limits: { [key]: value } });
+
+  return (
+    <>
+      {maintenanceOn && (
+        <Alert tone="danger" title="Maintenance mode is ON">
+          Every write across the API is returning 503. Reads, sign-in and this console still work.
+        </Alert>
+      )}
+
+      {update.isError && <Alert tone="danger">{update.error.message}</Alert>}
+
+      <Card>
+        <Card.Header title="General" />
+        <Card.Body className="flex flex-col gap-4">
+          <Input
+            label="Platform name"
+            value={platformName}
+            onChange={(event) => setPlatformName(event.target.value)}
+            disabled={!canEdit}
+          />
+          <Input
+            label="Support email"
+            type="email"
+            value={supportEmail}
+            onChange={(event) => setSupportEmail(event.target.value)}
+            disabled={!canEdit}
+            hint="Shown to customers who need to reach a human."
+          />
+        </Card.Body>
+        {canEdit && (
+          <Card.Footer>
+            <Button onClick={saveGeneral} isLoading={update.isPending}>
+              Save
+            </Button>
+          </Card.Footer>
+        )}
+      </Card>
+
+      <Card>
+        <Card.Header title="Registration" />
+        <Card.Body className="flex flex-col gap-3">
+          <label className="flex items-center justify-between gap-3 text-sm text-ink">
+            <span>
+              Seller registration open
+              <span className="block text-xs text-muted">
+                When closed, new sellers cannot apply. Existing sellers are unaffected.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.limits?.sellerRegistrationOpen ?? true}
+              disabled={!canEdit || update.isPending}
+              onChange={(event) => setLimit('sellerRegistrationOpen', event.target.checked)}
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-3 text-sm text-ink">
+            <span>
+              Affiliate registration open
+              <span className="block text-xs text-muted">
+                When closed, new affiliate applications are not accepted.
+              </span>
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.limits?.affiliateRegistrationOpen ?? true}
+              disabled={!canEdit || update.isPending}
+              onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
+            />
+          </label>
+        </Card.Body>
+      </Card>
+
+      <Card className={maintenanceOn ? 'border-danger' : undefined}>
+        <Card.Header title="Maintenance mode" />
+        <Card.Body className="flex flex-col gap-4">
+          <p className="text-sm text-muted">
+            Blocks every write across the API and returns 503 with the message below. Reads,
+            sign-in and the admin console stay open — otherwise nobody could turn it back off.
+          </p>
+
+          <Input
+            label="Message shown to customers"
+            value={maintenanceMessage}
+            onChange={(event) => setMaintenanceMessage(event.target.value)}
+            disabled={!canEdit}
+            placeholder="We are back shortly."
+          />
+
+          {maintenanceOn && settings.maintenance?.enabledAt && (
+            <p className="text-xs text-muted">
+              Enabled {new Date(settings.maintenance.enabledAt).toLocaleString()}.
+            </p>
+          )}
+        </Card.Body>
+        {canEdit && (
+          <Card.Footer>
+            <Button
+              variant={maintenanceOn ? 'secondary' : 'danger'}
+              onClick={() => (maintenanceOn ? toggleMaintenance() : setConfirmingMaintenance(true))}
+              isLoading={update.isPending}
+            >
+              {maintenanceOn ? 'Turn maintenance off' : 'Turn maintenance on'}
+            </Button>
+          </Card.Footer>
+        )}
+      </Card>
+
+      <p className="text-xs text-muted">
+        Database credentials, signing secrets and API keys are read from the server environment and
+        cannot be set here. That is deliberate: a secret editable from a browser is a secret anybody
+        with an admin session controls.
+      </p>
+
+      <Modal
+        open={confirmingMaintenance}
+        onClose={() => setConfirmingMaintenance(false)}
+        title="Take the platform down for maintenance?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmingMaintenance(false)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={toggleMaintenance} isLoading={update.isPending}>
+              Yes, enable it
+            </Button>
+          </>
+        }
+      >
+        <p className="text-sm text-muted">
+          Customers will not be able to place orders, pay, or change anything until you turn this
+          off. They will still be able to browse and sign in.
+        </p>
+      </Modal>
+    </>
+  );
+}
+
+export function AdminSettings() {
+  useDocumentTitle('Platform settings');
+
+  const { hasPermission } = useAuth();
+  const { data: settings, isPending, isError, error } = useAdminSettings();
+
+  if (isPending) {
+    return (
+      <Container>
+        <div className="flex items-center gap-2 py-12 text-sm text-muted">
+          <Spinner size="sm" /> Loading settings…
+        </div>
+      </Container>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Container>
+        <Alert tone="danger" title="Could not load settings">
+          {error.message}
+        </Alert>
+      </Container>
+    );
+  }
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-ink">Platform settings</h1>
+        <p className="mt-1 text-sm text-muted">
+          Operational policy that changes without a deploy. Infrastructure credentials are not
+          editable here by design.
+        </p>
+      </header>
+
+      <SettingsForm
+        key={settings.updatedAt ?? 'settings'}
+        settings={settings}
+        canEdit={hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE)}
+      />
+    </Container>
+  );
+}
+
+export default AdminSettings;

@@ -1,0 +1,195 @@
+import asyncHandler from '../../../utils/asyncHandler.js';
+import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
+import ApiError from '../../../utils/ApiError.js';
+import Cart from '../../../models/Cart.js';
+import Address from '../../../models/Address.js';
+import orderService from '../../../services/order.service.js';
+import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
+import fulfillmentService from '../../../services/fulfillment.service.js';
+
+/**
+ * Checkout and order HTTP layer.
+ *
+ * The summary and the placed order are priced by the SAME function
+ * (`orderService.priceLines`), so what a customer is shown at checkout and what
+ * is written into their order cannot disagree. Two implementations of "what
+ * does this cost" is how a storefront ends up charging a different number from
+ * the one it displayed.
+ */
+
+/**
+ * Checkout summary — what this order would cost, right now.
+ *
+ * Recomputed on every call rather than cached: prices, availability and the
+ * customer's saved addresses can all change between opening checkout and
+ * confirming it.
+ */
+export const getCheckoutSummary = asyncHandler(async (req, res) => {
+  const cart = await Cart.findOne({ user: req.auth.userId, channel: CHANNELS.B2C });
+
+  if (!cart || cart.items.length === 0) {
+    throw ApiError.badRequest('Your cart is empty');
+  }
+
+  const cartLines = cart.items.map((item) => ({
+    productId: item.product.toString(),
+    quantity: item.quantity,
+  }));
+
+  let priced;
+  try {
+    priced = await orderService.priceLines(cartLines);
+  } catch (error) {
+    if (error.statusCode === 404) {
+      throw ApiError.badRequest(
+        'One or more items in your cart are no longer available. Review your cart and try again.',
+      );
+    }
+    throw error;
+  }
+
+  const addresses = await Address.find({ user: req.auth.userId, deletedAt: null }).sort({
+    isDefault: -1,
+    createdAt: -1,
+  });
+
+  return sendSuccess(res, {
+    message: 'Checkout summary',
+    data: {
+      lines: priced.lines.map((line) => ({
+        productId: line.product,
+        name: line.name,
+        sku: line.sku,
+        image: line.image,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        lineSubtotal: line.lineSubtotal,
+        taxRateBasisPoints: line.taxRateBasisPoints,
+        taxAmount: line.taxAmount,
+        lineTotal: line.lineTotal,
+      })),
+      totals: priced.totals,
+      sellerCount: priced.sellerCount,
+      addresses: addresses.map((address) => address.toPublicJSON()),
+      canPlaceOrder: addresses.length > 0,
+    },
+  });
+});
+
+export const placeOrder = asyncHandler(async (req, res) => {
+  const order = await orderService.placeOrder(req.auth.userId, req.validated.body, { req });
+
+  return sendCreated(res, {
+    message: 'Order placed',
+    data: { order: order.toCustomerJSON() },
+  });
+});
+
+export const listOrders = asyncHandler(async (req, res) => {
+  const { orders, total, page, limit } = await orderService.listForCustomer(
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: orders.map((order) => order.toCustomerJSON()),
+    page,
+    limit,
+    total,
+    message: 'Orders fetched',
+  });
+});
+
+export const getOrder = asyncHandler(async (req, res) => {
+  const order = await orderService.getForCustomer(req.validated.params.orderId, req.auth.userId);
+
+  return sendSuccess(res, {
+    message: 'Order fetched',
+    data: {
+      order: order.toCustomerJSON(),
+      canCancel: orderService.CUSTOMER_CANCELLABLE.includes(order.status),
+      /**
+       * Phase O. Additive — no existing field changes shape or meaning.
+       *
+       * The client cannot work this out for itself without duplicating the
+       * state machine, and a "Confirm delivery" button that is wrong is worse
+       * than none: DELIVERED is what triggers settlement.
+       */
+      canConfirmDelivery: [ORDER_STATUS.SHIPPED, ORDER_STATUS.IN_TRANSIT].includes(order.status),
+    },
+  });
+});
+
+export const cancelOrder = asyncHandler(async (req, res) => {
+  const order = await orderService.cancelByCustomer(
+    req.validated.params.orderId,
+    req.auth.userId,
+    { reason: req.validated.body.reason, req },
+  );
+
+  return sendSuccess(res, {
+    message: 'Order cancelled',
+    data: { order: order.toCustomerJSON() },
+  });
+});
+
+/**
+ * Payment initiation, order-scoped.
+ *
+ * The same operation as POST /customer/payments, reached through the order the
+ * shopper is already looking at. Both call the one service, so there is no
+ * second implementation of "how much is owed" to drift.
+ *
+ * Ownership is asserted first, as on every other order route: the order is
+ * fetched scoped to the caller, so someone else's order is not found rather
+ * than found-and-refused.
+ *
+ * What this endpoint CANNOT do, by construction: mark the order paid. It opens
+ * an attempt. Only a provider-verified result moves an order to CONFIRMED
+ * (services/payment.service.js).
+ */
+export const initiatePayment = asyncHandler(async (req, res) => {
+  const order = await orderService.getForCustomer(req.validated.params.orderId, req.auth.userId);
+
+  const payment = await orderService.initiatePayment({
+    order,
+    method: req.validated.body?.method,
+    idempotencyKey: req.validated.body?.idempotencyKey,
+    req,
+  });
+
+  return sendSuccess(res, {
+    message: payment.reused ? 'Payment already in progress' : 'Payment initiated',
+    data: { payment },
+  });
+});
+
+/**
+ * PHASE O — the retail buyer confirms they received the order.
+ *
+ * Delegates to the SAME `fulfillmentService.confirmDelivery` the B2B buyer
+ * uses. Passing `buyerId` is what makes it safe: the service resolves the order
+ * through `getForBuyerOrThrow`, so somebody else's order is not found rather
+ * than found-and-refused, and the state machine still refuses an order that was
+ * never dispatched.
+ *
+ * There is deliberately no second implementation. DELIVERED is the event
+ * settlement listens for, and two code paths that both claim to deliver an
+ * order are two chances to settle it twice.
+ */
+export const confirmDelivery = asyncHandler(async (req, res) => {
+  const { order, changed } = await fulfillmentService.confirmDelivery(
+    req.validated.params.orderId,
+    {
+      buyerId: req.auth.userId,
+      actorId: req.auth.userId,
+      note: req.validated.body?.note,
+      req,
+    },
+  );
+
+  return sendSuccess(res, {
+    message: changed ? 'Delivery confirmed' : 'Delivery was already confirmed',
+    data: { order: order.toCustomerJSON() },
+  });
+});

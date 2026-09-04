@@ -1,0 +1,255 @@
+import mongoose from 'mongoose';
+
+/**
+ * ==========================================================================
+ *  PLATFORM SETTING — one document, for operational values only.
+ * ==========================================================================
+ *
+ * SECRETS DO NOT LIVE HERE, AND THE SCHEMA IS HOW THAT IS ENFORCED
+ * ----------------------------------------------------------------
+ * This is a CLOSED schema with `strict: 'throw'`. There is no `Mixed` field, no
+ * key-value bag, and no place to put an arbitrary name. A write that names a
+ * field this schema does not declare throws rather than being silently dropped.
+ *
+ * That matters because the obvious design — `{ key, value }` rows an
+ * administrator can add to — makes it a five-second job for somebody to move
+ * `JWT_SECRET` or a payment webhook secret into a database table that the admin
+ * UI renders, that backups copy, and that anyone with `platform:settings:read`
+ * can see. Infrastructure credentials stay in the environment, where
+ * `config/env.js` is the only thing that reads them.
+ *
+ * A SINGLETON, ADDRESSED BY A CONSTANT
+ * ------------------------------------
+ * One document, `key: 'platform'`, with a unique index. Not a collection of
+ * rows: there is exactly one platform, and a second settings document would be
+ * a silent question about which one is live.
+ *
+ * MAINTENANCE MODE IS REAL SERVER STATE
+ * -------------------------------------
+ * `maintenance.enabled` is read by middleware on the server, not by a banner in
+ * the browser. A frontend-only switch stops nothing — the API is still open,
+ * and anyone with curl walks straight past it.
+ */
+
+const { Schema } = mongoose;
+
+/** The one document's key. A constant, never supplied by a request. */
+export const SETTINGS_KEY = 'platform';
+
+const platformSettingSchema = new Schema(
+  {
+    key: { type: String, required: true, unique: true, default: SETTINGS_KEY },
+
+    /* --- Presentation ----------------------------------------------------- */
+
+    platformName: { type: String, trim: true, maxlength: 120, default: 'Marketplace' },
+    supportEmail: { type: String, trim: true, lowercase: true, maxlength: 200, default: null },
+
+    /* --- Maintenance ------------------------------------------------------ */
+
+    maintenance: {
+      enabled: { type: Boolean, default: false },
+      /** Shown to users who are turned away. Never an internal reason. */
+      message: {
+        type: String,
+        trim: true,
+        maxlength: 500,
+        default: 'We are carrying out scheduled maintenance. Please try again shortly.',
+      },
+      enabledAt: { type: Date, default: null },
+      enabledBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+
+    /* --- Operational limits ----------------------------------------------- */
+
+    /**
+     * Runtime-tunable operational values. Deliberately a small, closed set: a
+     * number an administrator can change at 2am is a number that can take the
+     * platform down, so each one earns its place.
+     */
+    limits: {
+      /** Whether new sellers may register at all. */
+      sellerRegistrationOpen: { type: Boolean, default: true },
+      /** Whether the affiliate programme accepts applications. */
+      affiliateRegistrationOpen: { type: Boolean, default: true },
+      /** Sponsored slots on a listing page. Capped by ADS_MAX_SLOTS in env. */
+      maxSponsoredSlots: { type: Number, min: 0, max: 10, default: 3 },
+    },
+
+    /* --- Settlement and payout (Phase K) ---------------------------------- */
+
+    /**
+     * The marketplace's own commercial terms.
+     *
+     * HERE RATHER THAN IN CODE because K11 is right: a percentage buried in a
+     * service is a percentage nobody can find, nobody can change without a
+     * deploy, and nobody can tell you the history of. Every value is explicit,
+     * integer, and audited when it changes.
+     *
+     * HERE RATHER THAN IN `.env` because none of it is a secret. The
+     * environment holds credentials; this holds policy. Mixing the two means
+     * either policy needs a deploy or secrets become database rows.
+     *
+     * CHANGING THESE IS NOT RETROACTIVE. Every ledger entry snapshots the fee
+     * rate it was settled at, so raising the fee tomorrow does not silently
+     * reduce what a seller earned last month.
+     */
+    settlement: {
+      /**
+       * The platform's commission, in INTEGER BASIS POINTS. 1000 = 10%.
+       *
+       * Basis points rather than a percentage float for the same reason money
+       * is paise: 10.5% cannot be represented exactly as a double, and a rate
+       * that is 0.0000001 off compounds across every order.
+       */
+      platformFeeBasisPoints: {
+        type: Number,
+        default: 1000,
+        min: 0,
+        max: 10_000,
+        validate: {
+          validator: Number.isInteger,
+          message: '{PATH} must be integer basis points (1000 = 10%), not a percentage',
+        },
+      },
+
+      /**
+       * How long seller earnings stay HELD after delivery before becoming
+       * payable. The return and dispute window: paying out before it closes
+       * means chasing the money back afterwards.
+       */
+      sellerHoldDays: { type: Number, default: 7, min: 0, max: 180 },
+
+      /**
+       * The smallest payout worth making, in paise. Bank transfers cost money
+       * and a ₹3 payout costs more to send than it is worth. Default ₹100.
+       */
+      minimumPayoutAmount: {
+        type: Number,
+        default: 10_000,
+        min: 0,
+        validate: {
+          validator: Number.isInteger,
+          message: '{PATH} must be an integer number of paise',
+        },
+      },
+
+      /**
+       * How long after a payout destination changes before it can be paid to.
+       * The account-takeover defence: compromise a login, repoint the bank
+       * details, collect the next payout. A cooling-off period means the real
+       * seller sees the change notification first.
+       */
+      destinationChangeCoolingHours: { type: Number, default: 24, min: 0, max: 720 },
+
+      /** Whether sellers may request their own payouts, or only admins may. */
+      sellerPayoutRequestsOpen: { type: Boolean, default: true },
+
+      /**
+       * Whether a SUSPENDED seller may be paid out.
+       *
+       * An explicit policy rather than an accident, because K26 requires one.
+       * Default false: suspension usually accompanies an investigation, and
+       * money is easier to hold than to recover. Their earnings are untouched
+       * either way — suspension never deletes a ledger entry.
+       *
+       * NOTE this governs ADMIN-initiated payouts only. A suspended seller
+       * cannot reach the self-service route at all: `requireSellerContext`
+       * refuses anything but an APPROVED account across the whole /vendor
+       * surface, which is a Phase B rule and a more fundamental gate than this
+       * one. Setting this to true does not reopen that door.
+       */
+      suspendedSellerPayoutsAllowed: { type: Boolean, default: false },
+    },
+
+    updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+  },
+  {
+    timestamps: true,
+    /**
+     * THROW, not the default silent strip.
+     *
+     * A write carrying `jwtSecret` or `mongoUri` must fail loudly rather than
+     * be quietly ignored — the loud failure is what surfaces the mistake in a
+     * test or a log instead of leaving somebody believing it was saved.
+     */
+    strict: 'throw',
+    minimize: false,
+  },
+);
+
+/**
+ * The settings the whole platform reads.
+ *
+ * Never returns null: an absent document means defaults, and a caller that had
+ * to handle "no settings yet" would end up scattering fallbacks. Read-only —
+ * `platformSettings.service.js` owns every write.
+ */
+platformSettingSchema.statics.current = async function current() {
+  const existing = await this.findOne({ key: SETTINGS_KEY });
+  if (existing) return existing;
+
+  // `upsert` rather than `create`, so two concurrent first reads on a cold
+  // deployment cannot both insert and collide on the unique index.
+  return this.findOneAndUpdate(
+    { key: SETTINGS_KEY },
+    { $setOnInsert: { key: SETTINGS_KEY } },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
+};
+
+/**
+ * What an administrator sees.
+ *
+ * There is nothing to redact, because there is nothing sensitive in the schema
+ * — which is the design, not an oversight. `key` is not exposed: it is an
+ * internal addressing constant and showing it invites somebody to try changing
+ * it.
+ */
+platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
+  return {
+    platformName: this.platformName,
+    supportEmail: this.supportEmail,
+    maintenance: {
+      enabled: this.maintenance?.enabled ?? false,
+      message: this.maintenance?.message ?? null,
+      enabledAt: this.maintenance?.enabledAt ?? null,
+    },
+    limits: {
+      sellerRegistrationOpen: this.limits?.sellerRegistrationOpen ?? true,
+      affiliateRegistrationOpen: this.limits?.affiliateRegistrationOpen ?? true,
+      maxSponsoredSlots: this.limits?.maxSponsoredSlots ?? 3,
+    },
+    /**
+     * Phase K. Commercial policy, not a secret — see the schema note. An
+     * administrator seeing the fee rate here is seeing the same number the
+     * settlement service reads a millisecond later.
+     */
+    settlement: {
+      platformFeeBasisPoints: this.settlement?.platformFeeBasisPoints ?? 1000,
+      sellerHoldDays: this.settlement?.sellerHoldDays ?? 7,
+      minimumPayoutAmount: this.settlement?.minimumPayoutAmount ?? 10_000,
+      destinationChangeCoolingHours: this.settlement?.destinationChangeCoolingHours ?? 24,
+      sellerPayoutRequestsOpen: this.settlement?.sellerPayoutRequestsOpen ?? true,
+      suspendedSellerPayoutsAllowed: this.settlement?.suspendedSellerPayoutsAllowed ?? false,
+    },
+    updatedAt: this.updatedAt,
+  };
+};
+
+/** The subset a turned-away visitor may see. Message only — nothing else. */
+platformSettingSchema.methods.toPublicJSON = function toPublicJSON() {
+  return {
+    platformName: this.platformName,
+    maintenance: {
+      enabled: this.maintenance?.enabled ?? false,
+      message: this.maintenance?.enabled ? this.maintenance.message : null,
+    },
+  };
+};
+
+const PlatformSetting =
+  mongoose.models.PlatformSetting ??
+  mongoose.model('PlatformSetting', platformSettingSchema);
+
+export default PlatformSetting;

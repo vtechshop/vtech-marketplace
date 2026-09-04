@@ -1,0 +1,213 @@
+import { useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Alert } from '@/components/ui/Alert';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { toMinor } from '@/lib/money';
+import { useCreateRfq } from '@/features/b2b/useB2B';
+
+/**
+ * Create a request for quotation.
+ *
+ * THE SUPPLIER IS NEVER CHOSEN HERE
+ * ---------------------------------
+ * The form collects product ids and quantities. The server derives the supplier
+ * from the products, and refuses a request that spans two of them. That is why
+ * there is no supplier field on this page: adding one would let a request be
+ * addressed to a business that never listed the goods.
+ *
+ * PRICES ARE ASPIRATIONS
+ * ----------------------
+ * `targetUnitPrice` is what the buyer hopes to pay. It is converted to paise
+ * once, at this boundary, and nothing in the system charges from it — it opens
+ * a negotiation. The page says so, because a field that looks like a price and
+ * is not one will otherwise be read as one.
+ *
+ * MOQ IS NOT ENFORCED ON THIS FORM
+ * --------------------------------
+ * Asking for less than a supplier's published minimum is a legitimate opening
+ * position. The server allows it here and enforces MOQ at order conversion, on
+ * the quantity that was actually agreed.
+ */
+export function CreateRfq() {
+  useDocumentTitle('New request for quotation');
+
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const createRfq = useCreateRfq();
+
+  const [lines, setLines] = useState([
+    { productId: searchParams.get('productId') ?? '', quantity: '', targetPrice: '', notes: '' },
+  ]);
+  const [requirements, setRequirements] = useState('');
+  const [delivery, setDelivery] = useState({ city: '', state: '', pincode: '' });
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const updateLine = (index, patch) =>
+    setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
+
+  const addLine = () =>
+    setLines((current) => [...current, { productId: '', quantity: '', targetPrice: '', notes: '' }]);
+
+  const removeLine = (index) =>
+    setLines((current) => (current.length === 1 ? current : current.filter((_, i) => i !== index)));
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setFieldErrors({});
+
+    const payload = {
+      lines: lines
+        .filter((line) => line.productId.trim() && line.quantity)
+        .map((line) => ({
+          productId: line.productId.trim(),
+          quantity: Number(line.quantity),
+          // Converted to paise ONCE, here. Omitted entirely when blank —
+          // an empty target is "no opinion", not "zero".
+          ...(toMinor(line.targetPrice) !== null && { targetUnitPrice: toMinor(line.targetPrice) }),
+          ...(line.notes.trim() && { notes: line.notes.trim() }),
+        })),
+      ...(requirements.trim() && { requirements: requirements.trim() }),
+      delivery: Object.fromEntries(
+        Object.entries(delivery).filter(([, value]) => value.trim()),
+      ),
+      submit: true,
+    };
+
+    if (payload.lines.length === 0) {
+      setFieldErrors({ lines: 'Add at least one product and quantity' });
+      return;
+    }
+
+    try {
+      const result = await createRfq.mutateAsync(payload);
+      navigate(`/b2b/rfqs/${result.rfq.id}`, { replace: true });
+    } catch (error) {
+      setFieldErrors(error.fieldErrors ?? {});
+    }
+  };
+
+  return (
+    <Container size="narrow" className="flex flex-col gap-6 py-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-ink">Request a quotation</h1>
+        <p className="mt-1 text-sm text-muted">
+          Your request goes to one supplier. Send a separate request for each supplier you want to
+          hear from — they negotiate independently and never see each other.
+        </p>
+      </header>
+
+      {createRfq.isError && <Alert tone="danger">{createRfq.error.message}</Alert>}
+
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        <Card>
+          <Card.Header
+            title="What you need"
+            description="Paste the product id from the listing page, and the quantity you want."
+          />
+          <Card.Body className="flex flex-col gap-4">
+            {fieldErrors.lines && <Alert tone="danger">{fieldErrors.lines}</Alert>}
+
+            {lines.map((line, index) => (
+              // eslint-disable-next-line react/no-array-index-key
+              <fieldset key={index} className="flex flex-col gap-3 rounded-lg border border-border-subtle p-3">
+                <legend className="px-1 text-xs uppercase tracking-wide text-muted">
+                  Item {index + 1}
+                </legend>
+
+                <Input
+                  label="Product id"
+                  value={line.productId}
+                  onChange={(event) => updateLine(index, { productId: event.target.value })}
+                  required
+                />
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Input
+                    label="Quantity"
+                    inputMode="numeric"
+                    value={line.quantity}
+                    onChange={(event) => updateLine(index, { quantity: event.target.value })}
+                    required
+                  />
+                  <Input
+                    label="Target unit price"
+                    inputMode="decimal"
+                    placeholder="e.g. 90.00"
+                    value={line.targetPrice}
+                    onChange={(event) => updateLine(index, { targetPrice: event.target.value })}
+                    hint="Optional. What you hope to pay — it opens the negotiation, it is not a price."
+                  />
+                </div>
+
+                <Input
+                  label="Notes for this item"
+                  value={line.notes}
+                  onChange={(event) => updateLine(index, { notes: event.target.value })}
+                />
+
+                {lines.length > 1 && (
+                  <div className="flex justify-end">
+                    <Button type="button" variant="ghost" size="sm" onClick={() => removeLine(index)}>
+                      Remove item
+                    </Button>
+                  </div>
+                )}
+              </fieldset>
+            ))}
+
+            <Button type="button" variant="secondary" size="sm" onClick={addLine}>
+              Add another item
+            </Button>
+          </Card.Body>
+        </Card>
+
+        <Card>
+          <Card.Header title="Requirements and delivery" description="Optional, but suppliers quote better with it." />
+          <Card.Body className="flex flex-col gap-3">
+            <Input
+              label="Requirements"
+              value={requirements}
+              onChange={(event) => setRequirements(event.target.value)}
+              hint="Specification, certification, sampling, packaging."
+            />
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Input
+                label="Delivery city"
+                value={delivery.city}
+                onChange={(event) => setDelivery({ ...delivery, city: event.target.value })}
+              />
+              <Input
+                label="State"
+                value={delivery.state}
+                onChange={(event) => setDelivery({ ...delivery, state: event.target.value })}
+              />
+              <Input
+                label="PIN code"
+                inputMode="numeric"
+                value={delivery.pincode}
+                onChange={(event) => setDelivery({ ...delivery, pincode: event.target.value })}
+              />
+            </div>
+          </Card.Body>
+          <Card.Footer className="flex justify-end gap-2">
+            <Link to="/b2b">
+              <Button type="button" variant="secondary">
+                Cancel
+              </Button>
+            </Link>
+            {/* Disabled while in flight: the plain double-click guard. */}
+            <Button type="submit" isLoading={createRfq.isPending} disabled={createRfq.isPending}>
+              Send request
+            </Button>
+          </Card.Footer>
+        </Card>
+      </form>
+    </Container>
+  );
+}
+
+export default CreateRfq;

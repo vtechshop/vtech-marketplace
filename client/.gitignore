@@ -1,0 +1,13 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.local
+.env.*.local
+!.env.example
+.vite
+logs
+*.log
+.DS_Store
+.vercel

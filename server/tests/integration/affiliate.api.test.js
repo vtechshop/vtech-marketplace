@@ -1,0 +1,1110 @@
+import { describe, it, expect } from 'vitest';
+import { api, authed, registerAndLogin } from '../helpers/api.js';
+import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput } from '../helpers/factories.js';
+import {
+  CHANNELS,
+  PRODUCT_STATUS,
+  AFFILIATE_STATUS,
+  COMMISSION_STATUS,
+  REFERRAL_STATUS,
+} from '../../src/constants/status.js';
+import { ROLES } from '../../src/constants/roles.js';
+import { toMinor } from '../../src/utils/money.js';
+import User from '../../src/models/User.js';
+import Order from '../../src/models/Order.js';
+import Payment from '../../src/models/Payment.js';
+import Inventory from '../../src/models/Inventory.js';
+import AffiliateProfile from '../../src/models/AffiliateProfile.js';
+import Referral from '../../src/models/Referral.js';
+import Commission from '../../src/models/Commission.js';
+import inventoryService from '../../src/services/inventory.service.js';
+import commissionService from '../../src/services/commission.service.js';
+import { signResult } from '../../src/services/payment/providers/mock.provider.js';
+import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.js';
+
+/**
+ * PHASE H — affiliate programme.
+ *
+ * The questions, ordered by what they cost when the answer is wrong:
+ *
+ *   1. Can one order pay two commissions?          (H12 — no)
+ *   2. Can a client set its own rate or amount?    (H7  — no)
+ *   3. Can an affiliate earn from their own order? (H23 — no)
+ *   4. Does a refund actually claw money back?     (H13 — yes, proportionally)
+ *   5. Can an affiliate see another's earnings?    (H22 — no)
+ *   6. Does an affiliate get seller powers?        (H2  — no)
+ *
+ * Assertions read the DATABASE after the fact. A handler that reports success
+ * while writing nothing is exactly the failure being tested for.
+ */
+
+const AFFILIATE = '/api/v1/affiliate';
+const ADMIN = '/api/v1/admin';
+const ADDRESSES = '/api/v1/customer/addresses';
+const CART = '/api/v1/customer/cart';
+const ORDERS = '/api/v1/customer/orders';
+const PAYMENTS = '/api/v1/customer/payments';
+
+/* ========================================================================== *
+ * Fixtures
+ * ========================================================================== */
+
+async function adminToken() {
+  const admin = await registerAndLogin();
+  await User.updateOne({ email: admin.email }, { $set: { roles: [ROLES.ADMIN] } });
+  const login = await api()
+    .post('/api/v1/auth/login')
+    .send({ email: admin.email, password: admin.password });
+  return login.body.data.accessToken;
+}
+
+/** A signed-in user who has applied and been approved. */
+async function activeAffiliate({ rateBasisPoints } = {}) {
+  const account = await registerAndLogin();
+
+  const registered = await authed(account.token)
+    .post(`${AFFILIATE}/register`)
+    .send({ displayName: 'Promo Partners' });
+
+  if (registered.status !== 201) {
+    throw new Error(`affiliate fixture failed: ${registered.status} ${JSON.stringify(registered.body)}`);
+  }
+
+  const affiliateId = registered.body.data.affiliate.id;
+  const token = await adminToken();
+
+  await authed(token).post(`${ADMIN}/affiliates/${affiliateId}/review`).send({ decision: 'ACTIVATE' });
+
+  if (rateBasisPoints !== undefined) {
+    await authed(token)
+      .patch(`${ADMIN}/affiliates/${affiliateId}/configuration`)
+      .send({ commissionRateBasisPoints: rateBasisPoints });
+  }
+
+  // The role arrived on the existing account; re-login so the token carries it.
+  const login = await api()
+    .post('/api/v1/auth/login')
+    .send({ email: account.email, password: account.password });
+
+  return {
+    ...account,
+    token: login.body.data.accessToken,
+    affiliateId,
+    code: registered.body.data.affiliate.referralCode,
+  };
+}
+
+async function publishedProduct({ stock = 5000, b2c = {}, channels = [CHANNELS.B2C] } = {}) {
+  const { seller } = await makeSeller();
+  const product = await makeProduct({
+    seller,
+    channels,
+    ...(channels.includes(CHANNELS.B2C) && {
+      b2c: b2cConfig({
+        mrp: toMinor('500.00'),
+        retailPrice: toMinor('500.00'),
+        offerPrice: undefined,
+        taxRateBasisPoints: 1800,
+        deliveryChargeMinor: toMinor('40.00'),
+        freeDeliveryThresholdMinor: undefined,
+        ...b2c,
+      }),
+    }),
+    ...(channels.includes(CHANNELS.B2B) && { b2b: b2bConfig({ moq: 10, tierPrices: [] }) }),
+  });
+  product.status = PRODUCT_STATUS.PUBLISHED;
+  product.publishedAt = new Date();
+  await product.save();
+
+  const inventory = await inventoryService.ensureFor(product._id);
+  await Inventory.updateOne(
+    { _id: inventory._id },
+    { $set: { 'buckets.ALL.onHand': stock, 'buckets.ALL.available': stock } },
+  );
+
+  return { product, seller };
+}
+
+/** A customer who has followed an affiliate's link. */
+async function referredCustomer(affiliate) {
+  const customer = await registerAndLogin();
+  const res = await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: affiliate.code });
+
+  if (res.status !== 200) {
+    throw new Error(`attribution fixture failed: ${res.status} ${JSON.stringify(res.body)}`);
+  }
+  return customer;
+}
+
+/** A placed B2C order for a referred customer. */
+async function placedOrder(customer, { quantity = 2, product } = {}) {
+  const listing = product ?? (await publishedProduct()).product;
+
+  const address = await authed(customer.token).post(ADDRESSES).send(addressInput());
+  await authed(customer.token).post(`${CART}/items`).send({ productId: listing.id, quantity });
+
+  const placed = await authed(customer.token)
+    .post(ORDERS)
+    .send({ shippingAddressId: address.body.data.address.id });
+
+  if (placed.status !== 201) {
+    throw new Error(`order fixture failed: ${placed.status} ${JSON.stringify(placed.body)}`);
+  }
+
+  return { orderId: placed.body.data.order.id, order: placed.body.data.order, product: listing };
+}
+
+/** ...and paid for, through the real Phase E flow. */
+async function paidOrder(customer, options = {}) {
+  const context = await placedOrder(customer, options);
+
+  const initiated = await authed(customer.token)
+    .post(PAYMENTS)
+    .send({ orderId: context.orderId, method: 'UPI' });
+
+  const paymentId = initiated.body.data.payment.paymentId;
+  const payment = await Payment.findById(paymentId);
+
+  const verified = await authed(customer.token)
+    .post(`${PAYMENTS}/${paymentId}/verify`)
+    .send({
+      providerPayload: {
+        outcome: PROVIDER_OUTCOME.PAID,
+        signature: signResult({
+          providerPaymentId: payment.providerPaymentId,
+          amount: payment.amount,
+          currency: payment.currency,
+          outcome: PROVIDER_OUTCOME.PAID,
+        }),
+      },
+    });
+
+  if (!verified.body.data.verified) {
+    throw new Error(`payment fixture failed: ${JSON.stringify(verified.body)}`);
+  }
+
+  return { ...context, paymentId };
+}
+
+/* ========================================================================== *
+ * H1, H2 — the account
+ * ========================================================================== */
+
+describe('affiliate account', () => {
+  it('registers against the EXISTING login rather than a second account', async () => {
+    const account = await registerAndLogin();
+
+    const res = await authed(account.token)
+      .post(`${AFFILIATE}/register`)
+      .send({ displayName: 'Promo Partners', website: 'https://example.test' });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
+
+    // One user, one more role — not a new account.
+    const user = await User.findById(account.user.id);
+    expect(user.roles).toContain(ROLES.AFFILIATE);
+    expect(user.email).toBe(account.email);
+    expect(await User.countDocuments({ email: account.email })).toBe(1);
+  });
+
+  it('issues a server-generated, unique, uppercase referral code', async () => {
+    const first = await activeAffiliate();
+    const second = await activeAffiliate();
+
+    expect(first.code).toMatch(/^[A-Z0-9]{8}$/);
+    expect(first.code).not.toBe(second.code);
+    // The restricted alphabet: no 0/O, no 1/I/L.
+    expect(first.code).not.toMatch(/[OIL01]/);
+  });
+
+  it('IGNORES a referral code or status a client tries to choose', async () => {
+    const account = await registerAndLogin();
+
+    const res = await authed(account.token).post(`${AFFILIATE}/register`).send({
+      displayName: 'Chancer',
+      referralCode: 'FREEMONEY',
+      status: AFFILIATE_STATUS.ACTIVE,
+      commissionRateBasisPoints: 9000,
+    });
+
+    const profile = await AffiliateProfile.findById(res.body.data.affiliate.id);
+    expect(profile.referralCode).not.toBe('FREEMONEY');
+    expect(profile.status).toBe(AFFILIATE_STATUS.PENDING);
+    expect(profile.commissionRateBasisPoints).toBeUndefined();
+  });
+
+  it('refuses a second application from the same account', async () => {
+    const account = await registerAndLogin();
+    await authed(account.token).post(`${AFFILIATE}/register`).send({ displayName: 'One' });
+
+    const again = await authed(account.token)
+      .post(`${AFFILIATE}/register`)
+      .send({ displayName: 'Two' });
+
+    expect(again.status).toBe(409);
+    expect(await AffiliateProfile.countDocuments({ user: account.user.id })).toBe(1);
+  });
+
+  it('an affiliate can change their display name but NOT their rate', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+
+    await authed(affiliate.token).patch(`${AFFILIATE}/me`).send({
+      displayName: 'Renamed',
+      commissionRateBasisPoints: 9000,
+      status: AFFILIATE_STATUS.SUSPENDED,
+      eligibleChannels: [CHANNELS.B2B],
+    });
+
+    const profile = await AffiliateProfile.findById(affiliate.affiliateId);
+    expect(profile.displayName).toBe('Renamed');
+    expect(profile.commissionRateBasisPoints).toBe(500);
+    expect(profile.status).toBe(AFFILIATE_STATUS.ACTIVE);
+    expect(profile.eligibleChannels).toEqual([CHANNELS.B2C]);
+  });
+
+  it('a PENDING affiliate cannot attribute anybody', async () => {
+    const account = await registerAndLogin();
+    const registered = await authed(account.token)
+      .post(`${AFFILIATE}/register`)
+      .send({ displayName: 'Not yet approved' });
+
+    const customer = await registerAndLogin();
+    const res = await authed(customer.token)
+      .post(`${AFFILIATE}/attribute`)
+      .send({ code: registered.body.data.affiliate.referralCode });
+
+    expect(res.status).toBe(400);
+    expect(await Referral.countDocuments({})).toBe(0);
+  });
+});
+
+/* ========================================================================== *
+ * H2 — an affiliate is not a seller
+ * ========================================================================== */
+
+describe('SECURITY: an affiliate gets no other capability', () => {
+  it('cannot reach seller endpoints', async () => {
+    const affiliate = await activeAffiliate();
+
+    expect((await authed(affiliate.token).get('/api/v1/vendor/products')).status).toBe(403);
+    expect((await authed(affiliate.token).get('/api/v1/vendor/inventory')).status).toBe(403);
+    expect((await authed(affiliate.token).get('/api/v1/vendor/b2b/rfqs')).status).toBe(403);
+  });
+
+  it('cannot reach admin endpoints, including affiliate administration', async () => {
+    const affiliate = await activeAffiliate();
+
+    expect((await authed(affiliate.token).get(`${ADMIN}/affiliates`)).status).toBe(403);
+    expect((await authed(affiliate.token).get(`${ADMIN}/sellers`)).status).toBe(403);
+    expect(
+      (
+        await authed(affiliate.token)
+          .post(`${ADMIN}/affiliates/${affiliate.affiliateId}/review`)
+          .send({ decision: 'ACTIVATE' })
+      ).status,
+    ).toBe(403);
+  });
+
+  it('cannot set their own rate through the admin route', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 300 });
+
+    const res = await authed(affiliate.token)
+      .patch(`${ADMIN}/affiliates/${affiliate.affiliateId}/configuration`)
+      .send({ commissionRateBasisPoints: 9000 });
+
+    expect(res.status).toBe(403);
+    expect((await AffiliateProfile.findById(affiliate.affiliateId)).commissionRateBasisPoints).toBe(300);
+  });
+
+  it('a plain customer cannot reach the affiliate dashboard', async () => {
+    const customer = await registerAndLogin();
+
+    expect((await authed(customer.token).get(`${AFFILIATE}/dashboard`)).status).toBe(403);
+    expect((await authed(customer.token).get(`${AFFILIATE}/commissions`)).status).toBe(403);
+  });
+});
+
+/* ========================================================================== *
+ * H4, H5, H6 — referral and attribution
+ * ========================================================================== */
+
+describe('attribution', () => {
+  it('attributes a signed-in customer to the affiliate behind the code', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+
+    const referral = await Referral.findOne({ customer: customer.user.id });
+    expect(referral.affiliate.toString()).toBe(affiliate.affiliateId);
+    expect(referral.status).toBe(REFERRAL_STATUS.ACTIVE);
+    expect(referral.code).toBe(affiliate.code);
+    expect(referral.expiresAt.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('LAST VALID REFERRAL WINS: the second link supersedes the first', async () => {
+    const first = await activeAffiliate();
+    const second = await activeAffiliate();
+    const customer = await registerAndLogin();
+
+    await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: first.code });
+    await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: second.code });
+
+    const active = await Referral.find({
+      customer: customer.user.id,
+      status: REFERRAL_STATUS.ACTIVE,
+    });
+    expect(active).toHaveLength(1);
+    expect(active[0].affiliate.toString()).toBe(second.affiliateId);
+
+    // The first is kept as evidence, not deleted.
+    const superseded = await Referral.findOne({
+      customer: customer.user.id,
+      status: REFERRAL_STATUS.SUPERSEDED,
+    });
+    expect(superseded.affiliate.toString()).toBe(first.affiliateId);
+    expect(superseded.supersededBy.toString()).toBe(active[0]._id.toString());
+  });
+
+  it('re-following the SAME link refreshes the window without churning rows', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+
+    const before = await Referral.findOne({ customer: customer.user.id });
+    await new Promise((resolve) => { setTimeout(resolve, 5); });
+    await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: affiliate.code });
+
+    expect(await Referral.countDocuments({ customer: customer.user.id })).toBe(1);
+    const after = await Referral.findOne({ customer: customer.user.id });
+    expect(after._id.toString()).toBe(before._id.toString());
+    expect(after.expiresAt.getTime()).toBeGreaterThanOrEqual(before.expiresAt.getTime());
+  });
+
+  it('SELF-REFERRAL is refused', async () => {
+    const affiliate = await activeAffiliate();
+
+    const res = await authed(affiliate.token)
+      .post(`${AFFILIATE}/attribute`)
+      .send({ code: affiliate.code });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/your own referral link/i);
+    expect(await Referral.countDocuments({})).toBe(0);
+  });
+
+  it('refuses an unknown code without confirming it is unknown', async () => {
+    const customer = await registerAndLogin();
+
+    const res = await authed(customer.token)
+      .post(`${AFFILIATE}/attribute`)
+      .send({ code: 'ZZZZZZZZ' });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/not valid/i);
+  });
+
+  it('a suspended affiliate stops attributing, and live referrals stop earning', async () => {
+    const affiliate = await activeAffiliate();
+    const referred = await referredCustomer(affiliate);
+    const token = await adminToken();
+
+    await authed(token)
+      .post(`${ADMIN}/affiliates/${affiliate.affiliateId}/review`)
+      .send({ decision: 'SUSPEND', reason: 'Suspicious traffic' });
+
+    const newCustomer = await registerAndLogin();
+    const attempt = await authed(newCustomer.token)
+      .post(`${AFFILIATE}/attribute`)
+      .send({ code: affiliate.code });
+    expect(attempt.status).toBe(400);
+
+    // The existing referral is retired too.
+    const referral = await Referral.findOne({ customer: referred.user.id });
+    expect(referral.status).toBe(REFERRAL_STATUS.EXPIRED);
+  });
+
+  it('CONCURRENT attributions leave exactly one active referral', async () => {
+    const first = await activeAffiliate();
+    const second = await activeAffiliate();
+    const customer = await registerAndLogin();
+
+    await Promise.allSettled([
+      authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: first.code }),
+      authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: second.code }),
+      authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: first.code }),
+    ]);
+
+    const active = await Referral.find({
+      customer: customer.user.id,
+      status: REFERRAL_STATUS.ACTIVE,
+    });
+    expect(active).toHaveLength(1);
+  });
+});
+
+/* ========================================================================== *
+ * H17 — the public referral link
+ * ========================================================================== */
+
+describe('public referral endpoint', () => {
+  it('records an anonymous click and redirects', async () => {
+    const affiliate = await activeAffiliate();
+
+    const res = await api().get(`/api/v1/r/${affiliate.code}`);
+
+    expect(res.status).toBe(302);
+    expect((await AffiliateProfile.findById(affiliate.affiliateId)).clickCount).toBe(1);
+  });
+
+  it('creates NO attribution — that binds to an account, not a cookie', async () => {
+    const affiliate = await activeAffiliate();
+    await api().get(`/api/v1/r/${affiliate.code}`);
+
+    expect(await Referral.countDocuments({})).toBe(0);
+  });
+
+  it('cannot be used to enumerate codes: a bad code answers identically', async () => {
+    const affiliate = await activeAffiliate();
+
+    const valid = await api().get(`/api/v1/r/${affiliate.code}`);
+    const invalid = await api().get('/api/v1/r/ZZZZZZZZ');
+
+    expect(valid.status).toBe(302);
+    expect(invalid.status).toBe(302);
+    // No affiliate name, id or commission data in either.
+    expect(JSON.stringify(invalid.body)).not.toContain(affiliate.affiliateId);
+  });
+
+  it('exposes nothing about the affiliate', async () => {
+    const affiliate = await activeAffiliate();
+    const res = await api().get(`/api/v1/r/${affiliate.code}`);
+
+    const body = JSON.stringify(res.body ?? {});
+    expect(body).not.toContain('Promo Partners');
+    expect(body).not.toContain(affiliate.affiliateId);
+  });
+});
+
+/* ========================================================================== *
+ * H8, H9, H11, H12 — commission creation
+ * ========================================================================== */
+
+describe('commission creation', () => {
+  it('creates NOTHING when the order is merely placed', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+
+    await placedOrder(customer);
+
+    expect(await Commission.countDocuments({})).toBe(0);
+  });
+
+  it('creates a PENDING commission when the order is PAID', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+
+    const { orderId } = await paidOrder(customer, { quantity: 2 });
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission).toBeTruthy();
+    expect(commission.status).toBe(COMMISSION_STATUS.PENDING);
+    expect(commission.affiliate.toString()).toBe(affiliate.affiliateId);
+  });
+
+  it('calculates on the SUBTOTAL — not tax, not delivery', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+
+    // 2 × ₹500 = ₹1000 subtotal; 18% tax = ₹180; ₹40 delivery; ₹1220 total.
+    const { orderId } = await paidOrder(customer, { quantity: 2 });
+    const order = await Order.findById(orderId);
+    expect(order.totals.subtotal).toBe(toMinor('1000.00'));
+    expect(order.totals.grandTotal).toBe(toMinor('1220.00'));
+
+    const commission = await Commission.findOne({ order: orderId });
+    // 5% of the SUBTOTAL, not of the total.
+    expect(commission.basisAmount).toBe(toMinor('1000.00'));
+    expect(commission.rateBasisPoints).toBe(500);
+    expect(commission.amount).toBe(toMinor('50.00'));
+  });
+
+  it('rounds HALF_UP and stays an exact integer of paise', async () => {
+    // ₹333.33 at 3.33%: 33333 × 333 / 10000 = 1109.9889 paise -> 1110 half-up.
+    expect(commissionService.calculate(33_333, 333)).toBe(1110);
+    expect(Number.isInteger(commissionService.calculate(33_333, 333))).toBe(true);
+
+    // The exact half rounds UP, not to even: 100 × 50 / 10000 = 0.5 -> 1.
+    expect(commissionService.calculate(100, 50)).toBe(1);
+
+    // And just below the half rounds down, so the boundary is real.
+    expect(commissionService.calculate(99, 50)).toBe(0);
+  });
+
+  it('refuses an impossible rate rather than paying it', async () => {
+    expect(() => commissionService.calculate(1000, 10_001)).toThrow();
+    expect(() => commissionService.calculate(1000, -1)).toThrow();
+    expect(() => commissionService.calculate(1000, 5.5)).toThrow();
+  });
+
+  it('creates NOTHING for an unreferred customer', async () => {
+    const customer = await registerAndLogin();
+    await paidOrder(customer);
+
+    expect(await Commission.countDocuments({})).toBe(0);
+  });
+
+  it('SELF-REFERRAL earns nothing even if an attribution somehow exists', async () => {
+    const affiliate = await activeAffiliate();
+    const other = await activeAffiliate();
+
+    // Attribute the affiliate's own account to somebody else, then rewrite the
+    // referral to point at themselves — the state a race or a later role change
+    // could in principle produce.
+    await authed(affiliate.token).post(`${AFFILIATE}/attribute`).send({ code: other.code });
+    await Referral.updateOne(
+      { customer: affiliate.user.id },
+      { $set: { affiliate: affiliate.affiliateId } },
+    );
+
+    const { orderId } = await paidOrder(affiliate);
+
+    expect(await Commission.countDocuments({ order: orderId })).toBe(0);
+  });
+
+  it('IDEMPOTENT: a repeated payment event creates one commission', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    await commissionService.ensureForOrder(orderId);
+    await commissionService.ensureForOrder(orderId);
+
+    expect(await Commission.countDocuments({ order: orderId })).toBe(1);
+  });
+
+  it('CONCURRENT creation attempts produce exactly one commission', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await placedOrder(customer);
+
+    // Mark it paid without going through the event, then race the creators.
+    await Order.updateOne({ _id: orderId }, { $set: { paymentStatus: 'VERIFIED' } });
+
+    const attempts = [
+      commissionService.ensureForOrder(orderId),
+      commissionService.ensureForOrder(orderId),
+      commissionService.ensureForOrder(orderId),
+    ];
+    await Promise.allSettled(attempts);
+
+    expect(await Commission.countDocuments({ order: orderId })).toBe(1);
+  });
+
+  it('marks the referral CONVERTED, once', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    const referral = await Referral.findOne({ customer: customer.user.id });
+    expect(referral.status).toBe(REFERRAL_STATUS.CONVERTED);
+    expect(referral.convertedOrder.toString()).toBe(orderId);
+  });
+});
+
+/* ========================================================================== *
+ * H19 — channels
+ * ========================================================================== */
+
+describe('channel eligibility', () => {
+  it('a B2B order earns nothing unless the affiliate is enabled for B2B', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await registerAndLogin({ role: ROLES.B2B_BUYER });
+    await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: affiliate.code });
+
+    // A B2B order, built directly — the full RFQ flow is Phase F's to test.
+    const { product, seller } = await publishedProduct({ channels: [CHANNELS.B2B] });
+    const order = await Order.create({
+      orderNumber: `ORD-AFF-${Date.now()}`,
+      user: customer.user.id,
+      channel: CHANNELS.B2B,
+      items: [
+        {
+          product: product._id,
+          seller: seller._id,
+          name: product.name,
+          sku: product.sku,
+          quantity: 100,
+          unitPrice: toMinor('100.00'),
+          lineSubtotal: toMinor('10000.00'),
+          taxRateBasisPoints: 0,
+          taxAmount: 0,
+          lineTotal: toMinor('10000.00'),
+        },
+      ],
+      sellers: [seller._id],
+      shippingAddress: { recipientName: 'a', recipientPhone: '1', line1: 'a', city: 'a', state: 'a', pincode: '600001' },
+      billingAddress: { recipientName: 'a', recipientPhone: '1', line1: 'a', city: 'a', state: 'a', pincode: '600001' },
+      totals: {
+        subtotal: toMinor('10000.00'),
+        taxTotal: 0,
+        deliveryTotal: 0,
+        discountTotal: 0,
+        grandTotal: toMinor('10000.00'),
+      },
+      paymentStatus: 'VERIFIED',
+    });
+
+    const blocked = await commissionService.ensureForOrder(order._id);
+    expect(blocked.created).toBe(false);
+    expect(blocked.reason).toBe('CHANNEL_NOT_ELIGIBLE');
+
+    // Enable B2B and it earns — at the B2B rate, not the retail one.
+    const token = await adminToken();
+    await authed(token)
+      .patch(`${ADMIN}/affiliates/${affiliate.affiliateId}/configuration`)
+      .send({ eligibleChannels: [CHANNELS.B2C, CHANNELS.B2B], b2bCommissionRateBasisPoints: 100 });
+
+    const allowed = await commissionService.ensureForOrder(order._id);
+    expect(allowed.created).toBe(true);
+    // 1% of ₹10,000, not the 5% retail default.
+    expect(allowed.commission.rateBasisPoints).toBe(100);
+    expect(allowed.commission.amount).toBe(toMinor('100.00'));
+  });
+});
+
+/* ========================================================================== *
+ * H10 — lifecycle
+ * ========================================================================== */
+
+describe('commission lifecycle', () => {
+  it('APPROVES on delivery and only then', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    expect((await Commission.findOne({ order: orderId })).status).toBe(COMMISSION_STATUS.PENDING);
+
+    await commissionService.approveForOrder(orderId);
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission.status).toBe(COMMISSION_STATUS.APPROVED);
+    expect(commission.approvedAt).toBeTruthy();
+    expect(commission.eligibleAt).toBeTruthy();
+  });
+
+  it('IDEMPOTENT: approving twice records one transition', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    await commissionService.approveForOrder(orderId);
+    await commissionService.approveForOrder(orderId);
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(
+      commission.statusHistory.filter((e) => e.status === COMMISSION_STATUS.APPROVED),
+    ).toHaveLength(1);
+  });
+
+  it('becomes PAYABLE only after the return window closes', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    await commissionService.approveForOrder(orderId);
+
+    // Not yet — the window has not passed.
+    const early = await commissionService.promotePayable({ holdDays: 15 });
+    expect(early.promoted).toBe(0);
+    expect((await Commission.findOne({ order: orderId })).status).toBe(COMMISSION_STATUS.APPROVED);
+
+    // Backdate the approval past the window.
+    await Commission.updateOne(
+      { order: orderId },
+      { $set: { approvedAt: new Date(Date.now() - 20 * 24 * 60 * 60 * 1000) } },
+    );
+
+    const promoted = await commissionService.promotePayable({ holdDays: 15 });
+    expect(promoted.promoted).toBe(1);
+    expect((await Commission.findOne({ order: orderId })).status).toBe(COMMISSION_STATUS.PAYABLE);
+  });
+
+  it('never reaches PAID in this phase — that is Phase K', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    await commissionService.approveForOrder(orderId);
+    await Commission.updateOne(
+      { order: orderId },
+      { $set: { approvedAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
+    );
+    await commissionService.promotePayable({ holdDays: 1 });
+
+    expect(await Commission.countDocuments({ status: COMMISSION_STATUS.PAID })).toBe(0);
+  });
+
+  it('refuses an undeclared transition', () => {
+    expect(() =>
+      commissionService.commissionStateMachine.assertTransition(
+        COMMISSION_STATUS.PAID,
+        COMMISSION_STATUS.PAYABLE,
+      ),
+    ).toThrow();
+  });
+});
+
+/* ========================================================================== *
+ * H13 — reversal
+ * ========================================================================== */
+
+describe('reversal', () => {
+  it('a FULLY REFUNDED order reverses the commission in full', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId, paymentId } = await paidOrder(customer, { quantity: 2 });
+
+    const before = await Commission.findOne({ order: orderId });
+    expect(before.amount).toBe(toMinor('50.00'));
+
+    // A full refund through the real Phase E route, which emits order.refunded.
+    const token = await adminToken();
+    const refunded = await authed(token)
+      .post(`/api/v1/admin/payments/${paymentId}/refund`)
+      .send({ reason: 'Order returned', idempotencyKey: 'full-refund-00001' });
+    expect(refunded.status).toBe(200);
+
+    const after = await Commission.findOne({ order: orderId });
+    expect(after.status).toBe(COMMISSION_STATUS.REVERSED);
+    expect(after.reversedAmount).toBe(before.amount);
+    expect(after.netAmount).toBe(0);
+    // The record survives — it is not deleted.
+    expect(after.reversals).toHaveLength(1);
+  });
+
+  /**
+   * A RETAIL customer cannot cancel a paid order — that is the Phase A4 rule,
+   * which Phase G deliberately left unchanged. So the paid-cancellation path
+   * that reaches the affiliate handler is the B2B one, and this drives it
+   * end to end rather than asserting on a service call.
+   */
+  it('a CANCELLED paid order reverses the commission in full', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await registerAndLogin({ role: ROLES.B2B_BUYER });
+    await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: affiliate.code });
+
+    const { orderId } = await paidOrder(customer, { quantity: 2 });
+    const before = await Commission.findOne({ order: orderId });
+    expect(before.amount).toBe(toMinor('50.00'));
+
+    const cancelled = await authed(customer.token)
+      .post(`/api/v1/customer/b2b/orders/${orderId}/cancel`)
+      .send({ reason: 'Changed my mind' });
+    expect(cancelled.status).toBe(200);
+
+    const after = await Commission.findOne({ order: orderId });
+    expect(after.status).toBe(COMMISSION_STATUS.REVERSED);
+    expect(after.netAmount).toBe(0);
+    // A cancellation refunds too, and reversal is CUMULATIVE — so the two
+    // events together still take back exactly the commission, never twice.
+    expect(after.reversedAmount).toBe(before.amount);
+  });
+
+  it('a PARTIAL refund reverses proportionally', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId, paymentId } = await paidOrder(customer, { quantity: 2 });
+
+    const commission = await Commission.findOne({ order: orderId });
+    const payment = await Payment.findById(paymentId);
+    expect(commission.amount).toBe(toMinor('50.00'));
+
+    // Refund exactly half the order total.
+    const token = await adminToken();
+    await authed(token)
+      .post(`/api/v1/admin/payments/${paymentId}/refund`)
+      .send({ amount: Math.floor(payment.amount / 2), idempotencyKey: 'half-refund-0001' });
+
+    const after = await Commission.findOne({ order: orderId });
+    // Half of ₹50.
+    expect(after.reversedAmount).toBe(toMinor('25.00'));
+    expect(after.netAmount).toBe(toMinor('25.00'));
+    // Still live — only part came back.
+    expect(after.status).toBe(COMMISSION_STATUS.PENDING);
+  });
+
+  it('two partial refunds accumulate rather than overwrite', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId, paymentId } = await paidOrder(customer, { quantity: 2 });
+    const payment = await Payment.findById(paymentId);
+    const token = await adminToken();
+
+    const quarter = Math.floor(payment.amount / 4);
+    await authed(token)
+      .post(`/api/v1/admin/payments/${paymentId}/refund`)
+      .send({ amount: quarter, idempotencyKey: 'quarter-one-0001' });
+    await authed(token)
+      .post(`/api/v1/admin/payments/${paymentId}/refund`)
+      .send({ amount: quarter, idempotencyKey: 'quarter-two-0001' });
+
+    const after = await Commission.findOne({ order: orderId });
+    // Half the order refunded in two steps -> half the commission reversed.
+    expect(after.reversedAmount).toBeGreaterThanOrEqual(toMinor('24.00'));
+    expect(after.reversedAmount).toBeLessThanOrEqual(toMinor('26.00'));
+    expect(after.reversals.length).toBeGreaterThanOrEqual(1);
+    expect(after.reversedAmount).toBeLessThanOrEqual(after.amount);
+  });
+
+  it('IDEMPOTENT: repeated reversal never over-reverses', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    const commission = await Commission.findOne({ order: orderId });
+
+    await commissionService.reverseForOrder(orderId, { full: true, reason: 'Test' });
+    await commissionService.reverseForOrder(orderId, { full: true, reason: 'Test' });
+    await commissionService.reverseForOrder(orderId, { full: true, reason: 'Test' });
+
+    const after = await Commission.findOne({ order: orderId });
+    expect(after.reversedAmount).toBe(commission.amount);
+    expect(after.netAmount).toBe(0);
+    expect(after.reversals).toHaveLength(1);
+  });
+
+  it('CONCURRENT reversals reverse once', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    const commission = await Commission.findOne({ order: orderId });
+
+    await Promise.allSettled([
+      commissionService.reverseForOrder(orderId, { full: true, reason: 'A' }),
+      commissionService.reverseForOrder(orderId, { full: true, reason: 'B' }),
+      commissionService.reverseForOrder(orderId, { full: true, reason: 'C' }),
+    ]);
+
+    const after = await Commission.findOne({ order: orderId });
+    expect(after.reversedAmount).toBe(commission.amount);
+    expect(after.reversedAmount).toBeLessThanOrEqual(after.amount);
+  });
+
+  it('a refund racing an approval leaves a coherent commission', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    await Promise.allSettled([
+      commissionService.approveForOrder(orderId),
+      commissionService.reverseForOrder(orderId, { full: true, reason: 'Refunded' }),
+    ]);
+
+    const after = await Commission.findOne({ order: orderId });
+    expect(after.reversedAmount).toBeLessThanOrEqual(after.amount);
+    expect(after.netAmount).toBeGreaterThanOrEqual(0);
+    expect([
+      COMMISSION_STATUS.PENDING,
+      COMMISSION_STATUS.APPROVED,
+      COMMISSION_STATUS.REVERSED,
+    ]).toContain(after.status);
+  });
+});
+
+/* ========================================================================== *
+ * H15, H22 — dashboard and isolation
+ * ========================================================================== */
+
+describe('dashboard and isolation', () => {
+  it('shows the affiliate their own earnings, broken down', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 500 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer, { quantity: 2 });
+    await commissionService.approveForOrder(orderId);
+
+    const res = await authed(affiliate.token).get(`${AFFILIATE}/dashboard`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.affiliate.referralCode).toBe(affiliate.code);
+    expect(res.body.data.affiliate.stats.conversions).toBe(1);
+    expect(res.body.data.affiliate.stats.approvedAmount).toBe(toMinor('50.00'));
+    expect(res.body.data.affiliate.stats.pendingAmount).toBe(0);
+    expect(res.body.data.effectiveRateBasisPoints).toBe(500);
+  });
+
+  it('never names the customer behind a referral', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    await paidOrder(customer);
+
+    const res = await authed(affiliate.token).get(`${AFFILIATE}/referrals`);
+    const body = JSON.stringify(res.body);
+
+    expect(res.body.data[0].customerRef).toHaveLength(6);
+    expect(body).not.toContain(customer.email);
+    expect(body).not.toContain(customer.user.id);
+  });
+
+  it('one affiliate cannot see another’s commissions', async () => {
+    const earner = await activeAffiliate();
+    const customer = await referredCustomer(earner);
+    const { orderId } = await paidOrder(customer);
+    const commission = await Commission.findOne({ order: orderId });
+
+    const intruder = await activeAffiliate();
+
+    const list = await authed(intruder.token).get(`${AFFILIATE}/commissions`);
+    expect(list.body.data).toHaveLength(0);
+
+    const detail = await authed(intruder.token).get(
+      `${AFFILIATE}/commissions/${commission._id.toString()}`,
+    );
+    expect(detail.status).toBe(404);
+  });
+
+  it('a forged commission id is not found rather than refused', async () => {
+    const affiliate = await activeAffiliate();
+
+    const res = await authed(affiliate.token).get(
+      `${AFFILIATE}/commissions/64b7f9e2c1a2b3d4e5f60718`,
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it('a commission never exposes the customer or the order id to the affiliate', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    const res = await authed(affiliate.token).get(`${AFFILIATE}/commissions`);
+    const commission = res.body.data[0];
+
+    expect(commission.orderNumber).toMatch(/^ORD-/);
+    expect(commission).not.toHaveProperty('orderId');
+    expect(commission).not.toHaveProperty('customerId');
+    expect(JSON.stringify(res.body)).not.toContain(orderId);
+  });
+});
+
+/* ========================================================================== *
+ * Administration and money discipline
+ * ========================================================================== */
+
+describe('administration', () => {
+  it('an admin can activate, configure and suspend', async () => {
+    const account = await registerAndLogin();
+    const registered = await authed(account.token)
+      .post(`${AFFILIATE}/register`)
+      .send({ displayName: 'Under review' });
+    const affiliateId = registered.body.data.affiliate.id;
+    const token = await adminToken();
+
+    const activated = await authed(token)
+      .post(`${ADMIN}/affiliates/${affiliateId}/review`)
+      .send({ decision: 'ACTIVATE' });
+    expect(activated.body.data.affiliate.status).toBe(AFFILIATE_STATUS.ACTIVE);
+
+    const configured = await authed(token)
+      .patch(`${ADMIN}/affiliates/${affiliateId}/configuration`)
+      .send({ commissionRateBasisPoints: 750 });
+    expect(configured.body.data.affiliate.commissionRateBasisPoints).toBe(750);
+
+    const suspended = await authed(token)
+      .post(`${ADMIN}/affiliates/${affiliateId}/review`)
+      .send({ decision: 'SUSPEND', reason: 'Policy breach' });
+    expect(suspended.body.data.affiliate.status).toBe(AFFILIATE_STATUS.SUSPENDED);
+  });
+
+  it('suspension does NOT void commissions already earned', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    const token = await adminToken();
+
+    await authed(token)
+      .post(`${ADMIN}/affiliates/${affiliate.affiliateId}/review`)
+      .send({ decision: 'SUSPEND', reason: 'Under investigation' });
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission.status).toBe(COMMISSION_STATUS.PENDING);
+    expect(commission.reversedAmount).toBe(0);
+  });
+
+  it('rejects a decimal commission rate at the boundary', async () => {
+    const affiliate = await activeAffiliate();
+    const token = await adminToken();
+
+    const res = await authed(token)
+      .patch(`${ADMIN}/affiliates/${affiliate.affiliateId}/configuration`)
+      .send({ commissionRateBasisPoints: 5.5 });
+
+    expect(res.status).toBe(422);
+  });
+});
+
+describe('money discipline', () => {
+  it('every stored affiliate amount is an exact integer of paise', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 333 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer, { quantity: 3 });
+
+    const commission = await Commission.findOne({ order: orderId });
+    const order = await Order.findById(orderId);
+
+    // 3 × ₹500 = ₹1500 subtotal. 3.33% of 150000 paise = exactly 4995.
+    expect(order.totals.subtotal).toBe(toMinor('1500.00'));
+    expect(commission.amount).toBe(4995);
+
+    for (const value of [commission.basisAmount, commission.amount, commission.reversedAmount]) {
+      expect(Number.isInteger(value)).toBe(true);
+    }
+
+    const profile = await AffiliateProfile.findById(affiliate.affiliateId);
+    for (const value of Object.values(profile.stats.toObject())) {
+      if (typeof value === 'number') expect(Number.isInteger(value)).toBe(true);
+    }
+  });
+
+  it('a commission can never exceed its basis', async () => {
+    const affiliate = await activeAffiliate({ rateBasisPoints: 10_000 });
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer, { quantity: 1 });
+
+    const commission = await Commission.findOne({ order: orderId });
+    const order = await Order.findById(orderId);
+
+    expect(commission.amount).toBe(order.totals.subtotal);
+    expect(commission.amount).toBeLessThanOrEqual(commission.basisAmount);
+  });
+});
+
+/* ========================================================================== *
+ * Architecture
+ * ========================================================================== */
+
+describe('ARCHITECTURE: no second order or product domain', () => {
+  it('commissions reference the SAME orders collection', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+
+    const collections = await Order.db.db.listCollections().toArray();
+    const names = collections.map((collection) => collection.name);
+
+    expect(names).toContain('orders');
+    expect(names).toContain('commissions');
+    expect(names).not.toContain('affiliateorders');
+    expect(names).not.toContain('b2borders');
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(await Order.findById(commission.order)).toBeTruthy();
+  });
+
+  it('a normal customer checkout is unaffected by the programme', async () => {
+    const customer = await registerAndLogin();
+    const { orderId } = await paidOrder(customer);
+
+    const order = await Order.findById(orderId);
+    expect(order.status).toBe('CONFIRMED');
+    expect(order.paymentStatus).toBe('VERIFIED');
+    expect(await Commission.countDocuments({})).toBe(0);
+  });
+});

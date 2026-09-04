@@ -1,0 +1,239 @@
+import { Link } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Spinner } from '@/components/ui/Spinner';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatMoney } from '@/lib/money';
+import {
+  useCart,
+  useUpdateCartItem,
+  useRemoveCartItem,
+  useClearCart,
+} from '@/features/cart/useCart';
+
+/**
+ * Shopping cart.
+ *
+ * Every number on this page came from the server. The subtotal is not summed
+ * here, unit prices are not multiplied here, and a line's availability is not
+ * inferred here — recomputing any of it client-side would eventually disagree
+ * with what checkout charges (master spec rule 11).
+ *
+ * Unavailable lines are shown rather than hidden. A shopper whose item was
+ * unpublished needs to see why their total changed, and needs to be able to
+ * remove it.
+ */
+export function Cart() {
+  useDocumentTitle('Your cart');
+
+  const { data: cart, isPending, isError, error, refetch } = useCart();
+  const updateItem = useUpdateCartItem();
+  const removeItem = useRemoveCartItem();
+  const clearCart = useClearCart();
+
+  const busy = updateItem.isPending || removeItem.isPending || clearCart.isPending;
+  const mutationError = updateItem.error || removeItem.error || clearCart.error;
+
+  if (isPending) {
+    return (
+      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
+        <Spinner size="sm" /> Loading your cart…
+      </Container>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Container className="py-8">
+        <Alert tone="danger" title="Could not load your cart">
+          <p>{error.message}</p>
+          <Button variant="secondary" size="sm" className="mt-2" onClick={() => refetch()}>
+            Try again
+          </Button>
+        </Alert>
+      </Container>
+    );
+  }
+
+  const lines = cart?.lines ?? [];
+  const summary = cart?.summary;
+
+  if (lines.length === 0) {
+    return (
+      <Container className="py-8">
+        <EmptyState
+          title="Your cart is empty"
+          description="Products you add will appear here."
+          action={
+            <Link to="/products">
+              <Button>Browse products</Button>
+            </Link>
+          }
+        />
+      </Container>
+    );
+  }
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-semibold text-ink">
+          Your cart <span className="text-base font-normal text-muted">({summary.itemCount})</span>
+        </h1>
+        <Button variant="ghost" size="sm" onClick={() => clearCart.mutate()} disabled={busy}>
+          Clear cart
+        </Button>
+      </header>
+
+      {mutationError && <Alert tone="danger">{mutationError.message}</Alert>}
+
+      {summary.unavailableCount > 0 && (
+        <Alert tone="warning">
+          {summary.unavailableCount}{' '}
+          {summary.unavailableCount === 1 ? 'item is' : 'items are'} no longer available and will
+          not be ordered.
+        </Alert>
+      )}
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <ul className="flex flex-col gap-3">
+          {lines.map((line) => {
+            const unavailable = line.status !== 'AVAILABLE';
+
+            return (
+              <li key={line.id}>
+                <Card className={unavailable ? 'opacity-75' : undefined}>
+                  <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                    <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                      {line.product?.image ? (
+                        <img
+                          src={line.product.image}
+                          alt={line.product.name}
+                          className="size-full object-cover"
+                        />
+                      ) : (
+                        <div className="flex size-full items-center justify-center text-[10px] text-muted">
+                          No image
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      {line.product ? (
+                        <Link
+                          to={`/products/${line.productId}`}
+                          className="text-sm font-medium text-ink no-underline hover:underline"
+                        >
+                          {line.product.name}
+                        </Link>
+                      ) : (
+                        <p className="text-sm font-medium text-ink">Unavailable product</p>
+                      )}
+
+                      {line.product?.brand && (
+                        <p className="text-xs text-muted">{line.product.brand}</p>
+                      )}
+
+                      {line.reason && (
+                        <p className="mt-1">
+                          <Badge tone="warning">{line.reason}</Badge>
+                        </p>
+                      )}
+
+                      <div className="mt-3 flex flex-wrap items-center gap-3">
+                        <label className="flex items-center gap-2 text-sm text-muted">
+                          <span>Qty</span>
+                          <input
+                            type="number"
+                            min={line.minimumQuantity ?? 1}
+                            max={cart.limits.maxQuantityPerLine}
+                            defaultValue={line.quantity}
+                            disabled={unavailable || busy}
+                            aria-label={`Quantity for ${line.product?.name ?? 'item'}`}
+                            onBlur={(event) => {
+                              const quantity = Number(event.target.value);
+                              if (quantity && quantity !== line.quantity) {
+                                updateItem.mutate({ itemId: line.id, quantity });
+                              }
+                            }}
+                            className="h-9 w-20 rounded-lg border border-border-subtle bg-white px-2 text-sm text-ink disabled:bg-surface-muted"
+                          />
+                        </label>
+
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeItem.mutate(line.id)}
+                          disabled={busy}
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    </div>
+
+                    <div className="text-right sm:w-32">
+                      {line.unitPrice != null ? (
+                        <>
+                          <p className="text-sm font-semibold tabular-nums text-ink">
+                            {formatMoney(line.lineTotal)}
+                          </p>
+                          <p className="text-xs tabular-nums text-muted">
+                            {formatMoney(line.unitPrice)} each
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-sm text-muted">—</p>
+                      )}
+                    </div>
+                  </Card.Body>
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+
+        <aside className="lg:sticky lg:top-20 lg:self-start">
+          <Card>
+            <Card.Header title="Order summary" />
+            <Card.Body className="flex flex-col gap-2 text-sm">
+              <Row label={`Items (${summary.totalQuantity})`} value={formatMoney(summary.subtotal)} />
+              <Row label="Delivery" value="Calculated at checkout" muted />
+              <Row label="Taxes" value="Calculated at checkout" muted />
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+                <span className="font-semibold text-ink">Subtotal</span>
+                <span className="text-lg font-semibold tabular-nums text-ink">
+                  {formatMoney(summary.subtotal)}
+                </span>
+              </div>
+            </Card.Body>
+            <Card.Footer>
+              <Link to="/checkout">
+                <Button fullWidth disabled={summary.totalQuantity === 0}>
+                  Proceed to checkout
+                </Button>
+              </Link>
+              <p className="mt-2 text-center text-xs text-muted">
+                Delivery and taxes are calculated at checkout.
+              </p>
+            </Card.Footer>
+          </Card>
+        </aside>
+      </div>
+    </Container>
+  );
+}
+
+function Row({ label, value, muted }) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-muted">{label}</span>
+      <span className={muted ? 'text-xs text-muted' : 'tabular-nums text-ink'}>{value}</span>
+    </div>
+  );
+}
+
+export default Cart;

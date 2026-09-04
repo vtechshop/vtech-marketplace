@@ -1,0 +1,341 @@
+/**
+ * Every API path in one file.
+ *
+ * Components and hooks import from here instead of writing URL strings inline,
+ * so a backend route change is a single edit and a typo is a build-time
+ * reference error rather than a runtime 404.
+ */
+
+/**
+ * The notification surface is the same six paths under four prefixes, because
+ * the server mounts one router four times. Building them from a base keeps that
+ * fact visible and means a change lands once rather than in four copies.
+ */
+const notificationPaths = (base) => ({
+  list: base,
+  unreadCount: `${base}/unread-count`,
+  readAll: `${base}/read-all`,
+  read: (id) => `${base}/${id}/read`,
+  preferences: `${base}/preferences`,
+});
+
+export const ENDPOINTS = Object.freeze({
+  health: '/health',
+
+  auth: {
+    register: '/auth/register',
+    login: '/auth/login',
+    refresh: '/auth/refresh',
+    logout: '/auth/logout',
+    logoutAll: '/auth/logout-all',
+    changePassword: '/auth/change-password',
+    me: '/auth/me',
+  },
+
+  users: {
+    me: '/users/me',
+    list: '/users',
+    byId: (userId) => `/users/${userId}`,
+  },
+
+  // --- DEMAND side, Person 1 ---
+  catalog: {
+    home: '/catalog/home',
+    facets: '/catalog/facets',
+    products: '/catalog/products',
+    categories: '/catalog/categories',
+    productById: (productId) => `/catalog/products/${productId}`,
+
+    // Phase M — discovery. `/search` is the richer surface: relevance ranking,
+    // category descendants, availability, and sponsored placements returned in
+    // a SEPARATE field from the organic results.
+    search: '/catalog/search',
+    searchFacets: '/catalog/search/facets',
+    categoryTree: '/catalog/categories/tree',
+    discover: '/catalog/discover',
+    related: (productId) => `/catalog/products/${productId}/related`,
+  },
+
+  customer: {
+    notifications: notificationPaths('/customer/notifications'),
+    orders: {
+      base: '/customer/orders',
+      checkoutSummary: '/customer/orders/checkout-summary',
+      byId: (orderId) => `/customer/orders/${orderId}`,
+      cancel: (orderId) => `/customer/orders/${orderId}/cancel`,
+      // Phase O. The retail counterpart of the B2B confirm-delivery. Without it
+      // a retail order could be shipped but never marked delivered — and
+      // delivery is what triggers settlement.
+      confirmDelivery: (orderId) => `/customer/orders/${orderId}/confirm-delivery`,
+      initiatePayment: (orderId) => `/customer/orders/${orderId}/payment/initiate`,
+    },
+
+    // Phase E. The order-scoped initiate above and `payments.base` below reach
+    // the same service; the first is convenient from an order screen, the
+    // second is the payment surface proper.
+    // Phase F. The buyer half of B2B procurement; the supplier half lives under
+    // `vendor.b2b`. Both reach the same core services.
+    b2b: {
+      rfqs: '/customer/b2b/rfqs',
+      rfqById: (id) => `/customer/b2b/rfqs/${id}`,
+      submitRfq: (id) => `/customer/b2b/rfqs/${id}/submit`,
+      withdrawRfq: (id) => `/customer/b2b/rfqs/${id}/withdraw`,
+      answerClarification: (id) => `/customer/b2b/rfqs/${id}/clarifications/answer`,
+      quotations: '/customer/b2b/quotations',
+      quotationById: (id) => `/customer/b2b/quotations/${id}`,
+      compare: (rfqId) => `/customer/b2b/quotations/compare/${rfqId}`,
+      counter: (id) => `/customer/b2b/quotations/${id}/counter`,
+      accept: (id) => `/customer/b2b/quotations/${id}/accept`,
+      reject: (id) => `/customer/b2b/quotations/${id}/reject`,
+      conversations: '/customer/b2b/conversations',
+      conversationById: (id) => `/customer/b2b/conversations/${id}`,
+      messages: (id) => `/customer/b2b/conversations/${id}/messages`,
+      readConversation: (id) => `/customer/b2b/conversations/${id}/read`,
+
+      // Phase G — order tracking, fulfilment and disputes, buyer side.
+      orders: '/customer/b2b/orders',
+      orderById: (id) => `/customer/b2b/orders/${id}`,
+      shipment: (orderId, shipmentId) =>
+        `/customer/b2b/orders/${orderId}/shipments/${shipmentId}`,
+      cancelOrder: (id) => `/customer/b2b/orders/${id}/cancel`,
+      confirmDelivery: (id) => `/customer/b2b/orders/${id}/confirm-delivery`,
+      requestRefund: (id) => `/customer/b2b/orders/${id}/refund-request`,
+      disputes: '/customer/b2b/disputes',
+      disputeById: (id) => `/customer/b2b/disputes/${id}`,
+      disputeResponses: (id) => `/customer/b2b/disputes/${id}/responses`,
+      withdrawDispute: (id) => `/customer/b2b/disputes/${id}/withdraw`,
+    },
+
+    payments: {
+      base: '/customer/payments',
+      byId: (paymentId) => `/customer/payments/${paymentId}`,
+      verify: (paymentId) => `/customer/payments/${paymentId}/verify`,
+      cancel: (paymentId) => `/customer/payments/${paymentId}/cancel`,
+    },
+    cart: {
+      base: '/customer/cart',
+      items: '/customer/cart/items',
+      itemById: (itemId) => `/customer/cart/items/${itemId}`,
+    },
+    wishlist: {
+      base: '/customer/wishlist',
+      status: (productId) => `/customer/wishlist/${productId}/status`,
+      moveToCart: (productId) => `/customer/wishlist/${productId}/move-to-cart`,
+      byProductId: (productId) => `/customer/wishlist/${productId}`,
+    },
+    addresses: {
+      list: '/customer/addresses',
+      create: '/customer/addresses',
+      byId: (addressId) => `/customer/addresses/${addressId}`,
+      setDefault: (addressId) => `/customer/addresses/${addressId}/default`,
+    },
+  },
+
+  // --- SUPPLY and PLATFORM side, Person 2 ---
+  // Phase H — the affiliate programme. Person 2.
+  // Phase I — sponsored placement. Public serving and event reporting; campaign
+  // management lives under vendor.ads and admin.ads and is never public.
+  ads: {
+    sponsored: '/ads/sponsored',
+    events: '/ads/events',
+  },
+
+  affiliate: {
+    notifications: notificationPaths('/affiliate/notifications'),
+    register: '/affiliate/register',
+    me: '/affiliate/me',
+    dashboard: '/affiliate/dashboard',
+    referrals: '/affiliate/referrals',
+    commissions: '/affiliate/commissions',
+    commissionById: (id) => `/affiliate/commissions/${id}`,
+    attribute: '/affiliate/attribute',
+
+    // Phase K — the affiliate's own payouts. Separate from seller money all
+    // the way down; see the controller.
+    payouts: '/affiliate/payouts',
+    payoutBalance: '/affiliate/payouts/balance',
+    payoutHistory: '/affiliate/payouts/history',
+    payoutById: (id) => `/affiliate/payouts/${id}`,
+    payoutDestination: '/affiliate/payouts/destination',
+  },
+
+  vendor: {
+    notifications: notificationPaths('/vendor/notifications'),
+
+    // Phase I — the supplier's advertising desk.
+    ads: {
+      campaigns: '/vendor/ads/campaigns',
+      campaignById: (id) => `/vendor/ads/campaigns/${id}`,
+      submit: (id) => `/vendor/ads/campaigns/${id}/submit`,
+      pause: (id) => `/vendor/ads/campaigns/${id}/pause`,
+      resume: (id) => `/vendor/ads/campaigns/${id}/resume`,
+      end: (id) => `/vendor/ads/campaigns/${id}/end`,
+      reopen: (id) => `/vendor/ads/campaigns/${id}/reopen`,
+      report: (id) => `/vendor/ads/campaigns/${id}/report`,
+    },
+
+    // Phase F — the supplier's procurement desk.
+    b2b: {
+      rfqs: '/vendor/b2b/rfqs',
+      rfqById: (id) => `/vendor/b2b/rfqs/${id}`,
+      clarify: (id) => `/vendor/b2b/rfqs/${id}/clarifications`,
+      responding: (id) => `/vendor/b2b/rfqs/${id}/responding`,
+      rejectRfq: (id) => `/vendor/b2b/rfqs/${id}/reject`,
+      createQuotation: (rfqId) => `/vendor/b2b/rfqs/${rfqId}/quotations`,
+      quotations: '/vendor/b2b/quotations',
+      quotationById: (id) => `/vendor/b2b/quotations/${id}`,
+      submitQuotation: (id) => `/vendor/b2b/quotations/${id}/submit`,
+      reviseQuotation: (id) => `/vendor/b2b/quotations/${id}/revise`,
+      withdrawQuotation: (id) => `/vendor/b2b/quotations/${id}/withdraw`,
+      conversations: '/vendor/b2b/conversations',
+      conversationById: (id) => `/vendor/b2b/conversations/${id}`,
+      messages: (id) => `/vendor/b2b/conversations/${id}/messages`,
+      readConversation: (id) => `/vendor/b2b/conversations/${id}/read`,
+
+      // Phase G — fulfilment, shipments and disputes, supplier side.
+      orders: '/vendor/b2b/orders',
+      orderById: (id) => `/vendor/b2b/orders/${id}`,
+      process: (id) => `/vendor/b2b/orders/${id}/process`,
+      readyToShip: (id) => `/vendor/b2b/orders/${id}/ready-to-ship`,
+      cancelOrder: (id) => `/vendor/b2b/orders/${id}/cancel`,
+      confirmDelivery: (id) => `/vendor/b2b/orders/${id}/confirm-delivery`,
+      shipments: (id) => `/vendor/b2b/orders/${id}/shipments`,
+      ship: (orderId, shipmentId) =>
+        `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/ship`,
+      trackingEvents: (orderId, shipmentId) =>
+        `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/events`,
+      disputes: '/vendor/b2b/disputes',
+      disputeById: (id) => `/vendor/b2b/disputes/${id}`,
+      disputeResponses: (id) => `/vendor/b2b/disputes/${id}/responses`,
+    },
+    register: '/vendor/register',
+    me: '/vendor/me',
+    profile: '/vendor/profile',
+    channels: '/vendor/channels',
+    dashboard: '/vendor/dashboard',
+    documents: '/vendor/documents',
+    documentLink: (documentId) => `/vendor/documents/${documentId}/link`,
+    documentById: (documentId) => `/vendor/documents/${documentId}`,
+    submitVerification: '/vendor/verification/submit',
+    products: '/vendor/products',
+    productById: (id) => `/vendor/products/${id}`,
+    productChannel: (id, channel) => `/vendor/products/${id}/channels/${channel}`,
+    productSubmit: (id) => `/vendor/products/${id}/submit`,
+    productStatus: (id) => `/vendor/products/${id}/status`,
+    productMedia: (id) => `/vendor/products/${id}/media`,
+    // Phase K — settlement statement, payable balance, payouts, destination.
+    settlements: '/vendor/settlements',
+    settlementBalance: '/vendor/settlements/balance',
+    settlementHistory: '/vendor/settlements/history',
+    payouts: '/vendor/payouts',
+    payoutById: (id) => `/vendor/payouts/${id}`,
+    payoutDestination: '/vendor/payouts/destination',
+
+    // Phase M — typeahead for forms that used to want a raw ObjectId. The
+    // picker lists only what this vendor owns; it authorises nothing.
+    pickProducts: '/vendor/pickers/products',
+    pickCategories: '/vendor/pickers/categories',
+
+    inventory: '/vendor/inventory',
+    inventoryByProduct: (id) => `/vendor/inventory/${id}`,
+    inventoryAdjust: (id) => `/vendor/inventory/${id}/adjust`,
+    inventorySettings: (id) => `/vendor/inventory/${id}/settings`,
+  },
+
+  admin: {
+    sellers: '/admin/sellers',
+    verificationQueue: '/admin/sellers/verifications',
+    verificationById: (id) => `/admin/sellers/verifications/${id}`,
+    reviewVerification: (id) => `/admin/sellers/verifications/${id}/review`,
+    sellerSuspension: (sellerId) => `/admin/sellers/${sellerId}/suspension`,
+    pendingProducts: '/admin/products/pending',
+    productById: (id) => `/admin/products/${id}`,
+    reviewProduct: (id) => `/admin/products/${id}/review`,
+    categories: '/admin/categories',
+    categoryById: (id) => `/admin/categories/${id}`,
+
+    // --- Phase J — the Super Admin console. ---
+    dashboard: '/admin/dashboard',
+
+    users: '/admin/users',
+    userById: (id) => `/admin/users/${id}`,
+    suspendUser: (id) => `/admin/users/${id}/suspend`,
+    reactivateUser: (id) => `/admin/users/${id}/reactivate`,
+    userRoles: (id) => `/admin/users/${id}/roles`,
+    revokeSessions: (id) => `/admin/users/${id}/revoke-sessions`,
+
+    inventory: '/admin/inventory',
+    inventoryByProduct: (id) => `/admin/inventory/${id}`,
+    adjustInventory: (id) => `/admin/inventory/${id}/adjust`,
+
+    orders: '/admin/orders',
+    orderById: (id) => `/admin/orders/${id}`,
+
+    payments: '/admin/payments',
+    paymentById: (id) => `/admin/payments/${id}`,
+    refundPayment: (id) => `/admin/payments/${id}/refund`,
+
+    rfqs: '/admin/b2b/rfqs',
+    quotations: '/admin/b2b/quotations',
+
+    disputes: '/admin/disputes',
+    disputeById: (id) => `/admin/disputes/${id}`,
+    reviewDispute: (id) => `/admin/disputes/${id}/review`,
+    resolveDispute: (id) => `/admin/disputes/${id}/resolve`,
+
+    affiliates: '/admin/affiliates',
+    affiliateById: (id) => `/admin/affiliates/${id}`,
+    reviewAffiliate: (id) => `/admin/affiliates/${id}/review`,
+    affiliateConfiguration: (id) => `/admin/affiliates/${id}/configuration`,
+    affiliateCommissions: (id) => `/admin/affiliates/${id}/commissions`,
+
+    audit: '/admin/audit',
+    settings: '/admin/settings',
+
+    // --- Phase K — settlement, payouts, reconciliation. ---
+    settlements: '/admin/settlements',
+    settlementOverview: '/admin/settlements/overview',
+    sellerBalances: '/admin/settlements/balances',
+    settlementSweep: '/admin/settlements/sweep',
+
+    payouts: '/admin/payouts',
+    payoutById: (id) => `/admin/payouts/${id}`,
+    retryPayout: (id) => `/admin/payouts/${id}/retry`,
+    cancelPayout: (id) => `/admin/payouts/${id}/cancel`,
+    reviewPayoutDestination: (id) => `/admin/payouts/destinations/${id}/review`,
+    affiliatePayouts: '/admin/affiliates/payouts',
+
+    reconciliation: '/admin/reconciliation',
+    reconcilePayout: (id) => `/admin/reconciliation/payouts/${id}`,
+
+    // --- Phase L — notifications. ---
+    // The admin's OWN inbox, on the same shared router.
+    notifications: notificationPaths('/admin/notifications'),
+
+    // Everybody else's: monitoring, retry and templates.
+    allNotifications: '/admin/notifications-admin',
+    notificationById: (id) => `/admin/notifications-admin/${id}`,
+    deliveries: '/admin/notification-deliveries',
+    deliveryExceptions: '/admin/notification-deliveries/exceptions',
+    processDeliveries: '/admin/notification-deliveries/process',
+    retryDelivery: (id) => `/admin/notification-deliveries/${id}/retry`,
+    templates: '/admin/notification-templates',
+    templateCatalogue: '/admin/notification-templates/catalogue',
+    previewTemplate: '/admin/notification-templates/preview',
+    userPreferences: (userId) => `/admin/notification-preferences/${userId}`,
+
+    // Phase I — sponsored campaign moderation.
+    adCampaigns: '/admin/ads/campaigns',
+    adCampaignById: (id) => `/admin/ads/campaigns/${id}`,
+    approveCampaign: (id) => `/admin/ads/campaigns/${id}/approve`,
+    rejectCampaign: (id) => `/admin/ads/campaigns/${id}/reject`,
+    pauseCampaign: (id) => `/admin/ads/campaigns/${id}/pause`,
+    endCampaign: (id) => `/admin/ads/campaigns/${id}/end`,
+  },
+
+  // Business modules are added here as their routers land on the backend:
+  // products: { list: '/products', byId: (id) => `/products/${id}` },
+  // orders:   { list: '/orders' },
+});
+
+export default ENDPOINTS;

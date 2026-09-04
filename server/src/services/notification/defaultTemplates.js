@@ -1,0 +1,299 @@
+/**
+ * ==========================================================================
+ *  BUILT-IN TEMPLATES — the fallback that means a fresh deployment works.
+ * ==========================================================================
+ *
+ * `notificationTemplate.service.js` uses a database row when one exists and
+ * these otherwise. That fallback is why an empty `notificationtemplates`
+ * collection still notifies people.
+ *
+ * The alternative — requiring a seed — fails in the quietest possible way: no
+ * error, no log, just a platform where nobody is ever told anything, and a
+ * cause three layers away from the symptom.
+ *
+ * -------------------------------------------------------------------------
+ * THE SAME SYNTAX RULES APPLY HERE
+ * -------------------------------------------------------------------------
+ * `{{variable}}` and nothing else. Every name below appears in that type's
+ * `variables` allowlist in `constants/notifications.js`, and the test suite
+ * asserts it — a template here that referenced something undeclared would
+ * render blank forever without anyone noticing.
+ *
+ * Bodies are PLAIN TEXT. Email HTML is produced by escaping this same body, so
+ * there is no second version to keep in sync and no markup for a variable to
+ * break out of. An email that is text is also an email that renders in every
+ * client and never lands in spam for having a malformed table.
+ *
+ * -------------------------------------------------------------------------
+ * TONE
+ * -------------------------------------------------------------------------
+ * Short, factual, and specific about what happened rather than how we feel
+ * about it. A notification is read in three seconds on a phone; "Your payout of
+ * ₹4,000 failed" is useful and "We're sorry for any inconvenience" is not.
+ *
+ * Amounts arrive already formatted by the subscriber — the notification domain
+ * never does money arithmetic or currency formatting of its own.
+ */
+
+const inApp = (title, body) => ({ IN_APP: { title, body } });
+const both = (title, body, subject) => ({
+  IN_APP: { title, body },
+  EMAIL: { title, body, subject: subject ?? title },
+});
+
+export const DEFAULT_TEMPLATES = Object.freeze({
+  /* --- Account ---------------------------------------------------------- */
+  ACCOUNT_CREATED: both(
+    'Welcome to {{platformName}}',
+    'Hello {{name}}, your account is ready. You can start browsing straight away.',
+  ),
+  ACCOUNT_STATUS_CHANGED: both(
+    'Your account status changed',
+    'Hello {{name}}, your account is now {{status}}. {{reason}}',
+    'Your account status has changed',
+  ),
+
+  /* --- Seller onboarding ------------------------------------------------ */
+  SELLER_SUBMITTED: inApp(
+    'Verification submitted',
+    'We have received the documents for {{businessName}} and will review them shortly.',
+  ),
+  SELLER_APPROVED: both(
+    'You are approved to sell',
+    '{{businessName}} has been approved. You can list products and start selling now.',
+    'Your seller account is approved',
+  ),
+  SELLER_REJECTED: both(
+    'Seller application not approved',
+    'We could not approve {{businessName}}. {{reason}}',
+    'About your seller application',
+  ),
+  SELLER_CHANGES_REQUESTED: both(
+    'Changes needed on your application',
+    'Before we can approve {{businessName}} we need a few things put right. {{reason}}',
+    'Changes needed on your seller application',
+  ),
+  SELLER_SUSPENDED: both(
+    'Your seller account is suspended',
+    'Selling on {{businessName}} is paused. {{reason}} Your existing orders and earnings are unaffected.',
+    'Your seller account has been suspended',
+  ),
+  SELLER_REACTIVATED: both(
+    'Your seller account is active again',
+    '{{businessName}} can sell again. Everything is back where you left it.',
+    'Your seller account is active again',
+  ),
+
+  /* --- Catalogue -------------------------------------------------------- */
+  PRODUCT_APPROVED: inApp('Product approved', '{{productName}} is now live and visible to buyers.'),
+  PRODUCT_REJECTED: both(
+    'Product not approved',
+    'We could not publish {{productName}}. {{reason}}',
+    'A product needs your attention',
+  ),
+  PRODUCT_SUSPENDED: both(
+    'Product suspended',
+    '{{productName}} has been taken down. {{reason}}',
+    'A product has been suspended',
+  ),
+
+  /* --- Orders, buyer ---------------------------------------------------- */
+  ORDER_PAYMENT_SUCCESS: both(
+    'Payment received',
+    'We have received {{amount}} for order {{orderNumber}}. Your order is confirmed.',
+    'Payment received for {{orderNumber}}',
+  ),
+  ORDER_SHIPPED: both(
+    'Your order is on its way',
+    'Order {{orderNumber}} has been dispatched with {{carrier}}. Tracking reference: {{trackingReference}}.',
+    'Order {{orderNumber}} has shipped',
+  ),
+  ORDER_DELIVERED: both(
+    'Your order has arrived',
+    'Order {{orderNumber}} has been delivered. If anything is wrong, you can raise it from the order page.',
+    'Order {{orderNumber}} delivered',
+  ),
+  ORDER_CANCELLED: both(
+    'Order cancelled',
+    'Order {{orderNumber}} has been cancelled. {{reason}}',
+    'Order {{orderNumber}} cancelled',
+  ),
+  ORDER_REFUNDED: both(
+    'Refund issued',
+    'We have refunded {{amount}} for order {{orderNumber}}. It usually reaches your account within a few working days.',
+    'Refund issued for {{orderNumber}}',
+  ),
+
+  /* --- Orders, seller --------------------------------------------------- */
+  SELLER_ORDER_RECEIVED: both(
+    'New order',
+    'Order {{orderNumber}} came in with {{itemCount}} item(s). It is ready for you to process.',
+    'New order {{orderNumber}}',
+  ),
+  SELLER_ORDER_CANCELLED: inApp(
+    'Order cancelled',
+    'Order {{orderNumber}} was cancelled. {{reason}}',
+  ),
+
+  /* --- B2B -------------------------------------------------------------- */
+  B2B_RFQ_SUBMITTED: both(
+    'New request for quotation',
+    '{{rfqNumber}} has arrived with {{lineCount}} line(s). Respond with a quotation to win the business.',
+    'New request for quotation {{rfqNumber}}',
+  ),
+  B2B_RFQ_CLARIFICATION: both(
+    'A supplier has a question',
+    'A supplier has asked for clarification on {{rfqNumber}}. Answering quickly usually gets you a better price.',
+    'A question about {{rfqNumber}}',
+  ),
+  B2B_RFQ_DECLINED: inApp(
+    'A supplier declined your request',
+    'A supplier will not be quoting on {{rfqNumber}}. {{reason}}',
+  ),
+  B2B_QUOTATION_SUBMITTED: both(
+    'You have a new quotation',
+    'Quotation {{quotationNumber}} for {{rfqNumber}} came in at {{amount}}.',
+    'New quotation for {{rfqNumber}}',
+  ),
+  B2B_QUOTATION_REVISED: both(
+    'A quotation was revised',
+    'Quotation {{quotationNumber}} has been revised to {{amount}}.',
+    'Quotation {{quotationNumber}} revised',
+  ),
+  B2B_QUOTATION_ACCEPTED: both(
+    'Your quotation was accepted',
+    'Quotation {{quotationNumber}} has been accepted and became order {{orderNumber}}.',
+    'Quotation {{quotationNumber}} accepted',
+  ),
+  B2B_QUOTATION_REJECTED: inApp(
+    'A quotation was not accepted',
+    'Quotation {{quotationNumber}} was not taken forward. {{reason}}',
+  ),
+
+  /* --- Disputes ---------------------------------------------------------
+   *
+   * A case number, a reason code, and a link. NEVER the description, the
+   * evidence, or the correspondence — those live behind authentication on the
+   * case itself, and an email is forwarded far more often than a login is
+   * shared (L39).
+   */
+  B2B_DISPUTE_OPENED: both(
+    'A dispute was opened',
+    'Dispute {{disputeNumber}} has been raised on order {{orderNumber}}, citing {{reason}}. Please respond on the case.',
+    'Dispute {{disputeNumber}} needs your response',
+  ),
+  B2B_DISPUTE_RESPONSE: both(
+    'New response on your dispute',
+    'There is a new response on dispute {{disputeNumber}}.',
+    'New response on dispute {{disputeNumber}}',
+  ),
+  B2B_DISPUTE_RESOLVED: both(
+    'Your dispute has been decided',
+    'Dispute {{disputeNumber}} has been resolved: {{outcome}}. The full decision is on the case.',
+    'Dispute {{disputeNumber}} resolved',
+  ),
+
+  /* --- Affiliate -------------------------------------------------------- */
+  AFFILIATE_APPROVED: both(
+    'You are in the affiliate programme',
+    'Welcome {{displayName}}. Your referral link is ready on your affiliate dashboard.',
+    'Your affiliate application is approved',
+  ),
+  AFFILIATE_REJECTED: both(
+    'Affiliate application not approved',
+    'We could not approve {{displayName}} for the programme. {{reason}}',
+    'About your affiliate application',
+  ),
+  AFFILIATE_SUSPENDED: both(
+    'Your affiliate account is suspended',
+    '{{displayName}} is paused. {{reason}} Commission you have already earned is unaffected.',
+    'Your affiliate account has been suspended',
+  ),
+  AFFILIATE_REACTIVATED: both(
+    'Your affiliate account is active again',
+    '{{displayName}} can earn again. Your referral link is unchanged.',
+    'Your affiliate account is active again',
+  ),
+  AFFILIATE_COMMISSION_APPROVED: inApp(
+    'Commission approved',
+    'You earned {{amount}} on order {{orderNumber}}. It becomes payable once the return window closes.',
+  ),
+  AFFILIATE_COMMISSION_PAYABLE: both(
+    'Commission ready to pay out',
+    '{{amount}} from order {{orderNumber}} is now available to withdraw.',
+    'Your commission is ready to withdraw',
+  ),
+  AFFILIATE_COMMISSION_REVERSED: inApp(
+    'Commission reversed',
+    '{{amount}} from order {{orderNumber}} has been taken back. {{reason}}',
+  ),
+
+  /* --- Settlement ------------------------------------------------------- */
+  SETTLEMENT_PAYABLE: inApp(
+    'Earnings available',
+    '{{amount}} is now available to pay out to your bank.',
+  ),
+  SETTLEMENT_REVERSED: inApp(
+    'Earnings adjusted',
+    '{{amount}} was deducted for order {{orderNumber}}. {{reason}}',
+  ),
+
+  /* --- Payout ----------------------------------------------------------- */
+  PAYOUT_REQUESTED: inApp(
+    'Payout requested',
+    'Payout {{payoutNumber}} for {{amount}} has been requested.',
+  ),
+  PAYOUT_PAID: both(
+    'Your payout has been sent',
+    'Payout {{payoutNumber}} of {{amount}} has been sent to {{maskedAccount}}. Bank transfers usually arrive within a working day.',
+    'Payout {{payoutNumber}} sent',
+  ),
+  PAYOUT_FAILED: both(
+    'Your payout did not go through',
+    'Payout {{payoutNumber}} of {{amount}} failed. {{reason}} The money is back in your available balance and you can request it again.',
+    'Payout {{payoutNumber}} failed',
+  ),
+
+  /* --- Ads -------------------------------------------------------------- */
+  AD_CAMPAIGN_APPROVED: both(
+    'Campaign approved',
+    '{{campaignName}} has been approved and will start running on schedule.',
+    'Your campaign {{campaignName}} is approved',
+  ),
+  AD_CAMPAIGN_REJECTED: both(
+    'Campaign not approved',
+    'We could not approve {{campaignName}}. {{reason}}',
+    'About your campaign {{campaignName}}',
+  ),
+  AD_CAMPAIGN_PAUSED: inApp('Campaign paused', '{{campaignName}} has been paused. {{reason}}'),
+  AD_CAMPAIGN_ENDED: inApp('Campaign ended', '{{campaignName}} has finished. {{reason}}'),
+  AD_BUDGET_EXHAUSTED: both(
+    'Campaign budget spent',
+    '{{campaignName}} has used its entire budget and has stopped running. Top it up to continue.',
+    'Campaign {{campaignName}} is out of budget',
+  ),
+
+  /* --- Administrative --------------------------------------------------- */
+  ADMIN_PAYOUT_FAILED: inApp(
+    'A payout failed',
+    'Payout {{payoutNumber}} for {{amount}} failed. {{reason}}',
+  ),
+  ADMIN_PAYOUT_UNKNOWN: inApp(
+    'A payout needs checking',
+    'Payout {{payoutNumber}} for {{amount}} has an unknown outcome and is holding the payee’s money.',
+  ),
+  ADMIN_DISPUTE_OPENED: inApp(
+    'A dispute was opened',
+    'Dispute {{disputeNumber}} was raised, citing {{reason}}.',
+  ),
+  ADMIN_SELLER_AWAITING_REVIEW: inApp(
+    'A seller is awaiting review',
+    '{{businessName}} has submitted verification documents.',
+  ),
+  ADMIN_CAMPAIGN_AWAITING_REVIEW: inApp(
+    'A campaign is awaiting moderation',
+    '{{campaignName}} has been submitted for review.',
+  ),
+});
+
+export default DEFAULT_TEMPLATES;

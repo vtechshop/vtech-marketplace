@@ -1,0 +1,645 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import RFQ from '../models/RFQ.js';
+import SellerProfile from '../models/SellerProfile.js';
+import ApiError from '../utils/ApiError.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
+import productService from './product.service.js';
+import { createStateMachine } from '../utils/stateMachine.js';
+import { CHANNELS, RFQ_STATUS } from '../constants/status.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+
+/**
+ * ==========================================================================
+ *  RFQ CORE SERVICE — shared contract
+ * ==========================================================================
+ *
+ * Person 1 owns this file: the BUYER creates the request, so under the
+ * authoritative CREATE-action rule the model and core service are theirs.
+ * Person 2's seller inbox calls these same functions rather than writing to the
+ * collection directly (docs/MODULE_OWNERSHIP.md).
+ *
+ * OWNERSHIP IS STRUCTURAL
+ * -----------------------
+ * Every read below takes the audience's identity and SCOPES THE QUERY with it.
+ * `getForBuyer(id, buyerId)` filters on buyer; `getForSeller(id, sellerId)`
+ * filters on seller. Neither fetches and then compares, so someone else's RFQ is
+ * not found rather than found-and-refused — a 403 would confirm the id exists,
+ * which is all it takes to enumerate a competitor's procurement volume.
+ *
+ * There is no function here that takes an RFQ id alone.
+ *
+ * WHAT IS NEVER TRUSTED FROM THE CLIENT
+ * -------------------------------------
+ * A create request carries product ids, quantities, a target price, free text
+ * and a delivery location. The buyer is `req.auth.userId`; the seller is
+ * DERIVED from the products, not sent. Line names, SKUs and MOQs are read from
+ * the catalogue at creation time. A request that named its own seller could
+ * post an RFQ into a supplier's inbox on someone else's behalf.
+ *
+ * ONE RFQ TARGETS ONE SELLER
+ * --------------------------
+ * A basket spanning two suppliers is rejected rather than silently split, and
+ * the message says so. Silently splitting would give the buyer two RFQ numbers
+ * they never asked for and no obvious way to relate them.
+ */
+
+/* ========================================================================== *
+ * State machine
+ * ========================================================================== */
+
+/**
+ * Legal transitions (§67, extended in Phase F).
+ *
+ * Read the terminal row first: WITHDRAWN, WON, LOST, EXPIRED and REJECTED go
+ * nowhere. Every "can this still be acted on?" question in this file and in the
+ * seller module reduces to whether the current status has outgoing edges.
+ */
+export const rfqStateMachine = createStateMachine('RFQ', {
+  // Buyer-side
+  [RFQ_STATUS.DRAFT]: [RFQ_STATUS.NEW, RFQ_STATUS.WITHDRAWN],
+  [RFQ_STATUS.NEW]: [
+    RFQ_STATUS.VIEWED,
+    RFQ_STATUS.CLARIFICATION_REQUESTED,
+    RFQ_STATUS.RESPONDING,
+    RFQ_STATUS.QUOTED,
+    RFQ_STATUS.REJECTED,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  [RFQ_STATUS.VIEWED]: [
+    RFQ_STATUS.CLARIFICATION_REQUESTED,
+    RFQ_STATUS.RESPONDING,
+    RFQ_STATUS.QUOTED,
+    RFQ_STATUS.REJECTED,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  [RFQ_STATUS.CLARIFICATION_REQUESTED]: [
+    RFQ_STATUS.RESPONDING,
+    RFQ_STATUS.QUOTED,
+    RFQ_STATUS.VIEWED,
+    RFQ_STATUS.REJECTED,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  [RFQ_STATUS.RESPONDING]: [
+    RFQ_STATUS.QUOTED,
+    RFQ_STATUS.CLARIFICATION_REQUESTED,
+    RFQ_STATUS.REJECTED,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  [RFQ_STATUS.QUOTED]: [
+    RFQ_STATUS.NEGOTIATING,
+    RFQ_STATUS.WON,
+    RFQ_STATUS.LOST,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  [RFQ_STATUS.NEGOTIATING]: [
+    RFQ_STATUS.QUOTED,
+    RFQ_STATUS.WON,
+    RFQ_STATUS.LOST,
+    RFQ_STATUS.WITHDRAWN,
+    RFQ_STATUS.EXPIRED,
+  ],
+  // Terminal
+  [RFQ_STATUS.WITHDRAWN]: [],
+  [RFQ_STATUS.WON]: [],
+  [RFQ_STATUS.LOST]: [],
+  [RFQ_STATUS.EXPIRED]: [],
+  [RFQ_STATUS.REJECTED]: [],
+});
+
+/** A buyer may withdraw only before a deal has been struck. */
+export const BUYER_WITHDRAWABLE = Object.freeze([
+  RFQ_STATUS.DRAFT,
+  RFQ_STATUS.NEW,
+  RFQ_STATUS.VIEWED,
+  RFQ_STATUS.CLARIFICATION_REQUESTED,
+  RFQ_STATUS.RESPONDING,
+  RFQ_STATUS.QUOTED,
+  RFQ_STATUS.NEGOTIATING,
+]);
+
+/** States a seller may still respond from. */
+export const SELLER_ACTIONABLE = Object.freeze([
+  RFQ_STATUS.NEW,
+  RFQ_STATUS.VIEWED,
+  RFQ_STATUS.CLARIFICATION_REQUESTED,
+  RFQ_STATUS.RESPONDING,
+  RFQ_STATUS.QUOTED,
+  RFQ_STATUS.NEGOTIATING,
+]);
+
+/* ========================================================================== *
+ * Helpers
+ * ========================================================================== */
+
+function generateRfqNumber() {
+  const stamp = new Date().toISOString().slice(2, 10).replace(/-/g, '');
+  return `RFQ-${stamp}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+}
+
+function move(rfq, next, { by, note } = {}) {
+  rfqStateMachine.assertTransition(rfq.status, next);
+  rfq.status = next;
+  rfq.statusHistory.push({ status: next, at: new Date(), by: by ?? null, note: note ?? null });
+}
+
+/** Terminal check used by every guard in this file and the seller module. */
+export function isTerminal(rfq) {
+  return RFQ.TERMINAL.includes(rfq.status);
+}
+
+function assertActionable(rfq) {
+  if (isTerminal(rfq)) {
+    throw ApiError.conflict(`This RFQ is ${rfq.status.toLowerCase()} and can no longer be changed.`);
+  }
+}
+
+/* ========================================================================== *
+ * Buyer — create and submit
+ * ========================================================================== */
+
+/**
+ * Create an RFQ.
+ *
+ * The seller is derived from the products, never supplied. Each line is priced
+ * for nothing — an RFQ carries no money the buyer will be charged — but it IS
+ * validated through `productService`: the product must be visible in the B2B
+ * channel, configured for wholesale, and have RFQs enabled. A request against a
+ * listing the seller has not opened to RFQs would otherwise sit in their inbox
+ * as an obligation they never took on.
+ *
+ * MOQ is deliberately NOT enforced here. An RFQ is where a buyer asks for terms,
+ * including terms below the published minimum; enforcing MOQ at this point would
+ * make the entire negotiation feature unreachable for exactly the buyers it
+ * exists for. It is enforced at ORDER conversion, on the agreed quantity.
+ *
+ * @param {string} buyerId
+ * @param {object} input
+ * @param {boolean} [input.submit=true]  false leaves it in DRAFT
+ */
+export async function create(buyerId, input, { req } = {}) {
+  const { lines = [], requirements, notes, delivery = {}, expiresAt, submit = true } = input;
+
+  if (!Array.isArray(lines) || lines.length === 0) {
+    throw ApiError.badRequest('An RFQ needs at least one product line');
+  }
+
+  const resolved = [];
+  const sellers = new Set();
+
+  for (const line of lines) {
+    // Through the contract, so B2B visibility and channel configuration are
+    // re-checked rather than assumed. Throws 404 for anything not visible.
+    // eslint-disable-next-line no-await-in-loop
+    const product = await productService.getForBuyer(line.productId, { channel: CHANNELS.B2B });
+
+    if (!productService.isRfqEnabled(product)) {
+      throw ApiError.badRequest(`${product.name} is not accepting quotation requests.`);
+    }
+
+    sellers.add(product.seller.toString());
+
+    resolved.push({
+      product: product.id,
+      quantity: line.quantity,
+      // OMITTED, not null, when the buyer names no target. `moneyField` rejects
+      // null outright (a known limitation of the shared money validator,
+      // reported in Phase 0 and deliberately left alone), so an optional money
+      // field has to be absent rather than explicitly empty.
+      ...(line.targetUnitPrice !== undefined &&
+        line.targetUnitPrice !== null && { targetUnitPrice: line.targetUnitPrice }),
+      name: product.name,
+      sku: product.sku,
+      image: product.media?.find((asset) => asset.kind === 'IMAGE')?.url ?? null,
+      moqAtRequest: product.b2b?.moq ?? null,
+      moqUnit: product.b2b?.moqUnit ?? null,
+      notes: line.notes ?? null,
+    });
+  }
+
+  if (sellers.size > 1) {
+    throw ApiError.badRequest(
+      'An RFQ goes to one supplier. Send a separate request for each supplier — ' +
+        'they negotiate independently and must not see each other.',
+    );
+  }
+
+  const sellerId = [...sellers][0];
+
+  // The seller must be able to trade. An RFQ into a suspended supplier's inbox
+  // is a request nobody is allowed to answer.
+  const seller = await SellerProfile.findById(sellerId);
+  if (!seller) throw ApiError.notFound('Supplier not found');
+
+  const rfq = await RFQ.create({
+    rfqNumber: generateRfqNumber(),
+    buyer: buyerId,
+    seller: sellerId,
+    lines: resolved,
+    requirements: requirements ?? null,
+    notes: notes ?? null,
+    delivery: {
+      city: delivery.city ?? null,
+      state: delivery.state ?? null,
+      pincode: delivery.pincode ?? null,
+      country: delivery.country ?? 'India',
+      expectedBy: delivery.expectedBy ?? null,
+      incoterms: delivery.incoterms ?? null,
+    },
+    expiresAt: expiresAt ?? null,
+    status: RFQ_STATUS.DRAFT,
+    statusHistory: [{ status: RFQ_STATUS.DRAFT, by: buyerId, note: 'Draft created' }],
+  });
+
+  if (submit) {
+    move(rfq, RFQ_STATUS.NEW, { by: buyerId, note: 'Sent to supplier' });
+    rfq.submittedAt = new Date();
+    await rfq.save();
+  }
+
+  await recordAudit({
+    req,
+    actor: buyerId,
+    action: submit ? AUDIT_ACTIONS.RFQ_SUBMITTED : AUDIT_ACTIONS.RFQ_CREATED,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `RFQ ${rfq.rfqNumber} ${submit ? 'submitted' : 'drafted'}`,
+    after: { sellerId, lineCount: resolved.length },
+  }).catch(() => {});
+
+  /**
+   * After the commit, and ONLY when it actually went to the supplier.
+   *
+   * An RFQ can be created straight into NEW (`submit: true`, the common path)
+   * or saved as a draft and sent later through `submit()`. Both routes have to
+   * emit, or the supplier is told about half the requests they receive — the
+   * quietest possible way for a procurement inbox to lose business.
+   */
+  if (submit) {
+    await emit(DOMAIN_EVENTS.RFQ_SUBMITTED, { rfqId: rfq._id });
+  }
+
+  return rfq;
+}
+
+/** Send a DRAFT to the supplier. Idempotent: an already-sent RFQ is returned. */
+export async function submit(rfqId, buyerId, { req } = {}) {
+  const rfq = await getForBuyer(rfqId, buyerId);
+
+  if (rfq.status !== RFQ_STATUS.DRAFT) {
+    // Not an error. A double-clicked "Send" should not tell the buyer off for
+    // something that already worked.
+    if (rfq.submittedAt) return rfq;
+    throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be submitted.`);
+  }
+
+  move(rfq, RFQ_STATUS.NEW, { by: buyerId, note: 'Sent to supplier' });
+  rfq.submittedAt = new Date();
+  await rfq.save();
+
+  await recordAudit({
+    req,
+    actor: buyerId,
+    action: AUDIT_ACTIONS.RFQ_SUBMITTED,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `RFQ ${rfq.rfqNumber} submitted`,
+  }).catch(() => {});
+
+  // After the commit. The supplier now has a request waiting.
+  await emit(DOMAIN_EVENTS.RFQ_SUBMITTED, { rfqId: rfq._id });
+
+  return rfq;
+}
+
+/** Buyer withdraws. Idempotent, and refused once a deal exists. */
+export async function withdraw(rfqId, buyerId, { reason, req } = {}) {
+  const rfq = await getForBuyer(rfqId, buyerId);
+
+  if (rfq.status === RFQ_STATUS.WITHDRAWN) return rfq;
+
+  if (!BUYER_WITHDRAWABLE.includes(rfq.status)) {
+    throw ApiError.conflict(`An RFQ that is ${rfq.status} can no longer be withdrawn.`);
+  }
+
+  move(rfq, RFQ_STATUS.WITHDRAWN, { by: buyerId, note: reason ?? 'Withdrawn by buyer' });
+  rfq.closedAt = new Date();
+  rfq.closeReason = reason ?? null;
+  await rfq.save();
+
+  await recordAudit({
+    req,
+    actor: buyerId,
+    action: AUDIT_ACTIONS.RFQ_WITHDRAWN,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `RFQ ${rfq.rfqNumber} withdrawn`,
+  }).catch(() => {});
+
+  return rfq;
+}
+
+/** Buyer answers a clarification the seller asked. */
+export async function answerClarification(rfqId, buyerId, { clarificationId, answer, req } = {}) {
+  const rfq = await getForBuyer(rfqId, buyerId);
+  assertActionable(rfq);
+
+  const entry = rfq.clarifications.id(clarificationId);
+  if (!entry) throw ApiError.notFound('Clarification not found');
+  if (entry.askedByType !== 'SELLER') {
+    throw ApiError.badRequest('That question was not asked by the supplier.');
+  }
+  if (entry.answer) {
+    // Append-only in spirit: an answered question is not re-answered.
+    throw ApiError.conflict('That question has already been answered.');
+  }
+
+  entry.answer = answer;
+  entry.answeredAt = new Date();
+
+  if (rfq.status === RFQ_STATUS.CLARIFICATION_REQUESTED) {
+    move(rfq, RFQ_STATUS.VIEWED, { by: buyerId, note: 'Buyer answered' });
+  }
+
+  await rfq.save();
+
+  await recordAudit({
+    req,
+    actor: buyerId,
+    action: AUDIT_ACTIONS.RFQ_CLARIFICATION_ANSWERED,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `Clarification answered on ${rfq.rfqNumber}`,
+  }).catch(() => {});
+
+  return rfq;
+}
+
+/* ========================================================================== *
+ * Seller — inbox operations (Person 2 endpoints, this core service)
+ * ========================================================================== */
+
+/**
+ * Mark as read.
+ *
+ * Silent on a no-op rather than throwing: opening an RFQ twice, or opening one
+ * that has already moved past VIEWED, is normal browsing, not an error.
+ */
+export async function markViewed(rfqId, sellerId) {
+  const rfq = await getForSeller(rfqId, sellerId);
+
+  if (rfq.status === RFQ_STATUS.NEW) {
+    move(rfq, RFQ_STATUS.VIEWED, { note: 'Opened by supplier' });
+    rfq.viewedAt = new Date();
+    await rfq.save();
+  } else if (!rfq.viewedAt) {
+    rfq.viewedAt = new Date();
+    await rfq.save();
+  }
+
+  return rfq;
+}
+
+/** Seller asks the buyer a question. */
+export async function requestClarification(rfqId, sellerId, { question, actorId, req } = {}) {
+  const rfq = await getForSeller(rfqId, sellerId);
+  assertActionable(rfq);
+
+  if (!SELLER_ACTIONABLE.includes(rfq.status)) {
+    throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be clarified.`);
+  }
+
+  rfq.clarifications.push({
+    askedBy: actorId,
+    askedByType: 'SELLER',
+    question,
+    askedAt: new Date(),
+  });
+
+  if (rfq.status !== RFQ_STATUS.CLARIFICATION_REQUESTED) {
+    move(rfq, RFQ_STATUS.CLARIFICATION_REQUESTED, { by: actorId, note: 'Supplier asked a question' });
+  }
+
+  await rfq.save();
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.RFQ_CLARIFICATION_REQUESTED,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `Clarification requested on ${rfq.rfqNumber}`,
+  }).catch(() => {});
+
+  await emit(DOMAIN_EVENTS.RFQ_CLARIFICATION_REQUESTED, { rfqId: rfq._id });
+
+  return rfq;
+}
+
+/** Seller signals they are preparing a quote. */
+export async function markResponding(rfqId, sellerId, { actorId } = {}) {
+  const rfq = await getForSeller(rfqId, sellerId);
+  assertActionable(rfq);
+
+  if (rfq.status === RFQ_STATUS.RESPONDING) return rfq;
+  if (!SELLER_ACTIONABLE.includes(rfq.status)) {
+    throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be responded to.`);
+  }
+
+  move(rfq, RFQ_STATUS.RESPONDING, { by: actorId, note: 'Supplier is preparing a quote' });
+  await rfq.save();
+  return rfq;
+}
+
+/** Seller declines. Terminal — the buyer must raise a new RFQ. */
+export async function reject(rfqId, sellerId, { reason, actorId, req } = {}) {
+  const rfq = await getForSeller(rfqId, sellerId);
+
+  if (rfq.status === RFQ_STATUS.REJECTED) return rfq;
+  assertActionable(rfq);
+
+  move(rfq, RFQ_STATUS.REJECTED, { by: actorId, note: reason ?? 'Declined by supplier' });
+  rfq.closedAt = new Date();
+  rfq.closeReason = reason ?? null;
+  await rfq.save();
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.RFQ_REJECTED,
+    resourceType: 'RFQ',
+    resourceId: rfq._id,
+    message: `RFQ ${rfq.rfqNumber} declined`,
+    after: { reason: reason ?? null },
+  }).catch(() => {});
+
+  await emit(DOMAIN_EVENTS.RFQ_REJECTED, { rfqId: rfq._id, reason });
+
+  return rfq;
+}
+
+/* ========================================================================== *
+ * Transitions driven by the quotation service
+ * ========================================================================== */
+
+/**
+ * Called by quotationService when a quote is issued, negotiated or accepted.
+ *
+ * Takes an optional session so it joins the caller's transaction — an RFQ that
+ * says WON beside an order that was rolled back is worse than either failing.
+ */
+export async function applyQuotationEvent(rfqId, event, { session, actorId, note } = {}) {
+  const rfq = await RFQ.findById(rfqId).session(session ?? null);
+  if (!rfq) throw ApiError.notFound('RFQ not found');
+
+  const target = {
+    QUOTED: RFQ_STATUS.QUOTED,
+    NEGOTIATING: RFQ_STATUS.NEGOTIATING,
+    WON: RFQ_STATUS.WON,
+    LOST: RFQ_STATUS.LOST,
+  }[event];
+
+  if (!target) throw ApiError.internal(`Unknown quotation event: ${event}`);
+
+  // Already there, or already terminal: nothing to do. Keeps the caller free to
+  // fire the event without first checking, which is what makes retries safe.
+  if (rfq.status === target || isTerminal(rfq)) return rfq;
+
+  if (!rfqStateMachine.can(rfq.status, target)) return rfq;
+
+  move(rfq, target, { by: actorId, note });
+  if (target === RFQ_STATUS.WON || target === RFQ_STATUS.LOST) rfq.closedAt = new Date();
+
+  await rfq.save(session ? { session } : {});
+  return rfq;
+}
+
+/** Keeps the inbox sortable without a join. */
+export async function incrementQuotationCount(rfqId, { session } = {}) {
+  await RFQ.updateOne({ _id: rfqId }, { $inc: { quotationCount: 1 } }, session ? { session } : {});
+}
+
+/* ========================================================================== *
+ * Reads — every one of them scoped
+ * ========================================================================== */
+
+export async function getForBuyer(rfqId, buyerId) {
+  if (!mongoose.isValidObjectId(rfqId)) throw ApiError.notFound('RFQ not found');
+  const rfq = await RFQ.findOne({ _id: rfqId, buyer: buyerId });
+  if (!rfq) throw ApiError.notFound('RFQ not found');
+  return rfq;
+}
+
+export async function getForSeller(rfqId, sellerId) {
+  if (!mongoose.isValidObjectId(rfqId)) throw ApiError.notFound('RFQ not found');
+  const rfq = await RFQ.findOne({ _id: rfqId, seller: sellerId });
+  if (!rfq) throw ApiError.notFound('RFQ not found');
+  return rfq;
+}
+
+export async function listForBuyer(buyerId, { page = 1, limit = 20, status } = {}) {
+  const filter = { buyer: buyerId };
+  if (status) filter.status = status;
+  return paginate(filter, { page, limit });
+}
+
+export async function listForSeller(sellerId, { page = 1, limit = 20, status } = {}) {
+  const filter = { seller: sellerId };
+  if (status) filter.status = status;
+  // A seller never sees another supplier's drafts, and never sees a buyer's own
+  // unsent drafts either — those have not been offered to anybody yet.
+  filter.status = status ?? { $ne: RFQ_STATUS.DRAFT };
+  return paginate(filter, { page, limit });
+}
+
+async function paginate(filter, { page, limit }) {
+  const [items, total] = await Promise.all([
+    RFQ.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    RFQ.countDocuments(filter),
+  ]);
+  return { items, total, page, limit };
+}
+
+/* ========================================================================== *
+ * Maintenance
+ * ========================================================================== */
+
+/** Retire RFQs nobody answered before their deadline. */
+export async function expireOverdue({ limit = 100 } = {}) {
+  const overdue = await RFQ.find({
+    status: { $nin: [...RFQ.TERMINAL, RFQ_STATUS.DRAFT] },
+    expiresAt: { $ne: null, $lt: new Date() },
+  }).limit(limit);
+
+  let expired = 0;
+  for (const rfq of overdue) {
+    if (!rfqStateMachine.can(rfq.status, RFQ_STATUS.EXPIRED)) continue;
+    move(rfq, RFQ_STATUS.EXPIRED, { note: 'Deadline passed' });
+    rfq.closedAt = new Date();
+    // eslint-disable-next-line no-await-in-loop
+    await rfq.save();
+    expired += 1;
+  }
+
+  return { expired, examined: overdue.length };
+}
+
+/**
+ * Every RFQ, for platform oversight (Phase J).
+ *
+ * READ ONLY, and deliberately so. An administrator watching the procurement
+ * pipeline does not need to answer a clarification or reject a request on a
+ * buyer's behalf — doing that would put the platform inside a commercial
+ * negotiation between two of its customers. There is no admin write anywhere
+ * in the RFQ or quotation surface.
+ */
+export async function listForAdmin({ page = 1, limit = 20, status, sellerId, buyerId } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (sellerId && mongoose.isValidObjectId(sellerId)) filter.seller = sellerId;
+  if (buyerId && mongoose.isValidObjectId(buyerId)) filter.buyer = buyerId;
+
+  const [items, total] = await Promise.all([
+    RFQ.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    RFQ.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+export const rfqService = Object.freeze({
+  create,
+  submit,
+  withdraw,
+  answerClarification,
+  markViewed,
+  requestClarification,
+  markResponding,
+  reject,
+  applyQuotationEvent,
+  incrementQuotationCount,
+  getForBuyer,
+  getForSeller,
+  listForBuyer,
+  listForSeller,
+  listForAdmin,
+  expireOverdue,
+  isTerminal,
+  rfqStateMachine,
+});
+
+export default rfqService;

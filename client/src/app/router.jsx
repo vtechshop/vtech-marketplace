@@ -1,0 +1,392 @@
+/* eslint-disable react-refresh/only-export-components, react/only-export-components --
+   This file is a route manifest: it exports the router object alongside lazy
+   component references. That is the intended shape, not a fast-refresh bug. */
+import { lazy, Suspense } from 'react';
+import { createBrowserRouter, Navigate } from 'react-router-dom';
+import AppShell from '@/components/layout/AppShell';
+import PageLoader from '@/components/feedback/PageLoader';
+import { ProtectedRoute } from '@/routes/ProtectedRoute';
+import { GuestRoute } from '@/routes/GuestRoute';
+import { RoleRoute } from '@/routes/RoleRoute';
+import { PERMISSIONS } from '@/constants/roles';
+import Home from '@/pages/Home';
+
+/**
+ * The route tree. One file, so the whole navigable surface is readable at a
+ * glance.
+ *
+ * Conventions for the modules to come:
+ *   - Public routes go directly under the AppShell layout route.
+ *   - Signed-in routes nest under <ProtectedRoute />.
+ *   - Role- or permission-scoped routes nest under <RoleRoute permissions={[…]} />,
+ *     naming the same permission the backend endpoint requires.
+ *   - Everything except the landing page is lazy loaded, so a vendor never
+ *     downloads the admin bundle.
+ */
+
+const Login = lazy(() => import('@/pages/Login'));
+const Register = lazy(() => import('@/pages/Register'));
+const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const Forbidden = lazy(() => import('@/pages/Forbidden'));
+const NotFound = lazy(() => import('@/pages/NotFound'));
+
+// --- DEMAND side, Person 1 ---
+const ProductList = lazy(() => import('@/pages/ProductList'));
+const ProductDetail = lazy(() => import('@/pages/ProductDetail'));
+const Cart = lazy(() => import('@/pages/Cart'));
+const Checkout = lazy(() => import('@/pages/Checkout'));
+const Orders = lazy(() => import('@/pages/Orders'));
+const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
+const Payment = lazy(() => import('@/pages/Payment'));
+const Procurement = lazy(() => import('@/pages/b2b/Procurement'));
+const CreateRfq = lazy(() => import('@/pages/b2b/CreateRfq'));
+const RfqDetail = lazy(() => import('@/pages/b2b/RfqDetail'));
+const CompareQuotations = lazy(() => import('@/pages/b2b/CompareQuotations'));
+const QuotationDetail = lazy(() => import('@/pages/b2b/QuotationDetail'));
+const B2BOrders = lazy(() => import('@/pages/b2b/B2BOrders'));
+const B2BOrderDetail = lazy(() => import('@/pages/b2b/B2BOrderDetail'));
+const BuyerDisputeList = lazy(() =>
+  import('@/pages/b2b/Disputes').then((m) => ({ default: m.BuyerDisputeList })),
+);
+const BuyerDisputeDetail = lazy(() =>
+  import('@/pages/b2b/Disputes').then((m) => ({ default: m.BuyerDisputeDetail })),
+);
+const AffiliateDashboard = lazy(() => import('@/pages/affiliate/AffiliateDashboard'));
+const AffiliateCommissions = lazy(() => import('@/pages/affiliate/AffiliateCommissions'));
+const AffiliateCommissionDetail = lazy(() =>
+  import('@/pages/affiliate/AffiliateCommissions').then((m) => ({
+    default: m.AffiliateCommissionDetail,
+  })),
+);
+const Wishlist = lazy(() => import('@/pages/Wishlist'));
+const Profile = lazy(() => import('@/pages/account/Profile'));
+const Addresses = lazy(() => import('@/pages/account/Addresses'));
+
+// --- SUPPLY and PLATFORM side, Person 2 ---
+const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
+const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
+const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
+const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
+const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
+const Notifications = lazy(() => import('@/pages/account/Notifications'));
+const AdminNotificationDeliveries = lazy(() => import('@/pages/admin/AdminNotifications'));
+const AdminNotificationTemplates = lazy(() =>
+  import('@/pages/admin/AdminNotifications').then((m) => ({
+    default: m.AdminNotificationTemplates,
+  })),
+);
+const VendorSettlements = lazy(() => import('@/pages/vendor/VendorSettlements'));
+const AffiliatePayouts = lazy(() => import('@/pages/affiliate/AffiliatePayouts'));
+const AdminSettlementOverview = lazy(() => import('@/pages/admin/AdminSettlements'));
+const AdminPayouts = lazy(() =>
+  import('@/pages/admin/AdminSettlements').then((m) => ({ default: m.AdminPayouts })),
+);
+const AdminReconciliation = lazy(() =>
+  import('@/pages/admin/AdminSettlements').then((m) => ({ default: m.AdminReconciliation })),
+);
+const VendorRfqs = lazy(() => import('@/pages/vendor/VendorRfqs'));
+const VendorRfqDetail = lazy(() => import('@/pages/vendor/VendorRfqDetail'));
+const VendorB2BOrders = lazy(() => import('@/pages/vendor/VendorB2BOrders'));
+const VendorB2BOrderDetail = lazy(() => import('@/pages/vendor/VendorB2BOrderDetail'));
+const VendorCampaigns = lazy(() => import('@/pages/vendor/VendorCampaigns'));
+const VendorCampaignDetail = lazy(() => import('@/pages/vendor/VendorCampaignDetail'));
+const VendorDisputeList = lazy(() =>
+  import('@/pages/b2b/Disputes').then((m) => ({ default: m.VendorDisputeList })),
+);
+const VendorDisputeDetail = lazy(() =>
+  import('@/pages/b2b/Disputes').then((m) => ({ default: m.VendorDisputeDetail })),
+);
+const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
+const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
+const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
+const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
+const AdminOrders = lazy(() =>
+  import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminOrders })),
+);
+const AdminInventory = lazy(() =>
+  import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminInventory })),
+);
+const AdminB2B = lazy(() =>
+  import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminB2B })),
+);
+const AdminAudit = lazy(() =>
+  import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminAudit })),
+);
+const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
+const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
+const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
+
+/** Wraps a lazy element in its own Suspense boundary. */
+const withSuspense = (Element) => (
+  <Suspense fallback={<PageLoader />}>
+    <Element />
+  </Suspense>
+);
+
+export const router = createBrowserRouter([
+  {
+    element: <AppShell />,
+    children: [
+      // --- Public --------------------------------------------------------
+      { index: true, element: <Home /> },
+      { path: 'products', element: withSuspense(ProductList) },
+      { path: 'products/:productId', element: withSuspense(ProductDetail) },
+      { path: 'forbidden', element: withSuspense(Forbidden) },
+
+      // --- Signed-out only -----------------------------------------------
+      {
+        element: <GuestRoute />,
+        children: [
+          { path: 'login', element: withSuspense(Login) },
+          { path: 'register', element: withSuspense(Register) },
+        ],
+      },
+
+      // --- Requires a session ---------------------------------------------
+      {
+        element: <ProtectedRoute />,
+        children: [
+          { path: 'dashboard', element: withSuspense(Dashboard) },
+          { path: 'cart', element: withSuspense(Cart) },
+          { path: 'checkout', element: withSuspense(Checkout) },
+          { path: 'orders', element: withSuspense(Orders) },
+          { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
+          { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+          { path: 'wishlist', element: withSuspense(Wishlist) },
+
+          /**
+           * Phase H. The affiliate home is open to any signed-in user, because
+           * it is ALSO the page you join the programme from — gating it behind
+           * an affiliate permission would make the programme unreachable. The
+           * money pages below are guarded properly.
+           */
+          { path: 'affiliate', element: withSuspense(AffiliateDashboard) },
+          { path: 'account', element: <Navigate to="/account/profile" replace /> },
+          { path: 'account/profile', element: withSuspense(Profile) },
+          { path: 'account/addresses', element: withSuspense(Addresses) },
+          /**
+           * Phase L. ONE page for every audience — it switches between the
+           * inboxes this account actually has. No permission gate: reading your
+           * own notifications is part of having an account, and gating it would
+           * mean an unusual role combination silently losing its inbox.
+           */
+          { path: 'account/notifications', element: withSuspense(Notifications) },
+
+          // Any signed-in user may apply to sell, so /vendor is not gated by
+          // the VENDOR role - that is exactly the page you visit before you
+          // have it. The dashboard behind it requires the capability.
+          { path: 'vendor', element: withSuspense(VendorOnboarding) },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SELLER_PROFILE_MANAGE]} />,
+            children: [
+              { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
+              { path: 'vendor/products', element: withSuspense(VendorProducts) },
+              { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
+              { path: 'vendor/products/:productId', element: withSuspense(VendorProductEditor) },
+            ],
+          },
+
+          // Inventory is gated on the permission the SERVER actually checks,
+          // not on the seller-profile group it sits beside. Both are on the
+          // vendor bundle today, but the client gate should say what the API
+          // will enforce, or the two drift apart silently.
+          // Phase F — B2B procurement, buyer side. Gated on the permission the
+          // server actually checks, so the client gate says what the API enforces.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
+            children: [
+              { path: 'b2b', element: withSuspense(Procurement) },
+              { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
+              { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
+              { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },
+              { path: 'b2b/quotations/:quotationId', element: withSuspense(QuotationDetail) },
+              // Phase G — wholesale order tracking and disputes.
+              { path: 'b2b/orders', element: withSuspense(B2BOrders) },
+              { path: 'b2b/orders/:orderId', element: withSuspense(B2BOrderDetail) },
+              { path: 'b2b/disputes', element: withSuspense(BuyerDisputeList) },
+              { path: 'b2b/disputes/:disputeId', element: withSuspense(BuyerDisputeDetail) },
+            ],
+          },
+
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.INVENTORY_READ]} />,
+            children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+          },
+
+          /**
+           * Phase K. A seller's own earnings and payouts.
+           *
+           * SETTLEMENT_READ_OWN, which is what the API checks on the balance
+           * and statement routes. Requesting a payout needs PAYOUT_REQUEST_OWN
+           * as well, and the page hides that button rather than gating the
+           * whole screen — a seller who may read their balance but not move it
+           * should still see it.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SETTLEMENT_READ_OWN]} />,
+            children: [
+              { path: 'vendor/settlements', element: withSuspense(VendorSettlements) },
+              { path: 'vendor/payouts', element: <Navigate to="/vendor/settlements" replace /> },
+            ],
+          },
+
+          // Phase K. Affiliate commission payouts — a different balance, a
+          // different collection, the same permission shape.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PAYOUT_READ_OWN]} />,
+            children: [{ path: 'affiliate/payouts', element: withSuspense(AffiliatePayouts) }],
+          },
+
+          // Phase F — B2B procurement, supplier side.
+          // Phase I — sponsored ads, seller side. Gated on the permission the
+          // server actually checks, so the client gate says what the API enforces.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MANAGE]} />,
+            children: [
+              { path: 'vendor/ads', element: withSuspense(VendorCampaigns) },
+              { path: 'vendor/ads/:campaignId', element: withSuspense(VendorCampaignDetail) },
+            ],
+          },
+
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_RFQ_READ]} />,
+            children: [
+              { path: 'vendor/b2b/rfqs', element: withSuspense(VendorRfqs) },
+              { path: 'vendor/b2b/rfqs/:rfqId', element: withSuspense(VendorRfqDetail) },
+              // Phase G — fulfilment and disputes.
+              { path: 'vendor/b2b/orders', element: withSuspense(VendorB2BOrders) },
+              { path: 'vendor/b2b/orders/:orderId', element: withSuspense(VendorB2BOrderDetail) },
+              { path: 'vendor/b2b/disputes', element: withSuspense(VendorDisputeList) },
+              { path: 'vendor/b2b/disputes/:disputeId', element: withSuspense(VendorDisputeDetail) },
+            ],
+          },
+          // Commission figures are money, and are guarded on the permission
+          // the SERVER checks rather than on the affiliate role.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.COMMISSION_READ_OWN]} />,
+            children: [
+              { path: 'affiliate/commissions', element: withSuspense(AffiliateCommissions) },
+              {
+                path: 'affiliate/commissions/:commissionId',
+                element: withSuspense(AffiliateCommissionDetail),
+              },
+            ],
+          },
+
+          /**
+           * Phase J — the platform console.
+           *
+           * The group gate is ADMIN_PANEL_ACCESS, which is what the server puts
+           * in front of the whole /admin router. Individual screens then nest
+           * under the SPECIFIC permission their endpoints require, so the
+           * client's gates say exactly what the API will enforce rather than
+           * treating "admin" as one undifferentiated capability.
+           *
+           * These are courtesies, not security. Every one of these screens
+           * calls an endpoint that re-authorises the request regardless of what
+           * the browser rendered.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.ADMIN_PANEL_ACCESS]} />,
+            children: [
+              { path: 'admin', element: <Navigate to="/admin/dashboard" replace /> },
+              { path: 'admin/dashboard', element: withSuspense(AdminDashboard) },
+              { path: 'admin/sellers', element: withSuspense(AdminSellerReview) },
+              { path: 'admin/products', element: withSuspense(AdminProductReview) },
+              // Phase I. Sits inside the admin group but is additionally gated
+              // on SPONSORSHIP_MODERATE, which appears only in the ADMIN row.
+              { path: 'admin/ads', element: withSuspense(AdminCampaignReview) },
+            ],
+          },
+
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.USER_READ_ANY]} />,
+            children: [{ path: 'admin/users', element: withSuspense(AdminUsers) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_ANY]} />,
+            children: [{ path: 'admin/orders', element: withSuspense(AdminOrders) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.INVENTORY_MANAGE]} />,
+            children: [{ path: 'admin/inventory', element: withSuspense(AdminInventory) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_READ_ANY]} />,
+            children: [{ path: 'admin/b2b', element: withSuspense(AdminB2B) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.DISPUTE_MANAGE]} />,
+            children: [{ path: 'admin/disputes', element: withSuspense(AdminDisputes) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.AUDIT_LOG_READ]} />,
+            children: [{ path: 'admin/audit', element: withSuspense(AdminAudit) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
+            children: [{ path: 'admin/settings', element: withSuspense(AdminSettings) }],
+          },
+
+          /**
+           * Phase K, admin side. Three separate permissions for three genuinely
+           * different jobs: reading the ledger, seeing payouts, and
+           * investigating the ones nobody is sure about.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SETTLEMENT_READ_ANY]} />,
+            children: [
+              { path: 'admin/settlements', element: withSuspense(AdminSettlementOverview) },
+            ],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PAYOUT_READ_ANY]} />,
+            children: [{ path: 'admin/payouts', element: withSuspense(AdminPayouts) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.RECONCILIATION_MANAGE]} />,
+            children: [
+              { path: 'admin/reconciliation', element: withSuspense(AdminReconciliation) },
+            ],
+          },
+
+          /**
+           * Phase L, admin side. Reading delivery records and rewriting the
+           * text that goes out under the platform's name are different
+           * capabilities, so they are different permissions and different
+           * screens.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.NOTIFICATION_READ_ANY]} />,
+            children: [
+              {
+                path: 'admin/notification-delivery',
+                element: withSuspense(AdminNotificationDeliveries),
+              },
+            ],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.NOTIFICATION_TEMPLATE_MANAGE]} />,
+            children: [
+              {
+                path: 'admin/notification-templates',
+                element: withSuspense(AdminNotificationTemplates),
+              },
+            ],
+          },
+
+          // Permission-scoped areas are added here as modules land, e.g.:
+          // {
+          //   element: <RoleRoute permissions={[PERMISSIONS.CATALOG_MANAGE]} />,
+          //   children: [{ path: 'vendor/products', element: withSuspense(VendorProducts) }],
+          // },
+        ],
+      },
+
+      // --- Catch-all -------------------------------------------------------
+      { path: '*', element: withSuspense(NotFound) },
+    ],
+  },
+]);
+
+export default router;

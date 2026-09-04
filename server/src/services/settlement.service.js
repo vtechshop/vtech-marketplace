@@ -1,0 +1,1006 @@
+import mongoose from 'mongoose';
+import SettlementLedgerEntry from '../models/SettlementLedgerEntry.js';
+import SellerBalance from '../models/SellerBalance.js';
+import Order from '../models/Order.js';
+import Payment from '../models/Payment.js';
+import logger from '../config/logger.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
+import { withTransaction } from '../utils/withTransaction.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import platformSettingsService from './platformSettings.service.js';
+import { allocate, applyRate, assertMinor } from '../utils/money.js';
+import {
+  LEDGER_DIRECTION,
+  LEDGER_ENTRY_TYPE,
+  LEDGER_STATE,
+  ORDER_STATUS,
+  PAYEE_TYPE,
+} from '../constants/status.js';
+
+/**
+ * ==========================================================================
+ *  SETTLEMENT — turning completed orders into money a seller can collect.
+ * ==========================================================================
+ *
+ * WHAT THIS SERVICE IS RESPONSIBLE FOR, AND WHAT IT IS NOT
+ * --------------------------------------------------------
+ * Payment (Phase E) decides whether the CUSTOMER paid. This decides how that
+ * captured money is ALLOCATED between the platform and the seller. The two are
+ * deliberately separate: there is exactly one payment system in this codebase
+ * and this is not a second one. Nothing here touches a `Payment` document.
+ *
+ * -------------------------------------------------------------------------
+ * EVERY FIGURE COMES FROM THE ORDER'S OWN SNAPSHOT
+ * -------------------------------------------------------------------------
+ * `recordEarningsForOrder` reads `order.items[].lineSubtotal` and nothing else.
+ * It never loads a Product, never asks what something costs today, and never
+ * recomputes a price.
+ *
+ * That is not a performance choice. A seller who raises their price next week
+ * must not retroactively earn more from last week's order, and a product that
+ * is deleted must not make a historical settlement uncomputable. The order
+ * snapshot is the contract that was struck; settlement reads the contract.
+ *
+ * -------------------------------------------------------------------------
+ * THE ARITHMETIC, STATED ONCE
+ * -------------------------------------------------------------------------
+ * Per seller, per order:
+ *
+ *   gross        = Σ lineSubtotal of that seller's lines        (goods, ex-tax)
+ *   discount     = that seller's share of any order-level discount
+ *   feeBase      = gross − discount
+ *   platformFee  = roundHalfUp(feeBase × feeBasisPoints / 10000)
+ *   sellerNet    = feeBase − platformFee
+ *
+ * All integer paise, all `applyRate` (HALF_UP), never a float.
+ *
+ * WHAT IS DELIBERATELY EXCLUDED, AND WHY
+ * --------------------------------------
+ *   TAX. `taxAmount` is collected from the customer and remitted onward; the
+ *   marketplace never keeps it and the seller is not credited it. This matches
+ *   what `commission.service.js` already does for affiliate commission, so the
+ *   two money systems agree on what "revenue" means. GST remittance mechanics
+ *   are not modelled by this project — a stated limitation, not an oversight —
+ *   and the figure is carried on the entry's metadata so a later phase can
+ *   account for it without re-deriving history.
+ *
+ *   DELIVERY. Pays a courier, not a seller.
+ *
+ * ORDER-LEVEL DISCOUNT: AN EXPLICIT ASSUMPTION
+ * --------------------------------------------
+ * The order snapshot records `totals.discountTotal` but does NOT record who
+ * funded it — there is no promotions domain yet. This service allocates it
+ * across sellers in proportion to their gross, using `allocate()` so the parts
+ * sum exactly to the whole.
+ *
+ * The alternative — treating every discount as platform-funded — would let
+ * `Σ sellerNet` exceed what the customer actually paid for merchandise, which
+ * means the marketplace pays out money it never collected. Between an
+ * assumption that can be corrected and an invariant that cannot, this takes the
+ * assumption. When a promotions domain defines funding, the split belongs on
+ * the order line and this function reads it from there instead.
+ *
+ * -------------------------------------------------------------------------
+ * IDEMPOTENT AND DERIVABLE — BOTH, NOT EITHER
+ * -------------------------------------------------------------------------
+ * Every function here is safe to call repeatedly AND reconstructible from the
+ * order alone. That is what makes them usable as event handlers and as recovery
+ * sweeps at the same time, which matters because the event bus is explicitly
+ * allowed to lose events (see `domain/orderEvents.js`). An event bus without
+ * that property is a bus that silently loses money.
+ *
+ * Idempotency is enforced by the DATABASE — a unique `referenceKey` — not by an
+ * `if (!existing)` that two concurrent callers would both pass.
+ */
+
+/* ========================================================================== *
+ * Reference keys — the idempotency contract
+ * ========================================================================== */
+
+/**
+ * Deterministic keys, derived from the source event's identity.
+ *
+ * Never from a clock, a counter or a random value: the whole point is that a
+ * replay computes the same string and collides.
+ *
+ * The reversal key carries the order's CUMULATIVE REFUNDED TOTAL, which is what
+ * makes partial refunds work. A repeated `order.refunded` for the same total
+ * produces the same key and is refused; a genuinely new partial refund has a
+ * larger cumulative total, so a new key, so a new entry.
+ */
+export const referenceKeys = Object.freeze({
+  earning: (orderId, sellerId) => `settlement:order:${orderId}:seller:${sellerId}:earning`,
+  fee: (orderId, sellerId) => `settlement:order:${orderId}:seller:${sellerId}:fee`,
+  reversal: (orderId, sellerId, refundedTotal) =>
+    `settlement:order:${orderId}:seller:${sellerId}:reversal:${refundedTotal}`,
+  feeReversal: (orderId, sellerId, refundedTotal) =>
+    `settlement:order:${orderId}:seller:${sellerId}:fee-reversal:${refundedTotal}`,
+});
+
+/** MongoDB's duplicate-key error. The expected outcome of a replay, not a fault. */
+const DUPLICATE_KEY = 11000;
+
+function isDuplicateKey(error) {
+  return error?.code === DUPLICATE_KEY || error?.cause?.code === DUPLICATE_KEY;
+}
+
+/* ========================================================================== *
+ * The arithmetic
+ * ========================================================================== */
+
+/**
+ * Split one order into per-seller settlement figures.
+ *
+ * PURE. No database, no clock, no configuration lookup — the fee rate is passed
+ * in. That makes it independently testable, which K12 requires and which is
+ * the only practical way to be confident about money arithmetic.
+ *
+ * @param {object} order            a hydrated Order document or plain object
+ * @param {number} feeBasisPoints   integer basis points, e.g. 1000 = 10%
+ * @returns {Array<{sellerId, gross, discountShare, feeBase, platformFee, net, tax, quantity}>}
+ */
+export function computeSellerShares(order, feeBasisPoints) {
+  if (!Number.isInteger(feeBasisPoints) || feeBasisPoints < 0 || feeBasisPoints > 10_000) {
+    throw new TypeError(`feeBasisPoints must be integer basis points, received: ${feeBasisPoints}`);
+  }
+
+  // Group the order's lines by seller, summing from the SNAPSHOT.
+  const bySeller = new Map();
+
+  for (const item of order.items ?? []) {
+    const sellerId = item.seller?.toString?.() ?? String(item.seller);
+    const current = bySeller.get(sellerId) ?? { sellerId, gross: 0, tax: 0, quantity: 0 };
+
+    current.gross += item.lineSubtotal;
+    current.tax += item.taxAmount ?? 0;
+    current.quantity += item.quantity;
+
+    bySeller.set(sellerId, current);
+  }
+
+  const shares = [...bySeller.values()];
+  if (shares.length === 0) return [];
+
+  /**
+   * Allocate the order-level discount by gross weight.
+   *
+   * `allocate()` distributes the remainder one paise at a time so the parts sum
+   * EXACTLY to the discount. Rounding each share independently would lose or
+   * invent paise, and a settlement breakdown that does not reconcile against
+   * its own total is one nobody can audit.
+   */
+  const discountTotal = order.totals?.discountTotal ?? 0;
+  const grossWeights = shares.map((share) => share.gross);
+  const totalGross = grossWeights.reduce((sum, value) => sum + value, 0);
+
+  const discountShares =
+    discountTotal > 0 && totalGross > 0
+      ? allocate(discountTotal, grossWeights)
+      : shares.map(() => 0);
+
+  return shares.map((share, index) => {
+    const discountShare = Math.min(discountShares[index], share.gross);
+    const feeBase = share.gross - discountShare;
+    const platformFee = applyRate(feeBase, feeBasisPoints);
+
+    return {
+      ...share,
+      discountShare,
+      feeBase,
+      platformFee,
+      net: feeBase - platformFee,
+      feeBasisPoints,
+    };
+  });
+}
+
+/* ========================================================================== *
+ * The balance cache
+ * ========================================================================== */
+
+/**
+ * Apply a signed delta to the cached balance, inside the caller's transaction.
+ *
+ * ALWAYS called in the same transaction as the ledger entry it reflects. There
+ * is no code path in this file that writes one without the other — which is
+ * what keeps the cache honest, and what `recomputeBalance` verifies.
+ *
+ * `upsert` so a seller's first ever sale creates the row without a separate
+ * "ensure balance exists" step that could be forgotten.
+ */
+async function applyBalanceDelta(sellerId, deltas, session) {
+  const inc = {};
+  for (const [field, value] of Object.entries(deltas)) {
+    if (value) inc[field] = value;
+  }
+  if (Object.keys(inc).length === 0) return;
+
+  await SellerBalance.updateOne(
+    { seller: sellerId },
+    { $inc: inc, $set: { lastEntryAt: new Date() }, $setOnInsert: { seller: sellerId } },
+    { upsert: true, session },
+  );
+}
+
+/**
+ * Rebuild a seller's cached balance from the ledger.
+ *
+ * THE LEDGER WINS. This is the repair tool and the audit check: if the cache
+ * has ever drifted — a crash between writes, an unforeseen path — this restores
+ * it from the immutable rows, and the test suite asserts the two already agree.
+ *
+ * Computed with a single aggregation rather than by loading entries: a seller
+ * with fifty thousand ledger rows must not need fifty thousand documents in
+ * memory to learn their balance.
+ */
+export async function recomputeBalance(sellerId, { session } = {}) {
+  /**
+   * ONE rule: a seller's position in a given state is the signed sum of THEIR
+   * rows in that state. No filtering by type, no exception for the platform
+   * fee, because the fee is one of their rows -- as a debit.
+   */
+  const grouped = await SettlementLedgerEntry.aggregate([
+    { $match: { seller: new mongoose.Types.ObjectId(String(sellerId)) } },
+    {
+      $group: {
+        _id: '$state',
+        signed: SettlementLedgerEntry.signedSumExpression(),
+      },
+    },
+  ]).session(session ?? null);
+
+  const byState = Object.fromEntries(grouped.map((row) => [row._id, row.signed]));
+
+  // Lifetime totals are per TYPE rather than per state — "what have I ever
+  // earned" is a different question from "what can I collect".
+  const byType = await SettlementLedgerEntry.aggregate([
+    { $match: { seller: new mongoose.Types.ObjectId(String(sellerId)) } },
+    { $group: { _id: '$type', total: { $sum: '$amount' } } },
+  ]).session(session ?? null);
+
+  const totals = Object.fromEntries(byType.map((row) => [row._id, row.total]));
+
+  const update = {
+    held: byState[LEDGER_STATE.HELD] ?? 0,
+    payable: byState[LEDGER_STATE.PAYABLE] ?? 0,
+    processing: byState[LEDGER_STATE.PROCESSING] ?? 0,
+    lifetimeGross: totals[LEDGER_ENTRY_TYPE.SELLER_EARNING] ?? 0,
+    lifetimeFees:
+      (totals[LEDGER_ENTRY_TYPE.PLATFORM_FEE] ?? 0) -
+      (totals[LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL] ?? 0),
+    lifetimeReversed: totals[LEDGER_ENTRY_TYPE.SELLER_REVERSAL] ?? 0,
+    lifetimePaid: byState[LEDGER_STATE.PAID] ?? 0,
+    lastRecomputedAt: new Date(),
+  };
+
+  await SellerBalance.updateOne(
+    { seller: sellerId },
+    { $set: update, $setOnInsert: { seller: sellerId } },
+    { upsert: true, session },
+  );
+
+  return SellerBalance.findOne({ seller: sellerId }).session(session ?? null);
+}
+
+/** The seller's current position. Never null — a seller with no sales has zeroes. */
+export async function balanceFor(sellerId) {
+  const existing = await SellerBalance.findOne({ seller: sellerId });
+  if (existing) return existing;
+
+  return SellerBalance.findOneAndUpdate(
+    { seller: sellerId },
+    { $setOnInsert: { seller: sellerId } },
+    { upsert: true, new: true, setDefaultsOnInsert: true },
+  );
+}
+
+/* ========================================================================== *
+ * K5/K7 — earnings
+ * ========================================================================== */
+
+/**
+ * Record what an order earned each of its sellers.
+ *
+ * ELIGIBILITY IS THE POINT OF THIS FUNCTION.
+ *
+ * An order does not become payable because it exists, because a payment was
+ * initiated, or because a gateway redirect came back looking successful. It
+ * becomes payable when the GOODS ARRIVED — `ORDER_STATUS.DELIVERED` — and a
+ * settled payment exists to allocate. Anything earlier is money we might have
+ * to give back.
+ *
+ * Entries are created HELD, with `releaseAt` set from the configured hold. The
+ * sweep promotes them once the return window closes; see `releaseDueEntries`.
+ *
+ * IDEMPOTENT: the unique `referenceKey` refuses the second insert. Called twice
+ * concurrently, exactly one caller writes and the other returns
+ * `{ created: false }` without an error — a replayed event is normal, not a
+ * fault.
+ *
+ * DERIVABLE: reads only the order. Safe as an event handler and as a sweep.
+ */
+export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manual' } = {}) {
+  if (!mongoose.isValidObjectId(orderId)) return { created: false, reason: 'INVALID_ORDER' };
+
+  const order = await Order.findById(orderId);
+  if (!order) return { created: false, reason: 'ORDER_NOT_FOUND' };
+
+  // --- K7: eligibility ---------------------------------------------------
+  if (order.status !== ORDER_STATUS.DELIVERED) {
+    return { created: false, reason: 'NOT_DELIVERED', status: order.status };
+  }
+
+  // There must be real money behind this. A delivered order with no settled
+  // payment is a data problem, not something to pay a seller for.
+  const payment = await Payment.findOne({ order: order._id, status: { $in: ['PAID', 'REFUNDED'] } })
+    .sort({ createdAt: -1 });
+
+  if (!payment) return { created: false, reason: 'NO_SETTLED_PAYMENT' };
+
+  const config = await platformSettingsService.settlementConfig();
+  const shares = computeSellerShares(order, config.platformFeeBasisPoints);
+  if (shares.length === 0) return { created: false, reason: 'NO_LINES' };
+
+  const now = new Date();
+  const releaseAt = new Date(now.getTime() + config.sellerHoldDays * 24 * 60 * 60 * 1000);
+
+  /**
+   * A hold that has already elapsed produces a PAYABLE entry directly.
+   *
+   * With `sellerHoldDays: 0` the release date is now, and creating the entry
+   * HELD would mean a zero-day hold did not actually mean "payable
+   * immediately" — it would mean "payable whenever the sweep next runs". That
+   * is a trap: the configured policy and the observable behaviour would differ,
+   * and the difference would only show up as a seller being told they have
+   * nothing when they do.
+   *
+   * The sweep remains the mechanism for a genuine hold; this just refuses to
+   * make a no-op hold behave like a real one.
+   */
+  const immediatelyPayable = releaseAt.getTime() <= now.getTime();
+  const initialState = immediatelyPayable ? LEDGER_STATE.PAYABLE : LEDGER_STATE.HELD;
+
+  const created = [];
+
+  for (const share of shares) {
+    const sellerId = new mongoose.Types.ObjectId(share.sellerId);
+
+    const common = {
+      payeeType: PAYEE_TYPE.SELLER,
+      seller: sellerId,
+      order: order._id,
+      orderNumber: order.orderNumber,
+      payment: payment._id,
+      currency: order.currency ?? 'INR',
+      state: initialState,
+      releaseAt,
+      ...(immediatelyPayable && { payableAt: now }),
+      grossAmount: share.gross,
+      feeBasisPoints: share.feeBasisPoints,
+      sourceEvent,
+    };
+
+    /**
+     * TWO ENTRIES, ONE TRANSACTION.
+     *
+     * The seller's credit and the platform's fee are written together or not at
+     * all. Writing the credit and failing on the fee would leave the seller
+     * owed the gross amount — the platform's own commission silently forgiven,
+     * and no way to tell it apart from a legitimate zero-fee arrangement.
+     *
+     * The balance cache moves in the same transaction, for the same reason.
+     */
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await withTransaction(
+        async (session) => {
+          await SettlementLedgerEntry.create(
+            [
+              {
+                ...common,
+                referenceKey: referenceKeys.earning(order._id, share.sellerId),
+                type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
+                direction: LEDGER_DIRECTION.CREDIT,
+                amount: share.feeBase,
+                metadata: {
+                  gross: share.gross,
+                  discountShare: share.discountShare,
+                  quantity: share.quantity,
+                  // Carried, never credited. See the header.
+                  taxCollected: share.tax,
+                },
+              },
+              /**
+               * The fee sits on the SELLER's ledger as a DEBIT, not on a
+               * separate platform ledger.
+               *
+               * That is what makes the central invariant hold with no
+               * exceptions: a seller's balance is the signed sum of their own
+               * rows, full stop. Putting the fee elsewhere would mean the
+               * balance was "sum of rows, except these ones", and every future
+               * query would have to remember the exception.
+               *
+               * Platform revenue is still a single query -- by entry TYPE.
+               */
+              {
+                ...common,
+                referenceKey: referenceKeys.fee(order._id, share.sellerId),
+                type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+                direction: LEDGER_DIRECTION.DEBIT,
+                amount: share.platformFee,
+                metadata: { feeBase: share.feeBase },
+              },
+            ],
+            { session, ordered: true },
+          );
+
+          /**
+           * The cache moves by the NET, which is exactly the signed sum of the
+           * two rows just written (+feeBase, -platformFee). That equality is
+           * not a coincidence to be maintained by hand: `recomputeBalance`
+           * derives the same figure from the same rows, and `findBalanceDrift`
+           * asserts the two agree.
+           */
+          await applyBalanceDelta(
+            sellerId,
+            {
+              [immediatelyPayable ? 'payable' : 'held']: share.net,
+              lifetimeGross: share.feeBase,
+              lifetimeFees: share.platformFee,
+            },
+            session,
+          );
+        },
+        { label: 'settlement.recordEarnings' },
+      );
+
+      created.push({ sellerId: share.sellerId, net: share.net, fee: share.platformFee });
+    } catch (error) {
+      // The expected outcome of a replay. Not a fault, and not worth a log line
+      // at error level — the entry is already there and says the same thing.
+      if (isDuplicateKey(error)) continue;
+      throw error;
+    }
+  }
+
+  if (created.length === 0) return { created: false, reason: 'ALREADY_SETTLED', shares };
+
+  await recordAudit({
+    req,
+    action: AUDIT_ACTIONS.SETTLEMENT_RECORDED,
+    resourceType: 'Order',
+    resourceId: order._id,
+    message: `Settled ${order.orderNumber} for ${created.length} seller(s)`,
+    after: {
+      sellers: created.length,
+      net: created.reduce((sum, entry) => sum + entry.net, 0),
+      fees: created.reduce((sum, entry) => sum + entry.fee, 0),
+      feeBasisPoints: config.platformFeeBasisPoints,
+    },
+  }).catch(() => {});
+
+  logger.info('Settlement recorded', {
+    orderId: String(order._id),
+    sellers: created.length,
+  });
+
+  return { created: true, entries: created, shares };
+}
+
+/* ========================================================================== *
+ * K28/K29/K30 — reversal
+ * ========================================================================== */
+
+/**
+ * Reverse settlement when money goes back to the customer.
+ *
+ * NOTHING HISTORICAL IS MUTATED. A reversal is a NEW pair of entries — a DEBIT
+ * against the seller and a CREDIT returning the platform's fee — because the
+ * original earning is a fact that happened and editing it would destroy the
+ * evidence a seller needs when their balance drops.
+ *
+ * PROPORTIONAL AND CUMULATIVE
+ * ---------------------------
+ * A half refund reverses half. Two quarter refunds accumulate to a half, not to
+ * a quarter twice, because the target is computed from the ORDER'S CUMULATIVE
+ * refunded total and only the difference is written:
+ *
+ *   fraction   = refundedTotal / grandTotal          (integer basis points)
+ *   target     = applyRate(originalNet, fraction)
+ *   delta      = target − alreadyReversed            (capped at what remains)
+ *
+ * This is deliberately the same shape as `commission.service.js` uses, so the
+ * two money systems reverse consistently and a reader who understands one
+ * understands the other.
+ *
+ * OVER-REVERSAL IS IMPOSSIBLE, twice over: `delta` is capped at
+ * `originalNet − alreadyReversed`, and the reference key collides on a repeat.
+ *
+ * WHERE THE MONEY COMES FROM DEPENDS ON WHAT STATE IT IS IN
+ * --------------------------------------------------------
+ * If the seller has not been paid, the DEBIT nets against HELD or PAYABLE and
+ * the balance simply drops. If they HAVE been paid, the DEBIT lands in PAYABLE
+ * and the balance goes NEGATIVE — and that negative is the recoverable debt of
+ * K28, explicit and traceable to the entry that caused it, cleared by their
+ * next sale. Money that was already sent is never un-sent.
+ */
+export async function reverseForOrder(
+  orderId,
+  { reason = 'Order reversed', full = false, actorId, req, sourceEvent = 'manual' } = {},
+) {
+  if (!mongoose.isValidObjectId(orderId)) return { changed: false, reason: 'INVALID_ORDER' };
+
+  const order = await Order.findById(orderId);
+  if (!order) return { changed: false, reason: 'ORDER_NOT_FOUND' };
+
+  // What did this order originally settle to? Read from the ledger, not
+  // recomputed — recomputing could use a fee rate that has since changed.
+  const originals = await SettlementLedgerEntry.find({
+    order: order._id,
+    type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
+  });
+
+  if (originals.length === 0) return { changed: false, reason: 'NOT_SETTLED' };
+
+  /**
+   * How much of the order came back.
+   *
+   * `full` short-circuits to 100% — used for a cancellation, where nothing was
+   * delivered so nothing was earned whatever the refund arithmetic says.
+   */
+  let fractionBp;
+  let refundedTotal;
+
+  if (full) {
+    fractionBp = 10_000;
+    // Part of the reference key, so a cancellation and a 100% refund do not
+    // collide with each other.
+    refundedTotal = 'full';
+  } else {
+    const payment = await Payment.findOne({ order: order._id }).sort({ createdAt: -1 });
+    refundedTotal = payment?.refundedAmount ?? order.refundedAmount ?? 0;
+    const grandTotal = order.totals.grandTotal;
+
+    if (refundedTotal <= 0 || grandTotal <= 0) {
+      return { changed: false, reason: 'NOTHING_REFUNDED' };
+    }
+
+    // Bounded well inside 2^53: refunded ≤ 1e11 paise × 10 000 = 1e15.
+    fractionBp = Math.min(10_000, Math.round((refundedTotal * 10_000) / grandTotal));
+  }
+
+  const reversed = [];
+
+  for (const original of originals) {
+    const sellerId = original.seller;
+
+    // Already-reversed total for this seller on this order.
+    // eslint-disable-next-line no-await-in-loop
+    const priorReversals = await SettlementLedgerEntry.aggregate([
+      {
+        $match: {
+          order: order._id,
+          seller: sellerId,
+          type: LEDGER_ENTRY_TYPE.SELLER_REVERSAL,
+        },
+      },
+      { $group: { _id: null, total: { $sum: '$amount' } } },
+    ]);
+
+    const alreadyReversed = priorReversals[0]?.total ?? 0;
+
+    // Net = the seller's credit; the fee entry is the platform's.
+    const originalNet = original.amount;
+    const target = full ? originalNet : applyRate(originalNet, fractionBp);
+
+    // CUMULATIVE, and capped so cumulative reversal can never exceed the
+    // original. Both bounds matter: the first makes partials accumulate, the
+    // second makes over-refund attempts impossible.
+    const delta = Math.min(target - alreadyReversed, originalNet - alreadyReversed);
+    if (delta <= 0) continue;
+
+    assertMinor(delta, 'reversal amount');
+
+    // The platform gives back its fee in the same proportion. Keeping a
+    // commission on goods that came back would be charging for a sale that
+    // did not happen.
+    const feeEntry = await SettlementLedgerEntry.findOne({
+      order: order._id,
+      seller: sellerId,
+      type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+    });
+
+    const feeDelta =
+      feeEntry && original.amount > 0
+        ? Math.min(
+            applyRate(feeEntry.amount, Math.round((delta * 10_000) / originalNet)),
+            feeEntry.amount,
+          )
+        : 0;
+
+    const keySuffix = full ? 'full' : refundedTotal;
+
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await withTransaction(
+        async (session) => {
+          const common = {
+            payeeType: PAYEE_TYPE.SELLER,
+            seller: sellerId,
+            order: order._id,
+            orderNumber: order.orderNumber,
+            currency: original.currency,
+            /**
+             * A reversal is IMMEDIATELY PAYABLE, whatever state the original is
+             * in -- and writing it is the ONLY thing that happens. The original
+             * entry is not touched, not re-stated and not marked reversed.
+             *
+             * That simplicity is the correctness argument. Whether the seller
+             * has already been paid, is mid-payout, or is still inside the hold
+             * window, the answer is the same: net the deduction against the
+             * balance and let the signed sum speak. Every branch removed here
+             * is a branch that cannot get the arithmetic wrong.
+             *
+             * PAYABLE rather than HELD because a deduction must bite
+             * immediately; parking it behind a hold would let a seller collect
+             * money that is already owed back.
+             */
+            state: LEDGER_STATE.PAYABLE,
+            payableAt: new Date(),
+            reverses: original._id,
+            sourceEvent,
+          };
+
+          const documents = [
+            {
+              ...common,
+              referenceKey: referenceKeys.reversal(order._id, sellerId, keySuffix),
+              type: LEDGER_ENTRY_TYPE.SELLER_REVERSAL,
+              direction: LEDGER_DIRECTION.DEBIT,
+              amount: delta,
+              metadata: { reason, fractionBasisPoints: fractionBp, originalNet },
+            },
+          ];
+
+          if (feeDelta > 0) {
+            documents.push({
+              ...common,
+              referenceKey: referenceKeys.feeReversal(order._id, sellerId, keySuffix),
+              type: LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+              direction: LEDGER_DIRECTION.CREDIT,
+              amount: feeDelta,
+              reverses: feeEntry._id,
+              metadata: { reason },
+            });
+          }
+
+          await SettlementLedgerEntry.create(documents, { session, ordered: true });
+
+          /**
+           * The deduction always lands on `payable`, matching the state the
+           * entries were just written in.
+           *
+           * If the seller has already been PAID for this order, `payable` goes
+           * NEGATIVE, and that negative IS the recoverable debt of K28:
+           * explicit, traceable to the entry that caused it, and cleared
+           * automatically by their next sale. Money that was already sent is
+           * never un-sent.
+           */
+          await applyBalanceDelta(
+            sellerId,
+            {
+              payable: -(delta - feeDelta),
+              lifetimeReversed: delta,
+              lifetimeFees: -feeDelta,
+            },
+            session,
+          );
+
+        },
+        { label: 'settlement.reverse' },
+      );
+
+      reversed.push({ sellerId: sellerId.toString(), amount: delta, feeReturned: feeDelta });
+    } catch (error) {
+      if (isDuplicateKey(error)) continue;
+      throw error;
+    }
+  }
+
+  if (reversed.length === 0) return { changed: false, reason: 'ALREADY_REVERSED' };
+
+  await recordAudit({
+    req,
+    actor: actorId ?? null,
+    action: AUDIT_ACTIONS.SETTLEMENT_REVERSED,
+    resourceType: 'Order',
+    resourceId: order._id,
+    message: `Settlement reversed on ${order.orderNumber}: ${reason}`,
+    after: {
+      sellers: reversed.length,
+      reversed: reversed.reduce((sum, entry) => sum + entry.amount, 0),
+      fractionBasisPoints: fractionBp,
+    },
+  }).catch(() => {});
+
+  // After the commit. Tells each affected seller what was deducted and why.
+  for (const entry of reversed) {
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.SETTLEMENT_REVERSED, {
+      sellerId: entry.sellerId,
+      orderNumber: order.orderNumber,
+      amount: entry.amount,
+      reason,
+    });
+  }
+
+  return { changed: true, reversed, fractionBasisPoints: fractionBp };
+}
+
+/* ========================================================================== *
+ * K35 — the sweep
+ * ========================================================================== */
+
+/**
+ * Release HELD entries whose hold window has closed.
+ *
+ * IDEMPOTENT BY CONSTRUCTION: the update is conditional on the entry still
+ * being HELD, so running it twice, or running two copies concurrently, promotes
+ * each entry exactly once. `modifiedCount` — not the number matched — is what
+ * moves the balance, so a losing racer adds nothing.
+ *
+ * NOT A CRON DEPENDENCY. Nothing in the payout path assumes this has run: a
+ * payout request calls it for the requesting seller first, so a seller whose
+ * hold expired ten seconds ago is not told to come back tomorrow because a
+ * scheduler has not fired. K35 asks for exactly that — the sweep is an
+ * optimisation, not the mechanism.
+ *
+ * ONE ENTRY AT A TIME rather than one bulk `updateMany`. A bulk update would be
+ * faster but could not attribute the released amount to each seller's balance,
+ * and a balance cache that silently diverges is worse than a slower sweep.
+ */
+export async function releaseDueEntries({ limit = 500, sellerId = null, now = new Date() } = {}) {
+  const filter = { state: LEDGER_STATE.HELD, releaseAt: { $lte: now } };
+  if (sellerId) filter.seller = sellerId;
+
+  const due = await SettlementLedgerEntry.find(filter).limit(limit);
+
+  let released = 0;
+  let amount = 0;
+  /**
+   * Aggregated per seller, so a seller whose fifty entries all release at once
+   * gets ONE "your earnings are available" rather than fifty. Notification
+   * noise is how a useful alert becomes one nobody reads.
+   */
+  const bySeller = new Map();
+
+  for (const entry of due) {
+    // eslint-disable-next-line no-await-in-loop
+    const claimed = await withTransaction(
+      async (session) => {
+        // CONDITIONAL. Two sweeps racing: one matches, the other does not.
+        const result = await SettlementLedgerEntry.updateOne(
+          { _id: entry._id, state: LEDGER_STATE.HELD },
+          { $set: { state: LEDGER_STATE.PAYABLE, payableAt: new Date() } },
+          { session },
+        );
+
+        if (result.modifiedCount === 0) return 0;
+
+        const signed =
+          entry.direction === LEDGER_DIRECTION.CREDIT ? entry.amount : -entry.amount;
+
+        await applyBalanceDelta(
+          entry.seller,
+          { held: -signed, payable: signed },
+          session,
+        );
+
+        return signed;
+      },
+      { label: 'settlement.release' },
+    ).catch((error) => {
+      logger.error('Settlement release failed', {
+        entryId: String(entry._id),
+        message: error.message,
+      });
+      return 0;
+    });
+
+    if (claimed !== 0) {
+      released += 1;
+      amount += claimed;
+
+      const key = String(entry.seller);
+      bySeller.set(key, (bySeller.get(key) ?? 0) + claimed);
+    }
+  }
+
+  if (released > 0) {
+    await recordAudit({
+      action: AUDIT_ACTIONS.SETTLEMENT_RELEASED,
+      resourceType: 'SettlementLedgerEntry',
+      message: `Released ${released} settlement entr${released === 1 ? 'y' : 'ies'}`,
+      after: { released, amount },
+    }).catch(() => {});
+  }
+
+  /**
+   * After every release has committed. One event per seller, carrying only the
+   * net amount that became available. A handler failure cannot un-release
+   * anything — the money is already payable.
+   */
+  for (const [sellerId, net] of bySeller) {
+    if (net <= 0) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.SETTLEMENT_PAYABLE, { sellerId, amount: net });
+  }
+
+  return { released, amount, examined: due.length };
+}
+
+/* ========================================================================== *
+ * Reads
+ * ========================================================================== */
+
+/** A seller's own statement, newest first. */
+export async function listForSeller(
+  sellerId,
+  { page = 1, limit = 20, state, type } = {},
+) {
+  const filter = { seller: sellerId };
+  if (state) filter.state = state;
+  if (type) filter.type = type;
+
+  const [items, total] = await Promise.all([
+    SettlementLedgerEntry.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SettlementLedgerEntry.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+/**
+ * The administrative ledger view, across every payee.
+ *
+ * Every filter is a named, validated parameter — no caller-supplied object ever
+ * reaches the query, so no operator can be injected through it.
+ */
+export async function listForAdmin({
+  page = 1,
+  limit = 20,
+  sellerId,
+  orderId,
+  state,
+  type,
+  payeeType,
+} = {}) {
+  const filter = {};
+  if (sellerId && mongoose.isValidObjectId(sellerId)) filter.seller = sellerId;
+  if (orderId && mongoose.isValidObjectId(orderId)) filter.order = orderId;
+  if (state) filter.state = state;
+  if (type) filter.type = type;
+  if (payeeType) filter.payeeType = payeeType;
+
+  const [items, total] = await Promise.all([
+    SettlementLedgerEntry.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SettlementLedgerEntry.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+/**
+ * Platform-wide settlement totals for the admin dashboard.
+ *
+ * Aggregated IN THE DATABASE. A console that loaded the ledger to sum it would
+ * work for a month and then stop working, and this is the collection that grows
+ * fastest in the whole system.
+ */
+export async function platformTotals() {
+  const [byState, byType, balances] = await Promise.all([
+    SettlementLedgerEntry.aggregate([
+      { $group: { _id: '$state', signed: SettlementLedgerEntry.signedSumExpression() } },
+    ]),
+    SettlementLedgerEntry.aggregate([
+      { $group: { _id: '$type', total: { $sum: '$amount' }, count: { $sum: 1 } } },
+    ]),
+    SellerBalance.aggregate([
+      {
+        $group: {
+          _id: null,
+          sellersOwed: { $sum: { $cond: [{ $gt: ['$payable', 0] }, 1, 0] } },
+          sellersInDebt: { $sum: { $cond: [{ $lt: ['$payable', 0] }, 1, 0] } },
+        },
+      },
+    ]),
+  ]);
+
+  const state = Object.fromEntries(byState.map((row) => [row._id, row.signed]));
+  const type = Object.fromEntries(byType.map((row) => [row._id, row.total]));
+
+  return {
+    seller: {
+      held: state[LEDGER_STATE.HELD] ?? 0,
+      payable: state[LEDGER_STATE.PAYABLE] ?? 0,
+      processing: state[LEDGER_STATE.PROCESSING] ?? 0,
+      paid: state[LEDGER_STATE.PAID] ?? 0,
+    },
+    platform: {
+      /** Fees earned, net of fees returned on refunds. */
+      feesEarned:
+        (type[LEDGER_ENTRY_TYPE.PLATFORM_FEE] ?? 0) -
+        (type[LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL] ?? 0),
+      grossSettled: type[LEDGER_ENTRY_TYPE.SELLER_EARNING] ?? 0,
+      reversed: type[LEDGER_ENTRY_TYPE.SELLER_REVERSAL] ?? 0,
+    },
+    sellersOwed: balances[0]?.sellersOwed ?? 0,
+    sellersInDebt: balances[0]?.sellersInDebt ?? 0,
+  };
+}
+
+/**
+ * Does the cached balance agree with the ledger?
+ *
+ * The reconciliation check K48 asks for, exposed as a function so the admin
+ * console and the test suite ask the same question the same way. A non-empty
+ * result is a bug, not a warning — and it has never been non-empty, which is
+ * the claim this makes checkable rather than asserted.
+ */
+export async function findBalanceDrift({ limit = 50 } = {}) {
+  const balances = await SellerBalance.find({}).limit(limit);
+  const drift = [];
+
+  for (const balance of balances) {
+    // eslint-disable-next-line no-await-in-loop
+    const grouped = await SettlementLedgerEntry.aggregate([
+      { $match: { seller: balance.seller } },
+      { $group: { _id: '$state', signed: SettlementLedgerEntry.signedSumExpression() } },
+    ]);
+
+    const byState = Object.fromEntries(grouped.map((row) => [row._id, row.signed]));
+
+    const expected = {
+      held: byState[LEDGER_STATE.HELD] ?? 0,
+      payable: byState[LEDGER_STATE.PAYABLE] ?? 0,
+      processing: byState[LEDGER_STATE.PROCESSING] ?? 0,
+    };
+
+    if (
+      expected.held !== balance.held ||
+      expected.payable !== balance.payable ||
+      expected.processing !== balance.processing
+    ) {
+      drift.push({
+        sellerId: balance.seller.toString(),
+        cached: { held: balance.held, payable: balance.payable, processing: balance.processing },
+        ledger: expected,
+      });
+    }
+  }
+
+  return drift;
+}
+
+export const settlementService = Object.freeze({
+  referenceKeys,
+  computeSellerShares,
+  recordEarningsForOrder,
+  reverseForOrder,
+  releaseDueEntries,
+  balanceFor,
+  recomputeBalance,
+  listForSeller,
+  listForAdmin,
+  platformTotals,
+  findBalanceDrift,
+});
+
+export default settlementService;

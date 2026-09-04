@@ -1,0 +1,644 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input, Select } from '@/components/ui/Input';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Spinner } from '@/components/ui/Spinner';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { toMinor, fromMinor, formatMoney } from '@/lib/money';
+import {
+  useCategories,
+  useVendorProduct,
+  useCreateProduct,
+  useUpdateProduct,
+  useConfigureChannel,
+  useRemoveChannel,
+  useSubmitProduct,
+  useUploadProductMedia,
+  useDeleteProductMedia,
+} from '@/features/vendor/useVendorProducts';
+
+/**
+ * Create and edit one product.
+ *
+ * ONE PRODUCT, TWO CONFIGURATIONS. The retail and wholesale panels write to
+ * separate endpoints, and the backend asserts that saving one never disturbs
+ * the other. This page reflects that: they are separate forms with separate
+ * save buttons, so a seller cannot accidentally submit wholesale terms while
+ * correcting a retail typo.
+ *
+ * Money is entered in rupees and converted to integer paise exactly once, in
+ * `money()` below. Nothing between the input and the API sees a decimal.
+ */
+
+const SELLER_STATUSES = ['DRAFT', 'REJECTED'];
+
+/** Rupees from a form field -> integer paise, or undefined when blank. */
+const money = (value) => {
+  const minor = toMinor(value);
+  return minor === null ? undefined : minor;
+};
+
+export function VendorProductEditor() {
+  const { productId } = useParams();
+  const isNew = !productId;
+  const navigate = useNavigate();
+
+  useDocumentTitle(isNew ? 'New product' : 'Edit product');
+
+  const { data: categories } = useCategories();
+  const { data, isPending, isError, error } = useVendorProduct(productId);
+
+  if (!isNew && isPending) {
+    return (
+      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
+        <Spinner size="sm" /> Loading product…
+      </Container>
+    );
+  }
+
+  if (!isNew && isError) {
+    return (
+      <Container className="py-8">
+        <Alert tone="danger" title={error.status === 404 ? 'Product not found' : 'Could not load'}>
+          <p>{error.status === 404 ? 'This product does not exist, or it is not yours.' : error.message}</p>
+          <Link to="/vendor/products">
+            <Button variant="secondary" size="sm" className="mt-2">
+              Back to your products
+            </Button>
+          </Link>
+        </Alert>
+      </Container>
+    );
+  }
+
+  return isNew ? (
+    <CreateForm categories={categories ?? []} onCreated={(id) => navigate(`/vendor/products/${id}`)} />
+  ) : (
+    <EditView product={data.product} readiness={data.readiness} categories={categories ?? []} />
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+function CreateForm({ categories, onCreated }) {
+  const createProduct = useCreateProduct();
+  const [form, setForm] = useState({
+    name: '',
+    sku: '',
+    brand: '',
+    category: '',
+    description: '',
+    mrp: '',
+    retailPrice: '',
+    offerPrice: '',
+  });
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [formError, setFormError] = useState(null);
+
+  const change = (event) => {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
+    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setFormError(null);
+    setFieldErrors({});
+
+    try {
+      const product = await createProduct.mutateAsync({
+        name: form.name,
+        sku: form.sku,
+        brand: form.brand || undefined,
+        category: form.category,
+        description: form.description || undefined,
+        // Every new product starts retail-only; wholesale is added on the
+        // edit page once the basics are saved.
+        channels: ['B2C'],
+        b2c: {
+          mrp: money(form.mrp),
+          retailPrice: money(form.retailPrice),
+          offerPrice: money(form.offerPrice),
+        },
+      });
+      onCreated(product.product.id);
+    } catch (mutationError) {
+      setFieldErrors(mutationError.fieldErrors ?? {});
+      setFormError(mutationError.message);
+    }
+  };
+
+  return (
+    <Container size="default" className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-ink">New product</h1>
+        <p className="mt-1 text-sm text-muted">
+          Saves as a draft. You add images, wholesale terms and submit for review next.
+        </p>
+      </header>
+
+      <Card>
+        <Card.Body>
+          <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input label="Product name" name="name" value={form.name} onChange={change} error={fieldErrors.name} required />
+              <Input label="SKU" name="sku" value={form.sku} onChange={change} error={fieldErrors.sku} hint="Unique within your catalogue" required />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input label="Brand" name="brand" value={form.brand} onChange={change} error={fieldErrors.brand} />
+              <Select
+                label="Category"
+                name="category"
+                value={form.category}
+                onChange={change}
+                error={fieldErrors.category}
+                options={[
+                  { value: '', label: 'Choose a category' },
+                  ...categories.map((category) => ({
+                    value: category.id,
+                    label: '— '.repeat(category.depth) + category.name,
+                  })),
+                ]}
+              />
+            </div>
+
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+              Description
+              <textarea
+                name="description"
+                rows={4}
+                value={form.description}
+                onChange={change}
+                className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+              />
+            </label>
+
+            <fieldset className="grid gap-4 sm:grid-cols-3">
+              <legend className="mb-2 text-sm font-medium text-ink">Retail pricing (₹)</legend>
+              <Input label="MRP" name="mrp" inputMode="decimal" value={form.mrp} onChange={change} error={fieldErrors['b2c.mrp']} required />
+              <Input label="Selling price" name="retailPrice" inputMode="decimal" value={form.retailPrice} onChange={change} error={fieldErrors['b2c.retailPrice']} required />
+              <Input label="Offer price" name="offerPrice" inputMode="decimal" value={form.offerPrice} onChange={change} error={fieldErrors['b2c.offerPrice']} hint="Optional" />
+            </fieldset>
+
+            <div className="flex justify-end gap-2">
+              <Link to="/vendor/products">
+                <Button variant="secondary">Cancel</Button>
+              </Link>
+              <Button type="submit" isLoading={createProduct.isPending}>
+                Save draft
+              </Button>
+            </div>
+          </form>
+        </Card.Body>
+      </Card>
+    </Container>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+
+function EditView({ product, readiness, categories }) {
+  const submitProduct = useSubmitProduct();
+  const editable = SELLER_STATUSES.includes(product.status);
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <Link to="/vendor/products" className="text-sm">
+            ← Your products
+          </Link>
+          <h1 className="mt-1 text-2xl font-semibold text-ink">{product.name}</h1>
+          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+            SKU {product.sku}
+            <Badge tone={product.status === 'PUBLISHED' ? 'success' : 'neutral'}>
+              {product.status.replace('_', ' ')}
+            </Badge>
+          </p>
+        </div>
+
+        {editable && (
+          <Button
+            onClick={() => submitProduct.mutate(product.id)}
+            isLoading={submitProduct.isPending}
+            disabled={readiness.length > 0}
+          >
+            Submit for review
+          </Button>
+        )}
+      </header>
+
+      {!editable && (
+        <Alert tone="info">
+          This product is {product.status.replace('_', ' ').toLowerCase()} and cannot be edited
+          right now.
+        </Alert>
+      )}
+
+      {readiness.length > 0 && editable && (
+        <Alert tone="warning" title="Not ready to submit yet">
+          <ul className="mt-1 list-inside list-disc text-sm">
+            {readiness.map((issue) => (
+              <li key={issue.field}>{issue.message}</li>
+            ))}
+          </ul>
+        </Alert>
+      )}
+
+      {submitProduct.isError && <Alert tone="danger">{submitProduct.error.message}</Alert>}
+
+      <MediaPanel product={product} editable={editable} />
+      <CommonPanel product={product} categories={categories} editable={editable} />
+      <ChannelPanel product={product} channel="B2C" editable={editable} />
+      <ChannelPanel product={product} channel="B2B" editable={editable} />
+    </Container>
+  );
+}
+
+function MediaPanel({ product, editable }) {
+  const upload = useUploadProductMedia();
+  const remove = useDeleteProductMedia();
+  const [file, setFile] = useState(null);
+
+  return (
+    <Card>
+      <Card.Header title="Images" description="The first image is used in listings." />
+      <Card.Body className="flex flex-col gap-4">
+        {upload.isError && <Alert tone="danger">{upload.error.message}</Alert>}
+
+        {product.media.length === 0 ? (
+          <p className="text-sm text-muted">No images yet. At least one is required to submit.</p>
+        ) : (
+          <ul className="flex flex-wrap gap-3">
+            {product.media.map((asset) => (
+              <li key={asset.publicId} className="relative">
+                <img
+                  src={asset.url}
+                  alt={asset.alt ?? product.name}
+                  className="size-24 rounded-md border border-border-subtle object-cover"
+                />
+                {editable && (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mt-1 w-full"
+                    onClick={() => remove.mutate({ productId: product.id, publicId: asset.publicId })}
+                  >
+                    Remove
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {editable && (
+          <form
+            className="flex flex-wrap items-end gap-3 border-t border-border-subtle pt-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (file) upload.mutate({ productId: product.id, file });
+              setFile(null);
+              event.currentTarget.reset();
+            }}
+          >
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+              Add an image
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                className="text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-3 file:py-1.5 file:text-sm"
+              />
+            </label>
+            <Button type="submit" variant="secondary" disabled={!file} isLoading={upload.isPending}>
+              Upload
+            </Button>
+          </form>
+        )}
+      </Card.Body>
+    </Card>
+  );
+}
+
+function CommonPanel({ product, categories, editable }) {
+  const update = useUpdateProduct();
+  const [form, setForm] = useState({
+    name: product.name ?? '',
+    brand: product.brand ?? '',
+    category: product.category ?? '',
+    description: product.description ?? '',
+    shortDescription: product.shortDescription ?? '',
+  });
+  const [saved, setSaved] = useState(false);
+
+  const change = (event) => {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    setSaved(false);
+  };
+
+  return (
+    <Card>
+      <Card.Header title="Product details" description="Shared by every channel this product sells in." />
+      <Card.Body>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            await update.mutateAsync({ productId: product.id, patch: form });
+            setSaved(true);
+          }}
+        >
+          {update.isError && <Alert tone="danger">{update.error.message}</Alert>}
+          {saved && <Alert tone="success">Saved.</Alert>}
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input label="Name" name="name" value={form.name} onChange={change} disabled={!editable} />
+            <Input label="Brand" name="brand" value={form.brand} onChange={change} disabled={!editable} />
+          </div>
+
+          <Select
+            label="Category"
+            name="category"
+            value={form.category}
+            onChange={change}
+            disabled={!editable}
+            options={categories.map((category) => ({
+              value: category.id,
+              label: '— '.repeat(category.depth) + category.name,
+            }))}
+          />
+
+          <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+            Description
+            <textarea
+              name="description"
+              rows={5}
+              value={form.description}
+              onChange={change}
+              disabled={!editable}
+              className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink disabled:bg-surface-muted"
+            />
+          </label>
+
+          {editable && (
+            <div className="flex justify-end">
+              <Button type="submit" isLoading={update.isPending}>
+                Save details
+              </Button>
+            </div>
+          )}
+        </form>
+      </Card.Body>
+    </Card>
+  );
+}
+
+/**
+ * One channel's commercial configuration.
+ *
+ * Saves through its own endpoint. Enabling a channel here does not touch the
+ * other one — the backend asserts that, and this form has no way to send the
+ * other channel's fields anyway.
+ */
+function ChannelPanel({ product, channel, editable }) {
+  const isRetail = channel === 'B2C';
+  const config = isRetail ? product.b2c : product.b2b;
+  const enabled = product.channels.includes(channel);
+
+  const configure = useConfigureChannel();
+  const removeChannel = useRemoveChannel();
+  const [open, setOpen] = useState(enabled);
+  const [saved, setSaved] = useState(false);
+  const [formError, setFormError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+
+  const [form, setForm] = useState(() =>
+    isRetail
+      ? {
+          mrp: fromMinor(config?.mrp ?? null),
+          retailPrice: fromMinor(config?.retailPrice ?? null),
+          offerPrice: fromMinor(config?.offerPrice ?? null),
+          taxRateBasisPoints: String(config?.taxRateBasisPoints ?? 0),
+          minimumOrderQuantity: String(config?.minimumOrderQuantity ?? 1),
+          deliveryChargeMinor: fromMinor(config?.deliveryChargeMinor ?? 0),
+          returnWindowDays: String(config?.returnWindowDays ?? 0),
+        }
+      : {
+          wholesalePrice: fromMinor(config?.wholesalePrice ?? null),
+          moq: String(config?.moq ?? 50),
+          leadTimeDays: String(config?.leadTimeDays ?? ''),
+          paymentTerms: config?.paymentTerms ?? '',
+          rfqEnabled: config?.rfqEnabled ?? true,
+          chatEnabled: config?.chatEnabled ?? true,
+          negotiationEnabled: config?.negotiationEnabled ?? true,
+        },
+  );
+
+  const [tiers, setTiers] = useState(() =>
+    (config?.tierPrices ?? []).map((tier) => ({
+      minQuantity: String(tier.minQuantity),
+      maxQuantity: tier.maxQuantity == null ? '' : String(tier.maxQuantity),
+      unitPrice: fromMinor(tier.unitPrice),
+    })),
+  );
+
+  const change = (event) => {
+    const { name, value, type, checked } = event.target;
+    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
+    setSaved(false);
+  };
+
+  const save = async (event) => {
+    event.preventDefault();
+    setFormError(null);
+    setFieldErrors({});
+
+    const payload = isRetail
+      ? {
+          mrp: money(form.mrp),
+          retailPrice: money(form.retailPrice),
+          offerPrice: money(form.offerPrice),
+          taxRateBasisPoints: Number(form.taxRateBasisPoints) || 0,
+          minimumOrderQuantity: Number(form.minimumOrderQuantity) || 1,
+          deliveryChargeMinor: money(form.deliveryChargeMinor) ?? 0,
+          returnWindowDays: Number(form.returnWindowDays) || 0,
+        }
+      : {
+          wholesalePrice: money(form.wholesalePrice),
+          moq: Number(form.moq) || 1,
+          leadTimeDays: form.leadTimeDays ? Number(form.leadTimeDays) : undefined,
+          paymentTerms: form.paymentTerms || undefined,
+          rfqEnabled: form.rfqEnabled,
+          chatEnabled: form.chatEnabled,
+          negotiationEnabled: form.negotiationEnabled,
+          tierPrices: tiers
+            .filter((tier) => tier.minQuantity && tier.unitPrice)
+            .map((tier) => ({
+              minQuantity: Number(tier.minQuantity),
+              maxQuantity: tier.maxQuantity ? Number(tier.maxQuantity) : null,
+              unitPrice: money(tier.unitPrice),
+            })),
+        };
+
+    try {
+      await configure.mutateAsync({ productId: product.id, channel, config: payload });
+      setSaved(true);
+    } catch (mutationError) {
+      setFieldErrors(mutationError.fieldErrors ?? {});
+      setFormError(mutationError.message);
+    }
+  };
+
+  return (
+    <Card>
+      <Card.Header
+        title={isRetail ? 'Retail (B2C)' : 'Wholesale (B2B)'}
+        description={
+          isRetail
+            ? 'What individual shoppers pay.'
+            : 'MOQ, tier pricing and terms for business buyers. Never shown to retail shoppers.'
+        }
+        action={
+          <div className="flex items-center gap-2">
+            {enabled ? <Badge tone="success">Enabled</Badge> : <Badge>Not enabled</Badge>}
+            {!open && editable && (
+              <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+                {enabled ? 'Edit' : 'Enable'}
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      {open && (
+        <Card.Body>
+          <form className="flex flex-col gap-4" onSubmit={save}>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            {saved && <Alert tone="success">{channel} configuration saved.</Alert>}
+
+            {isRetail ? (
+              <>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Input label="MRP (₹)" name="mrp" inputMode="decimal" value={form.mrp} onChange={change} error={fieldErrors.mrp} disabled={!editable} />
+                  <Input label="Selling price (₹)" name="retailPrice" inputMode="decimal" value={form.retailPrice} onChange={change} error={fieldErrors.retailPrice} disabled={!editable} />
+                  <Input label="Offer price (₹)" name="offerPrice" inputMode="decimal" value={form.offerPrice} onChange={change} error={fieldErrors.offerPrice} disabled={!editable} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-4">
+                  <Input label="Tax (basis points)" name="taxRateBasisPoints" inputMode="numeric" value={form.taxRateBasisPoints} onChange={change} hint="1800 = 18%" disabled={!editable} />
+                  <Input label="Min quantity" name="minimumOrderQuantity" inputMode="numeric" value={form.minimumOrderQuantity} onChange={change} disabled={!editable} />
+                  <Input label="Delivery charge (₹)" name="deliveryChargeMinor" inputMode="decimal" value={form.deliveryChargeMinor} onChange={change} disabled={!editable} />
+                  <Input label="Return window (days)" name="returnWindowDays" inputMode="numeric" value={form.returnWindowDays} onChange={change} disabled={!editable} />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid gap-4 sm:grid-cols-3">
+                  <Input label="Wholesale price (₹)" name="wholesalePrice" inputMode="decimal" value={form.wholesalePrice} onChange={change} error={fieldErrors.wholesalePrice} disabled={!editable} />
+                  <Input label="MOQ" name="moq" inputMode="numeric" value={form.moq} onChange={change} error={fieldErrors.moq} disabled={!editable} />
+                  <Input label="Lead time (days)" name="leadTimeDays" inputMode="numeric" value={form.leadTimeDays} onChange={change} disabled={!editable} />
+                </div>
+
+                <Input label="Payment terms" name="paymentTerms" value={form.paymentTerms} onChange={change} disabled={!editable} />
+
+                <fieldset className="flex flex-col gap-2">
+                  <legend className="text-sm font-medium text-ink">Buyer contact options</legend>
+                  {[
+                    ['rfqEnabled', 'Accept quote requests (RFQ)'],
+                    ['negotiationEnabled', 'Allow price negotiation'],
+                    ['chatEnabled', 'Allow buyers to message you'],
+                  ].map(([key, text]) => (
+                    <label key={key} className="flex items-center gap-2 text-sm text-ink">
+                      <input type="checkbox" name={key} checked={form[key]} onChange={change} disabled={!editable} />
+                      {text}
+                    </label>
+                  ))}
+                </fieldset>
+
+                <TierEditor tiers={tiers} setTiers={setTiers} editable={editable} moq={form.moq} />
+              </>
+            )}
+
+            {editable && (
+              <div className="flex justify-between gap-2">
+                {enabled && product.channels.length > 1 && (
+                  <Button
+                    variant="ghost"
+                    onClick={() => removeChannel.mutate({ productId: product.id, channel })}
+                  >
+                    Remove this channel
+                  </Button>
+                )}
+                <Button type="submit" className="ml-auto" isLoading={configure.isPending}>
+                  Save {channel}
+                </Button>
+              </div>
+            )}
+          </form>
+        </Card.Body>
+      )}
+    </Card>
+  );
+}
+
+/** Quantity bands. The server rejects overlaps and names the offending band. */
+function TierEditor({ tiers, setTiers, editable, moq }) {
+  const update = (index, key, value) =>
+    setTiers((current) => current.map((tier, i) => (i === index ? { ...tier, [key]: value } : tier)));
+
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-sm font-medium text-ink">
+        Tier pricing <span className="font-normal text-muted">— bands must not overlap</span>
+      </legend>
+
+      {tiers.map((tier, index) => (
+        <div key={index} className="flex flex-wrap items-end gap-2">
+          <Input label="From qty" inputMode="numeric" value={tier.minQuantity} onChange={(e) => update(index, 'minQuantity', e.target.value)} disabled={!editable} containerClassName="w-28" />
+          <Input label="To qty" inputMode="numeric" value={tier.maxQuantity} onChange={(e) => update(index, 'maxQuantity', e.target.value)} hint="Blank = and above" disabled={!editable} containerClassName="w-28" />
+          <Input label="Unit price (₹)" inputMode="decimal" value={tier.unitPrice} onChange={(e) => update(index, 'unitPrice', e.target.value)} disabled={!editable} containerClassName="w-36" />
+          {editable && (
+            <Button variant="ghost" size="sm" onClick={() => setTiers((c) => c.filter((_, i) => i !== index))}>
+              Remove
+            </Button>
+          )}
+        </div>
+      ))}
+
+      {editable && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          onClick={() =>
+            setTiers((current) => [
+              ...current,
+              { minQuantity: current.length === 0 ? String(moq || 1) : '', maxQuantity: '', unitPrice: '' },
+            ])
+          }
+        >
+          Add a band
+        </Button>
+      )}
+
+      {tiers.length > 0 && (
+        <p className="text-xs text-muted">
+          Example: {tiers[0].minQuantity || '?'}+ at{' '}
+          {tiers[0].unitPrice ? formatMoney(toMinor(tiers[0].unitPrice)) : '—'} each.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+export default VendorProductEditor;

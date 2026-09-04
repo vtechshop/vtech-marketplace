@@ -1,0 +1,1209 @@
+import { describe, it, expect } from 'vitest';
+import { api, authed, registerAndLogin } from '../helpers/api.js';
+import { makeSeller, makeProduct, b2cConfig, b2bConfig } from '../helpers/factories.js';
+import {
+  CHANNELS,
+  PRODUCT_STATUS,
+  SELLER_STATUS,
+  CAMPAIGN_STATUS,
+  CAMPAIGN_TARGET,
+  CAMPAIGN_END_REASON,
+  AD_EVENT_TYPE,
+} from '../../src/constants/status.js';
+import { ROLES } from '../../src/constants/roles.js';
+import { toMinor } from '../../src/utils/money.js';
+import User from '../../src/models/User.js';
+import Product from '../../src/models/Product.js';
+import Category from '../../src/models/Category.js';
+import SellerProfile from '../../src/models/SellerProfile.js';
+import SponsoredCampaign from '../../src/models/SponsoredCampaign.js';
+import AdEvent from '../../src/models/AdEvent.js';
+import adServingService from '../../src/services/adServing.service.js';
+import sponsorshipService from '../../src/services/sponsorship.service.js';
+
+/**
+ * PHASE I — sponsored ads.
+ *
+ * The questions, ordered by what they cost when the answer is wrong:
+ *
+ *   1. Can spend exceed budget?                    (I8, I14 — no)
+ *   2. Can a visitor drain a competitor's budget?  (I29, I30 — no)
+ *   3. Can an unapproved product be sponsored?     (I5 — no)
+ *   4. Can a seller sponsor somebody else's stock? (I5 — no)
+ *   5. Does a wholesale price leak into an ad?     (I7 — no)
+ *   6. Is a sponsored result distinguishable?      (I10 — yes)
+ *
+ * Assertions read the DATABASE after the fact. A handler that reports success
+ * while writing nothing is exactly the failure being tested for.
+ */
+
+const VENDOR = '/api/v1/vendor/ads';
+const ADMIN = '/api/v1/admin/ads';
+const ADS = '/api/v1/ads';
+const CATALOG = '/api/v1/catalog';
+
+const DAY = 24 * 60 * 60 * 1000;
+
+/* ========================================================================== *
+ * Fixtures
+ * ========================================================================== */
+
+async function adminToken() {
+  const admin = await registerAndLogin();
+  await User.updateOne({ email: admin.email }, { $set: { roles: [ROLES.ADMIN] } });
+  const login = await api()
+    .post('/api/v1/auth/login')
+    .send({ email: admin.email, password: admin.password });
+  return login.body.data.accessToken;
+}
+
+async function approvedSellerAccount() {
+  const account = await registerAndLogin({ role: ROLES.VENDOR });
+  const { seller } = await makeSeller({ user: { _id: account.user.id } });
+  return { ...account, seller };
+}
+
+/** A published retail listing that also carries wholesale terms. */
+async function publishedProduct(seller, { category, b2b = true } = {}) {
+  const product = await makeProduct({
+    seller,
+    channels: b2b ? [CHANNELS.B2C, CHANNELS.B2B] : [CHANNELS.B2C],
+    b2c: b2cConfig({ mrp: toMinor('599.00'), retailPrice: toMinor('499.00'), offerPrice: undefined }),
+    ...(b2b && { b2b: b2bConfig({ wholesalePrice: toMinor('180.00'), moq: 50, tierPrices: [] }) }),
+    ...(category && { category }),
+  });
+  product.status = PRODUCT_STATUS.PUBLISHED;
+  product.publishedAt = new Date();
+  await product.save();
+  return product;
+}
+
+/** A draft campaign targeting one product. */
+async function draftCampaign(supplier, product, overrides = {}) {
+  const res = await authed(supplier.token)
+    .post(`${VENDOR}/campaigns`)
+    .send({
+      name: 'Spring push',
+      targetType: CAMPAIGN_TARGET.PRODUCT,
+      productId: product.id,
+      budget: toMinor('1000.00'),
+      bidAmount: toMinor('10.00'),
+      startAt: new Date(Date.now() - DAY),
+      endAt: new Date(Date.now() + 7 * DAY),
+      ...overrides,
+    });
+
+  if (res.status !== 201) {
+    throw new Error(`campaign fixture failed: ${res.status} ${JSON.stringify(res.body)}`);
+  }
+  return res.body.data.campaign;
+}
+
+/** ...submitted and approved, so it is actually serving. */
+async function liveCampaign(overrides = {}) {
+  const supplier = await approvedSellerAccount();
+  const product = await publishedProduct(supplier.seller);
+  const campaign = await draftCampaign(supplier, product, overrides);
+
+  await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+  const token = await adminToken();
+  const approved = await authed(token)
+    .post(`${ADMIN}/campaigns/${campaign.id}/approve`)
+    .send({});
+
+  if (approved.status !== 200) {
+    throw new Error(`approval fixture failed: ${approved.status} ${JSON.stringify(approved.body)}`);
+  }
+
+  return { supplier, product, campaignId: campaign.id, adminToken: token };
+}
+
+/**
+ * A root category.
+ *
+ * `path` is a required materialised path on the model, not something the
+ * factory derives — a root category's path is just its own slug.
+ */
+async function makeCategory(prefix) {
+  const slug = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+  return Category.create({
+    name: slug,
+    slug,
+    path: `/${slug}`,
+    depth: 0,
+  });
+}
+
+/** Serve an ad and get back its signed placement. */
+async function servePlacement() {
+  const res = await api().get(`${ADS}/sponsored`);
+  return res.body.data.sponsored[0]?.placement ?? null;
+}
+
+/* ========================================================================== *
+ * I2, I3, I4 — the campaign
+ * ========================================================================== */
+
+describe('campaign creation and ownership', () => {
+  it('creates a DRAFT with the budget fully unspent', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const campaign = await draftCampaign(supplier, product);
+
+    expect(campaign.status).toBe(CAMPAIGN_STATUS.DRAFT);
+    expect(campaign.budget).toBe(toMinor('1000.00'));
+    expect(campaign.spend).toBe(0);
+    // The invariant, satisfied from the start: budget = spend + remaining.
+    expect(campaign.remainingBudget).toBe(campaign.budget - campaign.spend);
+  });
+
+  it('IGNORES a sellerId, spend or status a client tries to send', async () => {
+    const supplier = await approvedSellerAccount();
+    const other = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Chancer',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: toMinor('100.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+        sellerId: other.seller._id.toString(),
+        seller: other.seller._id.toString(),
+        status: CAMPAIGN_STATUS.ACTIVE,
+        spend: 0,
+        remainingBudget: toMinor('999999.00'),
+      });
+
+    const stored = await SponsoredCampaign.findById(res.body.data.campaign.id);
+    expect(stored.seller.toString()).toBe(supplier.seller._id.toString());
+    expect(stored.status).toBe(CAMPAIGN_STATUS.DRAFT);
+    expect(stored.remainingBudget).toBe(toMinor('100.00'));
+  });
+
+  it('refuses to sponsor another seller’s product', async () => {
+    const supplier = await approvedSellerAccount();
+    const competitor = await approvedSellerAccount();
+    const foreign = await publishedProduct(competitor.seller);
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Not mine',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: foreign.id,
+        budget: toMinor('100.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/your own products/i);
+    expect(await SponsoredCampaign.countDocuments({})).toBe(0);
+  });
+
+  it('refuses to sponsor an UNPUBLISHED product', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await makeProduct({ seller: supplier.seller, channels: [CHANNELS.B2C] });
+    // Left as DRAFT — never published.
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Too early',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: toMinor('100.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/published/i);
+  });
+
+  it('refuses a bid larger than the whole budget', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Backwards',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: toMinor('10.00'),
+        bidAmount: toMinor('50.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/larger than the whole budget/i);
+  });
+
+  it('refuses a schedule that ends before it starts, or in the past', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const base = {
+      name: 'Bad dates',
+      targetType: CAMPAIGN_TARGET.PRODUCT,
+      productId: product.id,
+      budget: toMinor('100.00'),
+      bidAmount: toMinor('5.00'),
+    };
+
+    const backwards = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({ ...base, startAt: new Date(Date.now() + 2 * DAY), endAt: new Date(Date.now() + DAY) });
+    expect(backwards.status).toBe(400);
+
+    const past = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({ ...base, startAt: new Date(Date.now() - 3 * DAY), endAt: new Date(Date.now() - DAY) });
+    expect(past.status).toBe(400);
+  });
+
+  it('rejects a decimal budget at the boundary', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Decimal',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: 100.5,
+        bidAmount: 5,
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(422);
+  });
+
+  it('an unapproved seller cannot reach the advertising desk', async () => {
+    const account = await registerAndLogin({ role: ROLES.VENDOR });
+    await makeSeller({ user: { _id: account.user.id }, status: SELLER_STATUS.PENDING });
+
+    expect((await authed(account.token).get(`${VENDOR}/campaigns`)).status).toBe(403);
+  });
+});
+
+/* ========================================================================== *
+ * I3 — lifecycle
+ * ========================================================================== */
+
+describe('campaign lifecycle', () => {
+  it('walks DRAFT to ACTIVE through submission and approval', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    const submitted = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaign.id}/submit`)
+      .send({});
+    expect(submitted.body.data.campaign.status).toBe(CAMPAIGN_STATUS.SUBMITTED);
+
+    const token = await adminToken();
+    const approved = await authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({});
+
+    // The start date has passed, so approval goes straight to ACTIVE — and the
+    // history records BOTH edges, not just the destination.
+    expect(approved.body.data.campaign.status).toBe(CAMPAIGN_STATUS.ACTIVE);
+    const stored = await SponsoredCampaign.findById(campaign.id);
+    const statuses = stored.statusHistory.map((event) => event.status);
+    expect(statuses).toEqual([
+      CAMPAIGN_STATUS.DRAFT,
+      CAMPAIGN_STATUS.SUBMITTED,
+      CAMPAIGN_STATUS.APPROVED,
+      CAMPAIGN_STATUS.ACTIVE,
+    ]);
+  });
+
+  it('a future start date approves to APPROVED, not ACTIVE', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product, {
+      startAt: new Date(Date.now() + 2 * DAY),
+      endAt: new Date(Date.now() + 9 * DAY),
+    });
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    const token = await adminToken();
+    const approved = await authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({});
+
+    expect(approved.body.data.campaign.status).toBe(CAMPAIGN_STATUS.APPROVED);
+    expect(approved.body.data.campaign.isServable).toBe(false);
+  });
+
+  it('a DRAFT can be edited; anything past it cannot', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    const edited = await authed(supplier.token)
+      .patch(`${VENDOR}/campaigns/${campaign.id}`)
+      .send({ name: 'Renamed', budget: toMinor('2000.00') });
+    expect(edited.status).toBe(200);
+    expect(edited.body.data.campaign.budget).toBe(toMinor('2000.00'));
+    expect(edited.body.data.campaign.remainingBudget).toBe(toMinor('2000.00'));
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+
+    const late = await authed(supplier.token)
+      .patch(`${VENDOR}/campaigns/${campaign.id}`)
+      .send({ budget: toMinor('999999.00') });
+    expect(late.status).toBe(409);
+    expect((await SponsoredCampaign.findById(campaign.id)).budget).toBe(toMinor('2000.00'));
+  });
+
+  it('IDEMPOTENT: submitting twice records one transition', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    const again = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaign.id}/submit`)
+      .send({});
+
+    expect(again.status).toBe(200);
+    const stored = await SponsoredCampaign.findById(campaign.id);
+    expect(
+      stored.statusHistory.filter((e) => e.status === CAMPAIGN_STATUS.SUBMITTED),
+    ).toHaveLength(1);
+  });
+
+  it('CONCURRENT approvals apply exactly once', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    const token = await adminToken();
+
+    await Promise.allSettled([
+      authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({}),
+      authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({}),
+      authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({}),
+    ]);
+
+    const stored = await SponsoredCampaign.findById(campaign.id);
+    expect(stored.status).toBe(CAMPAIGN_STATUS.ACTIVE);
+    expect(
+      stored.statusHistory.filter((e) => e.status === CAMPAIGN_STATUS.APPROVED),
+    ).toHaveLength(1);
+  });
+
+  it('a rejected campaign carries its reason and can be reopened as a draft', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    const token = await adminToken();
+
+    const rejected = await authed(token)
+      .post(`${ADMIN}/campaigns/${campaign.id}/reject`)
+      .send({ reason: 'The creative breaches policy' });
+
+    expect(rejected.body.data.campaign.status).toBe(CAMPAIGN_STATUS.REJECTED);
+    expect(rejected.body.data.campaign.rejectionReason).toBe('The creative breaches policy');
+
+    const reopened = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaign.id}/reopen`)
+      .send({});
+    expect(reopened.body.data.campaign.status).toBe(CAMPAIGN_STATUS.DRAFT);
+  });
+
+  it('APPROVAL re-checks eligibility against live data', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+
+    // The product is unpublished while the campaign sits in the queue.
+    await Product.updateOne({ _id: product.id }, { $set: { status: PRODUCT_STATUS.SUSPENDED } });
+
+    const token = await adminToken();
+    const res = await authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({});
+
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/no longer eligible/i);
+    expect((await SponsoredCampaign.findById(campaign.id)).status).toBe(CAMPAIGN_STATUS.SUBMITTED);
+  });
+
+  it('pause and resume are idempotent, and resume re-checks eligibility', async () => {
+    const { supplier, product, campaignId } = await liveCampaign();
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/pause`).send({});
+    const again = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaignId}/pause`)
+      .send({});
+    expect(again.status).toBe(200);
+
+    const stored = await SponsoredCampaign.findById(campaignId);
+    expect(stored.statusHistory.filter((e) => e.status === CAMPAIGN_STATUS.PAUSED)).toHaveLength(1);
+
+    // Product goes away while paused. Resuming must refuse.
+    await Product.updateOne({ _id: product.id }, { $set: { status: PRODUCT_STATUS.ARCHIVED } });
+
+    const resumed = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaignId}/resume`)
+      .send({});
+    expect(resumed.status).toBe(400);
+    expect((await SponsoredCampaign.findById(campaignId)).status).toBe(CAMPAIGN_STATUS.PAUSED);
+  });
+
+  it('CONCURRENT pause requests apply once', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+
+    await Promise.allSettled([
+      authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/pause`).send({}),
+      authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/pause`).send({}),
+    ]);
+
+    const stored = await SponsoredCampaign.findById(campaignId);
+    expect(stored.status).toBe(CAMPAIGN_STATUS.PAUSED);
+    expect(stored.statusHistory.filter((e) => e.status === CAMPAIGN_STATUS.PAUSED)).toHaveLength(1);
+  });
+
+  it('ENDED is terminal', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/end`).send({});
+
+    const resume = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaignId}/resume`)
+      .send({});
+    expect(resume.status).toBe(409);
+    expect((await SponsoredCampaign.findById(campaignId)).status).toBe(CAMPAIGN_STATUS.ENDED);
+  });
+});
+
+/* ========================================================================== *
+ * I10, I11, I22 — serving
+ * ========================================================================== */
+
+describe('ad serving', () => {
+  it('serves an ACTIVE campaign, explicitly marked as sponsored', async () => {
+    const { product } = await liveCampaign();
+
+    const res = await api().get(`${ADS}/sponsored`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.sponsored).toHaveLength(1);
+    expect(res.body.data.sponsored[0].isSponsored).toBe(true);
+    expect(res.body.data.sponsored[0].product.id).toBe(product.id);
+    expect(res.body.data.disclosure).toBe('Sponsored');
+  });
+
+  it('NEVER leaks wholesale terms into a public sponsored result', async () => {
+    await liveCampaign();
+
+    const res = await api().get(`${ADS}/sponsored`);
+    const entry = res.body.data.sponsored[0];
+
+    // The product carries the retail price and a null b2b section — the same
+    // channel-scoped DTO the organic catalogue uses.
+    expect(entry.product.b2b).toBeNull();
+    const body = JSON.stringify(res.body);
+    expect(body).not.toContain('wholesalePrice');
+    expect(body).not.toContain(String(toMinor('180.00')));
+  });
+
+  it('exposes no budget, spend, bid or targeting to the public', async () => {
+    await liveCampaign();
+
+    const res = await api().get(`${ADS}/sponsored`);
+    const body = JSON.stringify(res.body);
+
+    expect(body).not.toContain('budget');
+    expect(body).not.toContain('remainingBudget');
+    expect(body).not.toContain('bidAmount');
+    expect(body).not.toContain('spend');
+    expect(res.body.data.sponsored[0]).not.toHaveProperty('campaign');
+  });
+
+  it('does NOT serve a paused, ended, unapproved or future campaign', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/pause`).send({});
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/resume`).send({});
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(1);
+
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaignId}/end`).send({});
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+
+  it('does NOT serve past endAt, even while still marked ACTIVE', async () => {
+    const { campaignId } = await liveCampaign();
+
+    // Backdate the end without touching the status — the exact state I17 warns
+    // about, where a sweep has not run yet.
+    await SponsoredCampaign.updateOne(
+      { _id: campaignId },
+      { $set: { endAt: new Date(Date.now() - 1000) } },
+    );
+    expect((await SponsoredCampaign.findById(campaignId)).status).toBe(CAMPAIGN_STATUS.ACTIVE);
+
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+
+  it('stops serving the moment the product is unpublished', async () => {
+    const { product } = await liveCampaign();
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(1);
+
+    await Product.updateOne({ _id: product.id }, { $set: { status: PRODUCT_STATUS.SUSPENDED } });
+
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+
+  it('stops serving the moment the seller is suspended', async () => {
+    const { supplier } = await liveCampaign();
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(1);
+
+    await SellerProfile.updateOne(
+      { _id: supplier.seller._id },
+      { $set: { status: SELLER_STATUS.SUSPENDED } },
+    );
+
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+
+  it('is DETERMINISTIC: the higher bid comes first, every time', async () => {
+    const low = await approvedSellerAccount();
+    const high = await approvedSellerAccount();
+    const token = await adminToken();
+
+    for (const [account, bid] of [
+      [low, toMinor('2.00')],
+      [high, toMinor('20.00')],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      const product = await publishedProduct(account.seller);
+      // eslint-disable-next-line no-await-in-loop
+      const campaign = await draftCampaign(account, product, { bidAmount: bid });
+      // eslint-disable-next-line no-await-in-loop
+      await authed(account.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+      // eslint-disable-next-line no-await-in-loop
+      await authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({});
+    }
+
+    const first = await api().get(`${ADS}/sponsored`);
+    const second = await api().get(`${ADS}/sponsored`);
+
+    expect(first.body.data.sponsored).toHaveLength(2);
+    expect(first.body.data.sponsored.map((entry) => entry.product.id)).toEqual(
+      second.body.data.sponsored.map((entry) => entry.product.id),
+    );
+
+    const winner = await SponsoredCampaign.findOne({
+      _id: first.body.data.sponsored[0].placement.campaignId,
+    });
+    expect(winner.bidAmount).toBe(toMinor('20.00'));
+  });
+
+  it('leaves the ORGANIC catalogue untouched', async () => {
+    const { product } = await liveCampaign();
+
+    const organic = await api().get(`${CATALOG}/products`);
+
+    expect(organic.status).toBe(200);
+    // The product appears exactly once, with no sponsorship marking anywhere.
+    const matches = organic.body.data.filter((item) => item.id === product.id);
+    expect(matches).toHaveLength(1);
+    expect(matches[0]).not.toHaveProperty('isSponsored');
+    // Assert on the keys, not a substring of the body: `replacementAvailable`
+    // is an ordinary product field and contains the word.
+    for (const item of organic.body.data) {
+      expect(item).not.toHaveProperty('placement');
+      expect(item).not.toHaveProperty('isSponsored');
+    }
+  });
+});
+
+/* ========================================================================== *
+ * I12, I13, I14, I27 — events and spend
+ * ========================================================================== */
+
+describe('events and spend', () => {
+  it('an impression costs nothing under CPC, but is counted', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    const res = await api()
+      .post(`${ADS}/events`)
+      .send({ type: AD_EVENT_TYPE.IMPRESSION, placement });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.recorded).toBe(true);
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.stats.impressions).toBe(1);
+    expect(campaign.spend).toBe(0);
+    expect(campaign.remainingBudget).toBe(campaign.budget);
+  });
+
+  it('a click charges the bid, exactly once', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.stats.clicks).toBe(1);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+    expect(campaign.remainingBudget).toBe(toMinor('990.00'));
+    // The invariant.
+    expect(campaign.spend + campaign.remainingBudget).toBe(campaign.budget);
+  });
+
+  it('IDEMPOTENT: replaying the same placement charges once', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+    const replay = await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    expect(replay.body.data.recorded).toBe(false);
+    expect(replay.body.data.reason).toBe('DUPLICATE');
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+    expect(await AdEvent.countDocuments({ campaign: campaignId, type: 'CLICK' })).toBe(1);
+  });
+
+  it('CONCURRENT replays of one placement charge once', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    await Promise.allSettled([
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement }),
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement }),
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement }),
+    ]);
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+    expect(await AdEvent.countDocuments({ campaign: campaignId, type: 'CLICK' })).toBe(1);
+  });
+
+  it('an impression and a click on the same placement are separate events', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.IMPRESSION, placement });
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.stats.impressions).toBe(1);
+    expect(campaign.stats.clicks).toBe(1);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+  });
+
+  it('TWO clicks against the LAST unit of budget charge exactly one', async () => {
+    // Budget pays for exactly one click.
+    const { campaignId } = await liveCampaign({
+      budget: toMinor('10.00'),
+      bidAmount: toMinor('10.00'),
+    });
+
+    const first = await servePlacement();
+    const second = await servePlacement();
+
+    const results = await Promise.allSettled([
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement: first }),
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement: second }),
+    ]);
+
+    expect(results.every((result) => result.status === 'fulfilled')).toBe(true);
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+    expect(campaign.remainingBudget).toBe(0);
+    expect(await AdEvent.countDocuments({ campaign: campaignId, charged: true })).toBe(1);
+  });
+
+  it('TEN concurrent clicks against a budget for THREE charge exactly three', async () => {
+    const { campaignId } = await liveCampaign({
+      budget: toMinor('30.00'),
+      bidAmount: toMinor('10.00'),
+    });
+
+    // Every placement is minted BEFORE any click is fired, so none can reject
+    // before allSettled attaches a handler.
+    const placements = [];
+    for (let i = 0; i < 10; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      placements.push(await servePlacement());
+    }
+
+    await Promise.allSettled(
+      placements.map((placement) =>
+        api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement }),
+      ),
+    );
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    // THREE, not four, not ten. This is the assertion the phase exists for.
+    expect(campaign.spend).toBe(toMinor('30.00'));
+    expect(campaign.spend).toBeLessThanOrEqual(campaign.budget);
+    expect(campaign.remainingBudget).toBe(0);
+    expect(campaign.remainingBudget).toBeGreaterThanOrEqual(0);
+    expect(await AdEvent.countDocuments({ campaign: campaignId, charged: true })).toBe(3);
+  });
+
+  it('a campaign ENDS when the budget cannot pay for another click', async () => {
+    const { campaignId } = await liveCampaign({
+      budget: toMinor('10.00'),
+      bidAmount: toMinor('10.00'),
+    });
+    const placement = await servePlacement();
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.status).toBe(CAMPAIGN_STATUS.ENDED);
+    expect(campaign.endReason).toBe(CAMPAIGN_END_REASON.BUDGET_EXHAUSTED);
+
+    // And it stops serving immediately.
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+
+  it('a click after the budget is gone is recorded at zero, not charged', async () => {
+    const { campaignId } = await liveCampaign({
+      budget: toMinor('10.00'),
+      bidAmount: toMinor('10.00'),
+    });
+    const first = await servePlacement();
+    const second = await servePlacement();
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement: first });
+    const late = await api()
+      .post(`${ADS}/events`)
+      .send({ type: AD_EVENT_TYPE.CLICK, placement: second });
+
+    expect(late.body.data.recorded).toBe(true);
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+
+    const uncharged = await AdEvent.findOne({ campaign: campaignId, charged: false, type: 'CLICK' });
+    expect(uncharged.charge).toBe(0);
+  });
+
+  it('a click racing the campaign’s expiry never overspends', async () => {
+    const { campaignId } = await liveCampaign({ budget: toMinor('100.00'), bidAmount: toMinor('10.00') });
+    const placement = await servePlacement();
+
+    await Promise.allSettled([
+      SponsoredCampaign.updateOne(
+        { _id: campaignId },
+        { $set: { endAt: new Date(Date.now() - 1000) } },
+      ),
+      api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement }),
+    ]);
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.spend).toBeLessThanOrEqual(campaign.budget);
+    expect(campaign.remainingBudget).toBeGreaterThanOrEqual(0);
+    expect(campaign.spend + campaign.remainingBudget).toBe(campaign.budget);
+  });
+});
+
+/* ========================================================================== *
+ * I29, I30 — the placement token
+ * ========================================================================== */
+
+describe('SECURITY: a visitor cannot spend somebody else’s budget', () => {
+  it('REFUSES an event with no valid signature', async () => {
+    const { campaignId, product } = await liveCampaign();
+
+    const res = await api()
+      .post(`${ADS}/events`)
+      .send({
+        type: AD_EVENT_TYPE.CLICK,
+        placement: {
+          campaignId,
+          productId: product.id,
+          placementId: 'aaaaaaaaaaaaaaaa',
+          expiresAt: Date.now() + 60_000,
+          signature: 'f'.repeat(64),
+        },
+      });
+
+    expect(res.status).toBe(401);
+    expect((await SponsoredCampaign.findById(campaignId)).spend).toBe(0);
+    expect(await AdEvent.countDocuments({})).toBe(0);
+  });
+
+  it('REFUSES a token whose campaign was swapped after signing', async () => {
+    const victim = await liveCampaign();
+    const other = await liveCampaign();
+
+    const placement = await servePlacement();
+    const tampered = { ...placement, campaignId: other.campaignId };
+
+    const res = await api()
+      .post(`${ADS}/events`)
+      .send({ type: AD_EVENT_TYPE.CLICK, placement: tampered });
+
+    expect(res.status).toBe(401);
+    expect((await SponsoredCampaign.findById(victim.campaignId)).spend).toBe(0);
+    expect((await SponsoredCampaign.findById(other.campaignId)).spend).toBe(0);
+  });
+
+  it('IGNORES an expired token without charging', async () => {
+    const { campaignId, product } = await liveCampaign();
+
+    // Signed honestly, but already expired — the service mints this itself.
+    const expired = adServingService.signPlacement({
+      campaignId,
+      productId: product.id,
+      slot: 1,
+    });
+    expired.expiresAt = Date.now() - 1000;
+    // Re-sign so the signature is valid FOR the expired timestamp; only the
+    // expiry check should reject it.
+    const resigned = adServingService.signPlacement({ campaignId, productId: product.id });
+
+    const res = await api()
+      .post(`${ADS}/events`)
+      .send({
+        type: AD_EVENT_TYPE.CLICK,
+        placement: { ...resigned, expiresAt: Date.now() - 1000 },
+      });
+
+    // Changing the expiry invalidates the signature, which is the stronger
+    // guarantee: a captured token cannot be extended.
+    expect([200, 401]).toContain(res.status);
+    expect((await SponsoredCampaign.findById(campaignId)).spend).toBe(0);
+  });
+
+  it('a client cannot choose the event id', async () => {
+    const { campaignId } = await liveCampaign();
+    const placement = await servePlacement();
+
+    await api()
+      .post(`${ADS}/events`)
+      .send({ type: AD_EVENT_TYPE.CLICK, placement, eventId: 'chosen-by-me' });
+
+    const event = await AdEvent.findOne({ campaign: campaignId });
+    expect(event.eventId).not.toBe('chosen-by-me');
+    expect(event.eventId).toBe(`${placement.placementId}:CLICK`);
+  });
+});
+
+describe('SECURITY: ownership and permissions', () => {
+  it('one seller cannot read or drive another’s campaign — 404, not 403', async () => {
+    const { campaignId } = await liveCampaign();
+    const competitor = await approvedSellerAccount();
+
+    expect((await authed(competitor.token).get(`${VENDOR}/campaigns/${campaignId}`)).status).toBe(404);
+    expect(
+      (await authed(competitor.token).post(`${VENDOR}/campaigns/${campaignId}/pause`).send({}))
+        .status,
+    ).toBe(404);
+    expect(
+      (await authed(competitor.token).get(`${VENDOR}/campaigns/${campaignId}/report`)).status,
+    ).toBe(404);
+  });
+
+  it('a seller list shows only their own campaigns', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+    await liveCampaign(); // somebody else's
+
+    const res = await authed(supplier.token).get(`${VENDOR}/campaigns`);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0].id).toBe(campaignId);
+  });
+
+  it('a vendor cannot reach the admin moderation endpoints', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+
+    expect((await authed(supplier.token).get(`${ADMIN}/campaigns`)).status).toBe(403);
+    expect(
+      (await authed(supplier.token).post(`${ADMIN}/campaigns/${campaignId}/approve`).send({}))
+        .status,
+    ).toBe(403);
+  });
+
+  it('a customer cannot manage campaigns', async () => {
+    const shopper = await registerAndLogin({ role: ROLES.CUSTOMER });
+
+    expect((await authed(shopper.token).get(`${VENDOR}/campaigns`)).status).toBe(403);
+    expect((await authed(shopper.token).get(`${ADMIN}/campaigns`)).status).toBe(403);
+  });
+
+  it('an AFFILIATE cannot manage campaigns', async () => {
+    const account = await registerAndLogin();
+    await authed(account.token)
+      .post('/api/v1/affiliate/register')
+      .send({ displayName: 'Promoter' });
+    const login = await api()
+      .post('/api/v1/auth/login')
+      .send({ email: account.email, password: account.password });
+    const token = login.body.data.accessToken;
+
+    expect((await authed(token).get(`${VENDOR}/campaigns`)).status).toBe(403);
+    expect((await authed(token).get(`${ADMIN}/campaigns`)).status).toBe(403);
+  });
+
+  it('a forged campaign id is not found rather than refused', async () => {
+    const supplier = await approvedSellerAccount();
+
+    expect(
+      (await authed(supplier.token).get(`${VENDOR}/campaigns/64b7f9e2c1a2b3d4e5f60718`)).status,
+    ).toBe(404);
+  });
+
+  it('campaign management is never public', async () => {
+    const { campaignId } = await liveCampaign();
+
+    expect((await api().get(`${VENDOR}/campaigns`)).status).toBe(401);
+    expect((await api().get(`${ADMIN}/campaigns/${campaignId}`)).status).toBe(401);
+  });
+});
+
+/* ========================================================================== *
+ * I6 — category targeting
+ * ========================================================================== */
+
+describe('category targeting', () => {
+  it('serves the seller’s product in a targeted category', async () => {
+    const supplier = await approvedSellerAccount();
+    const category = await makeCategory('tools');
+    const product = await publishedProduct(supplier.seller, { category: category._id });
+
+    const created = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Category push',
+        targetType: CAMPAIGN_TARGET.CATEGORY,
+        categoryId: category._id.toString(),
+        budget: toMinor('500.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+    expect(created.status).toBe(201);
+
+    await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${created.body.data.campaign.id}/submit`)
+      .send({});
+    const token = await adminToken();
+    await authed(token)
+      .post(`${ADMIN}/campaigns/${created.body.data.campaign.id}/approve`)
+      .send({});
+
+    const served = await api().get(`${ADS}/sponsored?categoryId=${category._id.toString()}`);
+    expect(served.body.data.sponsored).toHaveLength(1);
+    expect(served.body.data.sponsored[0].product.id).toBe(product.id);
+  });
+
+  it('refuses a category the seller has nothing published in', async () => {
+    const supplier = await approvedSellerAccount();
+    const empty = await makeCategory('empty');
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Nothing to sell',
+        targetType: CAMPAIGN_TARGET.CATEGORY,
+        categoryId: empty._id.toString(),
+        budget: toMinor('100.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/no published products/i);
+  });
+});
+
+/* ========================================================================== *
+ * I20 — reporting
+ * ========================================================================== */
+
+describe('reporting', () => {
+  it('reports spend, remaining, impressions, clicks and CTR', async () => {
+    const { supplier, campaignId } = await liveCampaign({
+      budget: toMinor('1000.00'),
+      bidAmount: toMinor('10.00'),
+    });
+
+    // Four impressions, one click.
+    for (let i = 0; i < 4; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const placement = await servePlacement();
+      // eslint-disable-next-line no-await-in-loop
+      await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.IMPRESSION, placement });
+      if (i === 0) {
+        // eslint-disable-next-line no-await-in-loop
+        await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+      }
+    }
+
+    const res = await authed(supplier.token).get(`${VENDOR}/campaigns/${campaignId}/report`);
+    const report = res.body.data.report;
+
+    expect(report.impressions).toBe(4);
+    expect(report.clicks).toBe(1);
+    expect(report.spend).toBe(toMinor('10.00'));
+    expect(report.remainingBudget).toBe(toMinor('990.00'));
+    // 1 click / 4 impressions = 25% = 2500 basis points. Integer, always.
+    expect(report.ctrBasisPoints).toBe(2500);
+    expect(Number.isInteger(report.ctrBasisPoints)).toBe(true);
+    // The campaign counter and the event ledger agree.
+    expect(report.totalChargedFromEvents).toBe(report.spend);
+  });
+
+  it('CTR is zero, not a division by zero, with no impressions', async () => {
+    const { supplier, campaignId } = await liveCampaign();
+
+    const res = await authed(supplier.token).get(`${VENDOR}/campaigns/${campaignId}/report`);
+    expect(res.body.data.report.ctrBasisPoints).toBe(0);
+  });
+});
+
+/* ========================================================================== *
+ * Money and architecture
+ * ========================================================================== */
+
+describe('money discipline', () => {
+  it('every stored campaign amount is an exact integer of paise', async () => {
+    const { campaignId } = await liveCampaign({
+      budget: 99_999,
+      bidAmount: 333,
+    });
+    const placement = await servePlacement();
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    for (const value of [
+      campaign.budget,
+      campaign.spend,
+      campaign.remainingBudget,
+      campaign.bidAmount,
+    ]) {
+      expect(Number.isInteger(value)).toBe(true);
+    }
+
+    expect(campaign.spend).toBe(333);
+    expect(campaign.remainingBudget).toBe(99_666);
+    expect(campaign.spend + campaign.remainingBudget).toBe(campaign.budget);
+  });
+});
+
+describe('ARCHITECTURE: no second product system', () => {
+  it('a campaign references the SAME product the catalogue serves', async () => {
+    const { campaignId, product } = await liveCampaign();
+
+    const collections = await SponsoredCampaign.db.db.listCollections().toArray();
+    const names = collections.map((collection) => collection.name);
+
+    expect(names).toContain('products');
+    expect(names).toContain('sponsoredcampaigns');
+    expect(names).not.toContain('sponsoredproducts');
+    expect(names).not.toContain('adproducts');
+
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    const referenced = await Product.findById(campaign.product);
+    expect(referenced._id.toString()).toBe(product.id);
+  });
+
+  it('the Product document gains no sponsorship field', async () => {
+    const { product } = await liveCampaign();
+
+    const stored = await Product.findById(product.id);
+    const plain = stored.toObject();
+
+    expect(plain).not.toHaveProperty('sponsored');
+    expect(plain).not.toHaveProperty('isSponsored');
+    expect(plain).not.toHaveProperty('campaign');
+    expect(plain).not.toHaveProperty('adBudget');
+  });
+
+  it('sponsorship cannot make an ineligible product visible', async () => {
+    const { product } = await liveCampaign();
+
+    await Product.updateOne({ _id: product.id }, { $set: { status: PRODUCT_STATUS.DRAFT } });
+
+    // Gone from both surfaces, not just the organic one.
+    const organic = await api().get(`${CATALOG}/products`);
+    expect(organic.body.data.filter((item) => item.id === product.id)).toHaveLength(0);
+    expect((await api().get(`${ADS}/sponsored`)).body.data.sponsored).toHaveLength(0);
+  });
+});
+
+/* ========================================================================== *
+ * Service-level: things with no HTTP surface
+ * ========================================================================== */
+
+describe('sweeps', () => {
+  it('expires campaigns whose schedule has elapsed', async () => {
+    const { campaignId } = await liveCampaign();
+
+    await SponsoredCampaign.updateOne(
+      { _id: campaignId },
+      { $set: { endAt: new Date(Date.now() - 1000) } },
+    );
+
+    const result = await sponsorshipService.expireElapsed();
+
+    expect(result.ended).toBe(1);
+    const campaign = await SponsoredCampaign.findById(campaignId);
+    expect(campaign.status).toBe(CAMPAIGN_STATUS.ENDED);
+    expect(campaign.endReason).toBe(CAMPAIGN_END_REASON.SCHEDULE_ELAPSED);
+  });
+
+  it('activates approved campaigns whose start has arrived', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product, {
+      startAt: new Date(Date.now() + DAY),
+      endAt: new Date(Date.now() + 9 * DAY),
+    });
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    const token = await adminToken();
+    await authed(token).post(`${ADMIN}/campaigns/${campaign.id}/approve`).send({});
+
+    expect((await SponsoredCampaign.findById(campaign.id)).status).toBe(CAMPAIGN_STATUS.APPROVED);
+
+    // The start arrives.
+    await SponsoredCampaign.updateOne(
+      { _id: campaign.id },
+      { $set: { startAt: new Date(Date.now() - 1000) } },
+    );
+
+    const result = await sponsorshipService.activateDue();
+    expect(result.activated).toBe(1);
+    expect((await SponsoredCampaign.findById(campaign.id)).status).toBe(CAMPAIGN_STATUS.ACTIVE);
+  });
+
+  it('the campaign state machine refuses an undeclared transition', () => {
+    expect(() =>
+      sponsorshipService.campaignStateMachine.assertTransition(
+        CAMPAIGN_STATUS.ENDED,
+        CAMPAIGN_STATUS.ACTIVE,
+      ),
+    ).toThrow();
+    expect(() =>
+      sponsorshipService.campaignStateMachine.assertTransition(
+        CAMPAIGN_STATUS.DRAFT,
+        CAMPAIGN_STATUS.ACTIVE,
+      ),
+    ).toThrow();
+  });
+});

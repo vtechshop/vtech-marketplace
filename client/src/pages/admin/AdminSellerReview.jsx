@@ -1,0 +1,238 @@
+import { useState } from 'react';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Spinner } from '@/components/ui/Spinner';
+import { EmptyState } from '@/components/feedback/EmptyState';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import {
+  useVerificationQueue,
+  useVerification,
+  useReviewVerification,
+} from '@/features/vendor/useVendor';
+
+/**
+ * Admin seller verification review.
+ *
+ * Document links on this page are short-lived signatures minted by the server
+ * only for this single-record view, after the admin permission was checked.
+ * They are never present in the queue listing — that response would otherwise
+ * carry live access to every applicant's GST certificate at once.
+ *
+ * Approving a seller lets them list products. It publishes nothing: each
+ * product is approved separately (§4, §68.16).
+ */
+export function AdminSellerReview() {
+  useDocumentTitle('Seller verification queue');
+
+  const [selectedId, setSelectedId] = useState(null);
+  const { data, isPending, isError, error } = useVerificationQueue({ page: 1, limit: 20 });
+
+  if (isPending) {
+    return (
+      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
+        <Spinner size="sm" /> Loading the queue…
+      </Container>
+    );
+  }
+
+  if (isError) {
+    return (
+      <Container className="py-8">
+        <Alert tone="danger" title="Could not load the queue">
+          <p>{error.message}</p>
+        </Alert>
+      </Container>
+    );
+  }
+
+  const queue = data.items ?? [];
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <header>
+        <h1 className="text-2xl font-semibold text-ink">Seller verification</h1>
+        <p className="mt-1 text-sm text-muted">
+          {queue.length} {queue.length === 1 ? 'application' : 'applications'} awaiting review,
+          oldest first.
+        </p>
+      </header>
+
+      {queue.length === 0 ? (
+        <EmptyState title="Nothing to review" description="The queue is empty." />
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[340px_1fr]">
+          <ul className="flex flex-col gap-2">
+            {queue.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(entry.id)}
+                  className={`w-full cursor-pointer rounded-card border p-3 text-left transition-colors ${
+                    selectedId === entry.id
+                      ? 'border-brand-600 bg-brand-50'
+                      : 'border-border-subtle bg-surface hover:bg-surface-muted'
+                  }`}
+                >
+                  <span className="block text-sm font-medium text-ink">
+                    {entry.seller?.businessName ?? 'Unknown business'}
+                  </span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+                    {entry.seller?.sellerType}
+                    <Badge>Round {entry.round}</Badge>
+                    {new Date(entry.submittedAt).toLocaleDateString('en-IN')}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+
+          <div>
+            {selectedId ? (
+              <ReviewPanel verificationId={selectedId} onDecided={() => setSelectedId(null)} />
+            ) : (
+              <EmptyState
+                title="Select an application"
+                description="Choose one from the queue to see its documents and decide."
+              />
+            )}
+          </div>
+        </div>
+      )}
+    </Container>
+  );
+}
+
+function ReviewPanel({ verificationId, onDecided }) {
+  const { data, isPending, isError, error } = useVerification(verificationId);
+  const review = useReviewVerification();
+
+  const [reviewNote, setReviewNote] = useState('');
+  const [changes, setChanges] = useState('');
+
+  if (isPending) {
+    return (
+      <div className="flex items-center gap-2 py-8 text-sm text-muted">
+        <Spinner size="sm" /> Loading application…
+      </div>
+    );
+  }
+
+  if (isError) {
+    return <Alert tone="danger">{error.message}</Alert>;
+  }
+
+  const { seller, documents, submittedSnapshot } = data;
+
+  const decide = async (decision) => {
+    await review.mutateAsync({
+      verificationId,
+      decision,
+      reviewNote: reviewNote.trim() || undefined,
+      changesRequested:
+        decision === 'CHANGES_REQUIRED'
+          ? changes.split('\n').map((line) => line.trim()).filter(Boolean)
+          : undefined,
+    });
+    onDecided();
+  };
+
+  return (
+    <div className="flex flex-col gap-4">
+      {review.isError && <Alert tone="danger">{review.error.message}</Alert>}
+
+      <Card>
+        <Card.Header title={seller.businessName} description={seller.sellerType} />
+        <Card.Body>
+          <dl className="grid gap-3 sm:grid-cols-2 text-sm">
+            <Field label="GSTIN" value={submittedSnapshot.gstNumber || '—'} />
+            <Field label="Registration" value={submittedSnapshot.businessRegistrationNumber || '—'} />
+            <Field label="Contact" value={seller.contactPerson || '—'} />
+            <Field label="Phone" value={seller.businessPhone || '—'} />
+            <Field
+              label="Location"
+              value={[seller.address?.city, seller.address?.state].filter(Boolean).join(', ') || '—'}
+            />
+            <Field label="Channels" value={seller.sellingChannels.join(', ') || 'Not chosen'} />
+          </dl>
+        </Card.Body>
+      </Card>
+
+      <Card>
+        <Card.Header title="Documents" description="Links expire in a few minutes." />
+        <Card.Body>
+          {documents.length === 0 ? (
+            <p className="text-sm text-muted">No documents attached.</p>
+          ) : (
+            <ul className="flex flex-col gap-2">
+              {documents.map((document) => (
+                <li key={document.id} className="flex items-center justify-between gap-2">
+                  <span className="text-sm text-ink">
+                    {document.type.replace(/_/g, ' ')}
+                    {document.originalFilename && (
+                      <span className="ml-2 text-xs text-muted">{document.originalFilename}</span>
+                    )}
+                  </span>
+                  <a href={document.url} target="_blank" rel="noopener noreferrer">
+                    Open
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card.Body>
+      </Card>
+
+      <Card>
+        <Card.Header title="Decision" />
+        <Card.Body className="flex flex-col gap-3">
+          <Input
+            label="Note to the seller"
+            value={reviewNote}
+            onChange={(event) => setReviewNote(event.target.value)}
+            hint="Shown to them verbatim. Required in practice for a rejection."
+          />
+
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+            Changes required (one per line)
+            <textarea
+              rows={3}
+              value={changes}
+              onChange={(event) => setChanges(event.target.value)}
+              className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+            />
+          </label>
+        </Card.Body>
+        <Card.Footer className="flex flex-wrap justify-end gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => decide('CHANGES_REQUIRED')}
+            isLoading={review.isPending}
+          >
+            Request changes
+          </Button>
+          <Button variant="danger" onClick={() => decide('REJECTED')} isLoading={review.isPending}>
+            Reject
+          </Button>
+          <Button onClick={() => decide('APPROVED')} isLoading={review.isPending}>
+            Approve seller
+          </Button>
+        </Card.Footer>
+      </Card>
+    </div>
+  );
+}
+
+function Field({ label, value }) {
+  return (
+    <div>
+      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dd className="mt-0.5 text-ink">{value}</dd>
+    </div>
+  );
+}
+
+export default AdminSellerReview;

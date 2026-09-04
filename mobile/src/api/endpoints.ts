@@ -1,0 +1,197 @@
+/**
+ * ==========================================================================
+ *  ENDPOINT MAP  (Phase P3)
+ * ==========================================================================
+ *
+ * Every path the mobile app is allowed to call, in one place — the same
+ * pattern as `client/src/api/endpoints.js`, and for the same reason: a path
+ * typed inline in a screen is a path nobody finds when the API moves.
+ *
+ * These were EXTRACTED from the router, not assumed. Phase P0 walked
+ * `server/src/modules/**\/*.routes.js` and read the real method, path, guard
+ * and validation schema for all 193 declared routes; only the ones below are
+ * reachable by a mobile client with a customer, B2B buyer, vendor or affiliate
+ * role. Admin routes are deliberately absent — the console is not a phone
+ * surface, and shipping the paths would invite a screen that calls them.
+ *
+ * Paths are relative to `/api/v1`, which `config/env.ts` prepends.
+ */
+
+export const ENDPOINTS = {
+  auth: {
+    register: '/auth/register',
+    login: '/auth/login',
+    refresh: '/auth/refresh',
+    logout: '/auth/logout',
+    logoutAll: '/auth/logout-all',
+    me: '/auth/me',
+    changePassword: '/auth/change-password',
+  },
+
+  users: {
+    me: '/users/me',
+  },
+
+  /** Public storefront. `optionalAuthenticate` — no token required. */
+  catalog: {
+    products: '/catalog/products',
+    productById: (productId: string) => `/catalog/products/${productId}`,
+    related: (productId: string) => `/catalog/products/${productId}/related`,
+    search: '/catalog/search',
+    searchFacets: '/catalog/search/facets',
+    facets: '/catalog/facets',
+    categories: '/catalog/categories',
+    categoryTree: '/catalog/categories/tree',
+    home: '/catalog/home',
+    discover: '/catalog/discover',
+  },
+
+  /**
+   * Sponsored placements.
+   *
+   * A SEPARATE call from the catalogue, deliberately. The server returns
+   * placements in their own field and never mixes them into organic results;
+   * keeping the client call separate too makes it impossible for a screen to
+   * accidentally concatenate the two arrays (Phase P11).
+   */
+  ads: {
+    sponsored: '/ads/sponsored',
+    events: '/ads/events',
+  },
+
+  customer: {
+    cart: {
+      base: '/customer/cart',
+      items: '/customer/cart/items',
+      item: (productId: string) => `/customer/cart/items/${productId}`,
+    },
+    wishlist: {
+      base: '/customer/wishlist',
+      item: (productId: string) => `/customer/wishlist/${productId}`,
+      status: (productId: string) => `/customer/wishlist/${productId}/status`,
+      moveToCart: (productId: string) => `/customer/wishlist/${productId}/move-to-cart`,
+    },
+    addresses: {
+      base: '/customer/addresses',
+      byId: (addressId: string) => `/customer/addresses/${addressId}`,
+      makeDefault: (addressId: string) => `/customer/addresses/${addressId}/default`,
+    },
+    orders: {
+      base: '/customer/orders',
+      checkoutSummary: '/customer/orders/checkout-summary',
+      byId: (orderId: string) => `/customer/orders/${orderId}`,
+      cancel: (orderId: string) => `/customer/orders/${orderId}/cancel`,
+      confirmDelivery: (orderId: string) => `/customer/orders/${orderId}/confirm-delivery`,
+      initiatePayment: (orderId: string) => `/customer/orders/${orderId}/payment/initiate`,
+    },
+    payments: {
+      base: '/customer/payments',
+      byId: (paymentId: string) => `/customer/payments/${paymentId}`,
+      verify: (paymentId: string) => `/customer/payments/${paymentId}/verify`,
+      cancel: (paymentId: string) => `/customer/payments/${paymentId}/cancel`,
+    },
+    notifications: {
+      base: '/customer/notifications',
+      byId: (id: string) => `/customer/notifications/${id}`,
+      read: (id: string) => `/customer/notifications/${id}/read`,
+      readAll: '/customer/notifications/read-all',
+      unreadCount: '/customer/notifications/unread-count',
+      preferences: '/customer/notifications/preferences',
+      /**
+       * Phase P. Push device registration.
+       *
+       * Mounted on the SHARED notification router, so one registration covers
+       * every role the person holds — a vendor who is also a shopper has one
+       * handset and one inbox, not three registrations that can drift apart.
+       */
+      devices: '/customer/notifications/devices',
+      device: (deviceKey: string) => `/customer/notifications/devices/${deviceKey}`,
+    },
+    b2b: {
+      rfqs: '/customer/b2b/rfqs',
+      rfqById: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}`,
+      submitRfq: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}/submit`,
+      withdrawRfq: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}/withdraw`,
+      answerClarification: (rfqId: string) =>
+        `/customer/b2b/rfqs/${rfqId}/clarifications/answer`,
+      quotations: '/customer/b2b/quotations',
+      quotationById: (id: string) => `/customer/b2b/quotations/${id}`,
+      compareQuotations: (rfqId: string) => `/customer/b2b/quotations/compare/${rfqId}`,
+      acceptQuotation: (id: string) => `/customer/b2b/quotations/${id}/accept`,
+      rejectQuotation: (id: string) => `/customer/b2b/quotations/${id}/reject`,
+      counterQuotation: (id: string) => `/customer/b2b/quotations/${id}/counter`,
+      orders: '/customer/b2b/orders',
+      orderById: (orderId: string) => `/customer/b2b/orders/${orderId}`,
+      cancelOrder: (orderId: string) => `/customer/b2b/orders/${orderId}/cancel`,
+      confirmDelivery: (orderId: string) => `/customer/b2b/orders/${orderId}/confirm-delivery`,
+      requestRefund: (orderId: string) => `/customer/b2b/orders/${orderId}/refund-request`,
+      shipment: (orderId: string, shipmentId: string) =>
+        `/customer/b2b/orders/${orderId}/shipments/${shipmentId}`,
+      conversations: '/customer/b2b/conversations',
+      conversationById: (id: string) => `/customer/b2b/conversations/${id}`,
+      conversationMessages: (id: string) => `/customer/b2b/conversations/${id}/messages`,
+      markConversationRead: (id: string) => `/customer/b2b/conversations/${id}/read`,
+      disputes: '/customer/b2b/disputes',
+      disputeById: (id: string) => `/customer/b2b/disputes/${id}`,
+      disputeResponses: (id: string) => `/customer/b2b/disputes/${id}/responses`,
+      withdrawDispute: (id: string) => `/customer/b2b/disputes/${id}/withdraw`,
+    },
+  },
+
+  vendor: {
+    me: '/vendor/me',
+    dashboard: '/vendor/dashboard',
+    products: '/vendor/products',
+    productById: (id: string) => `/vendor/products/${id}`,
+    productStatus: (id: string) => `/vendor/products/${id}/status`,
+    productMedia: (id: string) => `/vendor/products/${id}/media`,
+    inventory: '/vendor/inventory',
+    inventoryByProduct: (productId: string) => `/vendor/inventory/${productId}`,
+    inventoryAdjust: (productId: string) => `/vendor/inventory/${productId}/adjust`,
+    /**
+     * The seller's order book.
+     *
+     * `?channel=B2C` is what Phase O added; without it a retail order was
+     * invisible to the seller who had to ship it. The route lives under `/b2b`
+     * for historical reasons and serves both channels.
+     */
+    orders: '/vendor/b2b/orders',
+    orderById: (orderId: string) => `/vendor/b2b/orders/${orderId}`,
+    processOrder: (orderId: string) => `/vendor/b2b/orders/${orderId}/process`,
+    readyToShip: (orderId: string) => `/vendor/b2b/orders/${orderId}/ready-to-ship`,
+    shipments: (orderId: string) => `/vendor/b2b/orders/${orderId}/shipments`,
+    shipShipment: (orderId: string, shipmentId: string) =>
+      `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/ship`,
+    rfqs: '/vendor/b2b/rfqs',
+    rfqById: (rfqId: string) => `/vendor/b2b/rfqs/${rfqId}`,
+    quotations: '/vendor/b2b/quotations',
+    settlements: '/vendor/settlements',
+    balance: '/vendor/balance',
+    payouts: '/vendor/payouts',
+    campaigns: '/vendor/ads/campaigns',
+    campaignById: (id: string) => `/vendor/ads/campaigns/${id}`,
+    notifications: {
+      base: '/vendor/notifications',
+      unreadCount: '/vendor/notifications/unread-count',
+      read: (id: string) => `/vendor/notifications/${id}/read`,
+      preferences: '/vendor/notifications/preferences',
+    },
+  },
+
+  affiliate: {
+    register: '/affiliate/register',
+    me: '/affiliate/me',
+    attribute: '/affiliate/attribute',
+    referrals: '/affiliate/referrals',
+    commissions: '/affiliate/commissions',
+    payouts: '/affiliate/payouts',
+    notifications: {
+      base: '/affiliate/notifications',
+      unreadCount: '/affiliate/notifications/unread-count',
+      read: (id: string) => `/affiliate/notifications/${id}/read`,
+      preferences: '/affiliate/notifications/preferences',
+    },
+  },
+} as const;
+
+export default ENDPOINTS;

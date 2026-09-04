@@ -1,0 +1,136 @@
+import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useAuth } from '@/features/auth/useAuth';
+import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
+import { NotificationBell } from '@/features/notifications/NotificationBell';
+import { Button } from '@/components/ui/Button';
+import { Badge } from '@/components/ui/Badge';
+import { useCartCount } from '@/features/cart/useCart';
+import { cn } from '@/lib/cn';
+import env from '@/config/env';
+
+/**
+ * Top navigation.
+ *
+ * Links are filtered by the permissions the session actually holds, so as
+ * business modules land each one adds a single entry here with the permission
+ * it needs — no per-role copies of the nav bar.
+ */
+
+const NAV_LINKS = [
+  { to: '/', label: 'Home', end: true },
+  { to: '/products', label: 'Products' },
+  { to: '/dashboard', label: 'Dashboard', requiresAuth: true },
+  { to: '/orders', label: 'Orders', requiresAuth: true },
+  // Phase F. Shown only to accounts that can actually raise an RFQ, so a retail
+  // shopper is not offered a page that would refuse them.
+  { to: '/b2b', label: 'Procurement', requiresAuth: true, permission: PERMISSIONS.B2B_QUOTE_REQUEST },
+  { to: '/wishlist', label: 'Saved', requiresAuth: true },
+  { to: '/account/profile', label: 'Account', requiresAuth: true },
+  { to: '/vendor', label: 'Sell', requiresAuth: true },
+  // Phase H. Shown to everyone signed in, because this is also where you join
+  // the programme — a permission gate here would hide the way in.
+  { to: '/affiliate', label: 'Affiliate', requiresAuth: true },
+  // Phase K. A seller's earnings sit beside their catalogue rather than inside
+  // the vendor dashboard: money is what a seller opens the app to check.
+  {
+    to: '/vendor/settlements',
+    label: 'Earnings',
+    requiresAuth: true,
+    permission: PERMISSIONS.SETTLEMENT_READ_OWN,
+  },
+  // Phase J. One link into the console; the console has its own navigation.
+  // Gated on the same permission the server puts in front of the whole /admin
+  // router, so nobody is offered a page that would answer 403.
+  {
+    to: '/admin/dashboard',
+    label: 'Console',
+    requiresAuth: true,
+    permission: PERMISSIONS.ADMIN_PANEL_ACCESS,
+  },
+];
+
+export function Navbar() {
+  const { isAuthenticated, isLoading, user, logout, hasPermission } = useAuth();
+  const navigate = useNavigate();
+  const cartCount = useCartCount();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login', { replace: true });
+  };
+
+  const visibleLinks = NAV_LINKS.filter(
+    (link) =>
+      (!link.requiresAuth || isAuthenticated) && (!link.permission || hasPermission(link.permission)),
+  );
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
+      <nav className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
+        <Link to="/" className="text-base font-semibold text-ink no-underline hover:no-underline">
+          {env.APP_NAME}
+        </Link>
+
+        <ul className="flex flex-1 items-center gap-1">
+          {visibleLinks.map((link) => (
+            <li key={link.to}>
+              <NavLink
+                to={link.to}
+                end={link.end}
+                className={({ isActive }) =>
+                  cn(
+                    'rounded-md px-3 py-1.5 text-sm no-underline transition-colors hover:no-underline',
+                    isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-surface-muted',
+                  )
+                }
+              >
+                {link.label}
+              </NavLink>
+            </li>
+          ))}
+        </ul>
+
+        {isLoading ? (
+          <span className="text-sm text-muted">Loading…</span>
+        ) : isAuthenticated ? (
+          <div className="flex items-center gap-3">
+            <div className="hidden text-right sm:block">
+              <p className="text-sm font-medium text-ink">{user.fullName}</p>
+              <div className="flex justify-end gap-1">
+                {user.roles.map((role) => (
+                  <Badge key={role} tone="brand">
+                    {ROLE_LABELS[role] ?? role}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+            {/*
+              Phase L. The bell picks its audience from the ROUTE, so the same
+              component shows seller notifications under /vendor and customer
+              ones elsewhere. It renders nothing when this account could not
+              have notifications on the current surface.
+            */}
+            <NotificationBell />
+            <Button variant="secondary" size="sm" onClick={() => navigate('/cart')}>
+              Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+            </Button>
+            <Button variant="ghost" size="sm" onClick={handleLogout}>
+              Sign out
+            </Button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
+              Sign in
+            </Button>
+            <Button size="sm" onClick={() => navigate('/register')}>
+              Create account
+            </Button>
+          </div>
+        )}
+      </nav>
+    </header>
+  );
+}
+
+export default Navbar;

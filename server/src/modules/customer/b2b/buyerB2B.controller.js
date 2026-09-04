@@ -1,0 +1,291 @@
+import asyncHandler from '../../../utils/asyncHandler.js';
+import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
+import rfqService from '../../../services/rfq.service.js';
+import quotationService from '../../../services/quotation.service.js';
+import conversationService from '../../../services/conversation.service.js';
+
+/**
+ * Buyer-side B2B procurement. Person 1.
+ *
+ * OWNERSHIP IS STRUCTURAL, AS EVERYWHERE ELSE
+ * -------------------------------------------
+ * No handler below reads a buyer id from the request. Every service call takes
+ * `req.auth.userId` and the service scopes its QUERY with it, so another
+ * buyer's RFQ, quotation or conversation is not found rather than
+ * found-and-refused. There is no route here that takes a foreign id and works.
+ *
+ * A 403 would confirm the id exists. In procurement that is worse than usual:
+ * it would let a competitor establish that a given buyer is talking to a given
+ * supplier, which is commercially valuable on its own.
+ */
+
+/* -------------------------------------------------------------------------- *
+ * RFQ
+ * -------------------------------------------------------------------------- */
+
+export const createRfq = asyncHandler(async (req, res) => {
+  const rfq = await rfqService.create(req.auth.userId, req.validated.body, { req });
+
+  // Open the thread alongside the request, so the buyer can ask a question
+  // without a second click. Best-effort: a chat failure must not lose the RFQ.
+  await conversationService.openForRfq(rfq._id, req.auth.userId).catch(() => {});
+
+  return sendCreated(res, {
+    message: req.validated.body.submit ? 'Request sent to the supplier' : 'Draft saved',
+    data: { rfq: rfq.toBuyerJSON() },
+  });
+});
+
+export const listRfqs = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await rfqService.listForBuyer(
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: items.map((rfq) => rfq.toBuyerJSON()),
+    page,
+    limit,
+    total,
+    message: 'Requests fetched',
+  });
+});
+
+export const getRfq = asyncHandler(async (req, res) => {
+  const rfq = await rfqService.getForBuyer(req.validated.params.rfqId, req.auth.userId);
+  const conversation = await conversationService.findForRfq(rfq._id, req.auth.userId);
+
+  return sendSuccess(res, {
+    message: 'Request fetched',
+    data: {
+      rfq: rfq.toBuyerJSON(),
+      conversationId: conversation?._id?.toString() ?? null,
+    },
+  });
+});
+
+export const submitRfq = asyncHandler(async (req, res) => {
+  const rfq = await rfqService.submit(req.validated.params.rfqId, req.auth.userId, { req });
+  return sendSuccess(res, { message: 'Request sent', data: { rfq: rfq.toBuyerJSON() } });
+});
+
+export const withdrawRfq = asyncHandler(async (req, res) => {
+  const rfq = await rfqService.withdraw(req.validated.params.rfqId, req.auth.userId, {
+    reason: req.validated.body.reason,
+    req,
+  });
+  return sendSuccess(res, { message: 'Request withdrawn', data: { rfq: rfq.toBuyerJSON() } });
+});
+
+export const answerClarification = asyncHandler(async (req, res) => {
+  const rfq = await rfqService.answerClarification(req.validated.params.rfqId, req.auth.userId, {
+    ...req.validated.body,
+    req,
+  });
+  return sendSuccess(res, { message: 'Answer sent', data: { rfq: rfq.toBuyerJSON() } });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Quotations
+ * -------------------------------------------------------------------------- */
+
+export const listQuotations = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await quotationService.listForBuyer(
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: items.map((quotation) => quotation.toBuyerJSON()),
+    page,
+    limit,
+    total,
+    message: 'Quotations fetched',
+  });
+});
+
+/**
+ * One quotation with its FULL history.
+ *
+ * The negotiation is the version chain, so the history is returned with the
+ * quotation rather than behind a second call — a buyer deciding whether to
+ * accept needs to see what was offered before, and a screen that has to fetch
+ * that separately is a screen that will sometimes render without it.
+ */
+export const getQuotation = asyncHandler(async (req, res) => {
+  const quotation = await quotationService.markViewedByBuyer(
+    req.validated.params.quotationId,
+    req.auth.userId,
+  );
+  const versions = await quotationService.listVersions(quotation._id);
+  const conversation = await conversationService.findForQuotation(quotation._id, req.auth.userId);
+
+  return sendSuccess(res, {
+    message: 'Quotation fetched',
+    data: {
+      quotation: quotation.toBuyerJSON(),
+      versions: versions.map((version) => version.toJSONShape()),
+      conversationId: conversation?._id?.toString() ?? null,
+    },
+  });
+});
+
+/** Every quotation against one RFQ, with current terms resolved, side by side. */
+export const compareQuotations = asyncHandler(async (req, res) => {
+  const { rfq, entries } = await quotationService.compareForRfq(
+    req.validated.params.rfqId,
+    req.auth.userId,
+  );
+
+  return sendSuccess(res, {
+    message: 'Quotations compared',
+    data: {
+      rfq: rfq.toBuyerJSON(),
+      entries: entries.map((entry) => ({
+        quotation: entry.quotation.toBuyerJSON(),
+        currentVersion: entry.currentVersion?.toJSONShape() ?? null,
+      })),
+    },
+  });
+});
+
+export const counterQuotation = asyncHandler(async (req, res) => {
+  const quotation = await quotationService.counterAsBuyer(
+    req.validated.params.quotationId,
+    req.auth.userId,
+    req.validated.body,
+    { req },
+  );
+  const versions = await quotationService.listVersions(quotation._id);
+
+  return sendSuccess(res, {
+    message: 'Counter-offer sent',
+    data: {
+      quotation: quotation.toBuyerJSON(),
+      versions: versions.map((version) => version.toJSONShape()),
+    },
+  });
+});
+
+export const rejectQuotation = asyncHandler(async (req, res) => {
+  const quotation = await quotationService.rejectAsBuyer(
+    req.validated.params.quotationId,
+    req.auth.userId,
+    { reason: req.validated.body.reason, req },
+  );
+  return sendSuccess(res, { message: 'Quotation declined', data: { quotation: quotation.toBuyerJSON() } });
+});
+
+/**
+ * Accept, and convert to an order.
+ *
+ * The response reports `alreadyAccepted` rather than erroring on a repeat: a
+ * double-clicked Accept, or a retry after a dropped connection, resolves to the
+ * one order that exists. See the acceptance section of quotation.service.js.
+ */
+export const acceptQuotation = asyncHandler(async (req, res) => {
+  const { quotation, orderId, alreadyAccepted } = await quotationService.acceptAsBuyer(
+    req.validated.params.quotationId,
+    req.auth.userId,
+    { ...req.validated.body, req },
+  );
+
+  return sendSuccess(res, {
+    message: alreadyAccepted ? 'This quotation was already accepted' : 'Quotation accepted',
+    data: {
+      quotation: quotation.toBuyerJSON(),
+      orderId,
+      alreadyAccepted,
+    },
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Conversations
+ * -------------------------------------------------------------------------- */
+
+export const listConversations = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await conversationService.listForUser(
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: items.map((conversation) => conversation.toJSONFor(req.auth.userId)),
+    page,
+    limit,
+    total,
+    message: 'Conversations fetched',
+  });
+});
+
+export const openConversation = asyncHandler(async (req, res) => {
+  const conversation = await conversationService.openForRfq(
+    req.validated.body.rfqId,
+    req.auth.userId,
+  );
+  return sendSuccess(res, {
+    message: 'Conversation opened',
+    data: { conversation: conversation.toJSONFor(req.auth.userId) },
+  });
+});
+
+export const getConversation = asyncHandler(async (req, res) => {
+  const conversation = await conversationService.loadForParticipant(
+    req.validated.params.conversationId,
+    req.auth.userId,
+  );
+  return sendSuccess(res, {
+    message: 'Conversation fetched',
+    data: { conversation: conversation.toJSONFor(req.auth.userId) },
+  });
+});
+
+export const listMessages = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await conversationService.listMessages(
+    req.validated.params.conversationId,
+    req.auth.userId,
+    req.validated.query,
+  );
+
+  return sendPaginated(res, {
+    items: items.map((message) => message.toJSONFor(req.auth.userId)),
+    page,
+    limit,
+    total,
+    message: 'Messages fetched',
+  });
+});
+
+export const sendMessage = asyncHandler(async (req, res) => {
+  const message = await conversationService.sendMessage(
+    req.validated.params.conversationId,
+    req.auth.userId,
+    req.validated.body,
+  );
+  return sendCreated(res, {
+    message: 'Message sent',
+    data: { message: message.toJSONFor(req.auth.userId) },
+  });
+});
+
+export const markConversationRead = asyncHandler(async (req, res) => {
+  const conversation = await conversationService.markRead(
+    req.validated.params.conversationId,
+    req.auth.userId,
+  );
+  return sendSuccess(res, {
+    message: 'Marked as read',
+    data: { conversation: conversation.toJSONFor(req.auth.userId) },
+  });
+});
+
+/** Membership is established inside the service BEFORE a URL is signed. */
+export const signAttachment = asyncHandler(async (req, res) => {
+  const asset = await conversationService.signAttachment(
+    req.validated.params.conversationId,
+    req.auth.userId,
+    req.validated.params,
+  );
+  return sendSuccess(res, { message: 'Attachment link created', data: { asset } });
+});
