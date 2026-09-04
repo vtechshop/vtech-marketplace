@@ -39,6 +39,33 @@ coverage/
 Thumbs.db
 desktop.ini
 
+# Credentials, keys and signing material
+# Repository-wide. mobile/.gitignore covers some of these for the app only;
+# a stray certificate in server/ or client/ was previously unprotected, and a
+# signing key is not the kind of file to rely on remembering to exclude.
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.p8
+*.mobileprovision
+*.cer
+*.crt
+*.der
+service-account*.json
+serviceAccount*.json
+google-services.json
+GoogleService-Info.plist
+credentials.json
+secrets.json
+.npmrc
+.netrc
+id_rsa*
+id_ecdsa*
+id_ed25519*
+
 # Deployment
 .vercel
 .render
