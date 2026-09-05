@@ -38,6 +38,7 @@
 import readline from 'node:readline/promises';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
 import User from '../src/models/User.js';
+import RefreshToken from '../src/models/RefreshToken.js';
 import { registerSchema } from '../src/modules/auth/auth.validation.js';
 
 function parseArgs(argv) {
@@ -119,17 +120,34 @@ async function main() {
     user.password = password;
 
     /**
-     * Every session issued before this moment must stop working.
+     * Outstanding ACCESS tokens.
      *
      * `tokenVersion` is embedded in every access token and re-checked by
-     * `authenticate()`, so raising it invalidates outstanding access tokens;
-     * the refresh path checks it too. Without this, whoever knew the old
-     * password — which is the reason a reset is being run — keeps a working
-     * session for as long as their refresh token lives, which is thirty days.
+     * `authenticate()` (middleware/authenticate.js), so raising it makes every
+     * token minted before this moment fail on its next request.
      */
     user.tokenVersion += 1;
 
     await user.save();
+
+    /**
+     * Outstanding REFRESH tokens — and this half is not optional.
+     *
+     * `refresh()` looks the token up by hash, checks it is active, and checks
+     * the user is not suspended. It does NOT check `tokenVersion`
+     * (modules/auth/auth.service.js:97-126). So raising the version alone
+     * kills the access token and leaves the refresh token able to mint a new
+     * one — carrying the NEW version — and the session whoever knew the old
+     * password was holding simply continues for up to thirty days.
+     *
+     * Revoking the rows is what actually ends those sessions. This mirrors the
+     * platform's own `changePassword`, which does both for the same reason; a
+     * maintenance reset must not be weaker than the self-service path.
+     */
+    const revoked = await RefreshToken.updateMany(
+      { user: user._id, revokedAt: null },
+      { $set: { revokedAt: new Date() } },
+    );
 
     // A defence against a future change to the hook, not a check on bcrypt.
     if (user.password === hashBefore) {
@@ -148,6 +166,7 @@ async function main() {
         email: user.email,
         userId: user._id.toString(),
         sessionsInvalidated: true,
+        refreshSessionsRevoked: revoked.modifiedCount,
         tokenVersion: user.tokenVersion,
         at: new Date().toISOString(),
       }),
@@ -156,7 +175,9 @@ async function main() {
     console.log('Password reset completed for user');
     console.log(`  roles unchanged  : ${rolesBefore.join(', ')}`);
     console.log(`  status unchanged : ${statusBefore}`);
-    console.log('  every existing session for this account has been signed out.');
+    console.log(
+      `  sessions signed out : ${revoked.modifiedCount} refresh session(s) revoked, all access tokens invalidated.`,
+    );
   } finally {
     await disconnectDatabase();
   }

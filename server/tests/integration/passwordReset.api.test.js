@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { api, registerAndLogin } from '../helpers/api.js';
 import User from '../../src/models/User.js';
+import RefreshToken from '../../src/models/RefreshToken.js';
 
 /**
  * ==========================================================================
@@ -104,12 +105,9 @@ describe('resetting a forgotten password', () => {
   /**
    * THE REASON A RESET IS RUN.
    *
-   * Whoever knew the old password is holding a session. Changing the password
-   * without raising `tokenVersion` would leave them signed in for as long as
-   * their refresh token lives — thirty days by default — which is the whole
-   * problem the reset was meant to solve.
+   * Whoever knew the old password is holding a session, and it has to end.
    */
-  it('signs out every session that existed before it', async () => {
+  it('invalidates the access tokens that existed before it', async () => {
     const account = await registerAndLogin();
 
     // A live session, proved live.
@@ -128,6 +126,66 @@ describe('resetting a forgotten password', () => {
     expect(after.status, 'the old access token still works').toBe(401);
 
     expect((await User.findById(account.user.id)).tokenVersion).toBe(versionBefore + 1);
+  });
+
+  /**
+   * THE HALF THAT IS EASY TO MISS, AND THE ONE THAT MATTERS MOST.
+   *
+   * An earlier version of this suite asserted only that the ACCESS token died,
+   * and passed against a script that raised `tokenVersion` and nothing else.
+   * That is not enough: `refresh()` looks a token up by hash, checks it is
+   * active and checks the user is not suspended — it never reads
+   * `tokenVersion` (auth.service.js:97-126). So the old refresh cookie would
+   * quietly mint a NEW access token carrying the NEW version, and the session
+   * the reset was run to end would continue for up to thirty days.
+   *
+   * This drives the real HTTP refresh route with the real cookie, which is the
+   * only thing that can tell those two states apart.
+   */
+  it('kills the refresh session, not just the access token', async () => {
+    const account = await registerAndLogin();
+
+    const signedIn = await login(account.email, account.password);
+    expect(signedIn.status).toBe(200);
+
+    /**
+     * THE COOKIE UNDER TEST IS THE ONE THE PRE-CHECK HANDS BACK, NOT THE ONE
+     * BEFORE IT.
+     *
+     * Refreshing ROTATES: the presented token is revoked and a new one issued.
+     * A first version of this spec proved the cookie worked and then re-used
+     * that same cookie after the reset — which returns 401 because the
+     * pre-check consumed it, whether or not the reset did anything. It passed
+     * against a script that revoked nothing, which is the exact defect it was
+     * written to catch.
+     *
+     * So the live cookie is carried forward, and what is presented after the
+     * reset is a token that was valid the instant before it.
+     */
+    let cookie = signedIn.headers['set-cookie'];
+    expect(cookie, 'login issued no refresh cookie').toBeTruthy();
+
+    const preCheck = await api().post('/api/v1/auth/refresh').set('Cookie', cookie);
+    expect(preCheck.status, 'the cookie did not work even before the reset').toBe(200);
+
+    cookie = preCheck.headers['set-cookie'];
+    expect(cookie, 'refresh returned no rotated cookie').toBeTruthy();
+
+    await runReset({ email: account.email, password: 'ReplacedPass1' });
+
+    const afterReset = await api().post('/api/v1/auth/refresh').set('Cookie', cookie);
+
+    expect(
+      afterReset.status,
+      'the pre-reset refresh cookie still mints tokens — the old session survived',
+    ).toBe(401);
+
+    // And in the database: nothing of this user's is still redeemable.
+    const stillActive = await RefreshToken.countDocuments({
+      user: account.user.id,
+      revokedAt: null,
+    });
+    expect(stillActive, 'an un-revoked refresh token survived the reset').toBe(0);
   });
 
   it('refuses an email that does not exist, rather than creating one', async () => {
