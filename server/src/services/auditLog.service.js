@@ -1,5 +1,7 @@
 import AuditLog from "../models/AuditLog.js";
 import logger from "../config/logger.js";
+import { equalForAudit } from "../utils/safeStringify.js";
+import { isSecretKey, REDACTED as REDACTED_MARKER } from "../observability/redact.js";
 
 /**
  * Recording an audit entry (§36, §59).
@@ -16,29 +18,64 @@ import logger from "../config/logger.js";
  *    pass whole documents and the service stores the delta.
  */
 
-/** Fields that must never be written to the audit collection. */
-const REDACTED = new Set([
-  "password",
-  "tokenHash",
-  "refreshToken",
-  "accessToken",
-  "replacedByTokenHash",
-  "__v",
-]);
+/**
+ * Structural noise, dropped rather than redacted.
+ *
+ * Not secrets — they simply change on every write and mean nothing to a
+ * reviewer, so keeping them would make every diff non-empty.
+ */
+const NOISE = new Set(["__v"]);
 
-function scrub(value, depth = 0) {
+/**
+ * Which key names name a secret is decided ONCE, in observability/redact.js,
+ * and imported here.
+ *
+ * This module used to carry its own six-name deny list — password, tokenHash,
+ * refreshToken, accessToken, replacedByTokenHash, __v. It was exact-match, so
+ * it caught `refreshToken` and missed `refresh_token`; and it named no
+ * signature, no API key and no bank field at all. Two redaction lists in one
+ * codebase drift, and the day they drift is the day one of them is missing the
+ * field that leaks. `isSecretKey` is a substring match over the full set, so
+ * every name the old list held is still covered and the gaps are closed.
+ */
+function isRedactedKey(key) {
+  return isSecretKey(key);
+}
+
+/**
+ * Cycle-safe.
+ *
+ * `scrub` previously recursed without tracking what it had seen, so a circular
+ * document sent it into the depth ceiling on every branch — and the value it
+ * produced then hit `JSON.stringify`, which threw and lost the audit entry
+ * entirely. See utils/safeStringify.js.
+ */
+function scrub(value, depth = 0, seen = new WeakSet()) {
   if (value === null || typeof value !== "object" || depth > 6) return value;
-  if (Array.isArray(value)) return value.map((item) => scrub(item, depth + 1));
   if (value instanceof Date) return value;
+  // ObjectId and friends: walking them as plain objects yields a byte array.
+  if (typeof value.toHexString === "function") return value;
+
+  if (seen.has(value)) return "[circular]";
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    const items = value.map((item) => scrub(item, depth + 1, seen));
+    seen.delete(value);
+    return items;
+  }
 
   const output = {};
   for (const [key, item] of Object.entries(value)) {
-    if (REDACTED.has(key)) {
-      output[key] = "[redacted]";
+    if (NOISE.has(key)) continue;
+    if (isRedactedKey(key)) {
+      output[key] = REDACTED_MARKER;
       continue;
     }
-    output[key] = scrub(item, depth + 1);
+    output[key] = scrub(item, depth + 1, seen);
   }
+
+  seen.delete(value);
   return output;
 }
 
@@ -67,11 +104,24 @@ export function diff(beforeInput, afterInput, { fields } = {}) {
   let changed = false;
 
   for (const key of keys) {
-    if (REDACTED.has(key) || key === "_id" || key === "updatedAt") continue;
+    if (isRedactedKey(key) || NOISE.has(key) || key === "_id" || key === "updatedAt") continue;
 
     const a = before[key];
     const b = after[key];
-    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+
+    /**
+     * `equalForAudit`, not `JSON.stringify(a) === JSON.stringify(b)`.
+     *
+     * The old comparison had two failures. It THREW on a circular structure —
+     * and the throw escaped `recordAudit`, so the entry was lost for exactly
+     * the rich objects most worth recording. And it was KEY-ORDER SENSITIVE, so
+     * two equal objects assembled differently — which Mongoose does routinely
+     * between a constructed document and a loaded one — compared as changed and
+     * wrote an audit entry about a change that never happened.
+     *
+     * See utils/safeStringify.js.
+     */
+    if (equalForAudit(a, b)) continue;
 
     changedBefore[key] = a ?? null;
     changedAfter[key] = b ?? null;

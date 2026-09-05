@@ -5,6 +5,7 @@ import env from '../config/env.js';
 import logger from '../config/logger.js';
 import ApiError from '../utils/ApiError.js';
 import { HTTP_STATUS, ERROR_CODES } from '../constants/httpStatus.js';
+import { FAILURE } from '../constants/observability.js';
 
 /**
  * The single exit point for every failure in the API.
@@ -117,8 +118,29 @@ export function errorHandler(error, req, res, _next) {
     requestId: req.id,
   };
 
+  /**
+   * Phase 7. An unexpected 5xx is one of the six named failure kinds.
+   *
+   * `isOperational: false` is the marker set by normalizeError() for anything
+   * that was not an ApiError we raised on purpose — a TypeError, a null
+   * dereference, a driver crash. Those are the errors nobody predicted and
+   * therefore the ones an error tracker exists for; a 404 or a 422 is the API
+   * working correctly and must not be paged on.
+   *
+   * A 5xx that IS operational — `ApiError.serviceUnavailable('Database is
+   * unavailable')` — is deliberately included: we raised it on purpose, but the
+   * condition behind it is still an outage somebody has to see.
+   *
+   * The Error itself is passed as the third argument rather than spread into
+   * the context, because `stack` is non-enumerable: `{ ...error }` yields `{}`
+   * and the tracker would have nothing to group on.
+   */
   if (isServerError || !normalized.isOperational) {
-    logger.error(normalized.message, { ...logContext, stack: error?.stack });
+    logger.error(
+      normalized.message,
+      { ...logContext, failure: FAILURE.UNEXPECTED, stack: error?.stack },
+      error instanceof Error ? error : undefined,
+    );
   } else {
     logger.warn(normalized.message, logContext);
   }

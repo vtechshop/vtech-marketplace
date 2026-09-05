@@ -22,6 +22,15 @@
 #    something a blueprint should create silently. Any scheduler works: a
 #    Render cron, a GitHub Actions schedule, or an external uptime pinger.
 #
+# 3. IT CANNOT ATTEST THAT A PROVIDER WORKS. `PROVIDER_SANDBOX_VERIFIED` is
+#    declared below but left empty: it records that a HUMAN ran an adapter
+#    against its vendor's sandbox and watched what came back. Nothing in a
+#    blueprint, and nothing in the code, can establish that. Production refuses
+#    to boot on a live payment, payout or email rail whose name is missing from
+#    it (src/config/productionSafety.js), which is the point — an adapter can be
+#    written correctly against a vendor's documentation, pass every test, and
+#    still be wrong about a field name or a header case.
+#
 # ---------------------------------------------------------------------------
 # WITHOUT THE `sync: false` VALUES BELOW
 # ---------------------------------------------------------------------------
@@ -49,6 +58,12 @@ services:
         value: info
       - key: API_PREFIX
         value: /api
+      # Where failures are reported on top of the structured log. `console`
+      # writes one JSON line per event to stderr, which Render already
+      # collects — so an alert is a saved search rather than a vendor SDK.
+      # `noop` is permitted and warns at boot that nothing can page anyone.
+      - key: TELEMETRY_PROVIDER
+        value: console
 
       # --- Cookies -------------------------------------------------------
       # Cross-site Vercel -> Render requires SameSite=None over HTTPS.
@@ -93,6 +108,35 @@ services:
       - key: EMAIL_PROVIDER
         sync: false
       - key: EMAIL_FROM
+        sync: false
+
+      # --- Provider sandbox attestation ----------------------------------
+      # A comma-separated subset of: payment,email,payout
+      #
+      # PRODUCTION WILL NOT BOOT on a live (non-mock) rail whose name is
+      # absent here. Set a name only after running that adapter against the
+      # vendor's sandbox and watching a real transaction, a real webhook and a
+      # real failure. Do not set it because the tests are green — a unit test
+      # asserts an adapter against the same assumption the adapter was built
+      # on, which is exactly the class of mistake this gate exists to catch.
+      - key: PROVIDER_SANDBOX_VERIFIED
+        sync: false
+
+      # --- Razorpay, when PAYMENT_PROVIDER=razorpay ------------------------
+      - key: PAYMENT_KEY_ID
+        sync: false
+      - key: PAYMENT_KEY_SECRET
+        sync: false
+
+      # --- RazorpayX, when PAYOUT_PROVIDER=razorpayx -----------------------
+      - key: PAYOUT_KEY_ID
+        sync: false
+      - key: PAYOUT_KEY_SECRET
+        sync: false
+      # OUR account — the one transfers are funded FROM, never a beneficiary's.
+      # Not a credential, but required: the rail refuses a transfer with no
+      # source account.
+      - key: PAYOUT_ACCOUNT_NUMBER
         sync: false
 
       # --- Required to start ---------------------------------------------

@@ -3,6 +3,7 @@ import ApiError from '../utils/ApiError.js';
 import { verifyAccessToken } from '../utils/token.js';
 import { resolvePermissions } from '../constants/permissions.js';
 import asyncHandler from '../utils/asyncHandler.js';
+import { attachUserToContext } from './requestContext.js';
 
 /**
  * Verifies the bearer token and attaches `req.user`.
@@ -51,6 +52,14 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     permissions: resolvePermissions(user.roles),
   };
 
+  /**
+   * Phase 7. Identity is not known when the correlation context is opened —
+   * this middleware is what discovers it — so it is recorded here. Every log
+   * line written downstream, including ones in services that never see a `req`,
+   * then carries who the request was for. The id only; see requestContext.js.
+   */
+  attachUserToContext(req.auth.userId);
+
   return next();
 });
 
@@ -75,6 +84,7 @@ export const optionalAuthenticate = asyncHandler(async (req, _res, next) => {
         roles: user.roles,
         permissions: resolvePermissions(user.roles),
       };
+      attachUserToContext(req.auth.userId);
     }
   } catch {
     // An invalid token is treated as no token here, by design.

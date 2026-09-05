@@ -69,7 +69,24 @@ async function suspendedSeller({ reason = 'Repeated late dispatch' } = {}) {
     storage: { publicId: `test/${sellerId}/gst`, resourceType: 'image', format: 'png' },
   });
 
-  await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
+  /**
+   * The status of THIS call was ignored until it caused a full-suite failure
+   * that took an afternoon to read.
+   *
+   * `submit` is what moves the seller PENDING -> UNDER_REVIEW, and the state
+   * machine only allows APPROVED from UNDER_REVIEW. So when submit fails for
+   * any reason, the seller stays PENDING and the failure surfaces twenty lines
+   * later as `400` from the REVIEW call — pointing at the wrong endpoint, with
+   * a message about a transition rather than about the submission that never
+   * happened.
+   *
+   * Asserting here does not make the helper more robust; it makes it fail
+   * where the problem is.
+   */
+  const submitted = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
+  expect(submitted.status, `verification submit failed: ${JSON.stringify(submitted.body)}`).toBe(
+    201,
+  );
 
   /**
    * The submission id comes from the model, not from the admin queue: that
@@ -78,10 +95,23 @@ async function suspendedSeller({ reason = 'Repeated late dispatch' } = {}) {
    * goes through the admin endpoint — only the id lookup is a fixture read.
    */
   const submission = await SellerVerification.findOne({ seller: sellerId }).sort({ round: -1 });
+
+  /**
+   * The submission's own state is asserted before the decision is sent.
+   *
+   * This helper failed once in a full-suite run with a bare `expected 400 to be
+   * 200`, which says nothing about WHY — the review endpoint returns 400 for
+   * "already decided" and for a malformed decision, and a status code alone
+   * cannot tell those apart. Both the pre-state and the response body are now
+   * part of the failure message.
+   */
+  expect(submission, 'no verification submission was created').not.toBeNull();
+  expect(submission.decision, 'the submission was already decided before review').toBe('PENDING');
+
   const approved = await authed(admin.token)
     .post(`${ADMIN}/sellers/verifications/${submission._id}/review`)
     .send({ decision: 'APPROVED' });
-  expect(approved.status).toBe(200);
+  expect(approved.status, `review refused: ${JSON.stringify(approved.body)}`).toBe(200);
 
   const suspended = await authed(admin.token)
     .post(`${ADMIN}/sellers/${sellerId}/suspension`)

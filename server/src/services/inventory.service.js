@@ -3,6 +3,8 @@ import Inventory from '../models/Inventory.js';
 import InventoryReservation, { RESERVATION_STATUS } from '../models/InventoryReservation.js';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
+import logger from '../config/logger.js';
+import { FAILURE } from '../constants/observability.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -366,6 +368,35 @@ export async function reserveForOrder({ orderId, lines, session, channel = CHANN
       // Someone else took it between our read and our write, or there was
       // never enough. Throwing here rolls back every hold taken above.
       const product = await Product.findById(line.product).select('name').session(session);
+
+      /**
+       * Phase 7. Observed, then thrown exactly as before.
+       *
+       * This is the one failure in the taxonomy that is usually NOT a bug: the
+       * last unit sold while a customer was on the checkout page, and refusing
+       * is the system working. It is named anyway, because the rate is the
+       * signal and a 400 among thousands of 400s has no rate.
+       *
+       * A steady trickle is a marketplace. A spike is either a stock feed that
+       * has stopped updating or a counter that has drifted away from reality —
+       * `available` and `reserved` disagreeing with `onHand` — and from inside a
+       * single request those two look identical to this one. They separate on a
+       * graph, and only if the points are on it.
+       *
+       * `warn`, not `error`: nothing is broken here that an engineer must fix
+       * tonight. It still reaches the tracker; see the FORWARDED set in
+       * observability/index.js.
+       */
+      logger.warn('Inventory reservation refused', {
+        failure: FAILURE.INVENTORY_RESERVATION,
+        orderId: String(orderId),
+        productId: String(line.product),
+        channel,
+        bucket,
+        requested: quantity,
+        available: inventory.buckets[bucket]?.available ?? 0,
+      });
+
       throw ApiError.badRequest(
         `${product?.name ?? 'An item'} does not have enough stock. Only ${
           inventory.buckets[bucket]?.available ?? 0

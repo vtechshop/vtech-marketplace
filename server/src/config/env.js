@@ -30,6 +30,48 @@ const envSchema = z.object({
   API_PREFIX: z.string().startsWith('/').default('/api'),
   LOG_LEVEL: z.enum(['error', 'warn', 'info', 'debug']).default('info'),
 
+  // --- Observability (Phase 7) -----------------------------------------
+  // Where errors are reported, on top of the structured log. `noop` is the
+  // honest default: a platform with no tracker configured forwards nowhere
+  // rather than pretending. `console` writes OTel-shaped JSON to stderr and is
+  // a real production choice wherever stderr is already collected. `memory` is
+  // an in-process buffer for the test suite and is REFUSED in production the
+  // same way the mock payment and payout rails are — an "error tracker" that is
+  // an array in RAM pages nobody.
+  //
+  // An enum rather than a free string, unlike the payment/payout provider
+  // variables above: those resolve at the moment money moves and can afford to
+  // throw, while this one resolves inside the logger on the error path, where a
+  // throw would replace a diagnosable failure with an undiagnosable one. Typing
+  // it here moves that failure to boot, where it belongs.
+  TELEMETRY_PROVIDER: z.enum(['noop', 'console', 'memory']).default('noop'),
+
+  // --- Provider sandbox verification ------------------------------------
+  //
+  // WHICH LIVE PROVIDER ADAPTERS A HUMAN HAS WATCHED WORK.
+  //
+  // A comma-separated subset of: payment, email, payout.
+  //
+  // An adapter can be written correctly against a vendor's documentation and
+  // still be wrong — the docs say `razorpay_signature`, the sandbox sends
+  // `razorpay_signature` in a different case; the error body nests one level
+  // deeper than the example; the webhook arrives with a header nobody wrote
+  // down. Those are not defects a unit test can find, because a unit test
+  // asserts the adapter against the same assumption the adapter was built on.
+  //
+  // The only thing that finds them is running the adapter against the vendor's
+  // sandbox and watching what comes back. This variable records that somebody
+  // did. It is a HUMAN ATTESTATION, not a check the code can perform for
+  // itself, which is exactly why it is a deployment decision rather than a
+  // test.
+  //
+  // `config/productionSafety.js` refuses to boot production on a live provider
+  // whose name is absent here. That converts "we never tested it against the
+  // real thing" from a sentence in a document into something the process
+  // enforces — and it is deliberately annoying to set, because the alternative
+  // is discovering the mismatch when a customer's payment silently fails.
+  PROVIDER_SANDBOX_VERIFIED: csv.default(''),
+
   // --- Database --------------------------------------------------------
   MONGODB_URI: z.string().min(1, 'MONGODB_URI is required'),
   MONGODB_DB_NAME: z.string().optional(),
@@ -103,6 +145,13 @@ const envSchema = z.object({
   PAYMENT_WEBHOOK_SECRET: z.string().min(16).optional(),
   // Where a hosted checkout page lives, if one is deployed. Absent is honest.
   PAYMENT_MOCK_CHECKOUT_URL: z.string().url().optional(),
+  // Razorpay API credentials. Optional in the SCHEMA because a development
+  // deployment on the mock has no use for them; the razorpay provider itself
+  // refuses to load without them, and productionSafety makes their absence a
+  // boot failure whenever that provider is selected. Typing them as required
+  // here would stop every developer booting.
+  PAYMENT_KEY_ID: z.string().min(8).optional(),
+  PAYMENT_KEY_SECRET: z.string().min(8).optional(),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
 
@@ -175,6 +224,15 @@ const envSchema = z.object({
   // an ephemeral per-process value is generated otherwise, which is correct —
   // a development fingerprint that does not survive a restart is harmless.
   PAYOUT_FINGERPRINT_SECRET: z.string().min(16).optional(),
+  // RazorpayX credentials, and the account the money leaves from. Same
+  // reasoning as the payment pair above: optional in the schema, mandatory the
+  // moment the razorpayx provider is selected.
+  PAYOUT_KEY_ID: z.string().min(8).optional(),
+  PAYOUT_KEY_SECRET: z.string().min(8).optional(),
+  // The RazorpayX virtual account number that funds transfers. Not a secret —
+  // it identifies our own account, not a beneficiary's — but it is required,
+  // because a transfer with no source account is refused by the rail.
+  PAYOUT_ACCOUNT_NUMBER: z.string().min(4).optional(),
 
   // --- Sponsored ads (Phase I) -----------------------------------------
   // Signs the placement token that accompanies every served ad. The token is

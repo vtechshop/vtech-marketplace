@@ -2,6 +2,7 @@ import env from '../../../config/env.js';
 import logger from '../../../config/logger.js';
 import { assertProviderShape } from '../provider.contract.js';
 import mockEmailProvider from './mock.provider.js';
+import resendProvider from './resend.provider.js';
 
 /**
  * The email provider registry.
@@ -19,12 +20,27 @@ import mockEmailProvider from './mock.provider.js';
  *   3. Set EMAIL_PROVIDER=<name> plus its credentials in the environment, and
  *      declare them in config/env.js.
  *
- * No business logic changes. There is deliberately no half-written SendGrid or
- * SES module here: an unfinished integration that looks finished is how a
+ * No business logic changes.
+ *
+ * ---------------------------------------------------------------------------
+ * ON `resend.provider.js`
+ * ---------------------------------------------------------------------------
+ * This directory used to say there was deliberately no half-written transport
+ * in it, because an unfinished integration that looks finished is how a
  * platform stops telling anybody anything and nobody notices for a week.
+ *
+ * The principle stands; it has been given teeth instead of a comment. The
+ * Resend adapter is complete but has never exchanged a byte with Resend, and
+ * `config/productionSafety.js` REFUSES TO BOOT production on it until
+ * `PROVIDER_SANDBOX_VERIFIED` contains `email`.
  */
 
-const REGISTRY = new Map([[mockEmailProvider.name, assertProviderShape(mockEmailProvider)]]);
+const REGISTRY = new Map(
+  [mockEmailProvider, resendProvider].map((provider) => [
+    provider.name,
+    assertProviderShape(provider),
+  ]),
+);
 
 export function availableEmailProviders() {
   return [...REGISTRY.keys()];

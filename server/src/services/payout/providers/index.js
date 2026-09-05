@@ -2,6 +2,7 @@ import env from '../../../config/env.js';
 import ApiError from '../../../utils/ApiError.js';
 import { assertProviderShape } from '../provider.contract.js';
 import mockPayoutProvider from './mock.provider.js';
+import razorpayxProvider from './razorpayx.provider.js';
 
 /**
  * The payout provider registry.
@@ -20,13 +21,32 @@ import mockPayoutProvider from './mock.provider.js';
  *   3. Set PAYOUT_PROVIDER=<name> plus that rail's credentials in the
  *      environment, and declare them in config/env.js.
  *
- * No business logic changes. There is deliberately no half-written Razorpay or
- * Cashfree module sitting here: an unfinished payout integration that LOOKS
- * finished is how a marketplace tells thirty sellers they were paid and sends
- * nothing.
+ * No business logic changes.
+ *
+ * ---------------------------------------------------------------------------
+ * ON `razorpayx.provider.js`
+ * ---------------------------------------------------------------------------
+ * This directory used to say there was deliberately no half-written rail
+ * sitting here, because an unfinished payout integration that LOOKS finished is
+ * how a marketplace tells thirty sellers they were paid and sends nothing.
+ *
+ * That is still true, so the principle was given teeth rather than dropped. The
+ * RazorpayX adapter is complete but has never exchanged a byte with the rail,
+ * and `config/productionSafety.js` REFUSES TO BOOT production on it until
+ * `PROVIDER_SANDBOX_VERIFIED` contains `payout`.
+ *
+ * Of the three rails this applies to, this is the one where it matters most.
+ * An unverified payment adapter fails visibly — nobody can check out. An
+ * unverified payout adapter can fail while claiming success, and the people who
+ * would notice are the sellers waiting for money.
  */
 
-const REGISTRY = new Map([[mockPayoutProvider.name, assertProviderShape(mockPayoutProvider)]]);
+const REGISTRY = new Map(
+  [mockPayoutProvider, razorpayxProvider].map((provider) => [
+    provider.name,
+    assertProviderShape(provider),
+  ]),
+);
 
 export function availablePayoutProviders() {
   return [...REGISTRY.keys()];

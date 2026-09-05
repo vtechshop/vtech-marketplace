@@ -22,6 +22,7 @@ import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
+import { FAILURE } from '../constants/observability.js';
 
 /**
  * ==========================================================================
@@ -287,6 +288,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
     opened = await provider.createPayment({ payment, order });
   } catch (error) {
     logger.error('Payment provider failed to open an attempt', {
+      failure: FAILURE.PAYMENT,
       paymentId: payment._id.toString(),
       provider: provider.name,
       message: error.message,
@@ -382,6 +384,7 @@ export async function verify({ paymentId, providerPayload, customerId, req } = {
   if (result.status === PROVIDER_OUTCOME.PAID) {
     if (Number.isInteger(result.amount) && result.amount !== payment.amount) {
       logger.error('Payment amount mismatch', {
+        failure: FAILURE.PAYMENT,
         paymentId: payment._id.toString(),
         expected: payment.amount,
         reported: result.amount,
@@ -595,6 +598,27 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
   const provider = getProvider(providerName);
 
   if (!provider.verifyWebhookSignature({ rawBody, headers: headers ?? {} })) {
+    /**
+     * Phase 7. Observed before the throw, then thrown exactly as before.
+     *
+     * Without this the event is a 401 among all the other 401s in the access
+     * log, indistinguishable from a customer with an expired token. It is
+     * neither: the caller claimed to be a payment gateway and could not prove
+     * it. That is either the gateway's signing configuration having drifted —
+     * in which case real payments are silently not being confirmed — or
+     * somebody forging payment confirmations. Both need to be seen quickly and
+     * neither is visible without a name.
+     *
+     * Nothing about the request body or the offered signature is recorded. The
+     * provider name and the correlation id are enough to find the access-log
+     * line; the forgery attempt itself is the attacker's data, and storing it
+     * in a log drain is doing their retention for them.
+     */
+    logger.warn('Webhook signature verification failed', {
+      failure: FAILURE.WEBHOOK,
+      provider: provider.name,
+    });
+
     // 401, not 400: this is an authentication failure. No detail is returned —
     // a probe must not learn which part of its forgery was wrong.
     throw ApiError.unauthorized('Invalid webhook signature');
@@ -615,6 +639,7 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     // Accepted-but-unknown. Returning an error would make the gateway retry a
     // callback that can never succeed here.
     logger.warn('Webhook for an unknown payment', {
+      failure: FAILURE.WEBHOOK,
       provider: provider.name,
       providerPaymentId: event.providerPaymentId,
     });
@@ -652,6 +677,7 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
   // a browser just because it is signed.
   if (event.status === PROVIDER_OUTCOME.PAID && Number.isInteger(event.amount) && event.amount !== payment.amount) {
     logger.error('Webhook reported a mismatched amount', {
+      failure: FAILURE.WEBHOOK,
       paymentId: payment._id.toString(),
       expected: payment.amount,
       reported: event.amount,
