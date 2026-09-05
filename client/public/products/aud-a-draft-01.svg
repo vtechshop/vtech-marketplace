@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="Unreleased Impact Wrench">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <g transform="translate(272 208) scale(1.02)" fill="none" stroke="#c9cfdb" stroke-width="9"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M170 62a40 40 0 0 0-46 54L66 174a16 16 0 0 0 22 22l58-58a40 40 0 0 0 54-46l-26 26-24-6-6-24z"/>
+    <circle cx="80" cy="182" r="6"/>
+  </g>
+  <text x="400" y="560" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        font-size="26" letter-spacing="3" fill="#6b7488">PROLINE</text>
+  <text x="400" y="616" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Unreleased Impact</text>
+  <text x="400" y="660" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Wrench</text>
+  <text x="400" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="22" fill="#6b7488">AUD-A-DRAFT-01</text>
+</svg>

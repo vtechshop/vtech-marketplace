@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="CutMaster 1200W Heavy Grinder">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <g transform="translate(272 208) scale(1.02)" fill="none" stroke="#c9cfdb" stroke-width="9"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 116h74a8 8 0 0 1 8 8v16a8 8 0 0 1-8 8H52z"/>
+    <path d="M134 118h20v28h-20z"/>
+    <circle cx="176" cy="132" r="30"/>
+    <circle cx="176" cy="132" r="9"/>
+    <path d="M52 122v-8a8 8 0 0 1 8-8h20"/>
+    <path d="M70 152v10"/>
+  </g>
+  <text x="400" y="560" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        font-size="26" letter-spacing="3" fill="#6b7488">CUTMASTER</text>
+  <text x="400" y="616" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">CutMaster 1200W Heavy</text>
+  <text x="400" y="660" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Grinder</text>
+  <text x="400" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="22" fill="#6b7488">AUD-A-GRIND-02</text>
+</svg>

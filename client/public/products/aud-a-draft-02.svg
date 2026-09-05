@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="Unreleased Bulk Visor Pack">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <g transform="translate(272 208) scale(1.02)" fill="none" stroke="#c9cfdb" stroke-width="9"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M52 120a76 76 0 0 1 152 0v22a12 12 0 0 1-12 12H64a12 12 0 0 1-12-12z"/>
+    <path d="M64 154v18a24 24 0 0 0 24 24h80a24 24 0 0 0 24-24v-18"/>
+    <path d="M96 96a44 44 0 0 1 64 0"/>
+  </g>
+  <text x="400" y="560" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        font-size="26" letter-spacing="3" fill="#6b7488">GUARDPRO</text>
+  <text x="400" y="616" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Unreleased Bulk Visor</text>
+  <text x="400" y="660" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Pack</text>
+  <text x="400" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="22" fill="#6b7488">AUD-A-DRAFT-02</text>
+</svg>

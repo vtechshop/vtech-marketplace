@@ -449,7 +449,18 @@ async function ensureProducts(vendor, admin, categoryIds, specs) {
           {
             $push: {
               media: {
-                url: `https://placehold.co/800x800/png?text=${encodeURIComponent(spec.sku)}`,
+                /**
+                 * Served by the app, not by a third party.
+                 *
+                 * This was a `placehold.co` URL, which turns every product
+                 * image into a broken icon behind an ad blocker, on an offline
+                 * laptop, or through a corporate proxy — and neither
+                 * ProductCard nor ProductDetail has an `onError` fallback,
+                 * so the placeholder they do have only covers "no media
+                 * recorded". `scripts/seed-product-images.mjs` draws these
+                 * from the product's own category; run it to (re)generate.
+                 */
+                url: `/products/${spec.sku.toLowerCase()}.svg`,
                 publicId: `audit-seed/products/${spec.sku}`,
                 kind: 'IMAGE',
                 alt: spec.name,
