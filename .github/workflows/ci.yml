@@ -1,0 +1,177 @@
+# Continuous integration.
+#
+# Three independent jobs, one per deployable. They do not depend on each other:
+# a mobile typecheck failure should not hide a backend regression, and a
+# reviewer should see every failure in one run rather than the first one.
+#
+# UBUNTU, DELIBERATELY. The backend suite boots `mongodb-memory-server` as a
+# single-node replica set. On the Windows development host that mongod was
+# killed mid-run twice and esbuild failed to spawn once; on Linux it is stable.
+# If this ever needs a Windows runner, expect to make the suite retry.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+# A new push to the same branch cancels the run it supersedes. Nobody needs the
+# results of a commit that has already been replaced.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Pinned. `server/package.json` requires >=20; the project is developed on 22,
+  # and CI should fail on a version drift rather than discover it in production.
+  NODE_VERSION: '22'
+
+jobs:
+  # ---------------------------------------------------------------------------
+  backend:
+    name: Backend
+    runs-on: ubuntu-latest
+    # The suite is ~1,280 tests against a real replica set and takes roughly
+    # fifteen minutes. The default six-hour cap would let a hang burn a runner
+    # all afternoon; thirty minutes is generous and still bounded.
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      # mongodb-memory-server downloads a mongod binary on first use. Without
+      # this cache every run pays that download before a single test executes.
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install
+        working-directory: server
+        run: npm ci
+
+      # There is no linter configured for the backend — no eslint or oxlint
+      # config exists under server/. This is a parse gate, not a lint gate, and
+      # it is named honestly so nobody reads a green tick as more than it is.
+      # Adding a backend linter is tracked in docs/FINAL_PRODUCTION_GAP_REPORT.md.
+      - name: Syntax check (no backend linter is configured)
+        working-directory: server
+        run: |
+          find src scripts migrations -name '*.js' -print0 \
+            | xargs -0 -n1 node --check
+
+      - name: Test
+        working-directory: server
+        run: npm test
+
+  # ---------------------------------------------------------------------------
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+
+      - name: Install
+        working-directory: client
+        run: npm ci
+
+      - name: Lint
+        working-directory: client
+        run: npm run lint
+
+      - name: Build
+        working-directory: client
+        run: npm run build
+
+      # A build that succeeds but emits nothing is a build that failed quietly.
+      - name: Verify the bundle exists
+        working-directory: client
+        run: test -f dist/index.html && test -d dist/assets
+
+  # ---------------------------------------------------------------------------
+  mobile:
+    name: Mobile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+
+      - name: Typecheck
+        working-directory: mobile
+        run: npm run typecheck
+
+      - name: Test
+        working-directory: mobile
+        run: npm test
+
+      # Advisory. expo-doctor reports SDK drift, which is worth seeing on every
+      # run but is not a reason to block a merge — a patch release upstream
+      # would otherwise turn every PR red until somebody bumped it.
+      - name: Expo doctor
+        working-directory: mobile
+        run: npx expo-doctor
+        continue-on-error: true
+
+  # ---------------------------------------------------------------------------
+  # Manual only. Seeding 100,000 products takes minutes, and a gate that slow
+  # stops being run — so it is available on demand and before a release rather
+  # than on every push.
+  scale:
+    name: Catalogue scale (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install
+        working-directory: server
+        run: npm ci
+
+      - name: 100k product catalogue
+        working-directory: server
+        run: npm run perf:scale

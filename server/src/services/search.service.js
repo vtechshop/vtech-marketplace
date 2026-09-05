@@ -437,7 +437,30 @@ export async function searchProducts({
     },
   });
 
-  const [result] = await Product.aggregate(pipeline);
+  /**
+   * `allowDiskUse` — on THIS aggregation and no other.
+   *
+   * The `items` branch sorts the whole matched set before paging it, and a
+   * `$sort` inside `$facet` cannot use an index: the facet stage receives the
+   * documents the preceding `$match` produced and orders them itself. That is
+   * fine at any catalogue size we can index for, and at roughly 110k products
+   * in one filter scope it crosses MongoDB's 100MB per-stage ceiling and the
+   * request fails outright with `QueryExceededMemoryLimitNoDiskUseAllowed` —
+   * an error page rather than a slow one.
+   *
+   * Permitting a spill converts that cliff into a gradient. It does not make
+   * the query use more memory, and it does not paper over a missing index:
+   * the `$match` still uses one (see migration 016/017), and only the sort of
+   * an already-narrowed set can ever reach disk.
+   *
+   * Deliberately NOT applied to the other three aggregations in this file.
+   * `facets` and `categoryCounts` group by brand and category — bounded by
+   * distinct-key cardinality, not document count — and `related` ends in
+   * `$sort` immediately followed by `$limit`, which the planner turns into a
+   * bounded top-k. Enabling it there would hide the day one of them stops
+   * being bounded.
+   */
+  const [result] = await Product.aggregate(pipeline).allowDiskUse(true);
   const docs = result?.items ?? [];
 
   return {

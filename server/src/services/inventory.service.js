@@ -104,8 +104,55 @@ export async function getForSeller(productId, sellerId) {
   return inventory;
 }
 
+/**
+ * The low-stock rule, expressed for the DATABASE rather than for JavaScript.
+ *
+ * It mirrors `isLowStock` in the model exactly, mode included: SHARED stock
+ * lives in the ALL bucket, SPLIT stock is the B2C and B2B buckets added. Both
+ * definitions have to agree, because a row this filter returns is a row the
+ * serialiser will then label `isLowStock: true`.
+ *
+ * `$expr` compares two fields of the same document, which no plain query
+ * operator can do. The `seller` equality in front of it is what stays
+ * index-served, and it is the selective half.
+ */
+const LOW_STOCK_PREDICATE = Object.freeze({
+  trackInventory: true,
+  lowStockThreshold: { $gt: 0 },
+  $expr: {
+    $lte: [
+      {
+        $cond: [
+          { $eq: ['$mode', INVENTORY_MODE.SHARED] },
+          { $ifNull: ['$buckets.ALL.available', 0] },
+          {
+            $add: [
+              { $ifNull: ['$buckets.B2C.available', 0] },
+              { $ifNull: ['$buckets.B2B.available', 0] },
+            ],
+          },
+        ],
+      },
+      '$lowStockThreshold',
+    ],
+  },
+});
+
+/**
+ * One seller's stock, newest movement first.
+ *
+ * `lowStockOnly` FILTERS IN THE DATABASE. It used to page the seller's whole
+ * inventory and then drop non-matching rows from the page in JavaScript, which
+ * had two consequences: `total` counted the unfiltered set, so the paginator
+ * advertised pages that came back empty; and a low-stock row sitting beyond
+ * page one was simply never shown — the larger the catalogue, the more
+ * reliably a restock alert was hidden from the person who needed it.
+ *
+ * Both queries now take the SAME filter, so `items` and `total` describe the
+ * same result set.
+ */
 export async function listForSeller(sellerId, { page = 1, limit = 20, lowStockOnly = false } = {}) {
-  const filter = { seller: sellerId };
+  const filter = { seller: sellerId, ...(lowStockOnly ? LOW_STOCK_PREDICATE : {}) };
 
   const [items, total] = await Promise.all([
     Inventory.find(filter)
@@ -116,15 +163,7 @@ export async function listForSeller(sellerId, { page = 1, limit = 20, lowStockOn
     Inventory.countDocuments(filter),
   ]);
 
-  const rows = items.filter(
-    (entry) =>
-      !lowStockOnly ||
-      (entry.trackInventory &&
-        entry.lowStockThreshold > 0 &&
-        entry.toSellerJSON().totals.available <= entry.lowStockThreshold),
-  );
-
-  return { items: rows, total, page, limit };
+  return { items, total, page, limit };
 }
 
 /* -------------------------------------------------------------------------- *

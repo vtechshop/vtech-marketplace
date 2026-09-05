@@ -13,6 +13,8 @@
     "dev": "nodemon src/server.js",
     "smoke": "node scripts/smoke-test.js",
     "create-admin": "node scripts/create-admin.js",
+    "seed:demo": "node scripts/seed-demo.js",
+    "perf:scale": "node scripts/perf/scale-test.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
