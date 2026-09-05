@@ -143,6 +143,87 @@ jobs:
         continue-on-error: true
 
   # ---------------------------------------------------------------------------
+  # The browser layer. Separate from `frontend` on purpose: this job needs the
+  # SERVER's dependencies too — it boots an in-memory replica set, the real API
+  # and the project's own seeder before Vite ever starts — and a suite that
+  # heavy should not delay the signal from a lint or a build.
+  e2e:
+    name: Browser E2E
+    runs-on: ubuntu-latest
+    # A cold run is roughly six minutes of tests behind a minute of stack boot,
+    # plus the browser download when the cache misses.
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          # Both, because both are installed below.
+          cache-dependency-path: |
+            client/package-lock.json
+            server/package-lock.json
+
+      - name: Cache the mongod binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/mongodb-binaries
+          key: mongod-${{ runner.os }}-${{ hashFiles('server/package-lock.json') }}
+          restore-keys: mongod-${{ runner.os }}-
+
+      - name: Install (server)
+        working-directory: server
+        run: npm ci
+
+      - name: Install (client)
+        working-directory: client
+        run: npm ci
+
+      # The browser cache is keyed on the Playwright version, which is what
+      # decides the browser build — a lockfile hash would miss on every
+      # unrelated dependency bump and re-download Chromium for nothing. The
+      # version has to be read from the installed package, so this sits after
+      # the install rather than beside the other caches.
+      - name: Resolve the Playwright version
+        id: playwright
+        working-directory: client
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+
+      # `--with-deps` installs the system libraries Chromium needs on a bare
+      # runner. Those live outside ~/.cache and are not restored by the cache
+      # above, so this step runs either way; only the browser download is
+      # skipped on a hit.
+      - name: Install Chromium
+        working-directory: client
+        run: npx playwright install --with-deps chromium
+
+      - name: Test
+        working-directory: client
+        run: npm run test:e2e
+
+      # Traces, screenshots and video for whatever failed. `retain-on-failure`
+      # means a green run uploads an HTML report and nothing else.
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            client/test-results/html
+            client/test-results/artifacts
+            client/test-results/results.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # ---------------------------------------------------------------------------
   # Manual only. Seeding 100,000 products takes minutes, and a gate that slow
   # stops being run — so it is available on demand and before a release rather
   # than on every push.
