@@ -19,7 +19,13 @@ import * as authApi from './auth.api';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState('loading');
-  const restoreAttempted = useRef(false);
+  /**
+   * The in-flight session restore, shared across mounts.
+   *
+   * A ref rather than a boolean flag, because the flag version deadlocked. See
+   * the effect below.
+   */
+  const restorePromise = useRef(null);
 
   // Called by the axios interceptor when a refresh finally fails.
   useEffect(() => {
@@ -30,17 +36,31 @@ export function AuthProvider({ children }) {
     return () => setSessionExpiredHandler(null);
   }, []);
 
-  // Boot-time session restore, exactly once (StrictMode double-invokes effects
-  // in development, and two refresh calls would trip the backend's
-  // token-reuse detection).
+  /**
+   * Boot-time session restore: ONE request, and every mount settles from it.
+   *
+   * Two refresh calls would trip the backend's token-reuse detection, so the
+   * request must not be repeated — but StrictMode double-invokes effects in
+   * development, and the obvious guard deadlocks:
+   *
+   *   mount 1   starts the request, sets `attempted = true`
+   *   unmount   cleanup sets that closure's `cancelled = true`
+   *   mount 2   `attempted` is still true (the ref survives) -> early return
+   *   response  the only handler left sees `cancelled` -> returns silently
+   *   result    `status` stays 'loading' for ever; every gated route shows a
+   *             spinner, and nobody can sign in on the dev server
+   *
+   * Sharing the PROMISE instead of blocking the second subscriber keeps the
+   * single-flight property and removes the deadlock: mount 2 attaches its own
+   * handlers, with its own `cancelled` still false, so whichever mount survives
+   * is the one that settles the state.
+   */
   useEffect(() => {
-    if (restoreAttempted.current) return;
-    restoreAttempted.current = true;
-
     let cancelled = false;
 
-    authApi
-      .restoreSession()
+    restorePromise.current ??= authApi.restoreSession();
+
+    restorePromise.current
       .then((payload) => {
         if (cancelled) return;
         setUser(payload.user ?? null);

@@ -2,7 +2,11 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
-import { requireSellerContext, attachSellerContext } from '../../middleware/sellerContext.js';
+import {
+  requireSellerContext,
+  attachSellerContext,
+  refuseSuspendedSeller,
+} from '../../middleware/sellerContext.js';
 import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as vendorController from './vendor.controller.js';
@@ -56,12 +60,21 @@ router.post(
   vendorController.registerSeller,
 );
 
-// --- Onboarding: reachable in every seller status except SUSPENDED ---
+/**
+ * --- Onboarding: reachable in EVERY seller status ---
+ *
+ * Reading your own account is available in every status, suspension included:
+ * an account nobody can look at is an account nobody can appeal. Everything
+ * here that WRITES additionally carries `refuseSuspendedSeller`, because
+ * suspension is lifted by an administrator and not by the seller editing their
+ * way out of it.
+ */
 router.get('/me', attachSellerContext, vendorController.getMySeller);
 
 router.patch(
   '/profile',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_PROFILE_MANAGE),
   validate({ body: updateSellerSchema }),
   vendorController.updateProfile,
@@ -70,6 +83,7 @@ router.patch(
 router.put(
   '/channels',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_CHANNEL_MANAGE),
   validate({ body: setChannelsSchema }),
   vendorController.setChannels,
@@ -84,6 +98,7 @@ router
   )
   .post(
     attachSellerContext,
+    refuseSuspendedSeller,
     authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
     // Memory storage; the buffer streams to private authenticated delivery.
     uploadImage.single('file'),
@@ -106,6 +121,7 @@ router.get(
 router.delete(
   '/documents/:documentId',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
   validate({ params: documentIdSchema }),
   vendorController.deleteDocument,
@@ -114,6 +130,7 @@ router.delete(
 router.post(
   '/verification/submit',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_VERIFICATION_SUBMIT),
   validate({ body: submitVerificationSchema }),
   vendorController.submitVerification,

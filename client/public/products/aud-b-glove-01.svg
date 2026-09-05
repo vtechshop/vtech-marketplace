@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="RivalTech Welding Gloves">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <g transform="translate(272 208) scale(1.02)" fill="none" stroke="#c9cfdb" stroke-width="9"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M92 76a12 12 0 0 1 24 0v58"/>
+    <path d="M116 88a12 12 0 0 1 24 0v46"/>
+    <path d="M140 100a12 12 0 0 1 24 0v34"/>
+    <path d="M164 116a12 12 0 0 1 22 6v44a54 54 0 0 1-54 54h-20a48 48 0 0 1-48-48v-38a12 12 0 0 1 22-6"/>
+    <path d="M86 128v26"/>
+  </g>
+  <text x="400" y="560" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        font-size="26" letter-spacing="3" fill="#6b7488">RIVALTECH</text>
+  <text x="400" y="616" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">RivalTech Welding</text>
+  <text x="400" y="660" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Gloves</text>
+  <text x="400" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="22" fill="#6b7488">AUD-B-GLOVE-01</text>
+</svg>

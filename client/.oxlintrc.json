@@ -1,6 +1,20 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
   "plugins": ["react", "oxc"],
+  "overrides": [
+    {
+      // Playwright fixtures take a parameter named `use` and call it. The
+      // rules-of-hooks rule reads that as React's `use` hook escaping a
+      // component and reports two errors that describe nothing real. These
+      // files are Node, not React — there is no hook here to have a rule
+      // about. Scoped to the e2e directory so the rule keeps its teeth
+      // everywhere it applies.
+      "files": ["tests/e2e/**"],
+      "rules": {
+        "react/rules-of-hooks": "off"
+      }
+    }
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": ["warn", { "allowConstantExport": true }]

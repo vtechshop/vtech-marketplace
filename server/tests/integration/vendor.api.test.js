@@ -344,7 +344,9 @@ describe('admin review', () => {
       .send({ suspended: true, reason: 'Policy breach' });
     expect(suspend.body.data.seller.status).toBe(SELLER_STATUS.SUSPENDED);
 
-    // A suspended seller is locked out of live routes AND of onboarding.
+    // A suspended seller is locked out of live routes. They can still READ
+    // their own account — see sellerSuspension.api.test.js for why that is not
+    // a softening of this rule.
     const blocked = await authed(vendor.token).get(`${VENDOR}/dashboard`);
     expect(blocked.status).toBe(403);
     expect(blocked.body.message).toMatch(/suspended/i);

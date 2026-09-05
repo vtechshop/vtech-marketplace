@@ -252,6 +252,13 @@ function OnboardingStatus({ seller, documents, verifications }) {
 
   const latest = verifications[0];
   const canSubmit = ['PENDING', 'CHANGES_REQUIRED', 'REJECTED'].includes(seller.status);
+  /**
+   * A suspended account is readable but not editable — the server refuses every
+   * onboarding write while the suspension stands, and it is lifted by an
+   * administrator rather than by the seller changing something here. Showing a
+   * live control that can only answer 403 would be worse than showing none.
+   */
+  const canEdit = seller.status !== 'SUSPENDED';
   const busy =
     setChannels.isPending || uploadDocument.isPending || submitVerification.isPending;
   const actionError =
@@ -335,7 +342,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
                 key={option.label}
                 variant={active ? 'primary' : 'secondary'}
                 size="sm"
-                disabled={busy}
+                disabled={busy || !canEdit}
                 onClick={() => setChannels.mutate(option.value)}
               >
                 {option.label}
@@ -379,7 +386,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
                     <Button variant="ghost" size="sm" onClick={() => openDocument(document.id)}>
                       Open
                     </Button>
-                    {document.status !== 'ACCEPTED' && (
+                    {document.status !== 'ACCEPTED' && canEdit && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -395,6 +402,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
             </ul>
           )}
 
+          {canEdit && (
           <form
             className="flex flex-wrap items-end gap-3 border-t border-border-subtle pt-4"
             onSubmit={(event) => {
@@ -424,6 +432,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
               Upload
             </Button>
           </form>
+          )}
         </Card.Body>
       </Card>
 

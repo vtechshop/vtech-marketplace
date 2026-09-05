@@ -67,19 +67,33 @@ export function Navbar() {
   return (
     <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
       <nav className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-        <Link to="/" className="text-base font-semibold text-ink no-underline hover:no-underline">
+        <Link
+          to="/"
+          className="shrink-0 text-base font-semibold text-ink no-underline hover:no-underline"
+        >
           {env.APP_NAME}
         </Link>
 
-        <ul className="flex flex-1 items-center gap-1">
+        {/*
+          The links scroll sideways rather than widening the page.
+
+          A flex child will not shrink below its content unless it is told it
+          may, so without `min-w-0` this list forces the whole row wider than
+          the viewport and every page on the site scrolls horizontally on a
+          phone — signed out, with only two links, it already overflowed a
+          390px screen by 42px. `overflow-x-auto` is the same answer AdminNav
+          already gives to the same problem, so the two navigations behave
+          alike; nothing changes above the width where the links fit.
+        */}
+        <ul className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {visibleLinks.map((link) => (
-            <li key={link.to}>
+            <li key={link.to} className="shrink-0">
               <NavLink
                 to={link.to}
                 end={link.end}
                 className={({ isActive }) =>
                   cn(
-                    'rounded-md px-3 py-1.5 text-sm no-underline transition-colors hover:no-underline',
+                    'whitespace-nowrap rounded-md px-3 py-1.5 text-sm no-underline transition-colors hover:no-underline',
                     isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-surface-muted',
                   )
                 }
@@ -91,9 +105,9 @@ export function Navbar() {
         </ul>
 
         {isLoading ? (
-          <span className="text-sm text-muted">Loading…</span>
+          <span className="shrink-0 text-sm text-muted">Loading…</span>
         ) : isAuthenticated ? (
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium text-ink">{user.fullName}</p>
               <div className="flex justify-end gap-1">
@@ -119,7 +133,7 @@ export function Navbar() {
             </Button>
           </div>
         ) : (
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
               Sign in
             </Button>

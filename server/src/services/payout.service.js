@@ -10,6 +10,7 @@ import AffiliateProfile from '../models/AffiliateProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import logger from '../config/logger.js';
+import { FAILURE } from '../constants/observability.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -523,6 +524,7 @@ export async function processPayout(payoutId, { actorId = null, req } = {}) {
   } catch (error) {
     // Transport failure. We do not know what happened, so we say so.
     logger.error('Payout provider threw', {
+      failure: FAILURE.PAYOUT,
       payoutId: String(payout._id),
       // The message only. Never the payload — it carries a beneficiary token.
       message: error.message,
