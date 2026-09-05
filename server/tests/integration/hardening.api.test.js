@@ -581,7 +581,25 @@ describe('the seller visibility cache (N10)', () => {
       'utf8',
     );
 
-    const statusWrites = source.match(/seller\.status = /g) ?? [];
+    /**
+     * Detected by the SHAPE of the statement, not by the name of the local.
+     *
+     * This was `/seller\.status = /`, which broke the moment a local was
+     * renamed: the transaction-retry fix loads the document inside the session
+     * and calls it `sellerProfile`, so the guarantee still held while the
+     * detector could no longer see one of the three writers. A test that fails
+     * on a rename is a test that will eventually be silenced rather than read.
+     *
+     * `^\s*\w+\.status = ` matches an assignment that IS a statement —
+     * whatever the document is called. It deliberately excludes:
+     *
+     *   `if (status) filter.status = status;`   not at the start of a
+     *                                           statement, and a query filter
+     *                                           rather than a document
+     *   `seller.status === APPROVED`            the trailing space before `=`
+     *                                           rules out a comparison
+     */
+    const statusWrites = source.match(/^\s*\w+\.status = /gm) ?? [];
     const invalidations = source.match(/sellerVisibilityService\.invalidate\(\)/g) ?? [];
 
     expect(statusWrites.length).toBeGreaterThan(0);
