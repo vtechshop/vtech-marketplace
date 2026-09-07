@@ -18,11 +18,18 @@ export const ROLES = Object.freeze({
   ADMIN: 'ADMIN',
 });
 
-/** Roles a visitor may choose during signup. ADMIN is granted, never claimed. */
+/**
+ * Roles a visitor may choose during signup. ADMIN is granted, never claimed.
+ *
+ * VENDOR is absent deliberately, and the server's list says the same: selling
+ * is a SellerProfile and an administrator's approval, not a dropdown option.
+ * The way in is "Sell" -> Become a seller, which creates the profile and grants
+ * the role together. Offering it here produced accounts that held the role with
+ * no profile behind it — a seller workspace that answered 403 on every page.
+ */
 export const SELF_ASSIGNABLE_ROLES = Object.freeze([
   ROLES.CUSTOMER,
   ROLES.B2B_BUYER,
-  ROLES.VENDOR,
   ROLES.AFFILIATE,
 ]);
 
