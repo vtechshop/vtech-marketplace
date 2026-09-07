@@ -61,6 +61,39 @@ function runReset({ email, password }) {
   });
 }
 
+/**
+ * The same script, driven the way the documentation tells an operator to run
+ * it: `--email` only, with the password typed at the hidden prompt.
+ *
+ * `--password` skips that prompt entirely, which is why a suite that exercised
+ * only the flag passed for weeks against a script whose stdout had been
+ * silenced for the rest of the process. The reset worked; the operator just
+ * could not see that it had.
+ */
+function runResetInteractive({ email, password }) {
+  return new Promise((resolvePromise) => {
+    const child = spawn(process.execPath, ['scripts/reset-user-password.js', '--email', email], {
+      cwd: SERVER_DIR,
+      env: process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+
+    child.stdin.write(`${password}\n`);
+    child.stdin.end();
+
+    child.on('close', (code) => resolvePromise({ code, stdout, stderr }));
+  });
+}
+
 const login = (email, password) => api().post('/api/v1/auth/login').send({ email, password });
 
 describe('resetting a forgotten password', () => {
@@ -258,5 +291,135 @@ describe('resetting a forgotten password', () => {
     expect(record.email).toBe(account.email);
     expect(record.sessionsInvalidated).toBe(true);
     expect(new Date(record.at).toString()).not.toBe('Invalid Date');
+  });
+});
+
+/**
+ * ==========================================================================
+ *  THE HIDDEN PROMPT
+ * ==========================================================================
+ *
+ * Hiding a typed password means silencing the stream readline echoes to, and
+ * that stream is `process.stdout` itself. Silencing it without putting it back
+ * mutes the whole process: the reset still happens, the exit code is still 0,
+ * and the operator is left staring at a blank terminal wondering whether an
+ * admin account they can no longer log into has just been changed.
+ *
+ * That is a worse failure than a crash, because nothing about it looks like
+ * one. These specs run the script the way the documentation says to run it and
+ * assert on what an operator would actually see.
+ */
+describe('resetting a password at the hidden prompt', () => {
+  it('still resets the password', async () => {
+    const account = await registerAndLogin();
+
+    const result = await runResetInteractive({ email: account.email, password: 'PromptPass1' });
+    expect(result.code, result.stderr).toBe(0);
+
+    expect((await login(account.email, account.password)).status).toBe(401);
+    const withNew = await login(account.email, 'PromptPass1');
+    expect(withNew.status).toBe(200);
+    expect(withNew.body.data.accessToken).toBeTruthy();
+  });
+
+  /**
+   * THE DEFECT, STATED AS A TEST.
+   *
+   * Every one of these lines was printed by the script and swallowed by the
+   * muted stream. The exit code was 0 throughout, so nothing else could have
+   * caught it.
+   */
+  it('tells the operator what happened, on stdout', async () => {
+    const account = await registerAndLogin();
+
+    const { stdout, code } = await runResetInteractive({
+      email: account.email,
+      password: 'PromptPass1',
+    });
+
+    expect(code).toBe(0);
+    expect(stdout, 'stdout was still muted after the hidden prompt').toContain(
+      'Password reset completed for user',
+    );
+    expect(stdout).toContain('roles unchanged');
+    expect(stdout).toContain('status unchanged');
+    expect(stdout).toMatch(/signed out/i);
+
+    // And the machine-readable line a maintenance log is kept for.
+    const line = stdout.split('\n').find((l) => l.trim().startsWith('{'));
+    expect(line, 'no structured audit line reached stdout').toBeTruthy();
+    expect(JSON.parse(line).action).toBe('ADMIN_MAINTENANCE_PASSWORD_RESET');
+  });
+
+  it('asks visibly, but echoes nothing', async () => {
+    const account = await registerAndLogin();
+    const password = 'VisiblePrompt9';
+
+    const { stdout, stderr } = await runResetInteractive({ email: account.email, password });
+    const printed = `${stdout}\n${stderr}`;
+
+    // The question is visible — a prompt that hides itself as well as the
+    // answer is indistinguishable from a hung process.
+    expect(stdout).toMatch(/New password/i);
+
+    // The answer is not, in any form.
+    expect(printed).not.toContain(password);
+    expect(printed).not.toMatch(/\$2[aby]\$/);
+
+    const { password: hash } = await User.findById(account.user.id).select('+password');
+    expect(printed).not.toContain(hash);
+  });
+
+  it('invalidates sessions exactly as the non-interactive path does', async () => {
+    const account = await registerAndLogin();
+
+    const signedIn = await login(account.email, account.password);
+    let cookie = signedIn.headers['set-cookie'];
+    const preCheck = await api().post('/api/v1/auth/refresh').set('Cookie', cookie);
+    expect(preCheck.status).toBe(200);
+    cookie = preCheck.headers['set-cookie'];
+
+    const versionBefore = (await User.findById(account.user.id)).tokenVersion;
+
+    await runResetInteractive({ email: account.email, password: 'PromptPass1' });
+
+    // Access tokens.
+    expect((await User.findById(account.user.id)).tokenVersion).toBe(versionBefore + 1);
+    const withOldAccess = await api()
+      .get('/api/v1/users/me')
+      .set('Authorization', `Bearer ${account.token}`);
+    expect(withOldAccess.status).toBe(401);
+
+    // Refresh sessions.
+    expect((await api().post('/api/v1/auth/refresh').set('Cookie', cookie)).status).toBe(401);
+    expect(
+      await RefreshToken.countDocuments({ user: account.user.id, revokedAt: null }),
+    ).toBe(0);
+  });
+
+  it('leaves roles and status alone', async () => {
+    const account = await registerAndLogin();
+    const before = await User.findById(account.user.id);
+
+    await runResetInteractive({ email: account.email, password: 'PromptPass1' });
+
+    const after = await User.findById(account.user.id);
+    expect(after.roles).toEqual([...before.roles]);
+    expect(after.status).toBe(before.status);
+    expect(after.email).toBe(before.email);
+  });
+
+  it('refuses a weak password without resetting anything', async () => {
+    const account = await registerAndLogin();
+    const before = await User.findById(account.user.id).select('+password');
+
+    const result = await runResetInteractive({ email: account.email, password: 'Ab1' });
+
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toMatch(/does not meet the policy/i);
+
+    const after = await User.findById(account.user.id).select('+password');
+    expect(after.password).toBe(before.password);
+    expect((await login(account.email, account.password)).status).toBe(200);
   });
 });

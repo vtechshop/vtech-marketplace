@@ -50,17 +50,47 @@ function parseArgs(argv) {
   return args;
 }
 
+/**
+ * Reads one answer from the operator, optionally without echoing it.
+ *
+ * Hiding a typed password means silencing the stream readline echoes to, and
+ * `rl.output` IS `process.stdout` — so muting it mutes the whole process, not
+ * just the prompt. An earlier version assigned the no-op and never put the real
+ * `write` back, which left the script working perfectly and reporting nothing:
+ * the reset happened, the exit code was 0, and the operator saw a blank screen
+ * where the confirmation and the audit line should have been.
+ *
+ * So the original is captured, and restored in `finally` rather than after the
+ * await — a throw, or a Ctrl-C landing between the two, would otherwise leave
+ * the process with no stdout for the rest of its life, which is the same defect
+ * with a rarer trigger.
+ *
+ * The question itself is written BEFORE the mute goes on. Hiding the prompt as
+ * well as the answer is what makes a password prompt look like a hung program.
+ */
 async function prompt(question, { silent = false } = {}) {
   const rl = readline.createInterface({
     input: process.stdin,
     output: process.stdout,
     terminal: true,
   });
-  if (silent) rl.output.write = () => {};
-  const answer = await rl.question(question);
-  rl.close();
-  if (silent) process.stdout.write('\n');
-  return answer.trim();
+
+  const originalWrite = process.stdout.write;
+
+  try {
+    if (!silent) return (await rl.question(question)).trim();
+
+    process.stdout.write(question);
+    // `true` because that is what `write` returns; handing back `undefined`
+    // would tell any caller checking backpressure that the stream is full.
+    process.stdout.write = () => true;
+    return (await rl.question('')).trim();
+  } finally {
+    process.stdout.write = originalWrite;
+    rl.close();
+    // The newline the hidden Enter keypress could not echo.
+    if (silent) process.stdout.write('\n');
+  }
 }
 
 async function main() {
