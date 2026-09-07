@@ -17,6 +17,31 @@ fail locally while passing in production. That is also why the test suite boots
 
 **Atlas** is a 3-node replica set already — nothing to do.
 
+**Docker** is what this project is developed against locally, and it is the shortest path
+to a replica set. Create the container once:
+
+```bash
+docker run -d --name mp-mongo -p 27017:27017 \
+  --restart unless-stopped \
+  mongo:8 --replSet rs0 --bind_ip_all
+
+docker exec mp-mongo mongosh --quiet --eval 'rs.initiate()'
+```
+
+`--restart unless-stopped` is not optional in practice. Without it the container does not
+come back when Docker Desktop restarts, and the failure is silent and misleading: the API
+refuses to boot, the Vite proxy answers `502 Bad Gateway`, and the browser says "Could not
+load the storefront" — none of which mentions a database. An existing container can be
+corrected in place, without recreating it or touching its data:
+
+```bash
+docker update --restart unless-stopped mp-mongo
+```
+
+Day to day there is nothing to start; if the container is stopped, `docker start mp-mongo`
+brings it back with its data. `npm run dev` checks this before it starts anything and says
+so if the database is unreachable.
+
 **A local `mongod`** must be started as a single-node replica set and initiated once:
 
 ```bash
@@ -36,11 +61,12 @@ do not resolve, connect to the one node directly:
 MONGODB_URI=mongodb://127.0.0.1:27017/marketplace?directConnection=true
 ```
 
-No application code opens a transaction yet — no order or inventory module exists — so a
-standalone mongod appears to work for `npm run dev`. The test suite is a different matter:
-`tests/integration/transaction.test.js` opens real transactions today, which is why the
-harness boots `mongodb-memory-server` in replica-set mode. Set your local database up as a
-replica set now rather than debugging it when the first atomic path lands.
+A standalone `mongod` is no longer good enough for anything but browsing. Placing an order
+reserves stock inside the same transaction as the order write (`order.service.js`), paying
+for one opens another (`payment.service.js`), and settlement writes its ledger entries in a
+third. On a standalone those paths fail outright, so the storefront looks fine right up to
+the moment a customer checks out. The test suite boots `mongodb-memory-server` in
+replica-set mode for the same reason.
 
 ## Setup
 
@@ -192,7 +218,18 @@ is not reaching the server — in production that means `COOKIE_SAME_SITE=none` 
 `COOKIE_SECURE=true`, since Vercel→Render is cross-site.
 
 **`Port 5000 is already in use`**
-`netstat -ano | findstr :5000` then `taskkill /PID <pid> /F`, or change `PORT`.
+Almost always a second `npm run dev`. `npm run dev` now refuses to start in that case and
+names the PID holding the port, so the usual answer is "you already have a backend — use
+it". Note that Node prints four `API listening on http://localhost:5000` lines *before* the
+bind fails on Windows, so a duplicate start reads like a server that crashed for no reason;
+the `Port 5000 is already in use` line at the end is the real outcome.
+
+Run `npm run dev:check` on its own to see the state. If the port is held by something that
+is *not* this API, identify it before doing anything to it — `netstat -ano | findstr :5000`
+then `tasklist /FI "PID eq <pid>"`. Killing whatever happens to be on 5000 is how an
+unrelated service gets stopped. Changing `PORT` in `server/.env` is a valid last resort, but
+`VITE_DEV_API_PROXY` in `client/.env` has to match or the Vite proxy will keep forwarding to
+a port with nothing behind it.
 
 **Uploads return 503**
 Cloudinary credentials are not set. All three of `CLOUDINARY_CLOUD_NAME`,
