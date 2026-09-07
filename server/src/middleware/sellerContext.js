@@ -114,6 +114,42 @@ export const attachSellerContext = asyncHandler(async (req, _res, next) => {
 });
 
 /**
+ * Requires that the caller IS a seller. Says nothing about whether they may
+ * trade.
+ *
+ * The middle ground between the other two, and the one the notification mount
+ * needs. `requireSellerContext` refuses every status but APPROVED, which locks
+ * a rejected seller out of the message explaining the rejection.
+ * `attachSellerContext` lets that message through, but it also lets a customer
+ * or an admin — anyone with no seller profile at all — reach a vendor surface,
+ * where they find an empty list rather than a refusal.
+ *
+ * IDENTITY IS NOT CAPABILITY, and neither is it ABSENCE. A seller in any state
+ * passes here; someone who is not a seller does not.
+ *
+ * Reuses `req.seller` when a preceding `attachSellerContext` already loaded it,
+ * so composing the two costs one lookup rather than two.
+ */
+export const requireSellerIdentity = asyncHandler(async (req, _res, next) => {
+  if (!req.auth) {
+    throw ApiError.internal('requireSellerIdentity was used without authenticate()');
+  }
+
+  const seller = req.seller ?? (await SellerProfile.findOne({ user: req.auth.userId }));
+
+  if (!seller) {
+    // The same wording `requireSellerContext` uses, so a caller cannot tell the
+    // two guards apart and learn which surfaces are gated on status.
+    throw ApiError.forbidden('This account is not registered as a seller');
+  }
+
+  req.seller = seller;
+  req.sellerId = seller._id.toString();
+
+  return next();
+});
+
+/**
  * Refuses a suspended seller, and nothing else.
  *
  * Composed AFTER `attachSellerContext` on the onboarding routes that change

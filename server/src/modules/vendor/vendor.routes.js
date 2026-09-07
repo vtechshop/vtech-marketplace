@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import {
   requireSellerContext,
   attachSellerContext,
+  requireSellerIdentity,
   refuseSuspendedSeller,
 } from '../../middleware/sellerContext.js';
 import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
@@ -154,14 +155,19 @@ router.use('/ads', adsRoutes);
 router.use('/', settlementRoutes);
 
 /**
- * Phase L. Reachable with `attachSellerContext` rather than
- * `requireSellerContext`, deliberately: a PENDING or REJECTED seller must be
- * able to read the notification that TELLS them they were rejected. Locking
- * them out of it would strand them with no explanation.
+ * Phase L. Gated on seller IDENTITY, not on seller capability: a PENDING or
+ * REJECTED seller must be able to read the notification that TELLS them they
+ * were rejected, and locking them out of it would strand them with no
+ * explanation.
+ *
+ * `requireSellerIdentity` rather than a bare `attachSellerContext`, because
+ * attaching alone lets a customer or an admin — anyone with no seller profile —
+ * reach a vendor surface and receive an empty list where a refusal belongs.
+ * This is a vendor inbox; not being a vendor is a 403.
  */
 router.use(
   '/notifications',
-  attachSellerContext,
+  requireSellerIdentity,
   createNotificationRouter({ recipientType: RECIPIENT_TYPE.VENDOR }),
 );
 
