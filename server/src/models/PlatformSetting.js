@@ -114,6 +114,48 @@ const platformSettingSchema = new Schema(
       },
 
       /**
+       * PER-CHANNEL COMMISSION.
+       *
+       * A wholesale sale and a retail sale are not the same trade. B2B moves
+       * larger volumes on thinner margins, and charging a retail percentage on
+       * a pallet either prices the platform out of wholesale or overcharges
+       * sellers on it. `Order.channel` has always recorded which one a sale
+       * was; until now nothing read it when computing the fee.
+       *
+       * NULL MEANS "use platformFeeBasisPoints".
+       *
+       * That is what makes this safe to deploy onto a running platform: an
+       * existing deployment has neither field set, so every order keeps
+       * settling at exactly the rate it settled at yesterday. A split only
+       * begins when an administrator sets one — deliberately, per channel.
+       *
+       * Changing either is NOT retroactive. Each `SettlementLedgerEntry`
+       * carries the rate it was settled at, so a rate change tomorrow cannot
+       * reduce what a seller earned last month.
+       */
+      b2cFeeBasisPoints: {
+        type: Number,
+        default: null,
+        min: 0,
+        max: 10_000,
+        validate: {
+          validator: (value) => value === null || Number.isInteger(value),
+          message: '{PATH} must be integer basis points (1000 = 10%), not a percentage',
+        },
+      },
+
+      b2bFeeBasisPoints: {
+        type: Number,
+        default: null,
+        min: 0,
+        max: 10_000,
+        validate: {
+          validator: (value) => value === null || Number.isInteger(value),
+          message: '{PATH} must be integer basis points (1000 = 10%), not a percentage',
+        },
+      },
+
+      /**
        * How long seller earnings stay HELD after delivery before becoming
        * payable. The return and dispute window: paying out before it closes
        * means chasing the money back afterwards.
@@ -227,6 +269,8 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
      */
     settlement: {
       platformFeeBasisPoints: this.settlement?.platformFeeBasisPoints ?? 1000,
+      b2cFeeBasisPoints: this.settlement?.b2cFeeBasisPoints ?? null,
+      b2bFeeBasisPoints: this.settlement?.b2bFeeBasisPoints ?? null,
       sellerHoldDays: this.settlement?.sellerHoldDays ?? 7,
       minimumPayoutAmount: this.settlement?.minimumPayoutAmount ?? 10_000,
       destinationChangeCoolingHours: this.settlement?.destinationChangeCoolingHours ?? 24,
