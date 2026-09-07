@@ -32,6 +32,13 @@ export function Register() {
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
+  /**
+   * A refused registration and an already-registered one are different
+   * problems for the person reading the alert. "An account with this email
+   * already exists" is accurate but leaves them on a form that cannot succeed,
+   * so the 409 carries a way out; every other failure keeps the plain message.
+   */
+  const [emailTaken, setEmailTaken] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (event) => {
@@ -44,6 +51,7 @@ export function Register() {
     event.preventDefault();
     setFormError(null);
     setFieldErrors({});
+    setEmailTaken(false);
     setIsSubmitting(true);
 
     try {
@@ -52,6 +60,11 @@ export function Register() {
     } catch (error) {
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);
+      // Only this one status, and only from the server. Guessing from the
+      // message text would break the moment the wording changes, and treating
+      // any failure as "already registered" would send someone to a sign-in
+      // page over what was really a network error.
+      setEmailTaken(error.status === 409);
     } finally {
       setIsSubmitting(false);
     }
@@ -63,7 +76,30 @@ export function Register() {
         <Card.Header title="Create your account" description="One account, any role." />
         <Card.Body>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-            {formError && <Alert tone="danger">{formError}</Alert>}
+            {formError && (
+              <Alert tone="danger">
+                {formError}
+                {/*
+                  Sign in, and nothing else. Not "or reset your password":
+                  there is no self-service reset in this platform, and offering
+                  a recovery route that does not exist is worse than saying
+                  nothing at all.
+                */}
+                {emailTaken && (
+                  <>
+                    {'. '}
+                    <Link
+                      to="/login"
+                      state={{ email: form.email }}
+                      className="font-medium underline"
+                    >
+                      Sign in instead
+                    </Link>
+                    .
+                  </>
+                )}
+              </Alert>
+            )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <Input

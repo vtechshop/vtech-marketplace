@@ -22,7 +22,12 @@ export function Login() {
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [form, setForm] = useState({ email: '', password: '' });
+  /**
+   * The email is carried over when registration turned someone away because
+   * the address was already taken — they have typed it once already, and
+   * asking for it again is how a small annoyance becomes an abandoned sign-in.
+   */
+  const [form, setForm] = useState({ email: location.state?.email ?? '', password: '' });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
