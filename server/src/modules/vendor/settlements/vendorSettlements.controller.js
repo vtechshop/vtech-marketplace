@@ -4,7 +4,7 @@ import settlementService from '../../../services/settlement.service.js';
 import payoutService from '../../../services/payout.service.js';
 import payoutProfileService from '../../../services/payoutProfile.service.js';
 import platformSettingsService from '../../../services/platformSettings.service.js';
-import { PAYEE_TYPE } from '../../../constants/status.js';
+import { PAYEE_TYPE, CHANNELS } from '../../../constants/status.js';
 
 /**
  * ==========================================================================
@@ -65,7 +65,15 @@ export const getBalance = asyncHandler(async (req, res) => {
        * them is inexplicable.
        */
       terms: {
+        /**
+         * Both rates, because a seller listing on both channels is charged
+         * differently on each and a single number would be a half-truth. Where
+         * no split is configured these are equal, which is the honest picture
+         * of a platform that charges one rate.
+         */
         platformFeeBasisPoints: config.platformFeeBasisPoints,
+        b2cFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2C),
+        b2bFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2B),
         holdDays: config.sellerHoldDays,
         minimumPayoutAmount: config.minimumPayoutAmount,
         payoutRequestsOpen: config.sellerPayoutRequestsOpen,

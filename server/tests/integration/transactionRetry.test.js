@@ -114,7 +114,14 @@ async function adminSession() {
 
 /** A seller with one document, sitting at PENDING and ready to submit. */
 async function pendingSeller() {
-  const vendor = await registerAndLogin({ role: ROLES.VENDOR });
+  /**
+   * A plain customer, deliberately: this fixture registers the seller ITSELF,
+   * a few lines down, because seller registration is part of what these specs
+   * exercise. Asking the helper for a VENDOR would have it run
+   * `/vendor/register` first, and the call below would then answer 409 —
+   * the fixture would be testing the helper rather than the retry.
+   */
+  const vendor = await registerAndLogin();
 
   const registered = await authed(vendor.token)
     .post('/api/v1/vendor/register')

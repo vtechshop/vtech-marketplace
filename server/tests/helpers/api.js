@@ -1,5 +1,6 @@
 import request from 'supertest';
 import app from '../../src/app.js';
+import { SELF_ASSIGNABLE_ROLES, ROLES } from '../../src/constants/roles.js';
 
 /**
  * HTTP-level test helpers.
@@ -36,6 +37,20 @@ const uniqueEmail = () => {
 export async function registerAndLogin({ role = 'CUSTOMER', password = 'TestPass123' } = {}) {
   const email = uniqueEmail();
 
+  /**
+   * VENDOR IS NOT CLAIMABLE AT SIGNUP, SO THIS DOES NOT CLAIM IT.
+   *
+   * Selling is a SellerProfile and an administrator's decision; the role is
+   * granted by `POST /vendor/register`, at the moment the profile that gives it
+   * meaning is created. Public registration refuses it with 422.
+   *
+   * A test asking for a seller therefore walks the same road a real one does —
+   * register, become a seller, sign in again — rather than reaching for a
+   * shortcut the product no longer has. Signing a token by hand here would skip
+   * exactly the seam this project just spent a day fixing.
+   */
+  const claimable = SELF_ASSIGNABLE_ROLES.includes(role);
+
   const response = await api()
     .post('/api/v1/auth/register')
     .send({
@@ -43,7 +58,7 @@ export async function registerAndLogin({ role = 'CUSTOMER', password = 'TestPass
       lastName: 'Tester',
       email,
       password,
-      role,
+      ...(claimable ? { role } : {}),
     });
 
   if (response.status !== 201) {
@@ -52,11 +67,58 @@ export async function registerAndLogin({ role = 'CUSTOMER', password = 'TestPass
     );
   }
 
+  if (claimable) {
+    return {
+      token: response.body.data.accessToken,
+      user: response.body.data.user,
+      email,
+      password,
+    };
+  }
+
+  if (role !== ROLES.VENDOR) {
+    throw new Error(
+      `registerAndLogin cannot grant ${role}: it is neither self-assignable nor obtainable through seller registration.`,
+    );
+  }
+
+  const seller = await api()
+    .post('/api/v1/vendor/register')
+    .set('Authorization', `Bearer ${response.body.data.accessToken}`)
+    .send({
+      businessName: `Api Tester Traders ${email.split('@')[0]}`,
+      sellerType: 'WHOLESALER',
+    });
+
+  if (seller.status !== 201) {
+    throw new Error(
+      `registerAndLogin could not register a seller: ${seller.status} ${JSON.stringify(seller.body)}`,
+    );
+  }
+
+  /**
+   * Signing in again, because the token in hand predates the role.
+   * `/vendor/register` adds VENDOR to the user document; it does not reissue
+   * the caller's access token, and a token minted before the grant carries none
+   * of the seller permissions the caller is about to need.
+   */
+  const signIn = await api().post('/api/v1/auth/login').send({ email, password });
+
+  if (signIn.status !== 200) {
+    throw new Error(
+      `registerAndLogin could not sign the new seller back in: ${signIn.status} ${JSON.stringify(signIn.body)}`,
+    );
+  }
+
   return {
-    token: response.body.data.accessToken,
-    user: response.body.data.user,
+    token: signIn.body.data.accessToken,
+    user: signIn.body.data.user,
     email,
     password,
+    // The profile `/vendor/register` created, PENDING as that route leaves it.
+    // Callers that want another status pass this user to `makeSeller`, which
+    // updates this row rather than adding a second.
+    seller: seller.body.data.seller,
   };
 }
 

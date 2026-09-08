@@ -492,12 +492,49 @@ describe('O4 — order / payment / inventory stay consistent', () => {
       buyers.map((b, i) => authed(b.token).post(ORDERS).send({ shippingAddressId: addresses[i] })),
     );
 
-    const orderIds = placed.filter((r) => r.status === 201).map((r) => r.body.data.order.id);
+    /**
+     * EACH ORDER IS CARRIED WITH THE BUYER WHO PLACED IT.
+     *
+     * `placed` is built in buyer order, so `placed[i]` belongs to `buyers[i]` —
+     * but only while the array still has one entry per buyer. Filtering the
+     * responses first collapses it to a single element, and index 0 then refers
+     * to whichever buyer happened to win rather than to `buyers[0]`. Paying
+     * with `buyers[0]`'s token for an order owned by `buyers[1]` is refused by
+     * `getForCustomer` with a 404, which from here is indistinguishable from
+     * the payment itself being rejected — so this test failed whenever the
+     * second request committed first, and blamed the payment path for it.
+     *
+     * Pair first, filter second. The pairing is explicit and survives the
+     * filter.
+     */
+    const winners = buyers
+      .map((buyer, i) => ({ buyer, response: placed[i] }))
+      .filter(({ response }) => response.status === 201)
+      .map(({ buyer, response }) => ({ buyer, orderId: response.body.data.order.id }));
 
-    // Both may PLACE — the hold is taken at payment. Only one may pay.
+    /**
+     * ONLY ONE BUYER MAY PLACE AT ALL.
+     *
+     * The hold is taken inside `placeOrder`'s transaction, in the same unit of
+     * work as the order write (order.service.js). The loser's order therefore
+     * never exists — it is rolled back together with the reservation that was
+     * short, and they are refused at placement rather than at payment.
+     *
+     * An earlier version of this comment read "Both may PLACE — the hold is
+     * taken at payment". That stopped being true when the hold moved into
+     * placement, and the stale comment is what made the index bug above look
+     * reasonable.
+     */
+    expect(winners).toHaveLength(1);
+
+    const losers = placed.filter((r) => r.status !== 201);
+    expect(losers).toHaveLength(1);
+    expect(losers[0].status, 'the losing placement was not refused for stock').toBe(400);
+
+    // The winner — and only the winner — can pay for the order they placed.
     const outcomes = await Promise.allSettled(
-      orderIds.map((id, i) =>
-        authed(buyers[i].token).post(PAYMENTS).send({ orderId: id, method: 'UPI' }),
+      winners.map(({ buyer, orderId }) =>
+        authed(buyer.token).post(PAYMENTS).send({ orderId, method: 'UPI' }),
       ),
     );
 
@@ -506,9 +543,11 @@ describe('O4 — order / payment / inventory stay consistent', () => {
     ).length;
     expect(accepted).toBe(1);
 
+    // The single unit is held exactly once: not oversold, and not lost.
     const stock = await inventoryOf(product._id);
-    expect(stock.available).toBeGreaterThanOrEqual(0);
-    expect(stock.onHand).toBeGreaterThanOrEqual(0);
+    expect(stock.available).toBe(0);
+    expect(stock.reserved).toBe(1);
+    expect(stock.onHand).toBe(1);
   });
 });
 

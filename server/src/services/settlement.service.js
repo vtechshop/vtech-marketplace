@@ -339,7 +339,26 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   if (!payment) return { created: false, reason: 'NO_SETTLED_PAYMENT' };
 
   const config = await platformSettingsService.settlementConfig();
-  const shares = computeSellerShares(order, config.platformFeeBasisPoints);
+
+  /**
+   * The rate is chosen from the ORDER'S OWN CHANNEL.
+   *
+   * `Order.channel` is written when the order is created, from the buyer's
+   * capability — a retail customer cannot open a B2B order, and the B2B routes
+   * sit behind `B2B_QUOTE_REQUEST`. By the time settlement runs it is a fact
+   * about the order, not a claim in a request, which is why this is the only
+   * place the decision can safely be made.
+   *
+   * `computeSellerShares` keeps its signature: it takes a rate and applies it,
+   * and knows nothing about channels. Resolving here rather than inside it
+   * leaves that function pure and its existing tests meaningful.
+   *
+   * With no per-channel override configured this returns
+   * `platformFeeBasisPoints` — the value every existing order settled at.
+   */
+  const feeBasisPoints = platformSettingsService.feeBasisPointsForChannel(config, order.channel);
+
+  const shares = computeSellerShares(order, feeBasisPoints);
   if (shares.length === 0) return { created: false, reason: 'NO_LINES' };
 
   const now = new Date();
@@ -476,7 +495,8 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
       sellers: created.length,
       net: created.reduce((sum, entry) => sum + entry.net, 0),
       fees: created.reduce((sum, entry) => sum + entry.fee, 0),
-      feeBasisPoints: config.platformFeeBasisPoints,
+      channel: order.channel,
+      feeBasisPoints,
     },
   }).catch(() => {});
 

@@ -39,7 +39,28 @@ import {
 
 const router = Router();
 
-router.use(requireSellerContext);
+/**
+ * SCOPED TO THE TWO PREFIXES THIS ROUTER ACTUALLY SERVES.
+ *
+ * This router carries routes under two prefixes, so the parent mounts it at
+ * `/` (vendor.routes.js). A bare `router.use(requireSellerContext)` therefore
+ * ran for EVERY request that reached this layer — including paths this file
+ * defines no route for, and including siblings mounted after it.
+ *
+ * `/vendor/notifications` is mounted below, deliberately with
+ * `attachSellerContext` rather than `requireSellerContext`, so that a PENDING
+ * or REJECTED seller can read the notification that tells them why. The
+ * unscoped middleware here reached it first and answered 403, which stranded
+ * exactly the sellers that design exists for — the same trap
+ * `attachSellerContext` was written to close for `GET /vendor/me`.
+ *
+ * Naming the prefixes fixes it at the source rather than by mount ordering:
+ * whatever else is mounted after this router, and in whatever order, only
+ * settlement and payout paths are gated here. Every route below keeps its own
+ * permission check unchanged; nothing about who may reach a settlement or a
+ * payout has moved.
+ */
+router.use(['/settlements', '/payouts'], requireSellerContext);
 
 /* -------------------------------------------------------------------------- *
  * Settlement — read only. There is no seller write against the ledger.

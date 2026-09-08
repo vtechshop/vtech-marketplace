@@ -6,6 +6,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import AppShell from '@/components/layout/AppShell';
 import PageLoader from '@/components/feedback/PageLoader';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
+import { SellerRoute } from '@/routes/SellerRoute';
 import { GuestRoute } from '@/routes/GuestRoute';
 import { RoleRoute } from '@/routes/RoleRoute';
 import { PERMISSIONS } from '@/constants/roles';
@@ -179,10 +180,19 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SELLER_PROFILE_MANAGE]} />,
             children: [
-              { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
-              { path: 'vendor/products', element: withSuspense(VendorProducts) },
-              { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
-              { path: 'vendor/products/:productId', element: withSuspense(VendorProductEditor) },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
+                  { path: 'vendor/products', element: withSuspense(VendorProducts) },
+                  { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
+                  {
+                    path: 'vendor/products/:productId',
+                    element: withSuspense(VendorProductEditor),
+                  },
+                ],
+              },
             ],
           },
 
@@ -210,7 +220,13 @@ export const router = createBrowserRouter([
 
           {
             element: <RoleRoute permissions={[PERMISSIONS.INVENTORY_READ]} />,
-            children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+            children: [
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+              },
+            ],
           },
 
           /**
@@ -225,8 +241,17 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SETTLEMENT_READ_OWN]} />,
             children: [
-              { path: 'vendor/settlements', element: withSuspense(VendorSettlements) },
-              { path: 'vendor/payouts', element: <Navigate to="/vendor/settlements" replace /> },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/settlements', element: withSuspense(VendorSettlements) },
+                  {
+                    path: 'vendor/payouts',
+                    element: <Navigate to="/vendor/settlements" replace />,
+                  },
+                ],
+              },
             ],
           },
 

@@ -31,10 +31,27 @@ export const DEFAULT_ROLE = ROLES.CUSTOMER;
  * Roles a user may request during public self-service registration.
  * ADMIN is intentionally excluded — it is granted, never claimed.
  */
+/**
+ * Roles a visitor may claim at signup.
+ *
+ * VENDOR IS NOT ONE OF THEM, and that is the point.
+ *
+ * Selling is not a checkbox on a registration form: it is a SellerProfile, a
+ * set of documents, and an administrator's decision. The role is granted by
+ * `POST /vendor/register` (seller.service.js `$addToSet`), at the moment the
+ * profile that gives it meaning is created.
+ *
+ * Letting it be self-assigned produced an account that held the role and none
+ * of the substance — the token carried every seller permission, so the portal
+ * offered a seller workspace, and every vendor endpoint answered 403 "This
+ * account is not registered as a seller". The user was told they were a vendor
+ * by one half of the system and that they were not by the other.
+ *
+ * ADMIN is absent for the older reason: it is granted, never claimed.
+ */
 export const SELF_ASSIGNABLE_ROLES = Object.freeze([
   ROLES.CUSTOMER,
   ROLES.B2B_BUYER,
-  ROLES.VENDOR,
   ROLES.AFFILIATE,
 ]);
 

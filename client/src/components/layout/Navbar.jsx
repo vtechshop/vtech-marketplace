@@ -1,5 +1,6 @@
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
+import { useMySeller } from '@/features/vendor/useVendor';
 import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Button } from '@/components/ui/Button';
@@ -37,6 +38,11 @@ const NAV_LINKS = [
     label: 'Earnings',
     requiresAuth: true,
     permission: PERMISSIONS.SETTLEMENT_READ_OWN,
+    // ...and only once the account actually IS a seller. The permission comes
+    // from the VENDOR role, which an account can hold with no SellerProfile
+    // behind it; offering that account an Earnings tab leads to a page the API
+    // refuses. `Sell` above stays ungated — that is the way in.
+    requiresSeller: true,
   },
   // Phase J. One link into the console; the console has its own navigation.
   // Gated on the same permission the server puts in front of the whole /admin
@@ -59,9 +65,20 @@ export function Navbar() {
     navigate('/login', { replace: true });
   };
 
+  /**
+   * `isSeller` comes from `GET /vendor/me`, the only source that knows whether
+   * a SellerProfile exists. A pending or suspended seller still counts: they
+   * have a workspace, with fewer things in it. Someone who never registered
+   * does not, whatever their token permits.
+   */
+  const { data: sellerState } = useMySeller();
+  const isSeller = sellerState?.isSeller ?? Boolean(sellerState?.seller);
+
   const visibleLinks = NAV_LINKS.filter(
     (link) =>
-      (!link.requiresAuth || isAuthenticated) && (!link.permission || hasPermission(link.permission)),
+      (!link.requiresAuth || isAuthenticated) &&
+      (!link.permission || hasPermission(link.permission)) &&
+      (!link.requiresSeller || isSeller),
   );
 
   return (
