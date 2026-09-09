@@ -83,10 +83,32 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
-      <nav className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
+      {/*
+        THE ROW'S FIXED PARTS HAVE TO FIT A PHONE.
+
+        The links below can shrink to nothing and scroll, but the brand and the
+        account cluster are `shrink-0`, so together with these gaps they set a
+        floor under the row's width. When that floor is wider than the viewport,
+        the whole PAGE scrolls sideways — the defect this layout already fixed
+        once for the links themselves.
+
+        The floor is font-dependent, which is how it survived review: on the
+        Windows development host it lands around 344px, comfortably under a
+        390px phone, while on the CI runner the same words render wider in a
+        different sans and it crossed 390px — /orders overflowed by 7px there
+        and by nothing here. So the gaps close up below `sm`, where every pixel
+        is contested, and open again at the width they were chosen for.
+      */}
+      <nav className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:gap-6">
+        {/*
+          `min-w-0` so the name may ellipsize rather than force the row wider.
+          It is the one element here that can lose characters without losing
+          its function: the link still goes home, and the account controls to
+          the right stay whole and legible instead.
+        */}
         <Link
           to="/"
-          className="shrink-0 text-base font-semibold text-ink no-underline hover:no-underline"
+          className="min-w-0 truncate text-base font-semibold text-ink no-underline hover:no-underline"
         >
           {env.APP_NAME}
         </Link>
@@ -124,7 +146,7 @@ export function Navbar() {
         {isLoading ? (
           <span className="shrink-0 text-sm text-muted">Loading…</span>
         ) : isAuthenticated ? (
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium text-ink">{user.fullName}</p>
               <div className="flex justify-end gap-1">
