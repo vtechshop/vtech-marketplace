@@ -103,6 +103,34 @@ process.env.PAYOUT_KEY_SECRET = process.env.PAYOUT_KEY_SECRET ?? 'razorpayx-test
 process.env.PAYOUT_ACCOUNT_NUMBER = process.env.PAYOUT_ACCOUNT_NUMBER ?? '2323230000000001';
 process.env.EMAIL_API_KEY = process.env.EMAIL_API_KEY ?? 're_test_abcdefghijkl';
 
+/**
+ * A PLACEHOLDER, BECAUSE THE REAL URI CANNOT EXIST YET.
+ *
+ * `config/env.js` validates and freezes the environment at IMPORT time, and a
+ * spec's `import app from '../../src/app.js'` runs during module evaluation —
+ * before any `beforeAll`. But the real connection string is not knowable until
+ * `MongoMemoryReplSet.create()` has booted a mongod, which is asynchronous and
+ * therefore cannot happen before that import. Something has to satisfy the
+ * validator in between, and this is it.
+ *
+ * It is never dialled. `beforeAll` overwrites `process.env.MONGODB_URI` with
+ * the replica set's real URI and connects mongoose with that value directly;
+ * no test calls `connectDatabase()`, which is the only reader of the frozen
+ * `env.MONGODB_URI`. So the placeholder is deliberately NOT a reachable
+ * address — a `mongodb://localhost` fallback would quietly connect to whatever
+ * mongod a developer happens to be running and let a suite pass against the
+ * wrong database. This one names the file that owns it and fails loudly.
+ *
+ * WHY IT WAS MISSING FOR SO LONG: a developer machine has `server/.env`, whose
+ * MONGODB_URI satisfied the validator by accident. CI has no `.env`, so all 17
+ * suites that import the app died at import with "MONGODB_URI: expected string,
+ * received undefined" while the 34 that never touch `src/app.js` passed.
+ *
+ * `??`, like its siblings above: a real MONGODB_URI in the environment wins.
+ */
+process.env.MONGODB_URI =
+  process.env.MONGODB_URI ?? 'placeholder-replaced-by-beforeAll-in-tests/setup.js';
+
 beforeAll(async () => {
   replicaSet = await MongoMemoryReplSet.create({
     replSet: { count: 1, storageEngine: 'wiredTiger' },
