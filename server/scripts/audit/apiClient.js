@@ -200,10 +200,22 @@ export class Actor {
    * failed 409 per account per run and eventually 429s the harness against its
    * own protection. Trying login first keeps a repeatable audit from needing
    * the rate limit relaxed, which would invalidate the thing being audited.
+   *
+   * THE OUTCOME IS NAMED, NOT INFERRED. `created: false` used to mean two
+   * unrelated things — "signed in, the account was already there" and
+   * "registration was refused" — and the caller had no way to tell them apart.
+   * When VENDOR stopped being self-assignable, a 422 on a brand-new database
+   * was therefore reported as "signed in (existed)", sending the reader hunting
+   * for a stale account that had never existed. Each path now says which one it
+   * took and carries the response that decided it.
+   *
+   * @returns {Promise<{created: boolean, outcome: 'SIGNED_IN'|'REGISTERED'|'LOGIN_FAILED'|'REGISTRATION_REFUSED', response: object, login: object, register: (object|null)}>}
    */
   async registerOrLogin({ firstName, lastName, email, password, phone, role }) {
     const loggedIn = await this.login(email, password);
-    if (loggedIn.ok) return { created: false, response: loggedIn };
+    if (loggedIn.ok) {
+      return { created: false, outcome: 'SIGNED_IN', response: loggedIn, login: loggedIn, register: null };
+    }
 
     const registered = await this.post('/auth/register', {
       firstName,
@@ -217,10 +229,21 @@ export class Actor {
     if (registered.status === 201) {
       this.accessToken = registered.body?.data?.accessToken ?? null;
       this.user = registered.body?.data?.user ?? null;
-      return { created: true, response: registered };
+      return { created: true, outcome: 'REGISTERED', response: registered, login: loggedIn, register: registered };
     }
 
-    return { created: false, response: registered };
+    /**
+     * A 409 says the email is taken, so the account exists and it was the
+     * SIGN-IN that failed — a changed password, a locked account. Anything else
+     * is registration itself being refused, and the two need different fixes.
+     */
+    return {
+      created: false,
+      outcome: registered.status === 409 ? 'LOGIN_FAILED' : 'REGISTRATION_REFUSED',
+      response: registered,
+      login: loggedIn,
+      register: registered,
+    };
   }
 
   async login(email, password) {

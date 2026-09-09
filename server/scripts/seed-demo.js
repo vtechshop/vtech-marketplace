@@ -24,9 +24,10 @@ import SellerDocument from '../src/models/SellerDocument.js';
 import SellerProfile from '../src/models/SellerProfile.js';
 import Product from '../src/models/Product.js';
 import Inventory from '../src/models/Inventory.js';
-import { ROLES } from '../src/constants/roles.js';
+import { ROLES, SELF_ASSIGNABLE_ROLES } from '../src/constants/roles.js';
 import { Actor, apiIsUp, evidence } from './audit/apiClient.js';
 import { writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 /* -------------------------------------------------------------------------- */
 /* Guards                                                                     */
@@ -82,13 +83,26 @@ function must(response, what) {
 /* Fixtures                                                                   */
 /* -------------------------------------------------------------------------- */
 
-const ACCOUNTS = {
+/**
+ * THE VENDOR ACCOUNTS ASK FOR `CUSTOMER`, AND THAT IS NOT AN OVERSIGHT.
+ *
+ * Public registration grants only what a visitor may claim, and VENDOR is not
+ * on that list: selling is a SellerProfile and an administrator's decision, not
+ * a checkbox at signup — `constants/roles.js` explains why at length. So these
+ * five accounts are ordinary customers at the moment they are created, and
+ * `onboardVendor` turns each one into a seller afterwards through
+ * POST /vendor/register, which is the only thing that grants the role.
+ *
+ * One user, one seller profile, one identity: the account registered here is
+ * the same account that gains the role, so nothing is duplicated.
+ */
+export const ACCOUNTS = {
   admin: { email: 'audit.admin@example.com', firstName: 'Ava', lastName: 'Admin' },
-  vendorA: { email: 'audit.vendor.a@example.com', firstName: 'Vikram', lastName: 'Rao', role: 'VENDOR' },
-  vendorB: { email: 'audit.vendor.b@example.com', firstName: 'Bhavna', lastName: 'Shah', role: 'VENDOR' },
-  vendorPending: { email: 'audit.vendor.pending@example.com', firstName: 'Priya', lastName: 'New', role: 'VENDOR' },
-  vendorSuspended: { email: 'audit.vendor.susp@example.com', firstName: 'Suresh', lastName: 'Halt', role: 'VENDOR' },
-  vendorRejected: { email: 'audit.vendor.rej@example.com', firstName: 'Rekha', lastName: 'Denied', role: 'VENDOR' },
+  vendorA: { email: 'audit.vendor.a@example.com', firstName: 'Vikram', lastName: 'Rao', role: 'CUSTOMER' },
+  vendorB: { email: 'audit.vendor.b@example.com', firstName: 'Bhavna', lastName: 'Shah', role: 'CUSTOMER' },
+  vendorPending: { email: 'audit.vendor.pending@example.com', firstName: 'Priya', lastName: 'New', role: 'CUSTOMER' },
+  vendorSuspended: { email: 'audit.vendor.susp@example.com', firstName: 'Suresh', lastName: 'Halt', role: 'CUSTOMER' },
+  vendorRejected: { email: 'audit.vendor.rej@example.com', firstName: 'Rekha', lastName: 'Denied', role: 'CUSTOMER' },
   customer: { email: 'audit.customer@example.com', firstName: 'Chitra', lastName: 'Kumar', role: 'CUSTOMER' },
   customer2: { email: 'audit.customer2@example.com', firstName: 'Deepak', lastName: 'Menon', role: 'CUSTOMER' },
   b2bBuyer: { email: 'audit.b2b@example.com', firstName: 'Bala', lastName: 'Procure', role: 'B2B_BUYER' },
@@ -229,14 +243,62 @@ async function ensureAdminAccount() {
   });
 }
 
+/**
+ * One demo account: signed in if it already exists, registered if it does not.
+ *
+ * FOUR OUTCOMES, FOUR MESSAGES. "Registered", "was already there", "the account
+ * exists but the password does not match" and "registration itself was refused"
+ * are four different problems with four different fixes. Collapsing them into
+ * `created ? 'registered' : 'signed in (existed)'` is how a 422 against an
+ * empty database came to be reported as a pre-existing account, which sent the
+ * reader looking for stale data that had never been written. Nothing here
+ * continues without a token.
+ */
 async function ensureAccount(key) {
   const spec = ACCOUNTS[key];
-  const actor = new Actor(key);
-  const { created } = await actor.registerOrLogin({ ...spec, password: PASSWORD });
-  note(`${key}: ${spec.email} ${created ? 'registered' : 'signed in (existed)'}`);
-  if (!actor.accessToken) {
-    throw new Error(`${key} has no access token — registration and login both failed`);
+
+  /**
+   * Fail on the fixture, not five frames later on an HTTP status. A role public
+   * registration cannot grant is a bug in THIS file: an account either belongs
+   * to a self-assignable role, or it is granted one by the endpoint that
+   * creates the thing behind it — as the vendors are, by /vendor/register.
+   */
+  if (spec.role && !SELF_ASSIGNABLE_ROLES.includes(spec.role)) {
+    throw new Error(
+      `${key} asks public registration for ${spec.role}, which no visitor may claim ` +
+        `(self-assignable: ${SELF_ASSIGNABLE_ROLES.join(', ')}). Register the account as ` +
+        `CUSTOMER and let the endpoint that owns the role grant it — a seller is made by ` +
+        `POST /vendor/register, never by /auth/register.`,
+    );
   }
+
+  const actor = new Actor(key);
+  const { outcome, response } = await actor.registerOrLogin({ ...spec, password: PASSWORD });
+
+  const detail = () =>
+    `HTTP ${response.status} ` +
+    `${JSON.stringify(response.body?.message ?? response.body ?? response.networkError)}` +
+    `${response.body?.errors ? ' ' + JSON.stringify(response.body.errors) : ''}`;
+
+  if (outcome === 'REGISTERED') {
+    note(`${key}: ${spec.email} registered`);
+  } else if (outcome === 'SIGNED_IN') {
+    note(`${key}: ${spec.email} signed in (already existed)`);
+  } else if (outcome === 'LOGIN_FAILED') {
+    throw new Error(
+      `${key}: ${spec.email} already exists, but the seed could not sign in — ${detail()}. ` +
+        `The stored password differs from the one this seed uses; remove the account or reset it.`,
+    );
+  } else {
+    throw new Error(`${key}: registration refused for ${spec.email} — ${detail()}`);
+  }
+
+  if (!actor.accessToken) {
+    throw new Error(
+      `${key}: ${outcome}, but no access token came back. Refusing to continue without one.`,
+    );
+  }
+
   return actor;
 }
 
@@ -355,6 +417,19 @@ async function onboardVendor(vendor, admin, { businessName, outcome }) {
       `vendor register (${businessName})`,
     );
     seller = data.seller ?? data;
+
+    /**
+     * NO RE-LOGIN HERE, deliberately.
+     *
+     * The token in hand predates the VENDOR grant, and it keeps working:
+     * `authenticate` loads the user on every request and derives permissions
+     * from the roles it finds there (middleware/authenticate.js), and
+     * /vendor/register adds the role without bumping `tokenVersion`. The very
+     * next call, PUT /vendor/channels, is a seller route and succeeds on this
+     * same token — which `vendor.api.test.js` asserts directly. Signing in
+     * again would spend rate-limit budget to obtain a token no better than the
+     * one already held.
+     */
   }
 
   const sellerId = seller.id ?? seller._id;
@@ -683,9 +758,19 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(`\nSeed failed: ${error.message}`);
-  console.error(error.stack);
-  process.exitCode = 1;
-  disconnectDatabase().finally(() => process.exit(1));
-});
+/**
+ * Only when this file IS the program.
+ *
+ * `ACCOUNTS` is exported so a test can assert the fixture — that no demo
+ * account asks public registration for a role no visitor may claim — without
+ * seeding anything. An unguarded `main()` would connect to a database the
+ * moment such a test imported the module.
+ */
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  main().catch((error) => {
+    console.error(`\nSeed failed: ${error.message}`);
+    console.error(error.stack);
+    process.exitCode = 1;
+    disconnectDatabase().finally(() => process.exit(1));
+  });
+}
