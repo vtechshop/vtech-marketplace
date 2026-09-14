@@ -40,6 +40,8 @@ const Orders = lazy(() => import('@/pages/Orders'));
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
 const Payment = lazy(() => import('@/pages/Payment'));
 const Procurement = lazy(() => import('@/pages/b2b/Procurement'));
+const WholesaleCatalogue = lazy(() => import('@/pages/b2b/WholesaleCatalogue'));
+const WholesaleProductDetail = lazy(() => import('@/pages/b2b/WholesaleProductDetail'));
 const CreateRfq = lazy(() => import('@/pages/b2b/CreateRfq'));
 const RfqDetail = lazy(() => import('@/pages/b2b/RfqDetail'));
 const CompareQuotations = lazy(() => import('@/pages/b2b/CompareQuotations'));
@@ -206,6 +208,10 @@ export const router = createBrowserRouter([
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
               { path: 'b2b', element: withSuspense(Procurement) },
+              // The wholesale catalogue — discovery and the way into an RFQ. Same
+              // gate as the RFQ routes it feeds, because it is what they need.
+              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
+              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
               { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },

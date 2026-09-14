@@ -8,16 +8,19 @@ import { Alert } from '@/components/ui/Alert';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { toMinor } from '@/lib/money';
 import { useCreateRfq } from '@/features/b2b/useB2B';
+import { WholesaleProductPicker } from '@/features/b2b/WholesaleProductPicker';
 
 /**
  * Create a request for quotation.
  *
  * THE SUPPLIER IS NEVER CHOSEN HERE
  * ---------------------------------
- * The form collects product ids and quantities. The server derives the supplier
- * from the products, and refuses a request that spans two of them. That is why
- * there is no supplier field on this page: adding one would let a request be
- * addressed to a business that never listed the goods.
+ * The form collects products — chosen from the wholesale catalogue, never typed
+ * as ids — and quantities. The server derives the supplier from the products,
+ * and refuses a request that spans two of them. That is why there is no supplier
+ * field on this page: adding one would let a request be addressed to a business
+ * that never listed the goods. The picker narrows later lines to the supplier of
+ * the first, so that refusal is not something a buyer has to run into.
  *
  * PRICES ARE ASPIRATIONS
  * ----------------------
@@ -32,6 +35,15 @@ import { useCreateRfq } from '@/features/b2b/useB2B';
  * position. The server allows it here and enforces MOQ at order conversion, on
  * the quantity that was actually agreed.
  */
+
+const emptyLine = (productId = '') => ({
+  productId,
+  sellerId: null,
+  quantity: '',
+  targetPrice: '',
+  notes: '',
+});
+
 export function CreateRfq() {
   useDocumentTitle('New request for quotation');
 
@@ -39,9 +51,8 @@ export function CreateRfq() {
   const [searchParams] = useSearchParams();
   const createRfq = useCreateRfq();
 
-  const [lines, setLines] = useState([
-    { productId: searchParams.get('productId') ?? '', quantity: '', targetPrice: '', notes: '' },
-  ]);
+  // `?productId=` still prefills the first line — the product page links here.
+  const [lines, setLines] = useState([emptyLine(searchParams.get('productId') ?? '')]);
   const [requirements, setRequirements] = useState('');
   const [delivery, setDelivery] = useState({ city: '', state: '', pincode: '' });
   const [fieldErrors, setFieldErrors] = useState({});
@@ -49,11 +60,14 @@ export function CreateRfq() {
   const updateLine = (index, patch) =>
     setLines((current) => current.map((line, i) => (i === index ? { ...line, ...patch } : line)));
 
-  const addLine = () =>
-    setLines((current) => [...current, { productId: '', quantity: '', targetPrice: '', notes: '' }]);
+  const addLine = () => setLines((current) => [...current, emptyLine()]);
 
   const removeLine = (index) =>
     setLines((current) => (current.length === 1 ? current : current.filter((_, i) => i !== index)));
+
+  /** The supplier of any OTHER line that already has a product. */
+  const supplierFor = (index) =>
+    lines.find((line, i) => i !== index && line.productId && line.sellerId)?.sellerId ?? null;
 
   const submit = async (event) => {
     event.preventDefault();
@@ -78,7 +92,7 @@ export function CreateRfq() {
     };
 
     if (payload.lines.length === 0) {
-      setFieldErrors({ lines: 'Add at least one product and quantity' });
+      setFieldErrors({ lines: 'Choose at least one product and enter a quantity' });
       return;
     }
 
@@ -98,6 +112,9 @@ export function CreateRfq() {
           Your request goes to one supplier. Send a separate request for each supplier you want to
           hear from — they negotiate independently and never see each other.
         </p>
+        <p className="mt-2 text-sm">
+          <Link to="/b2b/products">Browse the wholesale catalogue</Link>
+        </p>
       </header>
 
       {createRfq.isError && <Alert tone="danger">{createRfq.error.message}</Alert>}
@@ -106,7 +123,7 @@ export function CreateRfq() {
         <Card>
           <Card.Header
             title="What you need"
-            description="Paste the product id from the listing page, and the quantity you want."
+            description="Choose products from the wholesale catalogue, and the quantity you want."
           />
           <Card.Body className="flex flex-col gap-4">
             {fieldErrors.lines && <Alert tone="danger">{fieldErrors.lines}</Alert>}
@@ -118,11 +135,16 @@ export function CreateRfq() {
                   Item {index + 1}
                 </legend>
 
-                <Input
-                  label="Product id"
+                <WholesaleProductPicker
                   value={line.productId}
-                  onChange={(event) => updateLine(index, { productId: event.target.value })}
-                  required
+                  sellerId={supplierFor(index)}
+                  onSelect={(productId, product) =>
+                    updateLine(index, {
+                      productId: productId ?? '',
+                      sellerId: product?.seller ?? null,
+                    })
+                  }
+                  onResolved={(product) => updateLine(index, { sellerId: product.seller })}
                 />
 
                 <div className="grid gap-3 sm:grid-cols-2">

@@ -3,8 +3,14 @@ import { authenticate } from '../../../middleware/authenticate.js';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
+import { searchLimiter } from '../../../middleware/rateLimiter.js';
 import * as controller from './buyerB2B.controller.js';
 import * as orders from './buyerOrders.controller.js';
+import * as catalog from './buyerCatalog.controller.js';
+import {
+  listWholesaleProductsSchema,
+  wholesaleProductIdSchema,
+} from './buyerCatalog.validation.js';
 import {
   createRfqSchema,
   listRfqSchema,
@@ -56,6 +62,32 @@ import {
 const router = Router();
 
 router.use(authenticate);
+
+/* --- Wholesale catalogue --------------------------------------------------- */
+
+/**
+ * What a buyer can find and ask a quote for — the "RFQ product picker" of
+ * PRODUCT_SERVICE_CONTRACT.md §9. Same permission as the RFQ routes it feeds: a
+ * retail-only account has no quote to request, and wholesale tier pricing and
+ * payment terms are not a retail shopper's to read.
+ *
+ * `searchLimiter` on the listing, as on the storefront's: it turns a free-text
+ * term into a regex query.
+ */
+router.get(
+  '/products',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  searchLimiter,
+  validate({ query: listWholesaleProductsSchema }),
+  catalog.listProducts,
+);
+
+router.get(
+  '/products/:productId',
+  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  validate({ params: wholesaleProductIdSchema }),
+  catalog.getProduct,
+);
 
 /* --- RFQ ------------------------------------------------------------------ */
 
