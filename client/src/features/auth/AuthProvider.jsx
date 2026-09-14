@@ -98,6 +98,26 @@ export function AuthProvider({ children }) {
     setStatus('unauthenticated');
   }, []);
 
+  /**
+   * Re-read the signed-in user after the SERVER has changed their roles.
+   *
+   * Becoming a seller and joining the affiliate programme both grant a role on
+   * the server, but the `user.permissions` held here were captured at sign-in.
+   * So every permission-gated route answered "Access denied" — to the person who
+   * had just been granted access — until they happened to reload. The server was
+   * right throughout (it re-reads roles on every request); only this copy was
+   * stale.
+   *
+   * `/users/me` rather than `/auth/refresh`: a second refresh rotates the token
+   * and can trip reuse detection, which is the hazard the restore effect above
+   * exists to avoid.
+   */
+  const refreshUser = useCallback(async () => {
+    const { user: fresh } = await authApi.getCurrentUser();
+    if (fresh) setUser(fresh);
+    return fresh ?? null;
+  }, []);
+
   const value = useMemo(() => {
     const roles = user?.roles ?? [];
     const permissions = user?.permissions ?? [];
@@ -122,9 +142,10 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      refreshUser,
       setUser,
     };
-  }, [user, status, login, register, logout]);
+  }, [user, status, login, register, logout, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

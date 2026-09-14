@@ -45,21 +45,35 @@ export function useVendorDashboard() {
   });
 }
 
-function useVendorMutation(mutationFn) {
+function useVendorMutation(mutationFn, { afterSuccess } = {}) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn,
-    onSuccess: () => {
+    onSuccess: async () => {
       // Status, channels and documents all feed the same onboarding view.
       queryClient.invalidateQueries({ queryKey: vendorKeys.me });
       queryClient.invalidateQueries({ queryKey: vendorKeys.dashboard });
+      await afterSuccess?.();
     },
   });
 }
 
-export const useRegisterSeller = () =>
-  useVendorMutation((payload) => api.post(ENDPOINTS.vendor.register, payload));
+/**
+ * Registering to sell grants VENDOR on the server, so the signed-in user held in
+ * AuthProvider is stale the moment this succeeds — see `refreshUser`.
+ *
+ * A failed re-read is caught deliberately and only here: the registration itself
+ * SUCCEEDED, and reporting it as failed would invite a second attempt that the
+ * server refuses with 409. The cost of a failed re-read is exactly the old
+ * behaviour — the workspace opens after a reload.
+ */
+export function useRegisterSeller() {
+  const { refreshUser } = useAuth();
+  return useVendorMutation((payload) => api.post(ENDPOINTS.vendor.register, payload), {
+    afterSuccess: () => refreshUser().catch(() => null),
+  });
+}
 
 export const useUpdateSellerProfile = () =>
   useVendorMutation((payload) => api.patch(ENDPOINTS.vendor.profile, payload));

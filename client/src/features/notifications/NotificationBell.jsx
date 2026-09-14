@@ -163,8 +163,10 @@ export function NotificationBell() {
 
   const unread = useUnreadCount(group, scope, { enabled: usable });
   // The list is fetched only while the panel is open. There is no reason to
-  // hold twenty notifications in memory behind a closed dropdown.
-  const list = useNotifications(group, scope, { page: 1, limit: 10 });
+  // hold twenty notifications in memory behind a closed dropdown — and it is
+  // gated on `usable` like the count, because an account with no inbox on this
+  // surface earns a 403 for asking (a customer on /vendor did, on every visit).
+  const list = useNotifications(group, scope, { page: 1, limit: 10 }, { enabled: usable && open });
   const markRead = useMarkRead(group, scope);
   const markAllRead = useMarkAllRead(group, scope);
 
