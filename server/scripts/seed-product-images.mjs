@@ -21,9 +21,9 @@
  * Two smaller reasons, both real:
  *
  *   - they are SERVED BY THE APP. `placehold.co` is a third party: an ad
- *     blocker, an offline laptop or a corporate proxy turns every product image
- *     into a broken icon, and `ProductCard`/`ProductDetail` have no `onError`
- *     fallback — their placeholder only covers "no media recorded".
+ *     blocker, an offline laptop or a corporate proxy blocks every product
+ *     image. `ProductImage` falls back to a plain tile when one fails, but a
+ *     tile is not a picture of the product.
  *   - an SVG is about 1 KB and scales to any card size without a second
  *     request or a layout shift.
  *

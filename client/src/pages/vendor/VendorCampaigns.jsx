@@ -13,6 +13,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, toMinor } from '@/lib/money';
 import { useVendorCampaigns, useCreateCampaign } from '@/features/ads/useAds';
 import { campaignLabel, campaignTone, spendPercent } from '@/features/ads/campaignDisplay';
+import { ProductPicker } from '@/features/vendor/ProductPicker';
 
 /**
  * The seller's advertising desk.
@@ -270,13 +271,13 @@ function CreateCampaignDialog({ open, onClose }) {
         />
 
         {form.targetType === 'PRODUCT' ? (
-          <Input
-            label="Product id"
+          <ProductPicker
+            label="Product"
             value={form.productId}
-            onChange={(event) => setForm({ ...form, productId: event.target.value })}
+            onChange={(productId) => setForm({ ...form, productId: productId ?? '' })}
+            sellableOnly
             error={fieldErrors.productId}
-            hint="Copy it from the product page. It must be published and yours."
-            required
+            hint="Search your own products by name or SKU. Only a published one can be advertised."
           />
         ) : (
           <Input

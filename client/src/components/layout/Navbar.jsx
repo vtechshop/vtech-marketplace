@@ -21,7 +21,11 @@ const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/products', label: 'Products' },
   { to: '/dashboard', label: 'Dashboard', requiresAuth: true },
-  { to: '/orders', label: 'Orders', requiresAuth: true },
+  // Gated on the permission the customer orders API requires (ORDER_READ_OWN,
+  // held by CUSTOMER and B2B_BUYER). An account that cannot buy — an affiliate
+  // who never signed up as a customer, a legacy VENDOR-only account — was
+  // offered this link and then shown a 403.
+  { to: '/orders', label: 'Orders', requiresAuth: true, permission: PERMISSIONS.ORDER_READ_OWN },
   // Phase F. Shown only to accounts that can actually raise an RFQ, so a retail
   // shopper is not offered a page that would refuse them.
   { to: '/b2b', label: 'Procurement', requiresAuth: true, permission: PERMISSIONS.B2B_QUOTE_REQUEST },
@@ -99,16 +103,21 @@ export function Navbar() {
         and by nothing here. So the gaps close up below `sm`, where every pixel
         is contested, and open again at the width they were chosen for.
       */}
-      <nav className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:gap-6">
+      <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 px-4 sm:h-14 sm:flex-nowrap sm:gap-x-6">
         {/*
           `min-w-0` so the name may ellipsize rather than force the row wider.
           It is the one element here that can lose characters without losing
           its function: the link still goes home, and the account controls to
           the right stay whole and legible instead.
+
+          Below `sm` it also takes the row's spare width, which keeps the account
+          controls at the right-hand edge now that the links sit on a row of
+          their own; `py-4` with `leading-6` gives that row the same 56px height
+          `h-14` gives the single row above `sm`.
         */}
         <Link
           to="/"
-          className="min-w-0 truncate text-base font-semibold text-ink no-underline hover:no-underline"
+          className="min-w-0 flex-1 truncate py-4 text-base leading-6 font-semibold text-ink no-underline hover:no-underline sm:flex-initial sm:py-0"
         >
           {env.APP_NAME}
         </Link>
@@ -123,8 +132,15 @@ export function Navbar() {
           390px screen by 42px. `overflow-x-auto` is the same answer AdminNav
           already gives to the same problem, so the two navigations behave
           alike; nothing changes above the width where the links fit.
+
+          BELOW `sm` THEY GET A ROW OF THEIR OWN. Sharing one row with the brand
+          and the account buttons left them almost nothing on a phone: signed
+          out, 390px showed only "Home" and 320px showed no link at all —
+          Products was there, scrolled out of sight, with nothing to say so.
+          `order-last` and `w-full` wrap the list under the brand, where the
+          whole width is theirs; from `sm` up the row is as it was.
         */}
-        <ul className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+        <ul className="order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto pb-2 sm:order-none sm:w-auto sm:flex-1 sm:pb-0">
           {visibleLinks.map((link) => (
             <li key={link.to} className="shrink-0">
               <NavLink

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { ROLES, SELF_ASSIGNABLE_ROLES } from '../../src/constants/roles.js';
-import { ACCOUNTS } from '../../scripts/seed-demo.js';
+import { ACCOUNTS, PRODUCTS_A, PRODUCTS_B, demoProductDescription } from '../../scripts/seed-demo.js';
 import { Actor } from '../../scripts/audit/apiClient.js';
 
 /**
@@ -61,6 +61,53 @@ describe('the demo seed fixture asks for nothing a visitor cannot claim', () => 
   it('is importable without seeding anything', () => {
     expect(Object.keys(ACCOUNTS).length).toBeGreaterThan(0);
     expect(ACCOUNTS.admin?.email).toBeTruthy();
+  });
+});
+
+/**
+ * Wording about HOW data was made, which a shopper must never read.
+ *
+ * Every demo product used to be described as "<name> — seeded for the end-to-end
+ * audit.", and the storefront printed it under "About this product" on every
+ * page. The browser suite checks the rendered page (tests/e2e/specs/01-public);
+ * this catches the same leak at its source, in a second, without a browser.
+ */
+const INTERNAL_WORDING =
+  /\bseed(ed|ing)?\b|\baudit\b|end-to-end|\be2e\b|\bdebug\b|test data|lorem ipsum|placeholder|example\.invalid|provider unavailable/i;
+
+describe('demo products tell a shopper nothing about how they were made', () => {
+  const products = [...PRODUCTS_A, ...PRODUCTS_B];
+
+  it('ships demo products at all', () => {
+    expect(products.length).toBeGreaterThan(0);
+  });
+
+  /** A pattern that matched nothing would make the test below pass vacuously. */
+  it('recognises the wording that actually leaked', () => {
+    expect(INTERNAL_WORDING.test('ProDrill 18V Cordless Drill — seeded for the end-to-end audit.')).toBe(true);
+    expect(INTERNAL_WORDING.test('Journey product (seeded: media provider unavailable)')).toBe(true);
+  });
+
+  it('keeps internal wording out of every storefront-facing text the seed writes', () => {
+    const leaks = products.flatMap((spec) =>
+      [
+        ['name', spec.name],
+        ['brand', spec.brand],
+        ['description', demoProductDescription(spec)],
+      ]
+        .filter(([, text]) => INTERNAL_WORDING.test(text))
+        .map(([field, text]) => `${spec.sku} ${field}: ${text}`),
+    );
+
+    expect(leaks).toEqual([]);
+  });
+
+  it('still gives every product a description of its own', () => {
+    for (const spec of products) {
+      const description = demoProductDescription(spec);
+      expect(description, spec.sku).toContain(spec.name);
+      expect(description.length, spec.sku).toBeGreaterThan(spec.name.length);
+    }
   });
 });
 

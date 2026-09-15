@@ -9,13 +9,24 @@ import { test, expect, expectRendered, settled } from '../fixtures.mjs';
  * never loaded, the page rendered nothing, or the page showed a raw error.
  */
 
+/**
+ * Wording about how data was MADE, which a shopper must never read.
+ *
+ * The demo seed used to describe every product as "— seeded for the end-to-end
+ * audit.", and the product page printed it. tests/unit/demoSeed.test.js guards
+ * the seed; these checks guard what actually reaches the storefront.
+ */
+const INTERNAL_WORDING = /\bseeded\b|end-to-end audit|provider unavailable|example\.invalid/i;
+
 test.describe('public storefront', () => {
   test('the home page shows the storefront and its connectivity', async ({ page }) => {
     await page.goto('/');
     await settled(page);
+    await expect(page.getByRole('heading', { name: /new arrivals/i })).toBeVisible();
 
     const text = await expectRendered(page);
     expect(text).toMatch(/marketplace/i);
+    expect(text, 'internal seed/debug wording reached the home page').not.toMatch(INTERNAL_WORDING);
     page.expectClean();
   });
 
@@ -28,6 +39,10 @@ test.describe('public storefront', () => {
     // Something priced is on the page — the listing is wired to real data, not
     // an empty state that happens to render.
     await expect(page.locator('body')).toContainText(/₹|\bRs\b|\d/);
+    expect(
+      await page.locator('body').innerText(),
+      'internal seed/debug wording reached the product list',
+    ).not.toMatch(INTERNAL_WORDING);
     page.expectClean();
   });
 
@@ -59,9 +74,6 @@ test.describe('public storefront', () => {
     await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}/);
     await settled(page);
 
-    const detail = await expectRendered(page);
-    expect(detail.length).toBeGreaterThan(120);
-
     /**
      * The product's OWN fields, not just "something rendered".
      *
@@ -75,7 +87,27 @@ test.describe('public storefront', () => {
     const id = page.url().match(/\/products\/([0-9a-f]{24})/)[1];
     const { data } = await (await page.request.get(`/api/v1/catalog/products/${id}`)).json();
 
-    await expect(page.getByRole('heading', { name: data.product.name }), 'the product name is missing from its own page').toBeVisible();
+    /**
+     * THIS product's heading gates everything below, including the length check.
+     *
+     * The URL changes before React commits the new route, so right after the
+     * click the listing's own "All products" `h1` is still on screen — a bare
+     * `h1` wait passes on it. The page then swaps to its "Loading product…"
+     * state, about a hundred characters of navbar, loader label and footer, and
+     * a length read in that gap fails a page that was about to render. It hit
+     * the first product visit of a fresh stack, when the route chunk is cold.
+     */
+    await expect(
+      page.getByRole('heading', { level: 1, name: data.product.name, exact: true }),
+      'the product name is missing from its own page',
+    ).toBeVisible();
+
+    const detail = await expectRendered(page);
+    expect(detail.length).toBeGreaterThan(120);
+    // The description is part of the same payload as the heading, so it is on
+    // the page by now — and it is exactly where the seed's audit note appeared.
+    expect(detail, 'internal seed/debug wording reached the product page').not.toMatch(INTERNAL_WORDING);
+
     await expect(page.locator('body'), 'the product price is missing from its own page').toContainText(/₹\s?[\d,]+/);
 
     page.expectClean();

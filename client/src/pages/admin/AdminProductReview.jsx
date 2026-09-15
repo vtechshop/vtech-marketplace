@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import {
   usePendingProducts,
   useAdminProduct,
@@ -79,9 +80,7 @@ export function AdminProductReview() {
                   }`}
                 >
                   <span className="size-12 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                    {product.media?.[0]?.url && (
-                      <img src={product.media[0].url} alt="" className="size-full object-cover" />
-                    )}
+                    <ProductImage src={product.media?.[0]?.url} compact />
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium text-ink">
@@ -155,11 +154,9 @@ function ReviewPanel({ productId, onDecided }) {
             <ul className="flex flex-wrap gap-2">
               {product.media.map((asset) => (
                 <li key={asset.publicId}>
-                  <img
-                    src={asset.url}
-                    alt={asset.alt ?? product.name}
-                    className="size-24 rounded-md border border-border-subtle object-cover"
-                  />
+                  <span className="block size-24 overflow-hidden rounded-md border border-border-subtle">
+                    <ProductImage src={asset.url} alt={asset.alt ?? product.name} />
+                  </span>
                 </li>
               ))}
             </ul>

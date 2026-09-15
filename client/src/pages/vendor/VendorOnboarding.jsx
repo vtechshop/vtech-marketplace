@@ -421,9 +421,12 @@ function OnboardingStatus({ seller, documents, verifications }) {
             />
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
               File
+              {/* Exactly what the server accepts (middleware/upload.js, the
+                  document filter). `image/*` also offered SVG, HEIC and TIFF,
+                  which the server refuses. */}
               <input
                 type="file"
-                accept="image/*,.pdf"
+                accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/avif,image/gif"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
                 className="text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-3 file:py-1.5 file:text-sm"
               />

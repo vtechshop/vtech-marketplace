@@ -11,6 +11,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
+import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
  * Order detail and tracking.
@@ -147,9 +148,7 @@ export function OrderDetail() {
                 {order.items.map((item) => (
                   <li key={item.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
                     <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                      {item.image && (
-                        <img src={item.image} alt={item.name} className="size-full object-cover" />
-                      )}
+                      <ProductImage src={item.image} alt={item.name} compact />
                     </div>
                     <div className="min-w-0 flex-1">
                       <Link

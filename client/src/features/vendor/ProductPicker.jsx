@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
  * ==========================================================================
@@ -150,15 +151,9 @@ export function ProductPicker({
                         'hover:bg-surface-muted disabled:cursor-not-allowed disabled:opacity-50',
                       )}
                     >
-                      {product.thumbnail ? (
-                        <img
-                          src={product.thumbnail}
-                          alt=""
-                          className="h-8 w-8 shrink-0 rounded object-cover"
-                        />
-                      ) : (
-                        <span className="h-8 w-8 shrink-0 rounded bg-surface-muted" />
-                      )}
+                      <span className="h-8 w-8 shrink-0 overflow-hidden rounded">
+                        <ProductImage src={product.thumbnail} compact />
+                      </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm text-ink">{product.name}</span>
                         <span className="block text-xs text-muted">{product.sku}</span>

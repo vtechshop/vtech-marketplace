@@ -9,6 +9,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { toMinor, fromMinor, formatMoney } from '@/lib/money';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import {
   useCategories,
   useVendorProduct,
@@ -280,11 +281,9 @@ function MediaPanel({ product, editable }) {
           <ul className="flex flex-wrap gap-3">
             {product.media.map((asset) => (
               <li key={asset.publicId} className="relative">
-                <img
-                  src={asset.url}
-                  alt={asset.alt ?? product.name}
-                  className="size-24 rounded-md border border-border-subtle object-cover"
-                />
+                <span className="block size-24 overflow-hidden rounded-md border border-border-subtle">
+                  <ProductImage src={asset.url} alt={asset.alt ?? product.name} />
+                </span>
                 {editable && (
                   <Button
                     variant="ghost"

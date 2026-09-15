@@ -8,7 +8,7 @@ import {
   requireSellerIdentity,
   refuseSuspendedSeller,
 } from '../../middleware/sellerContext.js';
-import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
+import { uploadDocument, verifyDocumentContent } from '../../middleware/upload.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as vendorController from './vendor.controller.js';
 import productRoutes from './products/vendorProducts.routes.js';
@@ -102,11 +102,15 @@ router
     refuseSuspendedSeller,
     authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
     // Memory storage; the buffer streams to private authenticated delivery.
-    uploadImage.single('file'),
+    // The DOCUMENT filter, not the product-photo one: a GST certificate or a
+    // bank letter is usually a PDF, and the photo filter refused every PDF
+    // before it reached the controller ("Unsupported file type:
+    // application/pdf").
+    uploadDocument.single('file'),
     // Phase N11. A seller document lands in PRIVATE authenticated delivery and
     // is opened later by a human reviewer, so the content check matters more
-    // here than on a product photo, not less.
-    verifyImageContent,
+    // here than on a product photo, not less — a PDF has to really be a PDF.
+    verifyDocumentContent,
     validate({ body: uploadDocumentSchema }),
     vendorController.uploadDocument,
   );

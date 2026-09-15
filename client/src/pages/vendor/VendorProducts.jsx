@@ -11,6 +11,7 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { useVendorProducts, useSubmitProduct } from '@/features/vendor/useVendorProducts';
+import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
  * Vendor catalog list.
@@ -146,17 +147,7 @@ export function VendorProducts() {
               <Card>
                 <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-center">
                   <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                    {product.media?.[0]?.url ? (
-                      <img
-                        src={product.media[0].url}
-                        alt={product.name}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-full items-center justify-center text-[10px] text-muted">
-                        No image
-                      </div>
-                    )}
+                    <ProductImage src={product.media?.[0]?.url} alt={product.name} compact />
                   </div>
 
                   <div className="min-w-0 flex-1">

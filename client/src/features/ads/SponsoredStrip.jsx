@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { Badge } from '@/components/ui/Badge';
 import { formatMoney } from '@/lib/money';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import { useSponsored, useReportAdEvent } from '@/features/ads/useAds';
 
 /**
@@ -104,14 +105,7 @@ export function SponsoredStrip({ categoryId, limit = 3, className, placements })
               }}
             >
               <span className="aspect-square w-full overflow-hidden rounded-md bg-surface-muted">
-                {entry.product.media?.[0]?.url && (
-                  <img
-                    src={entry.product.media[0].url}
-                    alt=""
-                    loading="lazy"
-                    className="size-full object-cover"
-                  />
-                )}
+                <ProductImage src={entry.product.media?.[0]?.url} />
               </span>
 
               <span className="flex items-start justify-between gap-2">

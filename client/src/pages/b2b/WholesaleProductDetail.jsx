@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/Alert';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useWholesaleProduct } from '@/features/b2b/useB2B';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import { formatMoney, formatRate } from '@/lib/money';
 
 /**
@@ -67,17 +68,12 @@ export function WholesaleProductDetail() {
       <div className="grid gap-8 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
           <div className="aspect-square overflow-hidden rounded-card border border-border-subtle bg-surface-muted">
-            {images.length > 0 ? (
-              <img
-                src={images[activeImage]?.url}
-                alt={images[activeImage]?.alt || product.name}
-                className="size-full object-cover"
-              />
-            ) : (
-              <div className="flex size-full items-center justify-center text-sm text-muted">
-                No image available
-              </div>
-            )}
+            <ProductImage
+              src={images[activeImage]?.url}
+              alt={images[activeImage]?.alt || product.name}
+              loading="eager"
+              label="No image available"
+            />
           </div>
           {images.length > 1 && (
             <ul className="flex flex-wrap gap-2">
@@ -92,7 +88,7 @@ export function WholesaleProductDetail() {
                       index === activeImage ? 'border-brand-600' : 'border-border-subtle'
                     }`}
                   >
-                    <img src={image.url} alt="" className="size-full object-cover" />
+                    <ProductImage src={image.url} compact />
                   </button>
                 </li>
               ))}

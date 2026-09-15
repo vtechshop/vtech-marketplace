@@ -125,7 +125,7 @@ const CATEGORY_TREE = [
  * Money is INTEGER MINOR UNITS throughout — paise, never rupees, never a float.
  * ₹4,999.00 is 499900.
  */
-const PRODUCTS_A = [
+export const PRODUCTS_A = [
   {
     sku: 'AUD-A-DRILL-01', name: 'ProDrill 18V Cordless Drill', brand: 'ProLine', cat: 'l2a',
     channels: ['B2C', 'B2B'], publish: true, stock: 120,
@@ -182,7 +182,7 @@ const PRODUCTS_A = [
   },
 ];
 
-const PRODUCTS_B = [
+export const PRODUCTS_B = [
   {
     sku: 'AUD-B-DRILL-01', name: 'RivalTech Hammer Drill', brand: 'RivalTech', cat: 'l2a',
     channels: ['B2C', 'B2B'], publish: true, stock: 80,
@@ -475,6 +475,26 @@ async function onboardVendor(vendor, admin, { businessName, outcome }) {
   return { sellerId, status };
 }
 
+/**
+ * What a shopper reads under "About this product" on a demo listing.
+ *
+ * Built from the listing's own facts — name, brand, category — and nothing about
+ * how the row came to exist. It used to end "— seeded for the end-to-end audit.",
+ * which put an internal note on every storefront product page;
+ * tests/unit/demoSeed.test.js keeps that kind of wording out.
+ *
+ * Only products this seed CREATES get it. An existing row is left alone, and not
+ * by oversight: editing a published product through the vendor API returns it to
+ * DRAFT for re-review (`demoteIfPublished` in services/product.service.js), so
+ * "refreshing" the copy here would unpublish the whole demo catalogue.
+ */
+export function demoProductDescription(spec) {
+  const category = CATEGORY_TREE.find((node) => node.key === spec.cat)?.name;
+  return category
+    ? `${spec.name} by ${spec.brand}, listed under ${category}.`
+    : `${spec.name} by ${spec.brand}.`;
+}
+
 async function ensureProducts(vendor, admin, categoryIds, specs) {
   const listed = must(await vendor.get('/vendor/products', { query: { limit: 60 } }), 'list vendor products');
   const rows = Array.isArray(listed) ? listed : (listed.products ?? listed.items ?? []);
@@ -490,7 +510,7 @@ async function ensureProducts(vendor, admin, categoryIds, specs) {
         sku: spec.sku,
         brand: spec.brand,
         category: categoryIds[spec.cat],
-        description: `${spec.name} — seeded for the end-to-end audit.`,
+        description: demoProductDescription(spec),
         shortDescription: spec.name,
         channels: spec.channels,
         inventoryMode: 'SHARED',
@@ -527,13 +547,12 @@ async function ensureProducts(vendor, admin, categoryIds, specs) {
                 /**
                  * Served by the app, not by a third party.
                  *
-                 * This was a `placehold.co` URL, which turns every product
-                 * image into a broken icon behind an ad blocker, on an offline
-                 * laptop, or through a corporate proxy — and neither
-                 * ProductCard nor ProductDetail has an `onError` fallback,
-                 * so the placeholder they do have only covers "no media
-                 * recorded". `scripts/seed-product-images.mjs` draws these
-                 * from the product's own category; run it to (re)generate.
+                 * This was a `placehold.co` URL, which fails behind an ad
+                 * blocker, on an offline laptop, or through a corporate proxy.
+                 * `ProductImage` falls back to a plain tile when an image
+                 * fails, but a tile is still not a picture of the product.
+                 * `scripts/seed-product-images.mjs` draws these from the
+                 * product's own category; run it to (re)generate.
                  */
                 url: `/products/${spec.sku.toLowerCase()}.svg`,
                 publicId: `audit-seed/products/${spec.sku}`,

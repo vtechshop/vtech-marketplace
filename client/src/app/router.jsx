@@ -151,10 +151,23 @@ export const router = createBrowserRouter([
         children: [
           { path: 'dashboard', element: withSuspense(Dashboard) },
           { path: 'cart', element: withSuspense(Cart) },
-          { path: 'checkout', element: withSuspense(Checkout) },
-          { path: 'orders', element: withSuspense(Orders) },
-          { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
-          { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+          /**
+           * Checkout, order history and payment all read the customer orders
+           * router, which requires ORDER_READ_OWN — held by CUSTOMER and
+           * B2B_BUYER, not by VENDOR or AFFILIATE on their own. An account that
+           * cannot buy is sent to /forbidden here, instead of being shown
+           * "Could not load your orders" by a 403 it was always going to get.
+           * The server still decides; this only stops offering the page.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_OWN]} />,
+            children: [
+              { path: 'checkout', element: withSuspense(Checkout) },
+              { path: 'orders', element: withSuspense(Orders) },
+              { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
+              { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+            ],
+          },
           { path: 'wishlist', element: withSuspense(Wishlist) },
 
           /**
