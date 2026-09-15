@@ -231,6 +231,12 @@ describe('upload content verification (N11)', () => {
     expect(await run({ file: { buffer: PNG, mimetype: 'image/png' } })).toBeNull();
   });
 
+  it('refuses an empty file as empty, not as an unsupported image', async () => {
+    const error = await run({ file: { buffer: Buffer.alloc(0), mimetype: 'image/png' } });
+    expect(error?.statusCode).toBe(400);
+    expect(error.message).toMatch(/empty \(0 bytes\)/);
+  });
+
   it('checks every file of a multi-file upload, not just the first', async () => {
     const error = await run({
       files: [

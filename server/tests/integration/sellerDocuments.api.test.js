@@ -171,12 +171,33 @@ describe('what a seller may upload as a verification document', () => {
     ['an HTML page labelled as a PDF', Buffer.from('<!doctype html><script>alert(1)</script>'), 'application/pdf'],
     ['a PNG labelled as a PDF', PNG, 'application/pdf'],
     ['a PDF labelled as a PNG', realPdf(), 'image/png'],
+    // A browser types a file by its extension, so a renamed file arrives
+    // declaring application/pdf.
+    ['a ZIP archive renamed to .pdf', Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0, 0, 0]), 'application/pdf'],
+    ['a text file renamed to .pdf', Buffer.from('GST certificate - see attached'), 'application/pdf'],
   ])('refuses %s by content, before storage', async (_label, buffer, contentType) => {
     const session = await registerAndLogin({ role: ROLES.VENDOR });
 
     const res = await upload(session.token, { buffer, filename: 'document', contentType });
 
     expect(res.status).toBe(400);
+    expect(uploadAsset).not.toHaveBeenCalled();
+    expect(await SellerDocument.countDocuments({ seller: session.seller.id })).toBe(0);
+  });
+
+  it('refuses an empty file as empty — not as an unsupported format — before storage', async () => {
+    const session = await registerAndLogin({ role: ROLES.VENDOR });
+
+    // The file behind the report: the right name, the right type, no bytes.
+    const res = await upload(session.token, {
+      buffer: Buffer.alloc(0),
+      filename: 'Vtech RC GST.pdf',
+      contentType: 'application/pdf',
+    });
+
+    expect(res.status, JSON.stringify(res.body)).toBe(400);
+    expect(res.body.message).toMatch(/empty \(0 bytes\)/);
+    expect(res.body.message).not.toMatch(/not a supported/i);
     expect(uploadAsset).not.toHaveBeenCalled();
     expect(await SellerDocument.countDocuments({ seller: session.seller.id })).toBe(0);
   });

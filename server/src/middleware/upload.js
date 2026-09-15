@@ -172,11 +172,28 @@ export const uploadDocument = multer({
  * upload, and deciding whether one was required belongs to the route's own
  * validation, not to a content check.
  */
+const EMPTY_FILE =
+  'That file is empty (0 bytes), so there is nothing to upload. It may not have finished downloading or saving — get a fresh copy and choose it again.';
+
 function verifyContent(detectType, { unsupported, mismatch }) {
   return function verify(req, _res, next) {
     const files = req.files ?? (req.file ? [req.file] : []);
 
     for (const file of files) {
+      /**
+       * An empty file is refused first, and said plainly.
+       *
+       * Zero bytes match no signature, so it used to earn `unsupported` — "not a
+       * supported document. Upload a PDF…" — for a file that was named .pdf and
+       * sent as application/pdf. That sent a seller hunting for a format problem
+       * when the real one was that nothing had been written: a download or
+       * export that never finished leaves exactly this behind. It is refused
+       * all the same; only the reason is truthful.
+       */
+      if (Buffer.isBuffer(file.buffer) && file.buffer.length === 0) {
+        return next(ApiError.badRequest(EMPTY_FILE, { code: ERROR_CODES.VALIDATION_ERROR }));
+      }
+
       const actual = detectType(file.buffer);
 
       if (!actual) {
