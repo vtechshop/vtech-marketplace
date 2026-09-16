@@ -80,7 +80,11 @@ function Field({ label, value }) {
   return (
     <div>
       <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm text-ink">{value}</dd>
+      {/* `wrap-anywhere`: an email address is one unbreakable word, and a long
+          one pushed the Account card 26px past a 320px screen. `anywhere`
+          rather than `break-word`, because only `anywhere` also lets the grid
+          cell shrink to fit. */}
+      <dd className="mt-0.5 text-sm text-ink wrap-anywhere">{value}</dd>
     </div>
   );
 }

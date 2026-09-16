@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
@@ -59,6 +60,92 @@ const NAV_LINKS = [
   },
 ];
 
+/** Room kept spare on a one-row header, so sub-pixel layout cannot tuck the last link under the controls. */
+const ROW_SLACK = 8;
+
+/**
+ * Whether the brand, every link and the account controls fit side by side.
+ *
+ * MEASURED, NOT A BREAKPOINT, BECAUSE THE ANSWER DEPENDS ON THE ACCOUNT
+ * Signed out the row holds two links and fits a tablet. A B2B buyer who also
+ * sells has ten links and two role badges and needs about 1,330px. Any single
+ * breakpoint is wrong for one of them: either a laptop shows two lonely links
+ * on a row of their own, or the busiest header scrolls sideways inside itself —
+ * which is what every signed-in header did, boxed into 1,152px, on a desktop.
+ *
+ * Every width added up is content-sized — the brand's text, each link, the
+ * controls — and none of them changes between the two layouts, so applying the
+ * answer cannot flip it. It is re-measured when the header is resized, when the
+ * controls change size (a name, a cart count, the bell appearing), when the
+ * links change, and once the web fonts have loaded.
+ *
+ * This decides layout only. Which links exist is still NAV_LINKS and the
+ * permission filter below; nothing here hides one.
+ */
+function useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey) {
+  const [fits, setFits] = useState(true);
+
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const brand = brandRef.current;
+    const links = linksRef.current;
+    const controls = controlsRef.current;
+    if (!nav || !brand || !links || !controls) return undefined;
+
+    const measure = () => {
+      const navStyle = getComputedStyle(nav);
+      const items = [...links.children];
+      const linkGap = parseFloat(getComputedStyle(links).columnGap) || 0;
+      // The brand truncates, so its box can be narrower than its name. The
+      // text's own extent is what one row would have to hold.
+      const brandText = document.createRange();
+      brandText.selectNodeContents(brand);
+
+      const needed =
+        brandText.getBoundingClientRect().width +
+        items.reduce((sum, item) => sum + item.getBoundingClientRect().width, 0) +
+        linkGap * Math.max(items.length - 1, 0) +
+        controls.getBoundingClientRect().width +
+        (parseFloat(navStyle.columnGap) || 0) * 2 +
+        (parseFloat(navStyle.paddingLeft) || 0) +
+        (parseFloat(navStyle.paddingRight) || 0);
+
+      setFits(needed + ROW_SLACK <= nav.clientWidth);
+    };
+
+    // Before paint, so the first frame already has the right layout.
+    measure();
+
+    let active = true;
+    document.fonts?.ready.then(() => active && measure()).catch(() => {});
+
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        active = false;
+      };
+    }
+
+    // Deferred a frame: changing layout from inside the observer's own callback
+    // makes the browser report a ResizeObserver loop error.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
+    });
+    observer.observe(nav);
+    observer.observe(controls);
+    for (const item of links.children) observer.observe(item);
+
+    return () => {
+      active = false;
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [navRef, brandRef, linksRef, controlsRef, layoutKey]);
+
+  return fits;
+}
+
 export function Navbar() {
   const { isAuthenticated, isLoading, user, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
@@ -85,6 +172,20 @@ export function Navbar() {
       (!link.requiresSeller || isSeller),
   );
 
+  const navRef = useRef(null);
+  const brandRef = useRef(null);
+  const linksRef = useRef(null);
+  const controlsRef = useRef(null);
+  // What the row holds, so it is measured again when that changes, not only
+  // when the screen does.
+  const layoutKey = [
+    isLoading ? 'loading' : isAuthenticated ? 'signed-in' : 'signed-out',
+    user?.fullName,
+    user?.roles?.join(','),
+    ...visibleLinks.map((link) => link.to),
+  ].join('|');
+  const oneRow = useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey);
+
   return (
     <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
       {/*
@@ -102,8 +203,24 @@ export function Navbar() {
         different sans and it crossed 390px — /orders overflowed by 7px there
         and by nothing here. So the gaps close up below `sm`, where every pixel
         is contested, and open again at the width they were chosen for.
+
+        THE HEADER SPANS THE SCREEN, NOT A 1,152px BOX.
+
+        It used to be `mx-auto max-w-6xl`, like the page content. On a laptop or
+        desktop that left the header a strip in the middle of the screen, and the
+        links — squeezed between a brand and an account cluster that never shrink
+        — scrolled inside it behind a scrollbar. It now takes the full width,
+        with side padding that grows with the screen so nothing touches the edge.
+        Below `sm` nothing changes: `w-full` and `px-4` are what a phone already
+        had.
       */}
-      <nav className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 px-4 sm:h-14 sm:flex-nowrap sm:gap-x-6">
+      <nav
+        ref={navRef}
+        className={cn(
+          'flex w-full flex-wrap items-center gap-x-3 px-4 sm:gap-x-6 sm:px-6 lg:px-8',
+          oneRow && 'sm:h-14 sm:flex-nowrap',
+        )}
+      >
         {/*
           `min-w-0` so the name may ellipsize rather than force the row wider.
           It is the one element here that can lose characters without losing
@@ -116,14 +233,18 @@ export function Navbar() {
           `h-14` gives the single row above `sm`.
         */}
         <Link
+          ref={brandRef}
           to="/"
-          className="min-w-0 flex-1 truncate py-4 text-base leading-6 font-semibold text-ink no-underline hover:no-underline sm:flex-initial sm:py-0"
+          className={cn(
+            'min-w-0 flex-1 truncate py-4 text-base leading-6 font-semibold text-ink no-underline hover:no-underline sm:flex-initial',
+            oneRow && 'sm:py-0',
+          )}
         >
           {env.APP_NAME}
         </Link>
 
         {/*
-          The links scroll sideways rather than widening the page.
+          The links scroll sideways ON A PHONE rather than widening the page.
 
           A flex child will not shrink below its content unless it is told it
           may, so without `min-w-0` this list forces the whole row wider than
@@ -131,16 +252,30 @@ export function Navbar() {
           phone — signed out, with only two links, it already overflowed a
           390px screen by 42px. `overflow-x-auto` is the same answer AdminNav
           already gives to the same problem, so the two navigations behave
-          alike; nothing changes above the width where the links fit.
+          alike.
 
           BELOW `sm` THEY GET A ROW OF THEIR OWN. Sharing one row with the brand
           and the account buttons left them almost nothing on a phone: signed
           out, 390px showed only "Home" and 320px showed no link at all —
           Products was there, scrolled out of sight, with nothing to say so.
           `order-last` and `w-full` wrap the list under the brand, where the
-          whole width is theirs; from `sm` up the row is as it was.
+          whole width is theirs.
+
+          FROM `sm` UP THEY NEVER SCROLL. When brand, links and controls fit
+          side by side (`oneRow`), the links sit between them, centred. When they
+          do not — the busiest accounts, on a tablet or a small laptop — the links
+          keep a full-width row of their own, as on a phone, and wrap rather than
+          scroll, so no link is ever out of sight.
         */}
-        <ul className="order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto pb-2 sm:order-none sm:w-auto sm:flex-1 sm:pb-0">
+        <ul
+          ref={linksRef}
+          className={cn(
+            'order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto pb-2',
+            oneRow
+              ? 'sm:order-none sm:w-auto sm:flex-1 sm:justify-center sm:overflow-x-visible sm:pb-0'
+              : 'sm:flex-wrap sm:overflow-x-visible',
+          )}
+        >
           {visibleLinks.map((link) => (
             <li key={link.to} className="shrink-0">
               <NavLink
@@ -159,10 +294,14 @@ export function Navbar() {
           ))}
         </ul>
 
+        {/* `ml-auto` holds the controls at the right-hand edge when the brand
+            no longer stretches — from `sm` up with the links on their own row. */}
         {isLoading ? (
-          <span className="shrink-0 text-sm text-muted">Loading…</span>
+          <span ref={controlsRef} className="ml-auto shrink-0 text-sm text-muted">
+            Loading…
+          </span>
         ) : isAuthenticated ? (
-          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-medium text-ink">{user.fullName}</p>
               <div className="flex justify-end gap-1">
@@ -188,7 +327,7 @@ export function Navbar() {
             </Button>
           </div>
         ) : (
-          <div className="flex shrink-0 items-center gap-2">
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2">
             <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
               Sign in
             </Button>

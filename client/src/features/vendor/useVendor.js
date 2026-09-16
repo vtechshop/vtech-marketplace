@@ -34,6 +34,19 @@ export function useMySeller() {
   });
 }
 
+/**
+ * Whether this account IS a seller: a SellerProfile exists, in any status.
+ *
+ * Seller identity, the thing the server's `requireSellerIdentity` checks — and
+ * not the VENDOR role, which an account can hold with no profile behind it.
+ * False while `/vendor/me` is still on its way, so nothing seller-only is asked
+ * for on a guess. Shares `useMySeller`'s cache: no extra request.
+ */
+export function useIsSeller() {
+  const { data } = useMySeller();
+  return data?.isSeller ?? Boolean(data?.seller);
+}
+
 export function useVendorDashboard() {
   const { isAuthenticated } = useAuth();
 

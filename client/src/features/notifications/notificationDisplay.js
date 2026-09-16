@@ -46,10 +46,21 @@ export function groupForScope(scope) {
  * server scopes every query by the authenticated user regardless. A customer
  * who never sells should not be issuing a vendor unread-count request every
  * minute for a number that will always be zero.
+ *
+ * THE VENDOR INBOX NEEDS A SELLER, NOT A ROLE. The server mounts it behind
+ * `requireSellerIdentity`: a SellerProfile, in any status. The VENDOR role is
+ * not that — an account can hold it with no profile behind it (a signup from
+ * before sellers needed one, an administrator's role change) — and deciding on
+ * the role earned such an account a 403 on every poll. `isSeller` is
+ * `GET /vendor/me`'s answer, the same one the navbar's Earnings link keys off,
+ * and until it has arrived the vendor inbox is not asked.
+ *
+ * @param {string} scope
+ * @param {{ roles?: string[], isSeller?: boolean }} account
  */
-export function canUseScope(scope, roles = []) {
+export function canUseScope(scope, { roles = [], isSeller = false } = {}) {
   if (scope === 'admin') return roles.includes(ROLES.ADMIN);
-  if (scope === 'vendor') return roles.includes(ROLES.VENDOR);
+  if (scope === 'vendor') return isSeller === true;
   if (scope === 'affiliate') return roles.includes(ROLES.AFFILIATE);
   return true;
 }
