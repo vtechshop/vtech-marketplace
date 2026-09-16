@@ -4,6 +4,7 @@ import Notification from '../models/Notification.js';
 import NotificationDelivery from '../models/NotificationDelivery.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
+import { FAILURE } from '../constants/observability.js';
 import env from '../config/env.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -256,6 +257,7 @@ async function attempt(delivery) {
   } catch (error) {
     // Transport failure. We do not know what happened, so we say so.
     logger.error('Email provider threw', {
+      failure: FAILURE.NOTIFICATION,
       deliveryId: String(delivery._id),
       // The message only. Never the payload — it carries an address and a body.
       message: error.message,
@@ -575,6 +577,7 @@ export async function processDue({ limit = 50, now = new Date() } = {}) {
     // eslint-disable-next-line no-await-in-loop
     const outcome = await attempt(claimed).catch((error) => {
       logger.error('Delivery attempt threw', {
+        failure: FAILURE.NOTIFICATION,
         deliveryId: String(candidate._id),
         message: error.message,
       });

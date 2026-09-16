@@ -5,6 +5,7 @@ import NotificationPreference from '../models/NotificationPreference.js';
 import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
+import { FAILURE } from '../constants/observability.js';
 import notificationTemplateService from './notificationTemplate.service.js';
 import {
   DELIVERY_STATUS,
@@ -306,7 +307,11 @@ export async function create({
       const existing = await Notification.findOne({ idempotencyKey });
       return { created: false, notification: existing, reason: 'DUPLICATE' };
     }
-    logger.error('Could not create notification', { type, message: error.message });
+    logger.error('Could not create notification', {
+      failure: FAILURE.NOTIFICATION,
+      type,
+      message: error.message,
+    });
     return { created: false, reason: 'ERROR' };
   }
 
@@ -344,6 +349,7 @@ export async function create({
         // The in-app notification stands regardless — a push that could not be
         // queued must never fail the business operation that caused it.
         logger.error('Could not queue a push delivery', {
+          failure: FAILURE.NOTIFICATION,
           notification: notification._id.toString(),
           message: error.message,
         });
@@ -368,6 +374,7 @@ export async function create({
         // The in-app notification stands regardless. That is the whole point of
         // keeping the two separate (L27).
         logger.error('Could not queue email delivery', {
+          failure: FAILURE.NOTIFICATION,
           notificationId: String(notification._id),
           message: error.message,
         });

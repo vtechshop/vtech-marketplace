@@ -108,6 +108,40 @@ describe('one account, one seller identity (§1, §68.1-5)', () => {
     expect(res.status).toBe(422);
   });
 
+  /**
+   * The Become-a-seller form marks only the business name required and sends
+   * the other fields as they stand — empty strings for anything left blank. Those
+   * used to be refused ("Enter a valid business email" for an email nobody
+   * typed), so a customer who skipped the optional contact details could not
+   * register to sell at all.
+   */
+  it('accepts the optional contact fields a form leaves blank', async () => {
+    const session = await registerAndLogin();
+    const res = await authed(session.token)
+      .post(`${VENDOR}/register`)
+      .send(
+        sellerInput({ contactPerson: '', businessEmail: '', businessPhone: '   ', gstNumber: '' }),
+      );
+
+    expect(res.status).toBe(201);
+    const profile = await SellerProfile.findOne({ user: session.user.id }).lean();
+    expect(profile.businessEmail ?? null).toBeNull();
+    expect(profile.businessPhone ?? null).toBeNull();
+    expect(profile.gstNumber ?? null).toBeNull();
+  });
+
+  it('still validates an optional contact field that was actually filled in', async () => {
+    const session = await registerAndLogin();
+    const res = await authed(session.token)
+      .post(`${VENDOR}/register`)
+      .send(sellerInput({ businessEmail: 'not-an-email', businessPhone: '12' }));
+
+    expect(res.status).toBe(422);
+    const fields = res.body.errors.map((error) => error.field);
+    expect(fields).toContain('body.businessEmail');
+    expect(fields).toContain('body.businessPhone');
+  });
+
   it('requires authentication', async () => {
     const res = await api().post(`${VENDOR}/register`).send(sellerInput());
     expect(res.status).toBe(401);
@@ -344,7 +378,9 @@ describe('admin review', () => {
       .send({ suspended: true, reason: 'Policy breach' });
     expect(suspend.body.data.seller.status).toBe(SELLER_STATUS.SUSPENDED);
 
-    // A suspended seller is locked out of live routes AND of onboarding.
+    // A suspended seller is locked out of live routes. They can still READ
+    // their own account — see sellerSuspension.api.test.js for why that is not
+    // a softening of this rule.
     const blocked = await authed(vendor.token).get(`${VENDOR}/dashboard`);
     expect(blocked.status).toBe(403);
     expect(blocked.body.message).toMatch(/suspended/i);

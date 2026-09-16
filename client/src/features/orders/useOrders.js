@@ -31,6 +31,9 @@ export function useCheckoutSummary() {
     // Prices and availability move; a stale summary would mislead at the worst
     // possible moment.
     staleTime: 0,
+    // Nothing is kept once the checkout closes. The next open prices the cart as
+    // it is then — and after an order there is no cart left to have priced.
+    gcTime: 0,
     retry: false,
   });
 }
@@ -71,7 +74,16 @@ export function usePlaceOrder() {
       // order list now has one more entry.
       queryClient.setQueryData(cartKeys.all, undefined);
       queryClient.invalidateQueries({ queryKey: cartKeys.all });
-      queryClient.invalidateQueries({ queryKey: orderKeys.all });
+      // Every order query EXCEPT the checkout summary. Its key also starts with
+      // ['orders'], and the checkout page is still on screen when this runs, so
+      // invalidating it refetched a summary of the cart the server had just
+      // emptied — a request that can only answer 400 "Your cart is empty", 58ms
+      // after the order was created. Checkout is complete; the summary is
+      // dropped when the page closes (`gcTime: 0` in useCheckoutSummary).
+      queryClient.invalidateQueries({
+        queryKey: orderKeys.all,
+        predicate: (query) => query.queryKey[1] !== orderKeys.checkoutSummary[1],
+      });
     },
   });
 }

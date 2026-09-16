@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import {
   useWishlist,
   useRemoveFromWishlist,
@@ -82,17 +83,11 @@ export function Wishlist() {
               <Card className={item.available ? undefined : 'opacity-75'}>
                 <Card.Body className="flex gap-3">
                   <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                    {item.product?.image ? (
-                      <img
-                        src={item.product.image}
-                        alt={item.product.name}
-                        className="size-full object-cover"
-                      />
-                    ) : (
-                      <div className="flex size-full items-center justify-center text-[10px] text-muted">
-                        No image
-                      </div>
-                    )}
+                    <ProductImage
+                      src={item.product?.image}
+                      alt={item.product?.name ?? ''}
+                      compact
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1">

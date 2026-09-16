@@ -31,6 +31,8 @@ import { orderKeys } from '@/features/orders/useOrders';
 
 export const b2bKeys = {
   all: ['b2b'],
+  products: (params) => ['b2b', 'products', params],
+  product: (id) => ['b2b', 'product', id],
   rfqs: (params) => ['b2b', 'rfqs', params],
   rfq: (id) => ['b2b', 'rfq', id],
   quotations: (params) => ['b2b', 'quotations', params],
@@ -58,6 +60,48 @@ function usePaginated(queryKey, url, params, enabled = true) {
 /* ========================================================================== *
  * Buyer
  * ========================================================================== */
+
+/** Only the params that were actually given — an empty `q` is refused, not ignored. */
+function compactParams(params) {
+  return Object.fromEntries(
+    Object.entries(params ?? {}).filter(
+      ([, value]) => value !== undefined && value !== null && value !== '',
+    ),
+  );
+}
+
+/**
+ * The wholesale catalogue.
+ *
+ * B2B-visible listings only — B2B-only or both channels, published, from a
+ * seller still allowed to sell — and the server withholds the retail
+ * configuration, so `product.b2c` is always null here. Discovery and the RFQ
+ * product picker both read this one query.
+ */
+export function useWholesaleProducts(params = { page: 1, limit: 24 }, { enabled = true } = {}) {
+  const { isAuthenticated } = useAuth();
+  const query = compactParams(params);
+  return usePaginated(
+    b2bKeys.products(query),
+    ENDPOINTS.customer.b2b.products,
+    query,
+    isAuthenticated && enabled,
+  );
+}
+
+/**
+ * One wholesale listing. A 404 is an answer, not a blip — a B2C-only, unpublished
+ * or withdrawn listing looks exactly like a missing one — so it is not retried.
+ */
+export function useWholesaleProduct(productId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.product(productId),
+    queryFn: async () => (await api.get(ENDPOINTS.customer.b2b.productById(productId))).product,
+    enabled: isAuthenticated && Boolean(productId),
+    retry: (failureCount, error) => error?.status !== 404 && failureCount < 2,
+  });
+}
 
 export function useMyRfqs(params = { page: 1, limit: 20 }) {
   const { isAuthenticated } = useAuth();

@@ -36,6 +36,9 @@ export function Procurement() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Link to="/b2b/products">
+            <Button variant="secondary">Wholesale catalogue</Button>
+          </Link>
           <Link to="/b2b/orders">
             <Button variant="secondary">Wholesale orders</Button>
           </Link>

@@ -35,17 +35,57 @@ export async function makeSellerUser(overrides = {}) {
   return makeUser({ roles: [ROLES.VENDOR], ...overrides });
 }
 
+/**
+ * The seller profile for a user, created if absent and UPDATED if present.
+ *
+ * ONE USER, ONE SELLER PROFILE — `SellerProfile.user` is a unique index, and
+ * this factory has to respect that rather than discover it as a duplicate-key
+ * error halfway through a suite.
+ *
+ * It matters now because `registerAndLogin({ role: VENDOR })` goes through the
+ * real `POST /vendor/register`, which leaves a PENDING profile behind. A test
+ * that then wants an APPROVED or SUSPENDED seller is adjusting that profile,
+ * not adding a second one. Creating unconditionally would either throw or, on a
+ * collection without the index, quietly give one account two identities — which
+ * is the exact architecture rule this file exists to uphold.
+ */
 export async function makeSeller({ user, ...overrides } = {}) {
   const owner = user ?? (await makeSellerUser());
   const id = unique();
+
+  /**
+   * The same seller either way.
+   *
+   * `makeSeller({ user })` has always meant "this account is an APPROVED seller
+   * trading on both channels", and a hundred call sites rely on that. So the
+   * defaults are applied whether the row is being created or adjusted —
+   * updating only the caller's overrides would leave a profile that
+   * `/vendor/register` had just created sitting at PENDING, and every test that
+   * asked for a seller would get one that cannot trade.
+   *
+   * Identity stays put: an existing profile keeps the business name and slug it
+   * registered with unless the caller says otherwise, because `slug` is unique
+   * and rewriting it churns an index for no reason.
+   */
+  const defaults = {
+    sellerType: 'WHOLESALER',
+    status: SELLER_STATUS.APPROVED,
+    sellingChannels: [CHANNELS.B2C, CHANNELS.B2B],
+  };
+
+  const existing = await SellerProfile.findOne({ user: owner._id });
+
+  if (existing) {
+    Object.assign(existing, defaults, overrides);
+    await existing.save();
+    return { seller: existing, user: owner };
+  }
 
   const seller = await SellerProfile.create({
     user: owner._id,
     businessName: `Test Traders ${id}`,
     slug: `test-traders-${id}`,
-    sellerType: 'WHOLESALER',
-    status: SELLER_STATUS.APPROVED,
-    sellingChannels: [CHANNELS.B2C, CHANNELS.B2B],
+    ...defaults,
     ...overrides,
   });
 

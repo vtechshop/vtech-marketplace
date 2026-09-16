@@ -102,7 +102,7 @@ export function useAffiliateCommission(commissionId) {
   });
 }
 
-function useAffiliateMutation(mutationFn) {
+function useAffiliateMutation(mutationFn, { afterSuccess } = {}) {
   const queryClient = useQueryClient();
   return useMutation({
     // `retry: false` — automatic retry is right for reads and wrong for
@@ -111,12 +111,25 @@ function useAffiliateMutation(mutationFn) {
     // the wrong way round.
     retry: false,
     mutationFn,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: affiliateKeys.all }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: affiliateKeys.all });
+      await afterSuccess?.();
+    },
   });
 }
 
-export const useRegisterAffiliate = () =>
-  useAffiliateMutation((payload) => api.post(ENDPOINTS.affiliate.register, payload));
+/**
+ * Joining grants AFFILIATE on the server — and with it the commission and payout
+ * permissions the programme's own pages are gated on — so the signed-in user in
+ * AuthProvider is stale the moment this succeeds. Same reasoning, and the same
+ * deliberately-caught re-read, as `useRegisterSeller`.
+ */
+export function useRegisterAffiliate() {
+  const { refreshUser } = useAuth();
+  return useAffiliateMutation((payload) => api.post(ENDPOINTS.affiliate.register, payload), {
+    afterSuccess: () => refreshUser().catch(() => null),
+  });
+}
 
 export const useUpdateAffiliateProfile = () =>
   useAffiliateMutation((patch) => api.patch(ENDPOINTS.affiliate.me, patch));

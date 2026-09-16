@@ -9,6 +9,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import {
   useInventoryList,
   useInventory,
@@ -121,9 +122,7 @@ export function VendorInventory() {
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
                       <span className="size-10 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                        {row.product?.image && (
-                          <img src={row.product.image} alt="" className="size-full object-cover" />
-                        )}
+                        <ProductImage src={row.product?.image} compact />
                       </span>
                       <span className="min-w-0">
                         <span className="block truncate font-medium text-ink">

@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useCheckoutSummary, usePlaceOrder } from '@/features/orders/useOrders';
+import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
  * Checkout.
@@ -171,9 +172,7 @@ export function Checkout() {
                 {lines.map((line) => (
                   <li key={line.productId} className="flex gap-3 py-3 first:pt-0 last:pb-0">
                     <div className="size-14 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                      {line.image && (
-                        <img src={line.image} alt={line.name} className="size-full object-cover" />
-                      )}
+                      <ProductImage src={line.image} alt={line.name} compact />
                     </div>
                     <div className="min-w-0 flex-1">
                       <p className="text-sm font-medium text-ink">{line.name}</p>

@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -9,6 +8,9 @@ import morgan from 'morgan';
 import env from './config/env.js';
 import logger from './config/logger.js';
 import { getDatabaseStatus } from './config/database.js';
+import { readiness } from './observability/health.js';
+import { requestContext } from './middleware/requestContext.js';
+import { trackRequests, refuseWhenDraining, isShuttingDown } from './middleware/shutdown.js';
 import { sanitizeRequest } from './middleware/sanitize.js';
 import { globalLimiter } from './middleware/rateLimiter.js';
 import { notFound } from './middleware/notFound.js';
@@ -60,27 +62,21 @@ app.disable('x-powered-by');
 // 1. Correlation id, first, so every later log line and error response can
 //    carry it. One id ties a user's bug report to its server-side trace.
 //
-//    Phase N9: the inbound header is ACCEPTED but never TRUSTED VERBATIM.
-//
-//    An id supplied by the client is echoed into a response header, into every
-//    structured log line, and into the JSON error envelope. Reflecting an
-//    arbitrary string through all three is three separate problems: a header
-//    containing CR/LF is either a response-splitting attempt or (on modern
-//    Node) an ERR_INVALID_CHAR throw that turns a request into a 500; a
-//    multi-kilobyte value is written to the log on every request; and control
-//    characters corrupt the one-JSON-object-per-line format a log drain parses.
-//
-//    So the client's id is honoured only when it already looks like an id.
-//    Anything else is replaced rather than rejected — the caller wanted
-//    correlation, and refusing the request would be a strange way to provide it.
-const REQUEST_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,64}$/;
+//    Phase 7: this also opens the AsyncLocalStorage store that every log line
+//    reads its correlation id from, which is why it must run before anything
+//    that could log. The header handling — accepted but never trusted verbatim,
+//    Phase N9 — moved into the middleware with it and is unchanged; see
+//    middleware/requestContext.js for the full reasoning.
+app.use(requestContext);
 
-app.use((req, res, next) => {
-  const supplied = req.get('x-request-id');
-  req.id = supplied && REQUEST_ID_PATTERN.test(supplied) ? supplied : crypto.randomUUID();
-  res.setHeader('X-Request-Id', req.id);
-  next();
-});
+// 1b. Request draining, immediately after the correlation id so a refused
+//     request still carries one, and before anything that could do work.
+//
+//     `trackRequests` counts a request from arrival to response end so
+//     shutdown can wait for it; `refuseWhenDraining` answers 503 to anything
+//     NEW once SIGTERM has arrived. See middleware/shutdown.js.
+app.use(trackRequests);
+app.use(refuseWhenDraining);
 
 // 2. Security headers before anything can produce a response.
 app.use(
@@ -179,6 +175,55 @@ app.get('/health', (_req, res) => {
       database,
       timestamp: new Date().toISOString(),
     },
+  });
+});
+
+/**
+ * Readiness, as opposed to the liveness probe above.
+ *
+ * Separate endpoint rather than fields added to `/health`, for three reasons
+ * that all point the same way:
+ *
+ *   - `/health` is polled by Render every few seconds to decide whether to keep
+ *     this instance in rotation. It must stay free. This one runs a `ping` and
+ *     a grouped aggregation.
+ *   - the E2E suite and the platform both assert `/health`'s current shape.
+ *     Changing it to carry a queue report would be a contract change made for
+ *     an operator's convenience.
+ *   - they answer different questions. "Is this process alive" keeps traffic
+ *     flowing; "can this deployment do its job" is read by a person during an
+ *     incident, and the honest answer to it is several paragraphs long.
+ *
+ * 503 ONLY when the database cannot be queried — see observability/health.js
+ * for why a degraded rail must not take a working storefront out of rotation.
+ *
+ * Reports states, never values: no keys, no URIs, no DSNs.
+ */
+app.get('/health/ready', async (_req, res) => {
+  const report = await readiness();
+
+  /**
+   * Draining is a readiness failure, and this is what makes a deploy quiet.
+   *
+   * The moment SIGTERM arrives the probe answers 503, the load balancer stops
+   * routing here, and the instance finishes the requests it already has. Report
+   * it as a component so the reason is visible rather than inferred from a bare
+   * 503 during a deploy window.
+   */
+  if (isShuttingDown()) {
+    report.ready = false;
+    report.components.process = { state: 'draining' };
+    report.degraded.push('process');
+  }
+
+  res.status(report.ready ? 200 : 503).json({
+    success: report.ready,
+    message: report.ready
+      ? report.degraded.length
+        ? `Ready, with ${report.degraded.length} degraded component(s)`
+        : 'Ready'
+      : 'Not ready',
+    data: report,
   });
 });
 

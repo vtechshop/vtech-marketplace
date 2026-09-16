@@ -19,7 +19,13 @@ import * as authApi from './auth.api';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState('loading');
-  const restoreRequest = useRef(null);
+  /**
+   * The in-flight session restore, shared across mounts.
+   *
+   * A ref rather than a boolean flag, because the flag version deadlocked. See
+   * the effect below.
+   */
+  const restorePromise = useRef(null);
 
   // Called by the axios interceptor when a refresh finally fails.
   useEffect(() => {
@@ -30,21 +36,31 @@ export function AuthProvider({ children }) {
     return () => setSessionExpiredHandler(null);
   }, []);
 
-  // Boot-time session restore: ONE refresh call, applied by whichever mount is
-  // still alive.
-  //
-  // StrictMode runs mount -> cleanup -> mount in development. The request is
-  // shared through a ref rather than re-sent, because a second refresh call
-  // would trip the backend's token-reuse detection and revoke the session. The
-  // second mount must still subscribe: the first mount's cleanup has cancelled
-  // ITS subscription, and skipping the effect entirely left no mount to apply
-  // the result — status stayed 'loading' forever.
+  /**
+   * Boot-time session restore: ONE request, and every mount settles from it.
+   *
+   * Two refresh calls would trip the backend's token-reuse detection, so the
+   * request must not be repeated — but StrictMode double-invokes effects in
+   * development, and the obvious guard deadlocks:
+   *
+   *   mount 1   starts the request, sets `attempted = true`
+   *   unmount   cleanup sets that closure's `cancelled = true`
+   *   mount 2   `attempted` is still true (the ref survives) -> early return
+   *   response  the only handler left sees `cancelled` -> returns silently
+   *   result    `status` stays 'loading' for ever; every gated route shows a
+   *             spinner, and nobody can sign in on the dev server
+   *
+   * Sharing the PROMISE instead of blocking the second subscriber keeps the
+   * single-flight property and removes the deadlock: mount 2 attaches its own
+   * handlers, with its own `cancelled` still false, so whichever mount survives
+   * is the one that settles the state.
+   */
   useEffect(() => {
     let cancelled = false;
 
-    restoreRequest.current ??= authApi.restoreSession();
+    restorePromise.current ??= authApi.restoreSession();
 
-    restoreRequest.current
+    restorePromise.current
       .then((payload) => {
         if (cancelled) return;
         setUser(payload.user ?? null);
@@ -82,6 +98,26 @@ export function AuthProvider({ children }) {
     setStatus('unauthenticated');
   }, []);
 
+  /**
+   * Re-read the signed-in user after the SERVER has changed their roles.
+   *
+   * Becoming a seller and joining the affiliate programme both grant a role on
+   * the server, but the `user.permissions` held here were captured at sign-in.
+   * So every permission-gated route answered "Access denied" — to the person who
+   * had just been granted access — until they happened to reload. The server was
+   * right throughout (it re-reads roles on every request); only this copy was
+   * stale.
+   *
+   * `/users/me` rather than `/auth/refresh`: a second refresh rotates the token
+   * and can trip reuse detection, which is the hazard the restore effect above
+   * exists to avoid.
+   */
+  const refreshUser = useCallback(async () => {
+    const { user: fresh } = await authApi.getCurrentUser();
+    if (fresh) setUser(fresh);
+    return fresh ?? null;
+  }, []);
+
   const value = useMemo(() => {
     const roles = user?.roles ?? [];
     const permissions = user?.permissions ?? [];
@@ -106,9 +142,10 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      refreshUser,
       setUser,
     };
-  }, [user, status, login, register, logout]);
+  }, [user, status, login, register, logout, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

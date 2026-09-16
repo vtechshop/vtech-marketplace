@@ -79,8 +79,17 @@ export function relatedProducts(productId, params = {}) {
   return api.get(ENDPOINTS.catalog.related(productId), { params: toQuery(params) });
 }
 
+/**
+ * One more unwrap than the interceptor performs.
+ *
+ * The detail endpoint nests its payload — `data: { product }` — so stopping at
+ * `data` hands the page an envelope it reads as a product: every field comes
+ * back `undefined`, including the id that Add to cart sends. Nothing throws and
+ * nothing 500s, so the failure is silent; see E2E-3. `relatedProducts` and
+ * `categoryTree` nest the same way and their callers already unwrap them.
+ */
 export function getProduct(productId) {
-  return api.get(ENDPOINTS.catalog.productById(productId));
+  return api.get(ENDPOINTS.catalog.productById(productId)).then((data) => data.product);
 }
 
 export function getFacets(params = {}) {

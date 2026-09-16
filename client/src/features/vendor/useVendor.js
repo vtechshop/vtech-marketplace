@@ -34,6 +34,19 @@ export function useMySeller() {
   });
 }
 
+/**
+ * Whether this account IS a seller: a SellerProfile exists, in any status.
+ *
+ * Seller identity, the thing the server's `requireSellerIdentity` checks — and
+ * not the VENDOR role, which an account can hold with no profile behind it.
+ * False while `/vendor/me` is still on its way, so nothing seller-only is asked
+ * for on a guess. Shares `useMySeller`'s cache: no extra request.
+ */
+export function useIsSeller() {
+  const { data } = useMySeller();
+  return data?.isSeller ?? Boolean(data?.seller);
+}
+
 export function useVendorDashboard() {
   const { isAuthenticated } = useAuth();
 
@@ -45,21 +58,35 @@ export function useVendorDashboard() {
   });
 }
 
-function useVendorMutation(mutationFn) {
+function useVendorMutation(mutationFn, { afterSuccess } = {}) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn,
-    onSuccess: () => {
+    onSuccess: async () => {
       // Status, channels and documents all feed the same onboarding view.
       queryClient.invalidateQueries({ queryKey: vendorKeys.me });
       queryClient.invalidateQueries({ queryKey: vendorKeys.dashboard });
+      await afterSuccess?.();
     },
   });
 }
 
-export const useRegisterSeller = () =>
-  useVendorMutation((payload) => api.post(ENDPOINTS.vendor.register, payload));
+/**
+ * Registering to sell grants VENDOR on the server, so the signed-in user held in
+ * AuthProvider is stale the moment this succeeds — see `refreshUser`.
+ *
+ * A failed re-read is caught deliberately and only here: the registration itself
+ * SUCCEEDED, and reporting it as failed would invite a second attempt that the
+ * server refuses with 409. The cost of a failed re-read is exactly the old
+ * behaviour — the workspace opens after a reload.
+ */
+export function useRegisterSeller() {
+  const { refreshUser } = useAuth();
+  return useVendorMutation((payload) => api.post(ENDPOINTS.vendor.register, payload), {
+    afterSuccess: () => refreshUser().catch(() => null),
+  });
+}
 
 export const useUpdateSellerProfile = () =>
   useVendorMutation((payload) => api.patch(ENDPOINTS.vendor.profile, payload));

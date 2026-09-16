@@ -62,8 +62,8 @@ async function fetchPage(url, params) {
  *
  * @param {object} group   an ENDPOINTS.*.notifications group
  * @param {string} scope   cache key segment — 'customer', 'vendor', …
- * @param {object} params  page, limit, unreadOnly
- * @param {object} options `enabled: false` defers the request
+ * @param {object} params  page, limit, filters — part of the cache key
+ * @param {object} options `enabled`, the same switch `useUnreadCount` takes
  */
 export function useNotifications(
   group,

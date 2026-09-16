@@ -136,6 +136,11 @@ PAYMENT_PROVIDER=mock          # `mock` is refused in production
 PAYMENT_WEBHOOK_SECRET=        # REQUIRED in production, min 16 chars
 PAYMENT_MOCK_CHECKOUT_URL=     # optional hosted checkout page
 PAYMENT_ATTEMPT_TTL_MINUTES=15 # how long an attempt may hold its stock
+
+# Razorpay, when PAYMENT_PROVIDER=razorpay
+PAYMENT_KEY_ID=                # REQUIRED for that provider
+PAYMENT_KEY_SECRET=            # REQUIRED for that provider
+PROVIDER_SANDBOX_VERIFIED=     # must contain `payment`, or production will not boot
 ```
 
 ### Adding a real provider
@@ -149,10 +154,48 @@ PAYMENT_ATTEMPT_TTL_MINUTES=15 # how long an attempt may hold its stock
 
 No business logic changes. That is the point of the abstraction.
 
-**There is deliberately no half-written Razorpay or Stripe module in the
-repository.** An unfinished integration that looks finished is how a system ends
-up confirming orders nobody paid for. When a gateway is contracted it gets
-written against real credentials and real sandbox responses.
+### `razorpay.provider.js` — written, NOT yet verified
+
+The repository previously said there was deliberately no half-written Razorpay
+module in it, because an unfinished integration that looks finished is how a
+system ends up confirming orders nobody paid for.
+
+The adapter now exists and is complete. **The principle was not dropped — it was
+given teeth.** It has never exchanged a byte with Razorpay, and
+`config/productionSafety.js` REFUSES TO BOOT production with
+`PAYMENT_PROVIDER=razorpay` unless `PROVIDER_SANDBOX_VERIFIED` contains
+`payment`. Setting that flag is a human attestation that somebody watched the
+adapter work against the sandbox. **Do not set it because the tests are green.**
+
+What the tests do and do not prove:
+
+| Proven by `paymentProvider.api.test.js` (42 specs) | NOT proven |
+|---|---|
+| the checkout HMAC is computed over `order_id\|payment_id` with the API secret | that Razorpay's sandbox sends the fields this code reads |
+| the webhook HMAC is computed over the raw body with the *webhook* secret | that the signature header arrives in the case this code expects |
+| a signature valid for a *different* order is refused | that the error body nests where this code looks |
+| the browser's claimed amount is ignored; only the gateway's answer is used | |
+| `authorized` is PENDING, never PAID — a hold is not a capture | |
+| a timeout after a valid signature is PENDING, never FAILED | |
+| a refund retry carries the *same* idempotency key | |
+| no credential reaches a log or a telemetry event | |
+
+A unit test asserts an adapter against the same assumption the adapter was built
+on. That is why the sandbox gate exists and why it cannot be replaced by more
+tests.
+
+### The two signatures, which are not the same
+
+The classic Razorpay integration error, and both are handled separately:
+
+| | Signed over | Keyed by | Arrives in |
+|---|---|---|---|
+| Checkout | `${order_id}\|${payment_id}` | `PAYMENT_KEY_SECRET` | the browser's verify call |
+| Webhook | the raw request body | `PAYMENT_WEBHOOK_SECRET` | `x-razorpay-signature` |
+
+Using one secret for the other's check accepts nothing, which fails closed —
+but it fails closed *silently*, so nobody can pay and the logs show valid
+requests being refused.
 
 ### The mock provider is not a fake gateway
 
@@ -232,6 +275,8 @@ Unauthenticated, signature-verified. See above.
 - Settlement, payout and the seller ledger (Phase K).
 - Refund *requests* from customers — refunds are issued administratively; a
   customer-facing return/dispute flow lands with Phase G.
-- Any real gateway integration. See "Adding a real provider".
+- A gateway integration anybody has watched work. The Razorpay adapter is
+  written and tested; it is not sandbox-verified, and the boot gate enforces
+  that distinction.
 - COD. The method exists in the vocabulary but no provider supports it, and a
   cash flow needs a fulfilment-side collection step that does not exist yet.

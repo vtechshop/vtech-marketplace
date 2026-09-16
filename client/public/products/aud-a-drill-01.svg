@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 800" width="800" height="800" role="img" aria-label="ProDrill 18V Cordless Drill">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef1f6"/>
+    </linearGradient>
+  </defs>
+  <rect width="800" height="800" fill="url(#bg)"/>
+  <g transform="translate(272 208) scale(1.02)" fill="none" stroke="#c9cfdb" stroke-width="9"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M60 108h58a10 10 0 0 1 10 10v20a10 10 0 0 1-10 10H60z"/>
+    <path d="M128 122h34v12h-34z"/>
+    <path d="M162 124h26l14 4-14 4h-26z"/>
+    <path d="M74 148v34a10 10 0 0 0 10 10h16a10 10 0 0 0 10-10v-14"/>
+    <path d="M60 108V96a8 8 0 0 1 8-8h24"/>
+    <circle cx="96" cy="128" r="9"/>
+  </g>
+  <text x="400" y="560" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif"
+        font-size="26" letter-spacing="3" fill="#6b7488">PROLINE</text>
+  <text x="400" y="616" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">ProDrill 18V Cordless</text>
+  <text x="400" y="660" text-anchor="middle" font-family="Segoe UI, Roboto, Helvetica, Arial, sans-serif" font-size="38" font-weight="600" fill="#1d2433">Drill</text>
+  <text x="400" y="730" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace"
+        font-size="22" fill="#6b7488">AUD-A-DRILL-01</text>
+</svg>

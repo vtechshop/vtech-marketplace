@@ -6,6 +6,7 @@ import { createBrowserRouter, Navigate } from 'react-router-dom';
 import AppShell from '@/components/layout/AppShell';
 import PageLoader from '@/components/feedback/PageLoader';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
+import { SellerRoute } from '@/routes/SellerRoute';
 import { GuestRoute } from '@/routes/GuestRoute';
 import { RoleRoute } from '@/routes/RoleRoute';
 import { PERMISSIONS } from '@/constants/roles';
@@ -39,6 +40,8 @@ const Orders = lazy(() => import('@/pages/Orders'));
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
 const Payment = lazy(() => import('@/pages/Payment'));
 const Procurement = lazy(() => import('@/pages/b2b/Procurement'));
+const WholesaleCatalogue = lazy(() => import('@/pages/b2b/WholesaleCatalogue'));
+const WholesaleProductDetail = lazy(() => import('@/pages/b2b/WholesaleProductDetail'));
 const CreateRfq = lazy(() => import('@/pages/b2b/CreateRfq'));
 const RfqDetail = lazy(() => import('@/pages/b2b/RfqDetail'));
 const CompareQuotations = lazy(() => import('@/pages/b2b/CompareQuotations'));
@@ -148,10 +151,23 @@ export const router = createBrowserRouter([
         children: [
           { path: 'dashboard', element: withSuspense(Dashboard) },
           { path: 'cart', element: withSuspense(Cart) },
-          { path: 'checkout', element: withSuspense(Checkout) },
-          { path: 'orders', element: withSuspense(Orders) },
-          { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
-          { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+          /**
+           * Checkout, order history and payment all read the customer orders
+           * router, which requires ORDER_READ_OWN — held by CUSTOMER and
+           * B2B_BUYER, not by VENDOR or AFFILIATE on their own. An account that
+           * cannot buy is sent to /forbidden here, instead of being shown
+           * "Could not load your orders" by a 403 it was always going to get.
+           * The server still decides; this only stops offering the page.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_OWN]} />,
+            children: [
+              { path: 'checkout', element: withSuspense(Checkout) },
+              { path: 'orders', element: withSuspense(Orders) },
+              { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
+              { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+            ],
+          },
           { path: 'wishlist', element: withSuspense(Wishlist) },
 
           /**
@@ -179,10 +195,19 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SELLER_PROFILE_MANAGE]} />,
             children: [
-              { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
-              { path: 'vendor/products', element: withSuspense(VendorProducts) },
-              { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
-              { path: 'vendor/products/:productId', element: withSuspense(VendorProductEditor) },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
+                  { path: 'vendor/products', element: withSuspense(VendorProducts) },
+                  { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
+                  {
+                    path: 'vendor/products/:productId',
+                    element: withSuspense(VendorProductEditor),
+                  },
+                ],
+              },
             ],
           },
 
@@ -196,6 +221,10 @@ export const router = createBrowserRouter([
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
               { path: 'b2b', element: withSuspense(Procurement) },
+              // The wholesale catalogue — discovery and the way into an RFQ. Same
+              // gate as the RFQ routes it feeds, because it is what they need.
+              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
+              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
               { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },
@@ -210,7 +239,13 @@ export const router = createBrowserRouter([
 
           {
             element: <RoleRoute permissions={[PERMISSIONS.INVENTORY_READ]} />,
-            children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+            children: [
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+              },
+            ],
           },
 
           /**
@@ -225,8 +260,17 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SETTLEMENT_READ_OWN]} />,
             children: [
-              { path: 'vendor/settlements', element: withSuspense(VendorSettlements) },
-              { path: 'vendor/payouts', element: <Navigate to="/vendor/settlements" replace /> },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/settlements', element: withSuspense(VendorSettlements) },
+                  {
+                    path: 'vendor/payouts',
+                    element: <Navigate to="/vendor/settlements" replace />,
+                  },
+                ],
+              },
             ],
           },
 

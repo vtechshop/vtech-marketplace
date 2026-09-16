@@ -561,24 +561,37 @@ export async function markShipped(shipmentId, sellerId, input = {}, { actorId, r
     );
   }
 
-  await withTransaction(async (session) => {
-    // Re-read inside the session: withTransaction retries on a write conflict,
-    // and a document loaded outside would save nothing on the second attempt.
+  const dispatched = await withTransaction(async (session) => {
+    /**
+     * The document this callback mutates is the one it LOADED, not the one from
+     * outside — see the note on `seller.service.js submitVerification`.
+     *
+     * This re-read was already here, but its result was merged back onto the
+     * outer document with `Object.assign(shipment, live)`. That copies a
+     * Mongoose document's own enumerable properties — `_doc`, `$__`, `$isNew` —
+     * so the outer object ended up sharing the loaded document's data and
+     * change-tracking by reference. It happened to behave, and it depended
+     * entirely on Mongoose's internal shape: the day `_doc` stops being an own
+     * property, every retry silently saves the wrong state.
+     *
+     * Using the loaded document directly says the same thing without the
+     * dependency, and the state machine below now provably reads database
+     * state on every attempt rather than the previous attempt's mutations.
+     */
     const live = await Shipment.findById(shipment._id).session(session);
-    if (!live || live.dispatchedAt) return;
-    Object.assign(shipment, live);
+    if (!live || live.dispatchedAt) return null;
 
-    shipment.carrier = carrier;
-    shipment.trackingReference = trackingReference;
-    if (input.trackingUrl) shipment.trackingUrl = input.trackingUrl;
-    if (input.expectedDeliveryAt) shipment.expectedDeliveryAt = input.expectedDeliveryAt;
+    live.carrier = carrier;
+    live.trackingReference = trackingReference;
+    if (input.trackingUrl) live.trackingUrl = input.trackingUrl;
+    if (input.expectedDeliveryAt) live.expectedDeliveryAt = input.expectedDeliveryAt;
 
     // PENDING -> READY -> PICKED_UP, each edge declared.
     for (const next of [SHIPMENT_STATUS.READY, SHIPMENT_STATUS.PICKED_UP]) {
-      if (shipment.status === next) continue;
-      shipmentStateMachine.assertTransition(shipment.status, next);
-      shipment.status = next;
-      shipment.events.push({
+      if (live.status === next) continue;
+      shipmentStateMachine.assertTransition(live.status, next);
+      live.status = next;
+      live.events.push({
         status: next,
         at: new Date(),
         by: actorId ?? null,
@@ -587,8 +600,8 @@ export async function markShipped(shipmentId, sellerId, input = {}, { actorId, r
       });
     }
 
-    shipment.dispatchedAt = new Date();
-    await shipment.save({ session });
+    live.dispatchedAt = new Date();
+    await live.save({ session });
 
     // The order follows on the FIRST dispatch only, and the update is
     // conditional so two consignments leaving at once move it once.
@@ -607,7 +620,18 @@ export async function markShipped(shipmentId, sellerId, input = {}, { actorId, r
       },
       { session },
     );
+
+    return live;
   }, { label: 'fulfillment.markShipped' });
+
+  /**
+   * Another consignment on the same order won the race and dispatched this one
+   * already. Nothing changed here; the caller is told so, exactly as the
+   * `dispatchedAt` guard above the transaction does.
+   */
+  if (!dispatched) {
+    return { shipment, changed: false };
+  }
 
   await recordAudit({
     req,
@@ -615,8 +639,8 @@ export async function markShipped(shipmentId, sellerId, input = {}, { actorId, r
     seller: sellerId,
     action: AUDIT_ACTIONS.SHIPMENT_DISPATCHED,
     resourceType: 'Shipment',
-    resourceId: shipment._id,
-    message: `Shipment ${shipment.shipmentNumber} dispatched via ${carrier}`,
+    resourceId: dispatched._id,
+    message: `Shipment ${dispatched.shipmentNumber} dispatched via ${carrier}`,
     after: { trackingReference },
   }).catch(() => {});
 
@@ -627,11 +651,11 @@ export async function markShipped(shipmentId, sellerId, input = {}, { actorId, r
    */
   await emit(DOMAIN_EVENTS.ORDER_SHIPPED, {
     orderId: order._id,
-    carrier: shipment.carrier,
-    trackingReference: shipment.trackingReference,
+    carrier: dispatched.carrier,
+    trackingReference: dispatched.trackingReference,
   });
 
-  return { shipment, order: await Order.findById(order._id), changed: true };
+  return { shipment: dispatched, order: await Order.findById(order._id), changed: true };
 }
 
 /**

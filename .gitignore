@@ -69,3 +69,9 @@ id_ed25519*
 # Deployment
 .vercel
 .render
+
+# Audit and performance harness output — the scripts are tracked, their
+# generated evidence and logs are not.
+server/scripts/audit/*.json
+server/scripts/audit/*.log
+server/scripts/perf/*.log

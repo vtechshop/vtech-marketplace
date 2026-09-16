@@ -243,23 +243,67 @@ export async function setChannels(userId, channels, { req } = {}) {
  * cannot re-enter the queue by calling this.
  */
 export async function submitVerification(userId, { note } = {}, { req } = {}) {
-  const seller = await requireByUser(userId);
+  const preflight = await requireByUser(userId);
 
-  if (!SUBMITTABLE.includes(seller.status)) {
+  /**
+   * A friendly early refusal, NOT the authority.
+   *
+   * This read happens outside the transaction, so it can be stale by the time
+   * the transaction runs. It stays because it produces a message a seller can
+   * act on — "your account is APPROVED and cannot be submitted" — where the
+   * state machine inside can only say a transition was not allowed. The
+   * decision that counts is made below, against a fresh read.
+   */
+  if (!SUBMITTABLE.includes(preflight.status)) {
     throw ApiError.badRequest(
-      `Your account is ${seller.status} and cannot be submitted for review right now.`,
+      `Your account is ${preflight.status} and cannot be submitted for review right now.`,
     );
   }
 
-  const documents = await SellerDocument.find({ seller: seller._id, deletedAt: null });
-  if (documents.length === 0) {
-    throw ApiError.badRequest('Upload at least one verification document before submitting');
-  }
+  /**
+   * ==========================================================================
+   *  EVERY DOCUMENT THIS CALLBACK USES IS LOADED INSIDE IT, THROUGH THE SESSION
+   * ==========================================================================
+   *
+   * `withTransaction` runs this callback ONE TO FOUR TIMES for a single
+   * logical operation — MongoDB's own `session.withTransaction` retries it on a
+   * transient error, and the outer loop in `utils/withTransaction.js` retries
+   * up to three times more.
+   *
+   * The previous version loaded the seller OUTSIDE and mutated that same
+   * in-memory object inside. When an attempt aborted, the database write rolled
+   * back and the in-memory mutation did not — so the retry ran
+   * `assertTransition(UNDER_REVIEW, UNDER_REVIEW)` against a state the previous
+   * attempt had invented, and threw a 400 describing an impossible transition.
+   * Observed under load in a full-suite run; a seller submitting for
+   * verification during any database contention hit it.
+   *
+   * Loading inside the session is what makes a retry start from the database
+   * rather than from the wreckage of the attempt before it. The state machine
+   * is unchanged and still runs on every attempt — this makes it see the truth,
+   * not less of it.
+   *
+   * `round` and the document list are read inside for the same reason: both are
+   * derived from rows another request may have written between the attempts.
+   */
+  const outcome = await withTransaction(async (session) => {
+    const seller = await SellerProfile.findById(preflight._id).session(session);
+    if (!seller) throw ApiError.notFound('Seller not found');
 
-  const lastRound = await SellerVerification.findOne({ seller: seller._id }).sort({ round: -1 });
-  const round = (lastRound?.round ?? 0) + 1;
+    const documents = await SellerDocument.find({
+      seller: seller._id,
+      deletedAt: null,
+    }).session(session);
 
-  const submission = await withTransaction(async (session) => {
+    if (documents.length === 0) {
+      throw ApiError.badRequest('Upload at least one verification document before submitting');
+    }
+
+    const lastRound = await SellerVerification.findOne({ seller: seller._id })
+      .sort({ round: -1 })
+      .session(session);
+    const round = (lastRound?.round ?? 0) + 1;
+
     const [created] = await SellerVerification.create(
       [
         {
@@ -284,8 +328,10 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
     seller.statusReason = null;
     await seller.save({ session });
 
-    return created;
+    return { submission: created, seller, round, documentCount: documents.length };
   }, { label: 'submitVerification' });
+
+  const { submission, seller, round, documentCount } = outcome;
 
   /**
    * Phase N10. UNDER_REVIEW is NOT a sellable status, so this transition takes
@@ -306,7 +352,7 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
     action: AUDIT_ACTIONS.SELLER_VERIFICATION_SUBMITTED,
     resourceType: 'SellerVerification',
     resourceId: submission._id,
-    after: { round, documentCount: documents.length },
+    after: { round, documentCount },
   });
 
   // After the commit. Tells the seller we have their documents, and puts the
@@ -350,33 +396,60 @@ export async function reviewVerification(
     throw ApiError.badRequest('Decision must be APPROVED, REJECTED or CHANGES_REQUIRED');
   }
 
-  const submission = await SellerVerification.findById(verificationId);
-  if (!submission) throw ApiError.notFound('Verification not found');
+  /**
+   * An early refusal with a message an administrator can act on. Not the
+   * authority — this read is outside the transaction and can be stale. The
+   * decision that counts is made below, against a fresh read.
+   */
+  const preflight = await SellerVerification.findById(verificationId);
+  if (!preflight) throw ApiError.notFound('Verification not found');
 
-  if (submission.decision !== VERIFICATION_DECISION.PENDING) {
-    throw ApiError.badRequest(`This submission was already decided (${submission.decision})`);
+  if (preflight.decision !== VERIFICATION_DECISION.PENDING) {
+    throw ApiError.badRequest(`This submission was already decided (${preflight.decision})`);
   }
 
-  const seller = await SellerProfile.findById(submission.seller);
-  if (!seller) throw ApiError.notFound('Seller not found');
-
   const nextStatus = statusForDecision(decision);
-  const previousStatus = seller.status;
 
-  await withTransaction(async (session) => {
-    sellerStateMachine.assertTransition(seller.status, nextStatus);
+  /**
+   * Loaded inside the transaction, through the session — see the note on
+   * `submitVerification`.
+   *
+   * This callback mutated two documents it had loaded outside itself, and both
+   * mutations survived an aborted attempt. A retry then re-ran
+   * `assertTransition(APPROVED, APPROVED)` on a seller the previous attempt had
+   * already moved in memory, and refused the approval with a 400 about a
+   * transition nobody asked for. The submission's own `decision` guard had the
+   * same problem in the other direction: the retry would have seen its own
+   * write and reported "already decided".
+   */
+  const { seller, submission, previousStatus } = await withTransaction(async (session) => {
+    const current = await SellerVerification.findById(verificationId).session(session);
+    if (!current) throw ApiError.notFound('Verification not found');
 
-    submission.decision = decision;
-    submission.reviewedBy = adminUserId;
-    submission.reviewedAt = new Date();
-    submission.reviewNote = reviewNote ?? null;
-    submission.changesRequested = changesRequested;
-    await submission.save({ session });
+    if (current.decision !== VERIFICATION_DECISION.PENDING) {
+      throw ApiError.badRequest(`This submission was already decided (${current.decision})`);
+    }
 
-    seller.status = nextStatus;
-    seller.statusReason = reviewNote ?? null;
-    if (nextStatus === SELLER_STATUS.APPROVED) seller.approvedAt = new Date();
-    await seller.save({ session });
+    const sellerProfile = await SellerProfile.findById(current.seller).session(session);
+    if (!sellerProfile) throw ApiError.notFound('Seller not found');
+
+    const statusBefore = sellerProfile.status;
+
+    sellerStateMachine.assertTransition(sellerProfile.status, nextStatus);
+
+    current.decision = decision;
+    current.reviewedBy = adminUserId;
+    current.reviewedAt = new Date();
+    current.reviewNote = reviewNote ?? null;
+    current.changesRequested = changesRequested;
+    await current.save({ session });
+
+    sellerProfile.status = nextStatus;
+    sellerProfile.statusReason = reviewNote ?? null;
+    if (nextStatus === SELLER_STATUS.APPROVED) sellerProfile.approvedAt = new Date();
+    await sellerProfile.save({ session });
+
+    return { seller: sellerProfile, submission: current, previousStatus: statusBefore };
   }, { label: 'reviewVerification' });
 
   /**

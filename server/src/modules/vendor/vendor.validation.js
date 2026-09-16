@@ -32,11 +32,29 @@ const addressSchema = z.object({
   pincode: optional(20),
 });
 
+/**
+ * An optional field that, when actually given, has a FORMAT to meet.
+ *
+ * Blank means "not given" — exactly as `optional()` above treats plain text.
+ * `.optional()` on its own accepts a missing key but still runs the format check
+ * on the empty string a form sends for a field the person left empty, so a
+ * customer who skipped the optional business email could not become a seller at
+ * all: "Enter a valid business email", for an email nobody typed. Anything that
+ * WAS typed is still validated.
+ */
+const optionalFormatted = (schema) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    schema.nullable().optional(),
+  );
+
 /** GSTIN: 15 chars, state code + PAN + entity + Z + checksum. */
-const gstNumber = trimmed(20)
-  .regex(/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i, 'Enter a valid 15-character GSTIN')
-  .optional()
-  .nullable();
+const gstNumber = optionalFormatted(
+  trimmed(20).regex(
+    /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i,
+    'Enter a valid 15-character GSTIN',
+  ),
+);
 
 export const registerSellerSchema = z.object({
   businessName: required('Business name', 200),
@@ -44,8 +62,10 @@ export const registerSellerSchema = z.object({
   businessType: optional(120),
   about: optional(5000),
   contactPerson: optional(120),
-  businessEmail: z.string().trim().email('Enter a valid business email').max(254).optional(),
-  businessPhone: trimmed(20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number').optional(),
+  businessEmail: optionalFormatted(z.string().trim().email('Enter a valid business email').max(254)),
+  businessPhone: optionalFormatted(
+    trimmed(20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
+  ),
   gstNumber,
   businessRegistrationNumber: optional(60),
   address: addressSchema.optional(),

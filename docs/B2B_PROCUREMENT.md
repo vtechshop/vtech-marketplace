@@ -176,6 +176,7 @@ wrong person it cannot be recalled.
 
 | Method | Path | Permission |
 |---|---|---|
+| `GET` | `/products` · `/products/:productId` | `B2B_QUOTE_REQUEST` |
 | `GET`/`POST` | `/rfqs` | `B2B_QUOTE_REQUEST` |
 | `GET` | `/rfqs/:rfqId` | `B2B_QUOTE_REQUEST` |
 | `POST` | `/rfqs/:rfqId/submit` · `/withdraw` · `/clarifications/answer` | `B2B_QUOTE_REQUEST` |

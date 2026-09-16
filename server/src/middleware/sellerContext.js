@@ -80,9 +80,24 @@ export const requireSellerContext = asyncHandler(async (req, _res, next) => {
 });
 
 /**
- * Same resolution, but does not reject a seller whose account is pending or
- * needs changes. For the few endpoints those sellers must still reach — their
- * own profile, verification resubmission (§2).
+ * Same resolution, but does not reject a seller whose account is not cleared to
+ * trade. For the few endpoints those sellers must still reach — their own
+ * profile, verification resubmission (§2).
+ *
+ * IDENTITY IS NOT CAPABILITY.
+ *
+ * This attaches the profile for EVERY status, suspension included. It used to
+ * skip SUSPENDED, and the result was a trap rather than a restriction: with no
+ * `req.seller`, `GET /vendor/me` answered "not registered as a seller", the
+ * portal sent the vendor to the registration form, and registration answered
+ * 409 "already registered as a seller". A suspended seller could not learn they
+ * were suspended, or why, or who to ask.
+ *
+ * Attaching the profile does NOT grant anything. Every route that acts as a
+ * live business still uses `requireSellerContext`, which refuses SUSPENDED
+ * above, and the onboarding routes that WRITE carry `refuseSuspendedSeller`.
+ * What a suspended seller gains is exactly one thing: the ability to read their
+ * own status.
  */
 export const attachSellerContext = asyncHandler(async (req, _res, next) => {
   if (!req.auth) {
@@ -90,9 +105,72 @@ export const attachSellerContext = asyncHandler(async (req, _res, next) => {
   }
 
   const seller = await SellerProfile.findOne({ user: req.auth.userId });
-  if (seller && seller.status !== SELLER_STATUS.SUSPENDED) {
+  if (seller) {
     req.seller = seller;
     req.sellerId = seller._id.toString();
+  }
+
+  return next();
+});
+
+/**
+ * Requires that the caller IS a seller. Says nothing about whether they may
+ * trade.
+ *
+ * The middle ground between the other two, and the one the notification mount
+ * needs. `requireSellerContext` refuses every status but APPROVED, which locks
+ * a rejected seller out of the message explaining the rejection.
+ * `attachSellerContext` lets that message through, but it also lets a customer
+ * or an admin — anyone with no seller profile at all — reach a vendor surface,
+ * where they find an empty list rather than a refusal.
+ *
+ * IDENTITY IS NOT CAPABILITY, and neither is it ABSENCE. A seller in any state
+ * passes here; someone who is not a seller does not.
+ *
+ * Reuses `req.seller` when a preceding `attachSellerContext` already loaded it,
+ * so composing the two costs one lookup rather than two.
+ */
+export const requireSellerIdentity = asyncHandler(async (req, _res, next) => {
+  if (!req.auth) {
+    throw ApiError.internal('requireSellerIdentity was used without authenticate()');
+  }
+
+  const seller = req.seller ?? (await SellerProfile.findOne({ user: req.auth.userId }));
+
+  if (!seller) {
+    // The same wording `requireSellerContext` uses, so a caller cannot tell the
+    // two guards apart and learn which surfaces are gated on status.
+    throw ApiError.forbidden('This account is not registered as a seller');
+  }
+
+  req.seller = seller;
+  req.sellerId = seller._id.toString();
+
+  return next();
+});
+
+/**
+ * Refuses a suspended seller, and nothing else.
+ *
+ * Composed AFTER `attachSellerContext` on the onboarding routes that change
+ * something. Suspension is an administrative decision, lifted by an
+ * administrator — `SELLER_STATUS.SUSPENDED -> APPROVED` is the only transition
+ * out of it — so while it stands the seller may read their account and must not
+ * edit it, re-channel it, add documents to it or resubmit it for review.
+ *
+ * Deliberately narrow: it says nothing about PENDING, CHANGES_REQUIRED or
+ * REJECTED, all of which must keep their onboarding writes to escape their own
+ * state. A route with no seller context at all falls through untouched, so the
+ * "not a seller yet" case still reaches its own handler.
+ *
+ * The error carries the same `sellerStatus` field `requireSellerContext` uses,
+ * so one client branch handles both.
+ */
+export const refuseSuspendedSeller = asyncHandler(async (req, _res, next) => {
+  if (req.seller?.status === SELLER_STATUS.SUSPENDED) {
+    throw ApiError.forbidden('This seller account has been suspended', {
+      errors: [{ field: 'sellerStatus', message: SELLER_STATUS.SUSPENDED }],
+    });
   }
 
   return next();

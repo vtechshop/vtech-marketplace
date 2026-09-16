@@ -265,6 +265,33 @@ export const updateSettingsSchema = z
         maxSponsoredSlots: z.number().int().min(0).max(10).optional(),
       })
       .optional(),
+    /**
+     * Settlement terms.
+     *
+     * `platformSettings.service.update()` has always known how to apply these,
+     * but this schema did not accept them — so the fields were unreachable
+     * through the API and the commission rate could only be changed by writing
+     * to the database by hand. Declaring them here is what makes the rules
+     * genuinely administrator-controlled.
+     *
+     * INTEGER BASIS POINTS, never a percentage. 1000 = 10%. A float rate is
+     * how a settlement ends up 0.0000001 off on every order for a year.
+     *
+     * `b2cFeeBasisPoints` and `b2bFeeBasisPoints` are NULLABLE, and null is a
+     * value rather than an omission: it clears the override and returns that
+     * channel to `platformFeeBasisPoints`.
+     */
+    settlement: z
+      .object({
+        platformFeeBasisPoints: z.number().int().min(0).max(10_000).optional(),
+        b2cFeeBasisPoints: z.number().int().min(0).max(10_000).nullable().optional(),
+        b2bFeeBasisPoints: z.number().int().min(0).max(10_000).nullable().optional(),
+        sellerHoldDays: z.number().int().min(0).max(180).optional(),
+        minimumPayoutAmount: z.number().int().min(0).optional(),
+        sellerPayoutRequestsOpen: z.boolean().optional(),
+        suspendedSellerPayoutsAllowed: z.boolean().optional(),
+      })
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one setting to change',

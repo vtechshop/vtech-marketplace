@@ -37,7 +37,9 @@ export function Home() {
 
   return (
     <div className="flex flex-col gap-10">
-      <section className="border-b border-border-subtle bg-surface py-10">
+      {/* `-mt-8` cancels the shell's top padding, so the hero band meets the
+          navbar instead of leaving a grey strip above it. */}
+      <section className="-mt-8 border-b border-border-subtle bg-surface py-10">
         <Container className="flex flex-col items-center gap-5 text-center">
           <h1 className="max-w-2xl text-3xl font-semibold text-ink sm:text-4xl">
             Everything for your home and business, in one place

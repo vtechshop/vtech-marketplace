@@ -2,8 +2,13 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
-import { requireSellerContext, attachSellerContext } from '../../middleware/sellerContext.js';
-import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
+import {
+  requireSellerContext,
+  attachSellerContext,
+  requireSellerIdentity,
+  refuseSuspendedSeller,
+} from '../../middleware/sellerContext.js';
+import { uploadDocument, verifyDocumentContent } from '../../middleware/upload.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as vendorController from './vendor.controller.js';
 import productRoutes from './products/vendorProducts.routes.js';
@@ -56,12 +61,21 @@ router.post(
   vendorController.registerSeller,
 );
 
-// --- Onboarding: reachable in every seller status except SUSPENDED ---
+/**
+ * --- Onboarding: reachable in EVERY seller status ---
+ *
+ * Reading your own account is available in every status, suspension included:
+ * an account nobody can look at is an account nobody can appeal. Everything
+ * here that WRITES additionally carries `refuseSuspendedSeller`, because
+ * suspension is lifted by an administrator and not by the seller editing their
+ * way out of it.
+ */
 router.get('/me', attachSellerContext, vendorController.getMySeller);
 
 router.patch(
   '/profile',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_PROFILE_MANAGE),
   validate({ body: updateSellerSchema }),
   vendorController.updateProfile,
@@ -70,6 +84,7 @@ router.patch(
 router.put(
   '/channels',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_CHANNEL_MANAGE),
   validate({ body: setChannelsSchema }),
   vendorController.setChannels,
@@ -84,13 +99,18 @@ router
   )
   .post(
     attachSellerContext,
+    refuseSuspendedSeller,
     authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
     // Memory storage; the buffer streams to private authenticated delivery.
-    uploadImage.single('file'),
+    // The DOCUMENT filter, not the product-photo one: a GST certificate or a
+    // bank letter is usually a PDF, and the photo filter refused every PDF
+    // before it reached the controller ("Unsupported file type:
+    // application/pdf").
+    uploadDocument.single('file'),
     // Phase N11. A seller document lands in PRIVATE authenticated delivery and
     // is opened later by a human reviewer, so the content check matters more
-    // here than on a product photo, not less.
-    verifyImageContent,
+    // here than on a product photo, not less — a PDF has to really be a PDF.
+    verifyDocumentContent,
     validate({ body: uploadDocumentSchema }),
     vendorController.uploadDocument,
   );
@@ -106,6 +126,7 @@ router.get(
 router.delete(
   '/documents/:documentId',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_DOCUMENT_MANAGE),
   validate({ params: documentIdSchema }),
   vendorController.deleteDocument,
@@ -114,6 +135,7 @@ router.delete(
 router.post(
   '/verification/submit',
   attachSellerContext,
+  refuseSuspendedSeller,
   authorize(PERMISSIONS.SELLER_VERIFICATION_SUBMIT),
   validate({ body: submitVerificationSchema }),
   vendorController.submitVerification,
@@ -133,19 +155,25 @@ router.use('/b2b', b2bRoutes);
 router.use('/ads', adsRoutes);
 
 /**
- * Phase L. Reachable with `attachSellerContext` rather than
- * `requireSellerContext`, deliberately: a PENDING or REJECTED seller must be
- * able to read the notification that TELLS them they were rejected. Locking
- * them out of it would strand them with no explanation.
+ * Phase L. Gated on seller IDENTITY, not on seller capability: a PENDING or
+ * REJECTED seller must be able to read the notification that TELLS them they
+ * were rejected, and locking them out of it would strand them with no
+ * explanation.
  *
- * MOUNTED BEFORE THE SETTLEMENT ROUTER, and it has to stay there. That router
- * is mounted at '/' and applies `requireSellerContext` to every request that
- * enters it, so anything registered after it is refused to non-approved
- * sellers before its own middleware ever runs.
+ * `requireSellerIdentity` rather than a bare `attachSellerContext`, because
+ * attaching alone lets a customer or an admin — anyone with no seller profile —
+ * reach a vendor surface and receive an empty list where a refusal belongs.
+ * This is a vendor inbox; not being a vendor is a 403.
+ *
+ * The settlement router below is mounted at '/' and once carried a bare
+ * `router.use(requireSellerContext)`, which therefore ran for every sibling
+ * mounted after it — this inbox included — and refused non-approved sellers
+ * before its own middleware was reached. That guard is now scoped to
+ * ['/settlements', '/payouts'], so this mount no longer depends on the order.
  */
 router.use(
   '/notifications',
-  attachSellerContext,
+  requireSellerIdentity,
   createNotificationRouter({ recipientType: RECIPIENT_TYPE.VENDOR }),
 );
 

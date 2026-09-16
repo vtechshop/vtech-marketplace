@@ -201,6 +201,128 @@ export function inspectConfiguration(config) {
   }
 
   /**
+   * Observability: the in-memory telemetry provider (Phase 7).
+   *
+   * Fatal, and for the same reason `RATE_LIMIT_MAX=100000` is fatal — it is a
+   * TEST VALUE that has reached production. `TELEMETRY_PROVIDER=memory` is what
+   * `tests/setup.js` sets so a suite can assert what was captured; copied into
+   * a production dashboard it yields a platform whose error tracker is a
+   * 500-entry array that no pager can reach and that is discarded on every
+   * deploy. Nothing downstream fails, nothing looks wrong, and the gap is
+   * discovered during the first incident it was supposed to report.
+   *
+   * The registry degrades this to `noop` rather than throwing (a throw inside
+   * the logger is worse than no telemetry), so boot is genuinely the last
+   * chance to notice.
+   */
+  if (config.TELEMETRY_PROVIDER === 'memory') {
+    fatal.push(
+      'TELEMETRY_PROVIDER=memory is a test-only value. ' +
+        'It buffers events in process memory, which pages nobody and does not survive a deploy.',
+    );
+  }
+
+  /**
+   * Log level.
+   *
+   * `debug` in production is not a privacy failure — the logger redacts
+   * secret-keyed fields at every level (observability/redact.js) — it is a
+   * VOLUME failure with a signal cost. Debug lines bury the error lines that
+   * matter, they cost money at every log drain that bills by ingest, and the
+   * usual reason the setting is there at all is that somebody turned it up
+   * during an incident and never turned it back down.
+   *
+   * Fatal rather than a warning, because it is silent: nothing downstream
+   * behaves differently, so the only way it is ever noticed is a bill.
+   */
+  if (config.LOG_LEVEL === 'debug') {
+    fatal.push(
+      'LOG_LEVEL=debug is not permitted in production. ' +
+        'Debug volume buries the error lines it sits among and is billed by every log drain. ' +
+        'Use info, or warn.',
+    );
+  }
+
+  /**
+   * ==========================================================================
+   *  LIVE PROVIDER ADAPTERS MUST HAVE BEEN WATCHED WORKING
+   * ==========================================================================
+   *
+   * The most important rule in this file, and the newest.
+   *
+   * An adapter can be written correctly against a vendor's documentation, pass
+   * every test, and still be wrong — a field nested one level deeper than the
+   * example, a header in a different case, an error code the docs do not list.
+   * A unit test cannot find those, because it asserts the adapter against the
+   * same assumption the adapter was built on. Only running it against the
+   * vendor's sandbox finds them.
+   *
+   * `PROVIDER_SANDBOX_VERIFIED` records that somebody did. It is a HUMAN
+   * ATTESTATION — nothing in the code can establish it — which is precisely why
+   * it belongs at the boot gate rather than in the test suite.
+   *
+   * FATAL, and this is the one place where taking the platform offline is
+   * unambiguously right. The doctrine at the top of this file says a warning is
+   * correct when a failure is already fail-closed somewhere it matters. An
+   * unverified payment adapter is the opposite: it fails OPEN. A wrong field
+   * name in `verifyPayment` means the signature check silently never matches
+   * and no customer can pay; a wrong one in `parseWebhookEvent` means callbacks
+   * are misread. Neither announces itself, and both cost money quietly for as
+   * long as they run.
+   */
+  const verified = new Set(config.PROVIDER_SANDBOX_VERIFIED ?? []);
+
+  const LIVE_RAILS = [
+    ['payment', config.PAYMENT_PROVIDER, 'PAYMENT_PROVIDER'],
+    ['email', config.EMAIL_PROVIDER, 'EMAIL_PROVIDER'],
+    ['payout', config.PAYOUT_PROVIDER, 'PAYOUT_PROVIDER'],
+  ];
+
+  for (const [rail, provider, variable] of LIVE_RAILS) {
+    if (!provider || provider === 'mock') continue;
+    if (verified.has(rail)) continue;
+
+    fatal.push(
+      `${variable}="${provider}" has not been verified against its sandbox. ` +
+        `Run the adapter against the vendor's sandbox, then add "${rail}" to ` +
+        'PROVIDER_SANDBOX_VERIFIED. An adapter that has never exchanged a byte ' +
+        'with its vendor can fail silently and open.',
+    );
+  }
+
+  /**
+   * Credentials for the live adapters this build ships.
+   *
+   * Checked here rather than in the schema because they are conditional: a
+   * development deployment on the mock has no use for them, and typing them as
+   * required would stop every developer booting.
+   */
+  if (config.PAYMENT_PROVIDER === 'razorpay') {
+    if (!config.PAYMENT_KEY_ID || !config.PAYMENT_KEY_SECRET) {
+      fatal.push(
+        'PAYMENT_PROVIDER=razorpay requires PAYMENT_KEY_ID and PAYMENT_KEY_SECRET.',
+      );
+    }
+  }
+
+  if (config.PAYOUT_PROVIDER === 'razorpayx') {
+    if (!config.PAYOUT_KEY_ID || !config.PAYOUT_KEY_SECRET) {
+      fatal.push(
+        'PAYOUT_PROVIDER=razorpayx requires PAYOUT_KEY_ID and PAYOUT_KEY_SECRET.',
+      );
+    }
+    if (!config.PAYOUT_ACCOUNT_NUMBER) {
+      fatal.push(
+        'PAYOUT_PROVIDER=razorpayx requires PAYOUT_ACCOUNT_NUMBER — the account transfers are funded from.',
+      );
+    }
+  }
+
+  if (config.EMAIL_PROVIDER === 'resend' && !config.EMAIL_API_KEY) {
+    fatal.push('EMAIL_PROVIDER=resend requires EMAIL_API_KEY.');
+  }
+
+  /**
    * A real payment gateway with no callback secret.
    *
    * This one is fatal rather than deferred, because there is no safe moment
@@ -255,6 +377,27 @@ export function inspectConfiguration(config) {
     warnings.push(
       'PUSH_PROVIDER names a real service but PUSH_PROVIDER_SECRET is not set. ' +
         'Push deliveries will be recorded as SKIPPED rather than attempted.',
+    );
+  }
+
+  /**
+   * No error tracker (Phase 7).
+   *
+   * A warning, not a fatal, and the line is drawn exactly where the doctrine at
+   * the top of this file draws it. Running on `noop` is a DEGRADED deployment —
+   * failures are still logged, still structured, still correlated, and still
+   * readable in the log drain — not an unsafe one. Refusing to boot over a
+   * missing tracker would turn a monitoring gap into an outage, which is the
+   * trade this file explicitly rejects for peripheral rails.
+   *
+   * `console` counts as configured: on Render, Fly, Cloud Run or any host that
+   * already collects stderr, an alert on `telemetry: true` is real alerting.
+   */
+  if (config.TELEMETRY_PROVIDER === 'noop') {
+    warnings.push(
+      'TELEMETRY_PROVIDER is "noop". Failures are logged but forwarded nowhere, ' +
+        'so nothing can page anyone. Set it to "console" if stderr is collected, ' +
+        'or add an adapter (docs/OBSERVABILITY.md).',
     );
   }
 

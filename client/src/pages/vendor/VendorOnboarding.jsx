@@ -249,9 +249,42 @@ function OnboardingStatus({ seller, documents, verifications }) {
 
   const [documentType, setDocumentType] = useState('GST_CERTIFICATE');
   const [file, setFile] = useState(null);
+  const [fileProblem, setFileProblem] = useState(null);
+
+  const chooseFile = (event) => {
+    const picked = event.target.files?.[0] ?? null;
+
+    // The previous attempt's refusal described that file, not this one. Left on
+    // screen, it made a valid PDF look rejected before it was even sent.
+    uploadDocument.reset();
+
+    /**
+     * A 0-byte file cannot be any document — a download or export that never
+     * finished leaves one behind with the right name and the right type. Stop
+     * it here with that reason. This is feedback, not the validation: the
+     * server still checks the type and the bytes of every upload.
+     */
+    if (picked && picked.size === 0) {
+      setFile(null);
+      setFileProblem(
+        `“${picked.name}” is empty (0 bytes), so there is nothing to upload. It may not have finished downloading or saving — get a fresh copy and choose it again.`,
+      );
+      return;
+    }
+
+    setFileProblem(null);
+    setFile(picked);
+  };
 
   const latest = verifications[0];
   const canSubmit = ['PENDING', 'CHANGES_REQUIRED', 'REJECTED'].includes(seller.status);
+  /**
+   * A suspended account is readable but not editable — the server refuses every
+   * onboarding write while the suspension stands, and it is lifted by an
+   * administrator rather than by the seller changing something here. Showing a
+   * live control that can only answer 403 would be worse than showing none.
+   */
+  const canEdit = seller.status !== 'SUSPENDED';
   const busy =
     setChannels.isPending || uploadDocument.isPending || submitVerification.isPending;
   const actionError =
@@ -335,7 +368,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
                 key={option.label}
                 variant={active ? 'primary' : 'secondary'}
                 size="sm"
-                disabled={busy}
+                disabled={busy || !canEdit}
                 onClick={() => setChannels.mutate(option.value)}
               >
                 {option.label}
@@ -379,7 +412,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
                     <Button variant="ghost" size="sm" onClick={() => openDocument(document.id)}>
                       Open
                     </Button>
-                    {document.status !== 'ACCEPTED' && (
+                    {document.status !== 'ACCEPTED' && canEdit && (
                       <Button
                         variant="ghost"
                         size="sm"
@@ -395,6 +428,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
             </ul>
           )}
 
+          {canEdit && (
           <form
             className="flex flex-wrap items-end gap-3 border-t border-border-subtle pt-4"
             onSubmit={(event) => {
@@ -413,17 +447,26 @@ function OnboardingStatus({ seller, documents, verifications }) {
             />
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
               File
+              {/* Exactly what the server accepts (middleware/upload.js, the
+                  document filter). `image/*` also offered SVG, HEIC and TIFF,
+                  which the server refuses. */}
               <input
                 type="file"
-                accept="image/*,.pdf"
-                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/avif,image/gif"
+                onChange={chooseFile}
                 className="text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-3 file:py-1.5 file:text-sm"
               />
             </label>
             <Button type="submit" variant="secondary" disabled={!file || busy}>
               Upload
             </Button>
+            {fileProblem && (
+              <Alert tone="danger" className="w-full">
+                {fileProblem}
+              </Alert>
+            )}
           </form>
+          )}
         </Card.Body>
       </Card>
 

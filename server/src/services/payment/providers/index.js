@@ -2,6 +2,7 @@ import env from '../../../config/env.js';
 import ApiError from '../../../utils/ApiError.js';
 import { assertProviderShape } from '../provider.contract.js';
 import mockProvider from './mock.provider.js';
+import razorpayProvider from './razorpay.provider.js';
 
 /**
  * The provider registry.
@@ -19,13 +20,29 @@ import mockProvider from './mock.provider.js';
  *
  * No business logic changes. That is the point of the abstraction.
  *
- * There is deliberately no half-written Razorpay or Stripe module in this
- * directory. An unfinished integration that looks finished is how a system ends
- * up confirming orders nobody paid for; when a real gateway is contracted, it
- * gets written against real credentials and real sandbox responses.
+ * ---------------------------------------------------------------------------
+ * ON `razorpay.provider.js`
+ * ---------------------------------------------------------------------------
+ * This directory used to say there was deliberately no half-written Razorpay
+ * module in it, because an unfinished integration that looks finished is how a
+ * system ends up confirming orders nobody paid for.
+ *
+ * That principle has not been abandoned — it has been given teeth. The adapter
+ * now exists and is complete, but it has never exchanged a byte with Razorpay,
+ * and `config/productionSafety.js` REFUSES TO BOOT production on it until
+ * `PROVIDER_SANDBOX_VERIFIED` contains `payment`. A human sets that after
+ * watching the adapter work against the sandbox.
+ *
+ * So the danger the old comment described — a module that looks finished being
+ * pointed at a live key — is now a boot failure rather than a convention.
  */
 
-const REGISTRY = new Map([[mockProvider.name, assertProviderShape(mockProvider)]]);
+const REGISTRY = new Map(
+  [mockProvider, razorpayProvider].map((provider) => [
+    provider.name,
+    assertProviderShape(provider),
+  ]),
+);
 
 /** Provider names this build can actually talk to. */
 export function availableProviders() {

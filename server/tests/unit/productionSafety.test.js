@@ -39,6 +39,19 @@ const safeProduction = () => ({
   // Phase P. A fully configured deployment now includes a push transport.
   PUSH_PROVIDER: 'expo',
   PUSH_PROVIDER_SECRET: 'a-push-provider-token',
+  // Phase 7. And somewhere for failures to go, at a volume that does not bury
+  // them.
+  TELEMETRY_PROVIDER: 'console',
+  LOG_LEVEL: 'info',
+  // Phase 8-10. A live rail is only permitted once a human has watched the
+  // adapter work against the vendor's sandbox.
+  PROVIDER_SANDBOX_VERIFIED: ['payment', 'email', 'payout'],
+  PAYMENT_KEY_ID: 'rzp_live_key_id',
+  PAYMENT_KEY_SECRET: 'rzp_live_key_secret',
+  PAYOUT_KEY_ID: 'rzpx_live_key_id',
+  PAYOUT_KEY_SECRET: 'rzpx_live_key_secret',
+  PAYOUT_ACCOUNT_NUMBER: '2323230000000001',
+  EMAIL_API_KEY: 're_live_key',
 });
 
 const fatalText = (config) => inspectConfiguration(config).fatal.join(' | ');
@@ -48,6 +61,184 @@ describe('production configuration safety', () => {
     const { fatal, warnings } = inspectConfiguration(safeProduction());
     expect(fatal).toEqual([]);
     expect(warnings).toEqual([]);
+  });
+
+  describe('live provider adapters must have been watched working', () => {
+    /**
+     * The newest rule in the file, and the one this whole phase turns on.
+     *
+     * An adapter can be written correctly against a vendor's documentation,
+     * pass every test, and still be wrong — a field nested one level deeper
+     * than the example, a header in a different case, an error code the docs do
+     * not list. A unit test cannot find those, because it asserts the adapter
+     * against the same assumption the adapter was built on.
+     *
+     * `PROVIDER_SANDBOX_VERIFIED` is a HUMAN ATTESTATION that somebody ran it
+     * against the sandbox and watched what came back. Nothing in the code can
+     * establish it, which is exactly why it is a boot gate.
+     */
+    it.each([
+      ['payment', 'PAYMENT_PROVIDER', 'razorpay'],
+      ['email', 'EMAIL_PROVIDER', 'resend'],
+      ['payout', 'PAYOUT_PROVIDER', 'razorpayx'],
+    ])('refuses to boot on an unverified %s adapter', (rail, variable, provider) => {
+      const config = {
+        ...safeProduction(),
+        [variable]: provider,
+        PROVIDER_SANDBOX_VERIFIED: ['payment', 'email', 'payout'].filter((r) => r !== rail),
+      };
+
+      expect(fatalText(config)).toMatch(new RegExp(variable));
+      expect(fatalText(config)).toMatch(/sandbox/i);
+    });
+
+    it('boots once the rail is attested', () => {
+      const config = {
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'razorpay',
+        PROVIDER_SANDBOX_VERIFIED: ['payment', 'email', 'payout'],
+      };
+
+      expect(inspectConfiguration(config).fatal).toEqual([]);
+    });
+
+    /**
+     * A MOCK rail needs no attestation — it is refused in production anyway,
+     * by the registry, at the moment it would be used. Requiring a sandbox tick
+     * for something that cannot run would be noise that teaches people to set
+     * the flag without meaning it.
+     */
+    it('does not demand attestation for a mock rail', () => {
+      const config = {
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'mock',
+        PAYOUT_PROVIDER: 'mock',
+        EMAIL_PROVIDER: 'mock',
+        PROVIDER_SANDBOX_VERIFIED: [],
+      };
+
+      expect(fatalText(config)).not.toMatch(/sandbox/i);
+    });
+
+    it('demands each rail separately, so one tick cannot cover three', () => {
+      const config = {
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'razorpay',
+        PAYOUT_PROVIDER: 'razorpayx',
+        EMAIL_PROVIDER: 'resend',
+        PROVIDER_SANDBOX_VERIFIED: ['payment'],
+      };
+
+      const text = fatalText(config);
+      expect(text).not.toMatch(/PAYMENT_PROVIDER.*sandbox/);
+      expect(text).toMatch(/PAYOUT_PROVIDER/);
+      expect(text).toMatch(/EMAIL_PROVIDER/);
+    });
+
+    it('treats an empty attestation list as no attestation', () => {
+      const config = {
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'razorpay',
+        PROVIDER_SANDBOX_VERIFIED: undefined,
+      };
+
+      expect(fatalText(config)).toMatch(/sandbox/i);
+    });
+  });
+
+  describe('live provider credentials', () => {
+    it.each([
+      ['PAYMENT_KEY_ID'],
+      ['PAYMENT_KEY_SECRET'],
+    ])('refuses razorpay without %s', (variable) => {
+      const config = { ...safeProduction(), PAYMENT_PROVIDER: 'razorpay', [variable]: undefined };
+      expect(fatalText(config)).toMatch(new RegExp(variable));
+    });
+
+    it.each([
+      ['PAYOUT_KEY_ID'],
+      ['PAYOUT_KEY_SECRET'],
+      ['PAYOUT_ACCOUNT_NUMBER'],
+    ])('refuses razorpayx without %s', (variable) => {
+      const config = { ...safeProduction(), PAYOUT_PROVIDER: 'razorpayx', [variable]: undefined };
+      expect(fatalText(config)).toMatch(new RegExp(variable));
+    });
+
+    it('refuses resend without EMAIL_API_KEY', () => {
+      const config = { ...safeProduction(), EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: undefined };
+      expect(fatalText(config)).toMatch(/EMAIL_API_KEY/);
+    });
+
+    /**
+     * A live gateway with no callback secret is already fatal for its own
+     * reason — unauthenticated callbacks would let anyone mark an order paid —
+     * and that rule predates this phase. Asserted here so the two checks are
+     * known to coexist rather than one having replaced the other.
+     */
+    it('still refuses a live gateway with no webhook secret', () => {
+      const config = {
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'razorpay',
+        PAYMENT_WEBHOOK_SECRET: undefined,
+      };
+
+      expect(fatalText(config)).toMatch(/PAYMENT_WEBHOOK_SECRET/);
+    });
+  });
+
+  describe('observability (Phase 7)', () => {
+    /**
+     * The same class as `RATE_LIMIT_MAX=100000`: a value `tests/setup.js` sets
+     * so the suite can assert what was captured, which is catastrophic if it
+     * reaches a deployment. An "error tracker" that is a 500-entry array in
+     * process memory pages nobody and is discarded on every deploy — and
+     * nothing downstream notices, which is what makes boot the last chance.
+     */
+    it('refuses the in-memory telemetry provider, which is the test value', () => {
+      const config = { ...safeProduction(), TELEMETRY_PROVIDER: 'memory' };
+      expect(fatalText(config)).toMatch(/TELEMETRY_PROVIDER/);
+      expect(fatalText(config)).toMatch(/test-only/i);
+    });
+
+    /**
+     * Warning, not fatal, and the line is where this module already draws it:
+     * running without a tracker is DEGRADED — failures are still logged, still
+     * structured, still correlated — not unsafe. Refusing to boot over it would
+     * turn a monitoring gap into an outage.
+     */
+    it('warns about no tracker without refusing to boot', () => {
+      const config = { ...safeProduction(), TELEMETRY_PROVIDER: 'noop' };
+      const { fatal, warnings } = inspectConfiguration(config);
+
+      expect(fatal).toEqual([]);
+      expect(warnings.join(' | ')).toMatch(/TELEMETRY_PROVIDER/);
+      expect(warnings.join(' | ')).toMatch(/page/i);
+    });
+
+    it('accepts the console provider as genuinely configured', () => {
+      const config = { ...safeProduction(), TELEMETRY_PROVIDER: 'console' };
+      expect(inspectConfiguration(config).warnings).toEqual([]);
+    });
+
+    /**
+     * Not a privacy failure — the logger redacts secret-keyed fields at every
+     * level — but a volume failure with a signal cost, and a silent one: nothing
+     * behaves differently, so the only way it is noticed is a bill.
+     */
+    it('refuses debug logging in production', () => {
+      const config = { ...safeProduction(), LOG_LEVEL: 'debug' };
+      expect(fatalText(config)).toMatch(/LOG_LEVEL/);
+    });
+
+    it.each(['error', 'warn', 'info'])('permits LOG_LEVEL=%s', (level) => {
+      const config = { ...safeProduction(), LOG_LEVEL: level };
+      expect(inspectConfiguration(config).fatal).toEqual([]);
+    });
+
+    it('permits debug outside production, where volume costs nothing', () => {
+      const config = { ...safeProduction(), NODE_ENV: 'development', LOG_LEVEL: 'debug' };
+      expect(inspectConfiguration(config).fatal).toEqual([]);
+    });
   });
 
   describe('CORS — the development default must not survive a deploy', () => {

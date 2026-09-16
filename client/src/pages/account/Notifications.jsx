@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
+import { useIsSeller } from '@/features/vendor/useVendor';
 import {
   useNotifications,
   useUnreadCount,
@@ -40,8 +41,9 @@ import {
  * which is better than three near-identical pages, and better than one mixed
  * list where a seller's order notifications bury their commission ones.
  *
- * Only the scopes this account holds a role for are offered, so a plain
- * customer sees no switcher at all.
+ * Only the scopes this account can actually have are offered — a role for the
+ * affiliate and platform inboxes, a seller profile for the selling one — so a
+ * plain customer sees no switcher at all.
  *
  * PREFERENCES SIT ON THE SAME PAGE
  * --------------------------------
@@ -50,14 +52,20 @@ import {
  * hunt at the exact moment somebody is annoyed.
  */
 
-/** The scopes this account can hold notifications for. */
-function availableScopes(roles) {
+/**
+ * The scopes this account can hold notifications for.
+ *
+ * "Selling" needs a seller profile, not the VENDOR role — see `canUseScope`. An
+ * account with the role and no profile was offered a Selling inbox the server
+ * refuses to open.
+ */
+function availableScopes({ roles, isSeller }) {
   return [
     { value: 'customer', label: 'Shopping' },
     { value: 'vendor', label: 'Selling' },
     { value: 'affiliate', label: 'Affiliate' },
     { value: 'admin', label: 'Platform' },
-  ].filter((scope) => canUseScope(scope.value, roles));
+  ].filter((scope) => canUseScope(scope.value, { roles, isSeller }));
 }
 
 /* ========================================================================== *
@@ -178,8 +186,9 @@ export function Notifications() {
   useDocumentTitle('Notifications');
 
   const { roles } = useAuth();
+  const isSeller = useIsSeller();
   const { pathname } = useLocation();
-  const scopes = availableScopes(roles);
+  const scopes = availableScopes({ roles, isSeller });
 
   const [scope, setScope] = useState(() => {
     const fromPath = scopeForPath(pathname);

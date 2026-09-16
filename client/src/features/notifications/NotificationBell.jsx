@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/features/auth/useAuth';
+import { useIsSeller } from '@/features/vendor/useVendor';
 import {
   useNotifications,
   useUnreadCount,
@@ -158,14 +159,19 @@ export function NotificationBell() {
    * A customer who never sells should not be issuing a vendor unread-count
    * request every minute for a number that is always zero. The server would
    * answer correctly either way — this is about not asking.
+   *
+   * The vendor inbox is decided on seller IDENTITY (`/vendor/me`), not the
+   * VENDOR role: the server refuses that inbox to an account with no seller
+   * profile, and a role-only account was earning a 403 on every poll.
    */
-  const usable = isAuthenticated && canUseScope(scope, roles);
+  const isSeller = useIsSeller();
+  const usable = isAuthenticated && canUseScope(scope, { roles, isSeller });
 
   const unread = useUnreadCount(group, scope, { enabled: usable });
-  // The list is fetched only while the panel is open, and only on a surface
-  // this account can use. There is no reason to hold ten notifications in
-  // memory behind a closed dropdown — or to ask for an inbox the account does
-  // not have, which the server rightly refuses with 403.
+  // The list is fetched only while the panel is open. There is no reason to
+  // hold ten notifications in memory behind a closed dropdown — and it is
+  // gated on `usable` like the count, because an account with no inbox on this
+  // surface earns a 403 for asking (a customer on /vendor did, on every visit).
   const list = useNotifications(group, scope, { page: 1, limit: 10 }, { enabled: usable && open });
   const markRead = useMarkRead(group, scope);
   const markAllRead = useMarkAllRead(group, scope);

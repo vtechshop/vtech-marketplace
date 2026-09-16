@@ -8,6 +8,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
+import { ProductImage } from '@/features/catalog/ProductImage';
 import {
   useCart,
   useUpdateCartItem,
@@ -109,17 +110,11 @@ export function Cart() {
                 <Card className={unavailable ? 'opacity-75' : undefined}>
                   <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-start">
                     <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                      {line.product?.image ? (
-                        <img
-                          src={line.product.image}
-                          alt={line.product.name}
-                          className="size-full object-cover"
-                        />
-                      ) : (
-                        <div className="flex size-full items-center justify-center text-[10px] text-muted">
-                          No image
-                        </div>
-                      )}
+                      <ProductImage
+                        src={line.product?.image}
+                        alt={line.product?.name ?? ''}
+                        compact
+                      />
                     </div>
 
                     <div className="min-w-0 flex-1">

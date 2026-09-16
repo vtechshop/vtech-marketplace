@@ -1,4 +1,5 @@
 import PlatformSetting from '../models/PlatformSetting.js';
+import { CHANNELS } from '../constants/status.js';
 import logger from '../config/logger.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -105,6 +106,8 @@ export async function update(patch = {}, { actorId, req } = {}) {
     affiliateRegistrationOpen: settings.limits?.affiliateRegistrationOpen ?? true,
     maxSponsoredSlots: settings.limits?.maxSponsoredSlots ?? 3,
     platformFeeBasisPoints: settings.settlement?.platformFeeBasisPoints ?? 1000,
+    b2cFeeBasisPoints: settings.settlement?.b2cFeeBasisPoints ?? null,
+    b2bFeeBasisPoints: settings.settlement?.b2bFeeBasisPoints ?? null,
     sellerHoldDays: settings.settlement?.sellerHoldDays ?? 7,
     minimumPayoutAmount: settings.settlement?.minimumPayoutAmount ?? 10_000,
     sellerPayoutRequestsOpen: settings.settlement?.sellerPayoutRequestsOpen ?? true,
@@ -149,6 +152,17 @@ export async function update(patch = {}, { actorId, req } = {}) {
    */
   if (patch.settlement?.platformFeeBasisPoints !== undefined) {
     settings.settlement.platformFeeBasisPoints = patch.settlement.platformFeeBasisPoints;
+  }
+  /**
+   * `null` is a meaningful value here, not an absence: it clears a per-channel
+   * override and returns that channel to the platform rate. So the check is
+   * `!== undefined`, and passing `null` must be allowed through.
+   */
+  if (patch.settlement?.b2cFeeBasisPoints !== undefined) {
+    settings.settlement.b2cFeeBasisPoints = patch.settlement.b2cFeeBasisPoints;
+  }
+  if (patch.settlement?.b2bFeeBasisPoints !== undefined) {
+    settings.settlement.b2bFeeBasisPoints = patch.settlement.b2bFeeBasisPoints;
   }
   if (patch.settlement?.sellerHoldDays !== undefined) {
     settings.settlement.sellerHoldDays = patch.settlement.sellerHoldDays;
@@ -240,6 +254,8 @@ export async function settlementConfig({ fresh = false } = {}) {
 
   return Object.freeze({
     platformFeeBasisPoints: settings.settlement?.platformFeeBasisPoints ?? 1000,
+    b2cFeeBasisPoints: settings.settlement?.b2cFeeBasisPoints ?? null,
+    b2bFeeBasisPoints: settings.settlement?.b2bFeeBasisPoints ?? null,
     sellerHoldDays: settings.settlement?.sellerHoldDays ?? 7,
     minimumPayoutAmount: settings.settlement?.minimumPayoutAmount ?? 10_000,
     destinationChangeCoolingHours: settings.settlement?.destinationChangeCoolingHours ?? 24,
@@ -248,8 +264,43 @@ export async function settlementConfig({ fresh = false } = {}) {
   });
 }
 
+/**
+ * The commission rate that applies to a sale on this channel.
+ *
+ * ---------------------------------------------------------------------------
+ * THE RATE IS CHOSEN FROM `Order.channel`, WHICH THE SERVER WROTE
+ * ---------------------------------------------------------------------------
+ * Not from a request field, not from a cart flag, not from anything a client
+ * can influence. `Order.channel` is set when the order is created, from the
+ * buyer's own capability — a retail customer cannot place a B2B order, and the
+ * B2B routes are behind `B2B_QUOTE_REQUEST`. So by the time settlement runs,
+ * the channel is a fact about the order rather than an assertion about it.
+ *
+ * A per-channel rate of `null` inherits `platformFeeBasisPoints`. That is the
+ * whole backward-compatibility story: a platform that has never configured a
+ * split settles exactly as it did before, and nothing needs migrating.
+ *
+ * An unrecognised channel also inherits, rather than throwing. A settlement
+ * that refuses to run because a new channel was added is a seller who does not
+ * get paid; falling back to the platform rate is the recoverable answer, and
+ * the ledger entry records which rate was used either way.
+ *
+ * @param {object} config   the frozen object from `settlementConfig()`
+ * @param {string} channel  CHANNELS.B2C | CHANNELS.B2B
+ * @returns {number} integer basis points
+ */
+export function feeBasisPointsForChannel(config, channel) {
+  const fallback = config.platformFeeBasisPoints;
+
+  const perChannel =
+    channel === CHANNELS.B2B ? config.b2bFeeBasisPoints : channel === CHANNELS.B2C ? config.b2cFeeBasisPoints : null;
+
+  return Number.isInteger(perChannel) ? perChannel : fallback;
+}
+
 export const platformSettingsService = Object.freeze({
   settlementConfig,
+  feeBasisPointsForChannel,
   current,
   invalidate,
   maintenanceState,

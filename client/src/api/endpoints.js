@@ -76,6 +76,10 @@ export const ENDPOINTS = Object.freeze({
     // Phase F. The buyer half of B2B procurement; the supplier half lives under
     // `vendor.b2b`. Both reach the same core services.
     b2b: {
+      // The wholesale catalogue: B2B-visible listings with the retail
+      // configuration withheld. Discovery and the RFQ product picker read it.
+      products: '/customer/b2b/products',
+      productById: (id) => `/customer/b2b/products/${id}`,
       rfqs: '/customer/b2b/rfqs',
       rfqById: (id) => `/customer/b2b/rfqs/${id}`,
       submitRfq: (id) => `/customer/b2b/rfqs/${id}/submit`,
