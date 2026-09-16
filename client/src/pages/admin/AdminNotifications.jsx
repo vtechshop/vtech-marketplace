@@ -168,6 +168,27 @@ export function AdminNotificationDeliveries() {
         </Alert>
       )}
 
+      {/*
+        A failed health check must not read as health. With only the `data`
+        branches above, an exceptions call that 500s rendered NOTHING — and a
+        page with no warning on it looks exactly like a platform with no
+        problems, which is the one conclusion an operator must not draw here.
+      */}
+      {exceptions.isError && (
+        <Alert tone="danger" title="Could not check delivery health">
+          {exceptions.error.message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => exceptions.refetch()}
+            isLoading={exceptions.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
+
       {retry.isError && <Alert tone="danger">{retry.error.message}</Alert>}
 
       <Select
@@ -182,6 +203,22 @@ export function AdminNotificationDeliveries() {
       />
 
       {deliveries.isPending && <Spinner size="sm" />}
+
+      {/* "The list could not be loaded" is not the same as "there is nothing". */}
+      {deliveries.isError && (
+        <Alert tone="danger" title="Could not load deliveries">
+          {deliveries.error.message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => deliveries.refetch()}
+            isLoading={deliveries.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
 
       {deliveries.data?.items.length === 0 && (
         <EmptyState
@@ -464,6 +501,29 @@ export function AdminNotificationTemplates() {
       </header>
 
       {(catalogue.isPending || templates.isPending) && <Spinner size="sm" />}
+
+      {/*
+        Silence here would be read as "nothing has been published", which is a
+        statement about the platform's wording. A page that could not ask must
+        say so rather than imply the defaults are in use.
+      */}
+      {(templates.isError || catalogue.isError) && (
+        <Alert tone="danger" title="Could not load the published templates">
+          {(templates.error ?? catalogue.error).message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              if (templates.isError) templates.refetch();
+              if (catalogue.isError) catalogue.refetch();
+            }}
+            isLoading={templates.isFetching || catalogue.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
 
       {templates.data?.items.length === 0 && (
         <EmptyState
