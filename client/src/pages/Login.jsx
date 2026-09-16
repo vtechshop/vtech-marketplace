@@ -59,7 +59,7 @@ export function Login() {
   return (
     <Container size="narrow">
       <Card>
-        <Card.Header title="Sign in" description="Access your marketplace account." />
+        <Card.Header as="h1" title="Sign in" description="Access your marketplace account." />
         <Card.Body>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
             {formError && <Alert tone="danger">{formError}</Alert>}

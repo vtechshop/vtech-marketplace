@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
@@ -41,8 +41,8 @@ export function Cart() {
 
   if (isPending) {
     return (
-      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
-        <Spinner size="sm" /> Loading your cart…
+      <Container className="flex flex-col gap-4">
+        <SkeletonRows rows={4} label="Loading your cart…" />
       </Container>
     );
   }

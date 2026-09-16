@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
@@ -45,17 +46,16 @@ export function B2BOrders() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink">Wholesale orders</h1>
-          <p className="mt-1 text-sm text-muted">
-            Orders created from accepted quotations, with their fulfilment and payment state.
-          </p>
-        </div>
-        <Link to="/b2b">
-          <Button variant="secondary">Procurement</Button>
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Wholesale orders"
+        description="Orders created from accepted quotations, with their fulfilment and payment state."
+        actions={
+          <Link to="/b2b">
+            <Button variant="secondary">Procurement</Button>
+          </Link>
+        }
+      />
 
       <Select
         label="Filter by status"
@@ -69,9 +69,7 @@ export function B2BOrders() {
       />
 
       {isPending && (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted">
-          <Spinner size="sm" /> Loading your orders…
-        </div>
+        <SkeletonRows rows={4} label="Loading your orders…" />
       )}
 
       {isError && (

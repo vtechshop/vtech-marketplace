@@ -73,7 +73,7 @@ export function Register() {
   return (
     <Container size="narrow">
       <Card>
-        <Card.Header title="Create your account" description="One account, any role." />
+        <Card.Header as="h1" title="Create your account" description="One account, any role." />
         <Card.Body>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
             {formError && (

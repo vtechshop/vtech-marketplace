@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { SponsoredStrip } from '@/features/ads/SponsoredStrip';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -232,14 +233,11 @@ export function ProductList() {
             </div>
           )}
 
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
-              checked={params.inStockOnly}
-              onChange={(event) => setParam({ inStockOnly: event.target.checked || '' })}
-            />
-            In stock only
-          </label>
+          <Checkbox
+            label="In stock only"
+            checked={params.inStockOnly}
+            onChange={(event) => setParam({ inStockOnly: event.target.checked || '' })}
+          />
 
           {facets?.brands?.length > 0 && (
             <div>
@@ -330,9 +328,7 @@ export function ProductList() {
           )}
 
           {isPending && (
-            <div className="flex items-center gap-2 py-12 text-sm text-muted">
-              <Spinner size="sm" /> Loading products…
-            </div>
+            <SkeletonProductGrid items={12} className="xl:grid-cols-4" />
           )}
 
           {isError && (

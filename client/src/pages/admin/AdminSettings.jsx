@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { ToggleRow } from '@/components/ui/Checkbox';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
@@ -57,6 +59,11 @@ function SettingsForm({ settings, canEdit }) {
 
   const maintenanceOn = settings.maintenance?.enabled ?? false;
 
+  /** Has anything in the General card actually been edited? */
+  const dirty =
+    platformName !== (settings.platformName ?? '') ||
+    supportEmail !== (settings.supportEmail ?? '');
+
   const saveGeneral = () =>
     update.mutate({
       platformName,
@@ -86,13 +93,17 @@ function SettingsForm({ settings, canEdit }) {
       {update.isError && <Alert tone="danger">{update.error.message}</Alert>}
 
       <Card>
-        <Card.Header title="General" />
-        <Card.Body className="flex flex-col gap-4">
+        <Card.Header
+          title="General"
+          description="How the platform introduces itself to customers."
+        />
+        <Card.Body className="grid gap-4 sm:max-w-xl">
           <Input
             label="Platform name"
             value={platformName}
             onChange={(event) => setPlatformName(event.target.value)}
             disabled={!canEdit}
+            hint="Used in the browser tab, in emails, and anywhere the platform is named."
           />
           <Input
             label="Support email"
@@ -104,8 +115,17 @@ function SettingsForm({ settings, canEdit }) {
           />
         </Card.Body>
         {canEdit && (
-          <Card.Footer>
-            <Button onClick={saveGeneral} isLoading={update.isPending}>
+          <Card.Footer className="flex items-center justify-end gap-3">
+            {/*
+              Disabled until something actually changed. A Save that is always
+              live invites a click that writes the same values back and looks,
+              from the outside, exactly like a click that did nothing.
+
+              Success feedback is raised by the PAGE, not here: a save remounts
+              this form with the stored values (see the `key` below), which
+              would take any "Saved" state in this component with it.
+            */}
+            <Button onClick={saveGeneral} isLoading={update.isPending} disabled={!dirty}>
               Save
             </Button>
           </Card.Footer>
@@ -113,37 +133,26 @@ function SettingsForm({ settings, canEdit }) {
       </Card>
 
       <Card>
-        <Card.Header title="Registration" />
-        <Card.Body className="flex flex-col gap-3">
-          <label className="flex items-center justify-between gap-3 text-sm text-ink">
-            <span>
-              Seller registration open
-              <span className="block text-xs text-muted">
-                When closed, new sellers cannot apply. Existing sellers are unaffected.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.limits?.sellerRegistrationOpen ?? true}
-              disabled={!canEdit || update.isPending}
-              onChange={(event) => setLimit('sellerRegistrationOpen', event.target.checked)}
-            />
-          </label>
+        <Card.Header
+          title="Registration"
+          description="Who may apply to join the platform. Each switch saves as you change it."
+        />
+        <Card.Body className="divide-y divide-border-subtle py-1">
+          <ToggleRow
+            label="Seller registration open"
+            description="When closed, new sellers cannot apply. Existing sellers are unaffected."
+            checked={settings.limits?.sellerRegistrationOpen ?? true}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => setLimit('sellerRegistrationOpen', event.target.checked)}
+          />
 
-          <label className="flex items-center justify-between gap-3 text-sm text-ink">
-            <span>
-              Affiliate registration open
-              <span className="block text-xs text-muted">
-                When closed, new affiliate applications are not accepted.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.limits?.affiliateRegistrationOpen ?? true}
-              disabled={!canEdit || update.isPending}
-              onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
-            />
-          </label>
+          <ToggleRow
+            label="Affiliate registration open"
+            description="When closed, new affiliate applications are not accepted."
+            checked={settings.limits?.affiliateRegistrationOpen ?? true}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
+          />
         </Card.Body>
       </Card>
 
@@ -218,6 +227,36 @@ export function AdminSettings() {
 
   const { hasPermission } = useAuth();
   const { data: settings, isPending, isError, error } = useAdminSettings();
+  const canManage = hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE);
+
+  /**
+   * "Saved" comes from the record changing, not from a mutation's own state.
+   *
+   * A save invalidates the query, the refetch brings a new `updatedAt`, and
+   * that new value remounts the form. Watching the record means the receipt
+   * survives the remount and — more importantly — it is only shown once the
+   * SERVER has confirmed, never merely because a request was sent.
+   *
+   * Hooks run before the loading and error returns below, because they must run
+   * on every render of this component regardless of which branch it takes.
+   */
+  const savedAt = settings?.updatedAt ?? null;
+  const knownSavedAt = useRef(savedAt);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    if (!savedAt) return undefined;
+    if (knownSavedAt.current === null) {
+      knownSavedAt.current = savedAt;
+      return undefined;
+    }
+    if (savedAt === knownSavedAt.current) return undefined;
+
+    knownSavedAt.current = savedAt;
+    setJustSaved(true);
+    const clear = setTimeout(() => setJustSaved(false), 5_000);
+    return () => clearTimeout(clear);
+  }, [savedAt]);
 
   if (isPending) {
     return (
@@ -241,18 +280,33 @@ export function AdminSettings() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Platform settings</h1>
-        <p className="mt-1 text-sm text-muted">
-          Operational policy that changes without a deploy. Infrastructure credentials are not
-          editable here by design.
-        </p>
-      </header>
+      <PageHeader
+        title="Platform settings"
+        description="Operational policy that changes without a deploy. Infrastructure credentials are not editable here by design."
+      />
+
+      {/*
+        The save confirmation lives here because a successful save changes
+        `updatedAt`, which remounts the form below — taking any state the form
+        held with it. The remount IS the receipt, so it is what this watches.
+      */}
+      {justSaved && (
+        <Alert tone="success" title="Settings saved">
+          The change is live for everyone from now.
+        </Alert>
+      )}
+
+      {!canManage && (
+        <Alert tone="info" title="Read only">
+          You can see these settings but not change them. That needs the
+          platform-settings management permission.
+        </Alert>
+      )}
 
       <SettingsForm
         key={settings.updatedAt ?? 'settings'}
         settings={settings}
-        canEdit={hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE)}
+        canEdit={canManage}
       />
     </Container>
   );

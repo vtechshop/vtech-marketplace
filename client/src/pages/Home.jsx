@@ -1,9 +1,9 @@
 import { Link, useNavigate } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
+import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { useHome } from '@/features/catalog/useCatalog';
@@ -63,10 +63,17 @@ export function Home() {
       </section>
 
       <Container className="flex flex-col gap-10 pb-4">
+        {/*
+          The shape the storefront is about to take, not a spinner in an empty
+          band. The grid below matches `Section`'s exactly, so when the products
+          arrive they land where their placeholders already were instead of
+          pushing the page around.
+        */}
         {isPending && (
-          <div className="flex items-center gap-2 py-8 text-sm text-muted">
-            <Spinner size="sm" /> Loading the storefront…
-          </div>
+          <section className="flex flex-col gap-4" aria-busy="true">
+            <Skeleton className="h-6 w-40" />
+            <SkeletonProductGrid items={8} label="Loading the storefront…" />
+          </section>
         )}
 
         {isError && (

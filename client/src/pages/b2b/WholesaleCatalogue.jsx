@@ -2,9 +2,10 @@ import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useWholesaleProducts } from '@/features/b2b/useB2B';
@@ -58,13 +59,11 @@ export function WholesaleCatalogue() {
         <span className="text-ink">Wholesale catalogue</span>
       </nav>
 
-      <header className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold text-ink">Wholesale catalogue</h1>
-        <p className="text-sm text-muted">
-          Products offered for wholesale. Open one to see minimum order quantities, tier pricing
-          and lead times, then request a quotation.
-        </p>
-      </header>
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Wholesale catalogue"
+        description="Products offered for wholesale. Open one to see minimum order quantities, tier pricing and lead times, then request a quotation."
+      />
 
       <form
         className="flex flex-wrap items-end gap-2"
@@ -109,9 +108,7 @@ export function WholesaleCatalogue() {
       )}
 
       {isPending && (
-        <div className="flex items-center gap-2 py-12 text-sm text-muted">
-          <Spinner size="sm" /> Loading wholesale products…
-        </div>
+        <SkeletonProductGrid items={8} label="Loading wholesale products…" />
       )}
 
       {isError && (

@@ -1,10 +1,11 @@
 import { Link, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useDisputes } from '@/features/b2b/useFulfillment';
@@ -27,19 +28,24 @@ export function DisputeList({ scope = 'customer' }) {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Disputes</h1>
-        <p className="mt-1 text-sm text-muted">
-          {scope === 'vendor'
+      {/*
+        One component, two audiences. The wholesale eyebrow is for the BUYER
+        view only — the same screen rendered for a seller is their own order
+        queue, and labelling it "Wholesale" there would be telling them
+        something about themselves rather than about what they are looking at.
+      */}
+      <PageHeader
+        eyebrow={scope === 'vendor' ? undefined : 'Wholesale'}
+        title="Disputes"
+        description={
+          scope === 'vendor'
             ? 'Complaints raised by buyers against your orders.'
-            : 'Complaints you have raised about a wholesale order.'}
-        </p>
-      </header>
+            : 'Complaints you have raised about a wholesale order.'
+        }
+      />
 
       {isPending && (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted">
-          <Spinner size="sm" /> Loading disputes…
-        </div>
+        <SkeletonRows rows={3} label="Loading disputes…" />
       )}
 
       {isError && (

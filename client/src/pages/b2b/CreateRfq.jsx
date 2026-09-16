@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -105,17 +106,16 @@ export function CreateRfq() {
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6 py-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Request a quotation</h1>
-        <p className="mt-1 text-sm text-muted">
-          Your request goes to one supplier. Send a separate request for each supplier you want to
-          hear from — they negotiate independently and never see each other.
-        </p>
+    <Container size="narrow" className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Request a quotation"
+        description="Your request goes to one supplier. Send a separate request for each supplier you want to hear from — they negotiate independently and never see each other."
+      >
         <p className="mt-2 text-sm">
           <Link to="/b2b/products">Browse the wholesale catalogue</Link>
         </p>
-      </header>
+      </PageHeader>
 
       {createRfq.isError && <Alert tone="danger">{createRfq.error.message}</Alert>}
 

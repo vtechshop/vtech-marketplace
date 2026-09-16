@@ -4,7 +4,8 @@ import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
 import { Button } from '@/components/ui/Button';
-import { Spinner } from '@/components/ui/Spinner';
+import { Skeleton, SkeletonCards } from '@/components/ui/Skeleton';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAdminDashboard } from '@/features/admin/useAdmin';
 import { formatMoney } from '@/lib/money';
@@ -35,7 +36,14 @@ import { formatMoney } from '@/lib/money';
  */
 
 /** One queue that needs a human. Zero is a good state and is shown as such. */
-function QueueCard({ label, count, to, description }) {
+/**
+ * One queue.
+ *
+ * `to` is optional on purpose. A queue the server counts but the console cannot
+ * yet open still belongs on this page — the number is the point — but it must
+ * not offer a button that lands on Not Found. No destination, no button.
+ */
+function QueueCard({ label, count, to = null, description }) {
   const waiting = count > 0;
 
   return (
@@ -49,7 +57,7 @@ function QueueCard({ label, count, to, description }) {
           <p className="mt-1 font-medium text-ink">{label}</p>
           <p className="text-xs text-muted">{description}</p>
         </div>
-        {waiting && (
+        {waiting && to && (
           <Link to={to}>
             <Button size="sm" variant="secondary">
               Open
@@ -151,14 +159,23 @@ function StatBlock({ title, stats }) {
 export function AdminDashboard() {
   useDocumentTitle('Platform console');
 
-  const { data: summary, isPending, isError, error, refetch } = useAdminDashboard();
+  const { data: summary, isPending, isError, error, refetch, isFetching } = useAdminDashboard();
 
   if (isPending) {
+    /**
+     * A skeleton in the shape of the queue cards, not a spinner in the middle
+     * of an empty page. The console's first screen is a grid of numbers; the
+     * loading state should look like a grid of numbers arriving, so the content
+     * does not land with a jump.
+     */
     return (
-      <Container>
-        <div className="flex items-center gap-2 py-12 text-sm text-muted">
-          <Spinner size="sm" /> Loading the console…
+      <Container className="flex flex-col gap-6">
+        <div>
+          <Skeleton className="h-7 w-56" />
+          <Skeleton className="mt-2 h-4 w-72" />
         </div>
+        <SkeletonCards cards={6} label="Loading the console…" className="lg:grid-cols-3" />
+        <SkeletonCards cards={4} label="" />
       </Container>
     );
   }
@@ -180,12 +197,17 @@ export function AdminDashboard() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Platform console</h1>
-        <p className="mt-1 text-sm text-muted">
-          Counted at {new Date(summary.generatedAt).toLocaleTimeString()}.
-        </p>
-      </header>
+      <PageHeader
+        title="Platform console"
+        description={`Every figure below is counted live. Last counted at ${new Date(
+          summary.generatedAt,
+        ).toLocaleTimeString()}.`}
+        actions={
+          <Button variant="secondary" size="sm" onClick={() => refetch()} isLoading={isFetching}>
+            Refresh
+          </Button>
+        }
+      />
 
       <section>
         <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
@@ -216,10 +238,16 @@ export function AdminDashboard() {
             to="/admin/ads"
             description="Submitted for moderation"
           />
+          {/*
+            No destination: /admin/affiliates has endpoints
+            (`GET /admin/affiliates`, `.../review`) but no page and no route, so
+            the "Open" button here led to Not Found. The count stays, because an
+            admin needs to know applications are waiting; give this card its `to`
+            back on the day the affiliate console exists.
+          */}
           <QueueCard
             label="Affiliate applications"
             count={actionRequired.affiliates}
-            to="/admin/affiliates"
             description="Awaiting a decision"
           />
           <QueueCard
@@ -242,6 +270,9 @@ export function AdminDashboard() {
             ['Suspended', people.suspendedUsers],
             ['Sellers', people.sellers],
             ['Approved sellers', people.approvedSellers],
+            // Registered, but no documents sent yet — so NOT review work. The
+            // queue card above counts only applications a reviewer can act on.
+            ['Awaiting documents', people.sellersAwaitingDocuments],
             ['Suspended sellers', people.suspendedSellers],
           ]}
         />

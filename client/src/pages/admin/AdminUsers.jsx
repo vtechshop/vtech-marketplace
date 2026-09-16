@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
@@ -99,10 +100,12 @@ function RoleEditor({ user, open, onClose }) {
         </p>
 
         {ASSIGNABLE_ROLES.map((role) => (
-          <label key={role} className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={roles.includes(role)} onChange={() => toggle(role)} />
-            {role.replace(/_/g, ' ')}
-          </label>
+          <Checkbox
+            key={role}
+            label={role.replace(/_/g, ' ')}
+            checked={roles.includes(role)}
+            onChange={() => toggle(role)}
+          />
         ))}
 
         {roles.length === 0 && (
@@ -197,9 +200,7 @@ export function AdminUsers() {
       </div>
 
       {isPending && (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted">
-          <Spinner size="sm" /> Loading users…
-        </div>
+        <SkeletonRows rows={5} label="Loading users…" />
       )}
 
       {isError && (
