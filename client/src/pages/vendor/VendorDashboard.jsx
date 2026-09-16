@@ -172,6 +172,22 @@ export function VendorDashboard() {
         </HubCard>
 
         <HubCard
+          title="Retail"
+          description="Orders placed from the storefront by shoppers."
+          icon={<path d="M6 2 3 6v14h18V6l-3-4zM3 6h18M16 10a4 4 0 0 1-8 0" />}
+        >
+          {/*
+            Linked explicitly, because nothing used to reach it. The retail
+            queue is the same screen as wholesale on its other tab, and while
+            that tab was component state a paid B2C order was invisible to the
+            only person who could ship it.
+          */}
+          <Link to="/vendor/b2b/orders?channel=B2C">
+            <Button variant="secondary">Retail orders</Button>
+          </Link>
+        </HubCard>
+
+        <HubCard
           title="Wholesale"
           description="Quotation requests from business buyers, and the quotes you have sent."
           icon={<path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 20h16" />}

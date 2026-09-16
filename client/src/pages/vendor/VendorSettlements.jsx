@@ -3,7 +3,7 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
-import { Input } from '@/components/ui/Input';
+import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
@@ -173,6 +173,28 @@ function DestinationForm({ destination, open, onClose }) {
  * The page
  * ========================================================================== */
 
+/**
+ * Statement filters.
+ *
+ * The values are the server's own enums (`LEDGER_STATE`, `LEDGER_ENTRY_TYPE`)
+ * and the labels come from `settlementDisplay`, so a rename there moves this
+ * control and every badge on the page together.
+ */
+const STATE_FILTERS = [
+  { value: '', label: 'Any state' },
+  ...['HELD', 'PAYABLE', 'PROCESSING', 'PAID'].map((value) => ({
+    value,
+    label: stateLabel(value),
+  })),
+];
+
+const TYPE_FILTERS = [
+  { value: '', label: 'Any kind' },
+  ...['SELLER_EARNING', 'PLATFORM_FEE', 'SELLER_REVERSAL', 'PLATFORM_FEE_REVERSAL'].map(
+    (value) => ({ value, label: entryLabel(value) }),
+  ),
+];
+
 function MoneyCard({ label, amount, description, tone = 'neutral', emphasis = false }) {
   return (
     <Card className={emphasis ? 'border-brand-200' : undefined}>
@@ -205,7 +227,23 @@ export function VendorSettlements() {
   const [idempotencyKey, setIdempotencyKey] = useState(null);
 
   const balanceQuery = useSellerBalance();
-  const statement = useSellerStatement({ page: 1, limit: 20 });
+  /**
+   * The statement is PAGED and FILTERED on the server.
+   *
+   * It was pinned to page 1 with no filters, so a seller with more than twenty
+   * entries could not reach the twenty-first: the history existed and was
+   * unreachable. Neither filter is applied in the browser.
+   */
+  const [statementPage, setStatementPage] = useState(1);
+  const [entryState, setEntryState] = useState('');
+  const [entryType, setEntryType] = useState('');
+
+  const statement = useSellerStatement({
+    page: statementPage,
+    limit: 20,
+    ...(entryState && { state: entryState }),
+    ...(entryType && { type: entryType }),
+  });
   const payouts = useSellerPayouts({ page: 1, limit: 10 });
   const requestPayout = useRequestSellerPayout();
 
@@ -397,11 +435,53 @@ export function VendorSettlements() {
           description="Every sale, fee and refund that makes up your balance."
         />
         <Card.Body>
+          <div className="mb-3 flex flex-wrap gap-3">
+            <Select
+              label="State"
+              value={entryState}
+              onChange={(event) => {
+                setEntryState(event.target.value);
+                setStatementPage(1);
+              }}
+              options={STATE_FILTERS}
+              containerClassName="w-full sm:w-56"
+            />
+            <Select
+              label="Kind"
+              value={entryType}
+              onChange={(event) => {
+                setEntryType(event.target.value);
+                setStatementPage(1);
+              }}
+              options={TYPE_FILTERS}
+              containerClassName="w-full sm:w-56"
+            />
+          </div>
+
           {statement.isPending && <Spinner size="sm" />}
+
+          {statement.isError && (
+            <Alert tone="danger" title="Could not load your statement">
+              <p>{statement.error.message}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-2"
+                onClick={() => statement.refetch()}
+              >
+                Try again
+              </Button>
+            </Alert>
+          )}
+
           {statement.data?.items.length === 0 && (
             <EmptyState
-              title="Nothing yet"
-              description="Entries appear here when your orders are delivered."
+              title={entryState || entryType ? 'Nothing matches' : 'Nothing yet'}
+              description={
+                entryState || entryType
+                  ? 'No entries match these filters. Clear them to see everything.'
+                  : 'Entries appear here when your orders are delivered.'
+              }
             />
           )}
           <ul className="flex flex-col gap-2">
@@ -432,6 +512,33 @@ export function VendorSettlements() {
               </li>
             ))}
           </ul>
+
+          {statement.data?.pagination && statement.data.pagination.totalPages > 1 && (
+            <nav
+              aria-label="Statement pagination"
+              className="mt-3 flex items-center justify-between gap-3"
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!statement.data.pagination.hasPrevPage}
+                onClick={() => setStatementPage((current) => current - 1)}
+              >
+                Previous
+              </Button>
+              <span className="text-sm tabular-nums text-muted">
+                Page {statement.data.pagination.page} of {statement.data.pagination.totalPages}
+              </span>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={!statement.data.pagination.hasNextPage}
+                onClick={() => setStatementPage((current) => current + 1)}
+              >
+                Next
+              </Button>
+            </nav>
+          )}
         </Card.Body>
       </Card>
 

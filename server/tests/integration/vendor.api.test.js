@@ -423,6 +423,108 @@ describe('admin review', () => {
   });
 });
 
+/* ========================================================================== *
+ * The dashboard's own prompts must lead somewhere
+ * ========================================================================== */
+
+describe('what the dashboard tells a seller to do next', () => {
+  /**
+   * THE REGRESSION, STATED AS A TEST.
+   *
+   * `actionRequired[].href` is rendered by the dashboard as a link. Two of the
+   * three pointed at `/vendor/channels` and `/vendor/verification`, and NEITHER
+   * route exists in the client router — so the one prompt an approved seller
+   * can actually see ("choose your selling channels") sent them to the 404
+   * page. Onboarding lives at `/vendor`, and that is where all three belong.
+   *
+   * Only an APPROVED seller reaches this endpoint at all — `requireSellerContext`
+   * refuses every other status — so an approved seller with no channels chosen
+   * is the one state that both renders the dashboard and has something to do.
+   */
+  it('points every action at a route the client serves', async () => {
+    const seller = await registeredSeller();
+    await SellerProfile.updateOne(
+      { user: seller.user.id },
+      { $set: { status: SELLER_STATUS.APPROVED, sellingChannels: [] } },
+    );
+
+    const response = await authed(seller.token).get(`${VENDOR}/dashboard`);
+    expect(response.status).toBe(200);
+
+    const actions = response.body.data.actionRequired;
+    // There must BE a prompt, or this test passes vacuously.
+    expect(actions.length).toBeGreaterThan(0);
+
+    const hrefs = actions.map((action) => action.href);
+    for (const action of actions) {
+      expect(action.href, `${action.key} points at a dead route`).toBe('/vendor');
+    }
+
+    // Named explicitly, so a future edit that reinstates either one fails here
+    // rather than in a seller's browser.
+    expect(hrefs).not.toContain('/vendor/channels');
+    expect(hrefs).not.toContain('/vendor/verification');
+  });
+});
+
+/* ========================================================================== *
+ * The onboarding checklist must not untick itself
+ * ========================================================================== */
+
+describe('the onboarding checklist reflects what the seller has actually done', () => {
+  /**
+   * THE REGRESSION, STATED AS A TEST.
+   *
+   * `documentsUploaded` counted PENDING documents only, so the step unticked itself
+   * the moment an administrator ACCEPTED the documents — telling a seller to
+   * upload files that had already been approved.
+   */
+  it('keeps "documents uploaded" true once a document is accepted', async () => {
+    const vendor = await registeredSeller();
+    const document = await seedDocument(vendor.seller.id, vendor.user.id);
+
+    await SellerProfile.updateOne(
+      { user: vendor.user.id },
+      { $set: { status: SELLER_STATUS.APPROVED } },
+    );
+
+    const before = await authed(vendor.token).get(`${VENDOR}/dashboard`);
+    expect(before.status).toBe(200);
+    expect(before.body.data.onboarding.documentsUploaded).toBe(true);
+
+    // The administrator accepts it. Nothing about what the SELLER did changed.
+    await SellerDocument.updateOne({ _id: document._id }, { $set: { status: 'ACCEPTED' } });
+
+    const after = await authed(vendor.token).get(`${VENDOR}/dashboard`);
+    expect(after.body.data.onboarding.documentsUploaded).toBe(true);
+  });
+
+  it('is false when the only document was rejected, because that is still to do', async () => {
+    const vendor = await registeredSeller();
+    const document = await seedDocument(vendor.seller.id, vendor.user.id);
+
+    await SellerProfile.updateOne(
+      { user: vendor.user.id },
+      { $set: { status: SELLER_STATUS.APPROVED } },
+    );
+    await SellerDocument.updateOne({ _id: document._id }, { $set: { status: 'REJECTED' } });
+
+    const response = await authed(vendor.token).get(`${VENDOR}/dashboard`);
+    expect(response.body.data.onboarding.documentsUploaded).toBe(false);
+  });
+
+  it('is false when nothing has been uploaded at all', async () => {
+    const vendor = await registeredSeller();
+    await SellerProfile.updateOne(
+      { user: vendor.user.id },
+      { $set: { status: SELLER_STATUS.APPROVED } },
+    );
+
+    const response = await authed(vendor.token).get(`${VENDOR}/dashboard`);
+    expect(response.body.data.onboarding.documentsUploaded).toBe(false);
+  });
+});
+
 describe('private documents (§34, §50)', () => {
   it('never returns a URL in a document listing', async () => {
     const { token, seller, user } = await registeredSeller();

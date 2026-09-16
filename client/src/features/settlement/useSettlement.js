@@ -86,10 +86,21 @@ export function useSellerBalance() {
   });
 }
 
+/**
+ * The seller's settlement history.
+ *
+ * `settlementHistory` rather than `settlements`: the server declares
+ * `/vendor/settlements/history` as an alias of the statement - same handler,
+ * same schema - because "history" is what the seller-facing language calls it.
+ * Using the alias keeps the screen and its endpoint named the same thing.
+ *
+ * `state` and `type` are filters the endpoint already accepts, and paging is
+ * the server's. Nothing here is filtered, counted or paged in the browser.
+ */
 export function useSellerStatement(params = { page: 1, limit: 20 }) {
   return useQuery({
     queryKey: settlementKeys.statement(params),
-    queryFn: () => fetchPage(ENDPOINTS.vendor.settlements, params),
+    queryFn: () => fetchPage(ENDPOINTS.vendor.settlementHistory, params),
   });
 }
 

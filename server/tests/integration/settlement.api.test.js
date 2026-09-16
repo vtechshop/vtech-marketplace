@@ -1139,6 +1139,62 @@ describe('financial records cannot be rewritten', () => {
  * K44/K57 — authorization and IDOR
  * ========================================================================== */
 
+/* ========================================================================== *
+ * The statement alias the seller console actually calls
+ * ========================================================================== */
+
+describe('/vendor/settlements/history is the statement under its other name', () => {
+  /**
+   * The seller's earnings screen calls `/settlements/history`, because that is
+   * what the seller-facing language calls it. The route is declared as an alias
+   * of `/settlements` -- one handler, one schema -- so nothing about the data
+   * can drift between them.
+   *
+   * What CAN drift is the route itself: a mount removed, a permission changed
+   * on one and not the other, a validator attached to only one. Then the screen
+   * breaks while every existing statement spec keeps passing, because they all
+   * address the other path. This spec is that comparison and nothing more.
+   */
+  it('answers exactly as /vendor/settlements does, filters included', async () => {
+    const { supplier } = await deliveredOrder();
+
+    const [statement, history] = await Promise.all([
+      authed(supplier.token).get(`${VENDOR}/settlements?page=1&limit=20`),
+      authed(supplier.token).get(`${VENDOR}/settlements/history?page=1&limit=20`),
+    ]);
+
+    expect(statement.status).toBe(200);
+    expect(history.status).toBe(statement.status);
+
+    // Delivery settled the order, so there is something to compare. A pair of
+    // empty lists would make every assertion below vacuous.
+    expect(statement.body.data.length).toBeGreaterThan(0);
+
+    expect(history.body.data.map((entry) => entry.id)).toEqual(
+      statement.body.data.map((entry) => entry.id),
+    );
+    expect(history.body.meta.pagination).toEqual(statement.body.meta.pagination);
+
+    // The console sends `state` and `type`; the alias has to accept them too.
+    const filtered = await authed(supplier.token).get(
+      `${VENDOR}/settlements/history?page=1&limit=20&state=${LEDGER_STATE.PAYABLE}`,
+    );
+
+    expect(filtered.status).toBe(200);
+    for (const entry of filtered.body.data) {
+      expect(entry.state).toBe(LEDGER_STATE.PAYABLE);
+    }
+  });
+
+  it('refuses the alias to an account that is not a seller', async () => {
+    // Same guard as the statement: the alias must not be a way around it.
+    const customer = await registerAndLogin();
+    const response = await authed(customer.token).get(`${VENDOR}/settlements/history`);
+
+    expect(response.status).toBeGreaterThanOrEqual(403);
+  });
+});
+
 describe('financial authorization', () => {
   it('refuses every settlement and payout route to a customer', async () => {
     const customer = await registerAndLogin({ role: ROLES.CUSTOMER });

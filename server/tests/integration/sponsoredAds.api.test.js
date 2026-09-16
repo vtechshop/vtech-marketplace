@@ -20,6 +20,11 @@ import SponsoredCampaign from '../../src/models/SponsoredCampaign.js';
 import AdEvent from '../../src/models/AdEvent.js';
 import adServingService from '../../src/services/adServing.service.js';
 import sponsorshipService from '../../src/services/sponsorship.service.js';
+import {
+  runAdsHousekeeping,
+  parseLimit,
+  DEFAULT_LIMIT,
+} from '../../scripts/ads-housekeeping.js';
 
 /**
  * PHASE I — sponsored ads.
@@ -1205,5 +1210,119 @@ describe('sweeps', () => {
         CAMPAIGN_STATUS.ACTIVE,
       ),
     ).toThrow();
+  });
+});
+
+/* ========================================================================== *
+ * The housekeeping runner — scripts/ads-housekeeping.js
+ *
+ * The sweeps themselves are covered above. These specs cover the SEAM that was
+ * missing: something that actually calls them, on a bound, from a cron.
+ * ========================================================================== */
+
+describe('the sponsored-ads housekeeping script', () => {
+  /**
+   * An unguarded `main()` would have opened a database connection simply by
+   * being imported at the top of this file — which is how the seeder broke an
+   * entire browser run once already.
+   */
+  it('is importable without running or connecting to anything', () => {
+    expect(typeof runAdsHousekeeping).toBe('function');
+    expect(DEFAULT_LIMIT).toBe(200);
+  });
+
+  it('reads --limit, and refuses to turn a typo into a no-op', () => {
+    expect(parseLimit(['--limit=50'])).toBe(50);
+    // A bad bound falls back to the default rather than to zero: a crontab typo
+    // should slow a pass down at worst, never make it silently do nothing.
+    expect(parseLimit(['--limit=0'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit(['--limit=-5'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit(['--limit=abc'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit(['--json'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit([])).toBe(DEFAULT_LIMIT);
+  });
+
+  it('activates a due campaign and retires an elapsed one in a single pass', async () => {
+    // Elapsed: approved and serving, then its window closes.
+    const live = await liveCampaign();
+    await SponsoredCampaign.updateOne(
+      { _id: live.campaignId },
+      { $set: { endAt: new Date(Date.now() - 1000) } },
+    );
+
+    // Due: approved with a start in the future, which then arrives.
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const scheduled = await draftCampaign(supplier, product, {
+      startAt: new Date(Date.now() + DAY),
+      endAt: new Date(Date.now() + 9 * DAY),
+    });
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${scheduled.id}/submit`).send({});
+    await authed(live.adminToken).post(`${ADMIN}/campaigns/${scheduled.id}/approve`).send({});
+    await SponsoredCampaign.updateOne(
+      { _id: scheduled.id },
+      { $set: { startAt: new Date(Date.now() - 1000) } },
+    );
+
+    const result = await runAdsHousekeeping();
+
+    expect(result.activated).toBe(1);
+    expect(result.ended).toBe(1);
+
+    expect((await SponsoredCampaign.findById(scheduled.id)).status).toBe(CAMPAIGN_STATUS.ACTIVE);
+
+    const expired = await SponsoredCampaign.findById(live.campaignId);
+    expect(expired.status).toBe(CAMPAIGN_STATUS.ENDED);
+    expect(expired.endReason).toBe(CAMPAIGN_END_REASON.SCHEDULE_ELAPSED);
+  });
+
+  /**
+   * A cron runs this every few minutes for ever. The second pass must cost
+   * nothing and change nothing, or the sweep becomes its own source of churn.
+   */
+  it('is idempotent: a second pass finds nothing left to do', async () => {
+    const live = await liveCampaign();
+    await SponsoredCampaign.updateOne(
+      { _id: live.campaignId },
+      { $set: { endAt: new Date(Date.now() - 1000) } },
+    );
+
+    expect((await runAdsHousekeeping()).ended).toBe(1);
+
+    const second = await runAdsHousekeeping();
+    expect(second.ended).toBe(0);
+    expect(second.activated).toBe(0);
+  });
+
+  it('reports what it did, and the bound it ran under', async () => {
+    const result = await runAdsHousekeeping({ limit: 5 });
+
+    expect(result.action).toBe('SPONSORED_ADS_HOUSEKEEPING');
+    expect(result.limit).toBe(5);
+    expect(result.activated).toBe(0);
+    expect(result.ended).toBe(0);
+    expect(Number.isFinite(Date.parse(result.at))).toBe(true);
+  });
+
+  /**
+   * The campaign a seller is still editing is not the sweep's business, and
+   * neither is one an administrator has paused inside its window.
+   */
+  it('leaves a draft and a paused in-window campaign alone', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const draft = await draftCampaign(supplier, product);
+
+    const live = await liveCampaign();
+    await authed(live.supplier.token).post(`${VENDOR}/campaigns/${live.campaignId}/pause`).send({});
+
+    const result = await runAdsHousekeeping();
+
+    expect(result.activated).toBe(0);
+    expect(result.ended).toBe(0);
+    expect((await SponsoredCampaign.findById(draft.id)).status).toBe(CAMPAIGN_STATUS.DRAFT);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.PAUSED,
+    );
   });
 });
