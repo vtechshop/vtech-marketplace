@@ -237,10 +237,21 @@ export const submitVerification = asyncHandler(async (req, res) => {
  */
 export const getDashboard = asyncHandler(async (req, res) => {
   const seller = req.seller;
-  const pendingDocuments = await SellerDocument.countDocuments({
+  /**
+   * "Documents uploaded" means the seller has done their part, so it counts
+   * every document that still stands - not only the ones awaiting review.
+   *
+   * It used to count PENDING alone, which meant the step unticked itself the
+   * moment an administrator ACCEPTED the documents: the seller was told to
+   * upload files that had already been approved.
+   *
+   * REJECTED is excluded, because a rejected document is not a satisfied
+   * requirement - that seller really does have something left to do.
+   */
+  const standingDocuments = await SellerDocument.countDocuments({
     seller: seller._id,
     deletedAt: null,
-    status: DOCUMENT_STATUS.PENDING,
+    status: { $ne: DOCUMENT_STATUS.REJECTED },
   });
 
   return sendSuccess(res, {
@@ -250,7 +261,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
       onboarding: {
         profileComplete: Boolean(seller.businessName && seller.sellerType && seller.address?.city),
         channelsChosen: seller.sellingChannels.length > 0,
-        documentsUploaded: pendingDocuments > 0,
+        documentsUploaded: standingDocuments > 0,
         verified: seller.status === 'APPROVED',
       },
       actionRequired: buildActionRequired(seller),
@@ -258,7 +269,18 @@ export const getDashboard = asyncHandler(async (req, res) => {
   });
 });
 
-/** What the seller must do next, derived from real state only. */
+/**
+ * What the seller must do next, derived from real state only.
+ *
+ * EVERY `href` MUST BE A ROUTE THE CLIENT ACTUALLY SERVES. These pointed at
+ * `/vendor/channels` and `/vendor/verification`, neither of which exists in the
+ * router — the dashboard renders them as links, so the one reachable prompt
+ * ("choose your selling channels") sent an approved seller to the 404 page.
+ *
+ * `/vendor` is the onboarding screen, and it carries the channel form, the
+ * document uploads and the verification submission, so it is the correct target
+ * for all three.
+ */
 function buildActionRequired(seller) {
   const actions = [];
 
@@ -266,21 +288,21 @@ function buildActionRequired(seller) {
     actions.push({
       key: 'CHOOSE_CHANNELS',
       label: 'Choose whether you sell retail, wholesale or both',
-      href: '/vendor/channels',
+      href: '/vendor',
     });
   }
   if (seller.status === 'PENDING') {
     actions.push({
       key: 'SUBMIT_VERIFICATION',
       label: 'Upload your documents and submit for verification',
-      href: '/vendor/verification',
+      href: '/vendor',
     });
   }
   if (seller.status === 'CHANGES_REQUIRED') {
     actions.push({
       key: 'FIX_AND_RESUBMIT',
       label: 'Your application needs changes before it can be approved',
-      href: '/vendor/verification',
+      href: '/vendor',
     });
   }
 

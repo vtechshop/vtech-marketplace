@@ -134,6 +134,24 @@ export function VendorDashboard() {
 
       <Card>
         <Card.Header
+          title="Retail"
+          description="Orders placed from the storefront by shoppers."
+        />
+        <Card.Body className="flex flex-wrap gap-2">
+          {/*
+            Linked explicitly, because nothing used to reach it. The retail
+            queue is the same screen as wholesale on its other tab, and while
+            that tab was component state a paid B2C order was invisible to the
+            only person who could ship it.
+          */}
+          <Link to="/vendor/b2b/orders?channel=B2C">
+            <Button variant="secondary">Retail orders</Button>
+          </Link>
+        </Card.Body>
+      </Card>
+
+      <Card>
+        <Card.Header
           title="Wholesale"
           description="Quotation requests from business buyers, and the quotes you have sent."
         />

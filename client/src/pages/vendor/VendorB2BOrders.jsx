@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -70,7 +70,20 @@ const CHANNEL_TABS = [
 ];
 
 export function VendorB2BOrders() {
-  const [channel, setChannel] = useState('B2B');
+  /**
+   * The channel lives in the URL, so the retail half is LINKABLE.
+   *
+   * It used to be component state, which made "Retail orders" a screen you
+   * could only reach by noticing an unlabelled tab: nothing could link to it,
+   * and a seller who only sells retail opened an empty wholesale queue. The
+   * dashboard now points straight at `?channel=B2C`.
+   *
+   * An absent or unrecognised value falls back to B2B, so the bare path behaves
+   * exactly as it always has.
+   */
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('channel');
+  const channel = CHANNEL_TABS.some((tab) => tab.value === requested) ? requested : 'B2B';
 
   useDocumentTitle(channel === 'B2C' ? 'Retail orders' : 'Wholesale orders');
 
@@ -112,7 +125,11 @@ export function VendorB2BOrders() {
             role="tab"
             aria-selected={channel === tab.value}
             onClick={() => {
-              setChannel(tab.value);
+              // `replace`, so flicking between tabs does not fill the back
+              // button with every channel the seller glanced at.
+              setSearchParams(tab.value === 'B2B' ? {} : { channel: tab.value }, {
+                replace: true,
+              });
               setStatus('');
               setPage(1);
             }}
