@@ -19,7 +19,7 @@ import * as authApi from './auth.api';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState('loading');
-  const restoreAttempted = useRef(false);
+  const restoreRequest = useRef(null);
 
   // Called by the axios interceptor when a refresh finally fails.
   useEffect(() => {
@@ -30,17 +30,21 @@ export function AuthProvider({ children }) {
     return () => setSessionExpiredHandler(null);
   }, []);
 
-  // Boot-time session restore, exactly once (StrictMode double-invokes effects
-  // in development, and two refresh calls would trip the backend's
-  // token-reuse detection).
+  // Boot-time session restore: ONE refresh call, applied by whichever mount is
+  // still alive.
+  //
+  // StrictMode runs mount -> cleanup -> mount in development. The request is
+  // shared through a ref rather than re-sent, because a second refresh call
+  // would trip the backend's token-reuse detection and revoke the session. The
+  // second mount must still subscribe: the first mount's cleanup has cancelled
+  // ITS subscription, and skipping the effect entirely left no mount to apply
+  // the result — status stayed 'loading' forever.
   useEffect(() => {
-    if (restoreAttempted.current) return;
-    restoreAttempted.current = true;
-
     let cancelled = false;
 
-    authApi
-      .restoreSession()
+    restoreRequest.current ??= authApi.restoreSession();
+
+    restoreRequest.current
       .then((payload) => {
         if (cancelled) return;
         setUser(payload.user ?? null);

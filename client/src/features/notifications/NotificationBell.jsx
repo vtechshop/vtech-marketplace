@@ -162,9 +162,11 @@ export function NotificationBell() {
   const usable = isAuthenticated && canUseScope(scope, roles);
 
   const unread = useUnreadCount(group, scope, { enabled: usable });
-  // The list is fetched only while the panel is open. There is no reason to
-  // hold twenty notifications in memory behind a closed dropdown.
-  const list = useNotifications(group, scope, { page: 1, limit: 10 });
+  // The list is fetched only while the panel is open, and only on a surface
+  // this account can use. There is no reason to hold ten notifications in
+  // memory behind a closed dropdown — or to ask for an inbox the account does
+  // not have, which the server rightly refuses with 403.
+  const list = useNotifications(group, scope, { page: 1, limit: 10 }, { enabled: usable && open });
   const markRead = useMarkRead(group, scope);
   const markAllRead = useMarkAllRead(group, scope);
 

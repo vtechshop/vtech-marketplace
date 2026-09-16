@@ -62,12 +62,19 @@ async function fetchPage(url, params) {
  *
  * @param {object} group   an ENDPOINTS.*.notifications group
  * @param {string} scope   cache key segment — 'customer', 'vendor', …
+ * @param {object} params  page, limit, unreadOnly
+ * @param {object} options `enabled: false` defers the request
  */
-export function useNotifications(group, scope, params = { page: 1, limit: 20 }) {
+export function useNotifications(
+  group,
+  scope,
+  params = { page: 1, limit: 20 },
+  { enabled = true } = {},
+) {
   return useQuery({
     queryKey: notificationKeys.list(scope, params),
     queryFn: () => fetchPage(group.list, params),
-    enabled: Boolean(group),
+    enabled: enabled && Boolean(group),
   });
 }
 

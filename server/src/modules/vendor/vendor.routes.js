@@ -132,21 +132,26 @@ router.use('/b2b', b2bRoutes);
 // an authorised vendor user holding SPONSORSHIP_MANAGE.
 router.use('/ads', adsRoutes);
 
-// Phase K. Settlement statement, payable balance, payouts and the payout
-// destination. Every route resolves the seller from the token — see the router.
-router.use('/', settlementRoutes);
-
 /**
  * Phase L. Reachable with `attachSellerContext` rather than
  * `requireSellerContext`, deliberately: a PENDING or REJECTED seller must be
  * able to read the notification that TELLS them they were rejected. Locking
  * them out of it would strand them with no explanation.
+ *
+ * MOUNTED BEFORE THE SETTLEMENT ROUTER, and it has to stay there. That router
+ * is mounted at '/' and applies `requireSellerContext` to every request that
+ * enters it, so anything registered after it is refused to non-approved
+ * sellers before its own middleware ever runs.
  */
 router.use(
   '/notifications',
   attachSellerContext,
   createNotificationRouter({ recipientType: RECIPIENT_TYPE.VENDOR }),
 );
+
+// Phase K. Settlement statement, payable balance, payouts and the payout
+// destination. Every route resolves the seller from the token — see the router.
+router.use('/', settlementRoutes);
 
 /**
  * Phase M pickers. Typeahead for forms that currently want a raw ObjectId.

@@ -53,13 +53,14 @@ export function useUnreadCount(): number {
   const { data } = useQuery({
     queryKey: notificationKeys.unread(),
     enabled: isAuthenticated,
+    // The server answers `{ count }` — the same field the web client reads.
     queryFn: ({ signal }) =>
-      api.get<{ unread: number }>(ENDPOINTS.customer.notifications.unreadCount, { signal }),
+      api.get<{ count: number }>(ENDPOINTS.customer.notifications.unreadCount, { signal }),
     refetchInterval: 60_000,
     retry: false,
   });
 
-  return data?.unread ?? 0;
+  return data?.count ?? 0;
 }
 
 export function useMarkRead() {

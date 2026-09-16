@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { authed, api, registerAndLogin } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
-import { CHANNELS, PRODUCT_STATUS } from '../../src/constants/status.js';
+import { CHANNELS, PRODUCT_STATUS, SELLER_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
 import User from '../../src/models/User.js';
@@ -627,6 +627,76 @@ describe('reading notifications', () => {
     const response = await authed(stranger.token).get(VENDOR_N);
     expect(response.status).toBe(200);
     expect(response.body.data).toHaveLength(0);
+  });
+
+  /**
+   * The vendor inbox stays reachable for a seller who is NOT cleared to trade,
+   * because they are exactly who the account-status notifications are for.
+   *
+   * The settlement router is mounted at the vendor ROOT and guards itself with
+   * `requireSellerContext`. Mounted ahead of the inbox, it refused every
+   * non-approved seller before the notification router was reached — so a
+   * rejected seller could not read the notification explaining the rejection.
+   */
+  it.each([
+    [SELLER_STATUS.PENDING, 'SELLER_SUBMITTED'],
+    [SELLER_STATUS.UNDER_REVIEW, 'SELLER_SUBMITTED'],
+    [SELLER_STATUS.CHANGES_REQUIRED, 'SELLER_CHANGES_REQUESTED'],
+    [SELLER_STATUS.REJECTED, 'SELLER_REJECTED'],
+    [SELLER_STATUS.SUSPENDED, 'SELLER_SUSPENDED'],
+  ])('lets a %s seller read the %s notification in the vendor inbox', async (status, type) => {
+    const account = await approvedSellerAccount({ status });
+
+    await notificationService.create({
+      type,
+      recipientId: account.user.id,
+      recipientType: 'VENDOR',
+      scope: 'seller',
+      scopeId: account.seller._id.toString(),
+      data: { businessName: account.seller.businessName, reason: 'Documents were unreadable' },
+    });
+
+    const list = await authed(account.token).get(VENDOR_N);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(1);
+
+    const unread = await authed(account.token).get(`${VENDOR_N}/unread-count`);
+    expect(unread.status).toBe(200);
+    expect(unread.body.data.count).toBe(1);
+  });
+
+  it('gives a vendor account with no seller profile an empty inbox, not an error', async () => {
+    const account = await registerAndLogin({ role: ROLES.VENDOR });
+
+    const list = await authed(account.token).get(VENDOR_N);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toHaveLength(0);
+
+    const unread = await authed(account.token).get(`${VENDOR_N}/unread-count`);
+    expect(unread.status).toBe(200);
+    expect(unread.body.data.count).toBe(0);
+  });
+
+  /**
+   * The inbox fix is a MOUNT ORDER change, not a loosened guard. The money
+   * routes beside it must still refuse every seller who is not approved — and
+   * the same path must answer an approved seller, or a 403 here would prove
+   * nothing: router-level middleware refuses even a path that does not exist.
+   */
+  it('still refuses non-approved sellers on the settlement routes beside the inbox', async () => {
+    const approved = await approvedSellerAccount();
+    expect((await authed(approved.token).get('/api/v1/vendor/settlements/balance')).status).toBe(200);
+
+    for (const status of [
+      SELLER_STATUS.PENDING,
+      SELLER_STATUS.CHANGES_REQUIRED,
+      SELLER_STATUS.REJECTED,
+      SELLER_STATUS.SUSPENDED,
+    ]) {
+      const account = await approvedSellerAccount({ status });
+      const response = await authed(account.token).get('/api/v1/vendor/settlements/balance');
+      expect(response.status, `${status} seller must be refused`).toBe(403);
+    }
   });
 
   it('never lets one affiliate read another affiliate notifications', async () => {
