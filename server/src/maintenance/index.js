@@ -1,0 +1,198 @@
+import env from '../config/env.js';
+import logger from '../config/logger.js';
+import { paymentService } from '../services/payment.service.js';
+
+/**
+ * ==========================================================================
+ *  PERIODIC MAINTENANCE
+ * ==========================================================================
+ *
+ * WHAT THIS IS FOR
+ * ----------------
+ * Some state in this system changes because TIME PASSED, not because anybody
+ * made a request. A payment attempt carries an `expiresAt`; when that moment
+ * arrives, nothing in an HTTP handler is listening. Without something that
+ * comes back on its own, the attempt stays PENDING for ever, its stock stays
+ * reserved, and the payment page polls a status that will never move.
+ *
+ * `payment.service.js` has had `expireStaleAttempts()` all along, and
+ * `.env.example` documents the TTL as the point "before the sweep fails it and
+ * gives the stock back". The sweep was simply never called outside tests. This
+ * module is the caller.
+ *
+ * WHY A TIMER, AND NOT A REQUEST HOOK
+ * -----------------------------------
+ * Expiring on "somebody opened the payment page" would work only for the
+ * customer who stayed, which is exactly the customer whose attempt did not need
+ * expiring. The abandoned tab — the case this exists for — has nobody left to
+ * trigger it, and its stock is held until something sweeps.
+ *
+ * WHY IT LIVES IN `server.js` AND NOT IN `app.js`
+ * -----------------------------------------------
+ * `app.js` is imported by every integration test. A timer started there would
+ * run sweeps underneath tests that are asserting on payment state, and would
+ * keep test processes alive. The process entry point owns the process's
+ * background work; the tests call `expireStaleAttempts()` directly.
+ *
+ * SAFETY PROPERTIES
+ * -----------------
+ *   · IDEMPOTENT — every sweep goes through `applyOutcome`, which re-reads the
+ *     payment inside its transaction and returns `changed: false` if it is
+ *     already terminal. Two instances sweeping the same attempt is a no-op for
+ *     the second, so this needs no lock and no leader election.
+ *   · NON-OVERLAPPING — a tick that arrives while the previous one is still
+ *     working is skipped rather than queued. A slow database must not turn a
+ *     one-minute timer into a growing pile of concurrent transactions.
+ *   · CANNOT KILL THE PROCESS — a failed sweep is logged and the timer lives
+ *     on. Maintenance failing is not a reason to stop serving customers.
+ *   · DOES NOT BLOCK STARTUP — the first run is scheduled, not awaited.
+ *   · UNREFERENCED — the timer never holds the process open by itself; the HTTP
+ *     server decides how long this process lives.
+ */
+
+/**
+ * The jobs, in the order they are started.
+ *
+ * Six other sweeps exist in this codebase — RFQs, quotations, referrals,
+ * sponsorships, notification deliveries — and none of them are registered here.
+ * That is deliberate: each one changes state customers can see, and each needs
+ * its own decision about cadence and ownership. Adding one is a line in this
+ * table; adding one without reading what it does is how a maintenance job
+ * becomes an incident.
+ */
+const JOBS = [
+  {
+    name: 'payment.expireStaleAttempts',
+    intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS,
+    /**
+     * A bounded batch, because an unbounded one is a transaction storm waiting
+     * for the day a provider outage leaves ten thousand attempts open. If more
+     * than this are due, the next tick takes the next batch.
+     */
+    run: () => paymentService.expireStaleAttempts({ limit: 50 }),
+    /** Only worth a log line when it actually changed something. */
+    interesting: (result) => result?.expired > 0,
+  },
+];
+
+/** Live timers, by job name, so `stop()` can clear exactly what `start()` set. */
+const timers = new Map();
+
+/** Jobs currently mid-run, so a slow sweep is skipped rather than overlapped. */
+const inFlight = new Set();
+
+/**
+ * Run one job, swallowing its failure into a log line.
+ *
+ * Never throws: this is called from a timer, and an unhandled rejection inside
+ * a timer callback takes the process down with it.
+ */
+async function runJob(job) {
+  if (inFlight.has(job.name)) {
+    logger.debug('Maintenance job still running, skipping this tick', { job: job.name });
+    return;
+  }
+
+  inFlight.add(job.name);
+  const startedAt = Date.now();
+
+  try {
+    const result = await job.run();
+    if (job.interesting?.(result)) {
+      logger.info('Maintenance job made a change', {
+        job: job.name,
+        durationMs: Date.now() - startedAt,
+        ...result,
+      });
+    }
+  } catch (error) {
+    // The message only. A sweep failure is usually a database error, and those
+    // carry connection strings in some drivers.
+    logger.error('Maintenance job failed', {
+      job: job.name,
+      durationMs: Date.now() - startedAt,
+      message: error?.message ?? String(error),
+    });
+  } finally {
+    inFlight.delete(job.name);
+  }
+}
+
+/**
+ * Start the background sweeps.
+ *
+ * Safe to call twice: a second call with timers already running is ignored
+ * rather than doubling the cadence.
+ *
+ * @returns {string[]} the names of the jobs that were started
+ */
+export function startMaintenance() {
+  if (timers.size > 0) return [...timers.keys()];
+
+  const started = [];
+
+  for (const job of JOBS) {
+    if (!job.intervalMs) {
+      logger.info('Maintenance job disabled by configuration', { job: job.name });
+      continue;
+    }
+
+    const timer = setInterval(() => {
+      runJob(job);
+    }, job.intervalMs);
+    timer.unref();
+    timers.set(job.name, timer);
+    started.push(job.name);
+
+    /**
+     * One catch-up run shortly after boot, so attempts that expired while the
+     * process was down are not left waiting a full interval — and so a restart
+     * loop cannot sweep continuously. Scheduled, never awaited: startup must
+     * not wait on maintenance.
+     */
+    const firstRun = setTimeout(() => {
+      runJob(job);
+    }, 5_000);
+    firstRun.unref();
+  }
+
+  if (started.length > 0) {
+    logger.info('Maintenance scheduler started', {
+      jobs: started,
+      intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS,
+    });
+  }
+
+  return started;
+}
+
+/**
+ * Stop the sweeps.
+ *
+ * Called before the HTTP server drains, so a sweep does not open a transaction
+ * against a database that is about to close. A run already in flight is left to
+ * finish — it is a single bounded batch inside a transaction, and the drain
+ * window is longer than it needs.
+ */
+export function stopMaintenance() {
+  for (const [name, timer] of timers) {
+    clearInterval(timer);
+    timers.delete(name);
+  }
+
+  /**
+   * The overlap guard belongs to a running scheduler, so a stopped one leaves
+   * none behind. Without this, a sweep that never settled — a wedged database
+   * connection, say — would leave its name marked in flight for the life of
+   * the process, and a scheduler started afterwards would skip that job for
+   * ever while logging nothing louder than a debug line.
+   */
+  inFlight.clear();
+}
+
+/** For tests and diagnostics: which jobs are scheduled right now. */
+export function scheduledJobs() {
+  return [...timers.keys()];
+}
+
+export const __testing = Object.freeze({ JOBS, runJob, inFlight });

@@ -154,6 +154,15 @@ const envSchema = z.object({
   PAYMENT_KEY_SECRET: z.string().min(8).optional(),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
+  /**
+   * How often the server sweeps for attempts that passed the TTL above.
+   *
+   * The TTL only writes an `expiresAt`; something has to come back and act on
+   * it, or an abandoned attempt stays PENDING for ever and holds its stock with
+   * it. `0` turns the sweep off — for a deployment that drives maintenance from
+   * outside the process, and for nothing else.
+   */
+  PAYMENT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
 
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
