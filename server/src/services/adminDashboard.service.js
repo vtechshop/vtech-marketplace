@@ -10,6 +10,7 @@ import Inventory from '../models/Inventory.js';
 import AffiliateProfile from '../models/AffiliateProfile.js';
 import Commission from '../models/Commission.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
+import sellerService from './seller.service.js';
 import settlementService from './settlement.service.js';
 import payoutService from './payout.service.js';
 import {
@@ -91,10 +92,26 @@ export async function getSummary() {
       suspendedUsers: () => User.countDocuments({ status: 'SUSPENDED' }),
       sellers: () => SellerProfile.countDocuments({}),
       approvedSellers: () => SellerProfile.countDocuments({ status: SELLER_STATUS.APPROVED }),
-      // The queue an operator acts on.
-      sellersAwaitingReview: () =>
+      /**
+       * The queue an operator acts on — counted by the service that OWNS that
+       * queue, so the number on the dashboard and the rows behind the "Open"
+       * button cannot describe different populations.
+       *
+       * This used to count seller profiles in PENDING or UNDER_REVIEW. Those
+       * are not the same thing: a PENDING profile is a seller who registered
+       * and never submitted documents, so there is nothing to review and the
+       * next move is theirs. The card read "8 — awaiting verification review"
+       * while the queue behind it was empty, which is exactly what it should
+       * have read: 0.
+       */
+      sellersAwaitingReview: () => sellerService.countAwaitingVerificationReview(),
+      /**
+       * Those eight are still worth knowing about — they are just not review
+       * work. Reported separately, under wording that says what they are.
+       */
+      sellersAwaitingDocuments: () =>
         SellerProfile.countDocuments({
-          status: { $in: [SELLER_STATUS.PENDING, SELLER_STATUS.UNDER_REVIEW] },
+          status: { $in: [SELLER_STATUS.PENDING, SELLER_STATUS.CHANGES_REQUIRED] },
         }),
       suspendedSellers: () => SellerProfile.countDocuments({ status: SELLER_STATUS.SUSPENDED }),
     }),
