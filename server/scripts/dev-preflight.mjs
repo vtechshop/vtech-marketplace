@@ -41,6 +41,7 @@
  */
 
 import net from 'node:net';
+import dns from 'node:dns/promises';
 import { execFileSync } from 'node:child_process';
 import env from '../src/config/env.js';
 
@@ -51,10 +52,31 @@ const BAD = '  FAIL ';
 function mongoAddress(uri) {
   try {
     const { hostname, port } = new URL(uri.replace(/^mongodb\+srv:/, 'mongodb:'));
-    return { host: hostname || '127.0.0.1', port: Number(port) || 27017 };
+    return {
+      host: hostname || '127.0.0.1',
+      port: Number(port) || 27017,
+      srv: uri.startsWith('mongodb+srv:'),
+    };
   } catch {
-    return { host: '127.0.0.1', port: 27017 };
+    return { host: '127.0.0.1', port: 27017, srv: false };
   }
+}
+
+/**
+ * The real hosts behind a `mongodb+srv://` name.
+ *
+ * An SRV connection string does not name a server — it names a DNS record that
+ * lists them. An Atlas SRV hostname has no A record at all (`ENODATA`), so
+ * probing it directly answers "MongoDB is not reachable" for a cluster that is
+ * perfectly healthy, and then advises `docker start mp-mongo` to somebody who
+ * is deliberately not using Docker.
+ *
+ * So the lookup the driver does is the lookup this check does: resolve
+ * `_mongodb._tcp.<host>` and probe what it points at.
+ */
+async function srvTargets(host) {
+  const records = await dns.resolveSrv(`_mongodb._tcp.${host}`);
+  return records.map((record) => ({ host: record.name, port: record.port }));
 }
 
 /**
@@ -129,25 +151,75 @@ const problems = [];
 /* -------------------------------------------------------------- 1. MongoDB */
 
 const mongo = mongoAddress(env.MONGODB_URI);
-const mongoUp = await isListening(mongo.host, mongo.port);
 
-if (mongoUp) {
-  console.log(`${OK} MongoDB reachable at ${mongo.host}:${mongo.port}`);
+if (mongo.srv) {
+  /**
+   * A hosted cluster. Two things can be wrong and they have nothing to do with
+   * each other: the SRV name may not resolve (wrong cluster, no DNS), or it may
+   * resolve to hosts this machine cannot open a socket to (almost always an IP
+   * that is not on the Atlas access list). They get different advice.
+   */
+  let targets = [];
+  let lookupError = null;
+
+  try {
+    targets = await srvTargets(mongo.host);
+  } catch (error) {
+    lookupError = error.code ?? error.message;
+  }
+
+  if (lookupError) {
+    console.log(`${BAD} MongoDB cluster ${mongo.host} did not resolve (${lookupError})`);
+    problems.push(
+      [
+        '  MONGODB_URI names a mongodb+srv cluster whose DNS record could not be',
+        '  found. Check the host in server/.env against the connection string in',
+        '  Atlas (Connect -> Drivers), and check this machine has DNS.',
+      ].join('\n'),
+    );
+  } else {
+    const reachable = await Promise.all(
+      targets.map((target) => isListening(target.host, target.port)),
+    );
+    const up = reachable.filter(Boolean).length;
+
+    if (up > 0) {
+      console.log(`${OK} MongoDB cluster ${mongo.host} reachable (${up}/${targets.length} nodes)`);
+    } else {
+      console.log(`${BAD} MongoDB cluster ${mongo.host} resolved, but no node accepted a connection`);
+      problems.push(
+        [
+          `  ${targets.length} node(s) were found by DNS and none of them answered.`,
+          '',
+          '  This is almost always the Atlas access list: add this machine\'s current',
+          '  IP under Network Access in Atlas. A VPN or a changed home IP has the',
+          '  same effect. Credentials are NOT the issue here — this check never',
+          '  authenticates, it only opens a socket.',
+        ].join('\n'),
+      );
+    }
+  }
 } else {
-  console.log(`${BAD} MongoDB is NOT reachable at ${mongo.host}:${mongo.port}`);
-  problems.push(
-    [
-      '  The API cannot start without it, and the browser will show 502 /',
-      '  "Could not load the storefront" rather than anything about a database.',
-      '',
-      '  Start the existing container (it keeps its data):',
-      '      docker start mp-mongo',
-      '',
-      '  If Docker Desktop itself is not running, start that first. If the',
-      '  container does not exist, docs/GETTING_STARTED.md has the create command —',
-      '  transactions need a replica set, so it must be --replSet rs0.',
-    ].join('\n'),
-  );
+  const mongoUp = await isListening(mongo.host, mongo.port);
+
+  if (mongoUp) {
+    console.log(`${OK} MongoDB reachable at ${mongo.host}:${mongo.port}`);
+  } else {
+    console.log(`${BAD} MongoDB is NOT reachable at ${mongo.host}:${mongo.port}`);
+    problems.push(
+      [
+        '  The API cannot start without it, and the browser will show 502 /',
+        '  "Could not load the storefront" rather than anything about a database.',
+        '',
+        '  Start the existing container (it keeps its data):',
+        '      docker start mp-mongo',
+        '',
+        '  If Docker Desktop itself is not running, start that first. If the',
+        '  container does not exist, docs/GETTING_STARTED.md has the create command —',
+        '  transactions need a replica set, so it must be --replSet rs0.',
+      ].join('\n'),
+    );
+  }
 }
 
 /* ------------------------------------------------------------ 2. API port */
