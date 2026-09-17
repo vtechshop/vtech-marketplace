@@ -222,7 +222,7 @@ test.describe('the header uses the width it is given', () => {
     await page.goto('/login');
     await expect(page.getByLabel(/email/i)).toBeVisible({ timeout: 30_000 });
     await page.getByLabel(/email/i).fill(email);
-    await page.getByLabel(/password/i).fill(PASSWORD);
+    await page.locator('input[name="password"]').fill(PASSWORD);
     await page.locator('form').getByRole('button', { name: /sign in/i }).click();
     await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
 

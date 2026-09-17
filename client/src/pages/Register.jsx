@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { Container } from '@/components/layout/Container';
-import { Card } from '@/components/ui/Card';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input, Select } from '@/components/ui/Input';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { ROLES, ROLE_LABELS, ROLE_DESCRIPTIONS, SELF_ASSIGNABLE_ROLES } from '@/constants/roles';
@@ -16,6 +16,12 @@ import { ROLES, ROLE_LABELS, ROLE_DESCRIPTIONS, SELF_ASSIGNABLE_ROLES } from '@/
  * rejected by the backend schema too, so it cannot be obtained by editing this
  * form. One account type covers selling to both retail and business buyers;
  * there is no separate B2C/B2B seller signup.
+ *
+ * The redesign changed the frame, grouped the name fields into their own block
+ * and let the password show itself. The fields, the values they submit and the
+ * roles on offer are untouched — the options still come from
+ * SELF_ASSIGNABLE_ROLES rather than from a list typed out here, so this form
+ * cannot drift from what the server will accept.
  */
 export function Register() {
   useDocumentTitle('Create account');
@@ -71,103 +77,104 @@ export function Register() {
   };
 
   return (
-    <Container size="narrow">
-      <Card>
-        <Card.Header as="h1" title="Create your account" description="One account, any role." />
-        <Card.Body>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-            {formError && (
-              <Alert tone="danger">
-                {formError}
-                {/*
-                  Sign in, and nothing else. Not "or reset your password":
-                  there is no self-service reset in this platform, and offering
-                  a recovery route that does not exist is worse than saying
-                  nothing at all.
-                */}
-                {emailTaken && (
-                  <>
-                    {'. '}
-                    <Link
-                      to="/login"
-                      state={{ email: form.email }}
-                      className="font-medium underline"
-                    >
-                      Sign in instead
-                    </Link>
-                    .
-                  </>
-                )}
-              </Alert>
-            )}
+    <AuthLayout>
+      <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
+        <header>
+          <h1 className="text-2xl font-semibold text-ink">Create your account</h1>
+          <p className="mt-1.5 text-sm text-muted">
+            One account, whether you are buying for yourself or for a business.
+          </p>
+        </header>
 
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Input
-                label="First name"
-                name="firstName"
-                autoComplete="given-name"
-                value={form.firstName}
-                onChange={handleChange}
-                error={fieldErrors.firstName}
-                required
-              />
-              <Input
-                label="Last name"
-                name="lastName"
-                autoComplete="family-name"
-                value={form.lastName}
-                onChange={handleChange}
-                error={fieldErrors.lastName}
-                required
-              />
-            </div>
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+          {formError && (
+            <Alert tone="danger">
+              {formError}
+              {/*
+                Sign in, and nothing else. Not "or reset your password":
+                there is no self-service reset in this platform, and offering
+                a recovery route that does not exist is worse than saying
+                nothing at all.
+              */}
+              {emailTaken && (
+                <>
+                  {'. '}
+                  <Link to="/login" state={{ email: form.email }} className="font-medium underline">
+                    Sign in instead
+                  </Link>
+                  .
+                </>
+              )}
+            </Alert>
+          )}
 
+          <div className="grid gap-4 sm:grid-cols-2">
             <Input
-              label="Email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={form.email}
+              label="First name"
+              name="firstName"
+              autoComplete="given-name"
+              value={form.firstName}
               onChange={handleChange}
-              error={fieldErrors.email}
+              error={fieldErrors.firstName}
               required
             />
-
             <Input
-              label="Password"
-              name="password"
-              type="password"
-              autoComplete="new-password"
-              value={form.password}
+              label="Last name"
+              name="lastName"
+              autoComplete="family-name"
+              value={form.lastName}
               onChange={handleChange}
-              error={fieldErrors.password}
-              hint="At least 8 characters, including a letter and a number."
+              error={fieldErrors.lastName}
               required
             />
+          </div>
 
-            <Select
-              label="Account type"
-              name="role"
-              value={form.role}
-              onChange={handleChange}
-              error={fieldErrors.role}
-              hint={ROLE_DESCRIPTIONS[form.role]}
-              options={SELF_ASSIGNABLE_ROLES.map((role) => ({
-                value: role,
-                label: ROLE_LABELS[role],
-              }))}
-            />
+          <Input
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={form.email}
+            onChange={handleChange}
+            error={fieldErrors.email}
+            required
+          />
 
-            <Button type="submit" isLoading={isSubmitting} fullWidth>
-              Create account
-            </Button>
-          </form>
-        </Card.Body>
-        <Card.Footer className="text-center text-sm text-muted">
+          <PasswordInput
+            label="Password"
+            name="password"
+            autoComplete="new-password"
+            value={form.password}
+            onChange={handleChange}
+            error={fieldErrors.password}
+            hint="At least 8 characters, including a letter and a number."
+            required
+          />
+
+          <Select
+            label="Account type"
+            name="role"
+            value={form.role}
+            onChange={handleChange}
+            error={fieldErrors.role}
+            hint={ROLE_DESCRIPTIONS[form.role]}
+            options={SELF_ASSIGNABLE_ROLES.map((role) => ({
+              value: role,
+              label: ROLE_LABELS[role],
+            }))}
+          />
+
+          <Button type="submit" isLoading={isSubmitting} fullWidth>
+            Create account
+          </Button>
+        </form>
+
+        <p className="text-sm text-muted">
           Already registered? <Link to="/login">Sign in</Link>
-        </Card.Footer>
-      </Card>
-    </Container>
+        </p>
+      </div>
+    </AuthLayout>
   );
 }
 

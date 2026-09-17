@@ -17,12 +17,32 @@ export function Input({
   type = 'text',
   className,
   containerClassName,
+  trailing,
   ...props
 }) {
   const generatedId = useId();
   const inputId = id ?? generatedId;
   const errorId = `${inputId}-error`;
   const hintId = `${inputId}-hint`;
+
+  const field = (
+    <input
+      id={inputId}
+      type={type}
+      aria-invalid={Boolean(error) || undefined}
+      aria-describedby={cn(error && errorId, !error && hint && hintId) || undefined}
+      className={cn(
+        'h-10 w-full rounded-lg border bg-white px-3 text-sm text-ink',
+        'placeholder:text-muted transition-colors',
+        'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
+        error ? 'border-danger' : 'border-border-subtle focus:border-brand-500',
+        // Room for whatever sits inside the field's right edge.
+        trailing && 'pr-11',
+        className,
+      )}
+      {...props}
+    />
+  );
 
   return (
     <div className={cn('flex flex-col gap-1.5', containerClassName)}>
@@ -33,20 +53,24 @@ export function Input({
         </label>
       )}
 
-      <input
-        id={inputId}
-        type={type}
-        aria-invalid={Boolean(error) || undefined}
-        aria-describedby={cn(error && errorId, !error && hint && hintId) || undefined}
-        className={cn(
-          'h-10 w-full rounded-lg border bg-white px-3 text-sm text-ink',
-          'placeholder:text-muted transition-colors',
-          'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:opacity-70',
-          error ? 'border-danger' : 'border-border-subtle focus:border-brand-500',
-          className,
-        )}
-        {...props}
-      />
+      {/*
+        `trailing` is a control that belongs INSIDE the field — a password
+        reveal, so far. It sits in the input's own box rather than beside it so
+        the field keeps its full width at 320px, where a button in the row would
+        have taken a third of it.
+
+        The input keeps every accessibility wire it had: the id, the label
+        binding, aria-invalid and aria-describedby are on the input itself, not
+        on this wrapper.
+      */}
+      {trailing ? (
+        <div className="relative">
+          {field}
+          <div className="absolute inset-y-0 right-1 flex items-center">{trailing}</div>
+        </div>
+      ) : (
+        field
+      )}
 
       {error ? (
         <p id={errorId} role="alert" className="text-xs text-danger">

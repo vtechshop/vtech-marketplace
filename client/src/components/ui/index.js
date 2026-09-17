@@ -1,6 +1,7 @@
 /** Barrel export: `import { Button, Card, Input } from '@/components/ui'` */
 export { Button } from './Button';
 export { Input, Select } from './Input';
+export { PasswordInput } from './PasswordInput';
 export { Checkbox, ToggleRow } from './Checkbox';
 export { Card } from './Card';
 export { Badge } from './Badge';
