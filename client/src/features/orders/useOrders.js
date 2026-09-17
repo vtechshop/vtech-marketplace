@@ -3,6 +3,7 @@ import apiClient, { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 import { useAuth } from '@/features/auth/useAuth';
 import { cartKeys } from '@/features/cart/useCart';
+import { catalogKeys } from '@/features/catalog/useCatalog';
 
 /**
  * Checkout and order hooks.
@@ -69,6 +70,16 @@ export function usePlaceOrder() {
 
   return useMutation({
     mutationFn: (payload) => api.post(ENDPOINTS.customer.orders.base, payload),
+    /**
+     * A refusal means something the page was showing is no longer true —
+     * usually stock that ran out after it loaded. Refetch the cart and the
+     * catalogue so the item is labelled as it now stands. The error itself is
+     * left untouched for the page to show: the server's reason is the answer.
+     */
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: cartKeys.all });
+      queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+    },
     onSuccess: () => {
       // The cart was emptied server-side in the same transaction, and the
       // order list now has one more entry.

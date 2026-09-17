@@ -9,6 +9,8 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { StockBadge } from '@/features/catalog/StockLabel';
+import { isOutOfStock } from '@/features/catalog/availability';
 import {
   useCart,
   useUpdateCartItem,
@@ -27,6 +29,10 @@ import {
  * Unavailable lines are shown rather than hidden. A shopper whose item was
  * unpublished needs to see why their total changed, and needs to be able to
  * remove it.
+ *
+ * Each line also carries the server's stock band. A sold-out line is labelled
+ * here, before checkout, instead of being discovered there. It is not removed
+ * or blocked: stock can come back, and checkout's reservation is what decides.
  */
 export function Cart() {
   useDocumentTitle('Your cart');
@@ -62,6 +68,9 @@ export function Cart() {
 
   const lines = cart?.lines ?? [];
   const summary = cart?.summary;
+  const soldOutCount = lines.filter(
+    (line) => line.status === 'AVAILABLE' && isOutOfStock(line.availability),
+  ).length;
 
   if (lines.length === 0) {
     return (
@@ -97,6 +106,14 @@ export function Cart() {
           {summary.unavailableCount}{' '}
           {summary.unavailableCount === 1 ? 'item is' : 'items are'} no longer available and will
           not be ordered.
+        </Alert>
+      )}
+
+      {soldOutCount > 0 && (
+        <Alert tone="warning">
+          {soldOutCount} {soldOutCount === 1 ? 'item in your cart is' : 'items in your cart are'}{' '}
+          out of stock. Checkout will not accept an order for{' '}
+          {soldOutCount === 1 ? 'it' : 'them'} until the seller restocks.
         </Alert>
       )}
 
@@ -147,6 +164,10 @@ export function Cart() {
                         <p className="mt-1">
                           <Badge tone="warning">{line.reason}</Badge>
                         </p>
+                      )}
+
+                      {!unavailable && (
+                        <StockBadge availability={line.availability} className="mt-1" />
                       )}
 
                       <div className="mt-3 flex flex-wrap items-center gap-3">

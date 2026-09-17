@@ -9,6 +9,8 @@ import {
   useAddToWishlist,
   useRemoveFromWishlist,
 } from '@/features/wishlist/useWishlist';
+import { StockStatus } from '@/features/catalog/StockLabel';
+import { isOutOfStock } from '@/features/catalog/availability';
 import { cn } from '@/lib/cn';
 
 /**
@@ -20,6 +22,14 @@ import { cn } from '@/lib/cn';
  *
  * A signed-out visitor is sent to sign in and returned here afterwards, rather
  * than being shown a control that fails when pressed.
+ *
+ * Stock is shown beside the controls, as the server's band. When the product is
+ * out of stock the quantity and Add to cart are disabled, so nobody is walked
+ * to a checkout that will refuse them — Save for later stays, for when it is
+ * back. That is a courtesy and not a gate: the band can be stale, and whether
+ * an order goes through is still decided by checkout's reservation against
+ * live stock. No exact count is shown or enforced here, because the storefront
+ * is not given one.
  */
 
 /**
@@ -55,6 +65,7 @@ export function ProductActions({ product }) {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
   const quantityErrorId = useId();
+  const stockId = useId();
 
   const minimum = product.b2c?.minimumOrderQuantity ?? 1;
   // The text as typed, so an empty or half-typed box is never mistaken for 0.
@@ -65,7 +76,9 @@ export function ProductActions({ product }) {
   const save = useAddToWishlist();
   const unsave = useRemoveFromWishlist();
 
-  const localProblem = quantityProblem(quantityText, minimum);
+  const soldOut = isOutOfStock(product.availability);
+  // Nothing can be added, so there is no quantity to explain.
+  const localProblem = soldOut ? null : quantityProblem(quantityText, minimum);
   // The server still checks every add. When it refuses the quantity, its reason
   // belongs beside the quantity, not behind "Request validation failed".
   const serverProblem = addToCart.error?.fieldErrors?.quantity ?? null;
@@ -85,6 +98,7 @@ export function ProductActions({ product }) {
   };
 
   const handleAdd = () => {
+    if (soldOut) return undefined;
     if (!isAuthenticated) return requireAuth();
     if (localProblem) return undefined;
     return addToCart.mutate({ productId: product.id, quantity: Number(quantityText.trim()) });
@@ -111,6 +125,8 @@ export function ProductActions({ product }) {
         </Alert>
       )}
 
+      <StockStatus availability={product.availability} id={stockId} />
+
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
           Quantity
@@ -120,12 +136,14 @@ export function ProductActions({ product }) {
             min={minimum}
             max={MAX_QUANTITY}
             step={1}
-            value={quantityText}
+            value={soldOut ? '0' : quantityText}
             onChange={handleQuantityChange}
+            disabled={soldOut}
             aria-invalid={quantityError ? true : undefined}
-            aria-describedby={quantityError ? quantityErrorId : undefined}
+            aria-describedby={quantityError ? quantityErrorId : soldOut ? stockId : undefined}
             className={cn(
               'h-10 w-24 rounded-lg border bg-white px-3 text-sm text-ink',
+              'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted',
               quantityError ? 'border-danger' : 'border-border-subtle',
             )}
           />
@@ -134,7 +152,8 @@ export function ProductActions({ product }) {
         <Button
           onClick={handleAdd}
           isLoading={addToCart.isPending}
-          disabled={busy || Boolean(localProblem)}
+          disabled={busy || soldOut || Boolean(localProblem)}
+          aria-describedby={soldOut ? stockId : undefined}
           size="lg"
         >
           Add to cart
@@ -157,7 +176,14 @@ export function ProductActions({ product }) {
         </p>
       )}
 
-      {minimum > 1 && (
+      {soldOut && (
+        <p className="text-sm text-muted">
+          This product can’t be added to your cart right now. Save it for later to find it
+          again.
+        </p>
+      )}
+
+      {minimum > 1 && !soldOut && (
         <p className="text-xs text-muted">This product sells in minimums of {minimum}.</p>
       )}
     </div>

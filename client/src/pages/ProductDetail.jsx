@@ -16,8 +16,10 @@ import { formatMoney } from '@/lib/money';
  * Product detail.
  *
  * Availability, delivery and returns are shown exactly as the server reported
- * them. Nothing on this page decides whether a product can be bought — that is
- * checkout's job, server-side, against live stock (§43).
+ * them. Stock is the server's band ("Out of stock", "Only a few left"), and an
+ * out-of-stock product has its Add to cart disabled as a courtesy — but nothing
+ * on this page decides whether a product can be bought. That is checkout's job,
+ * server-side, against live stock (§43).
  *
  * A wholesale-only listing never reaches this page: the API 404s it for a
  * retail audience, so there is no client-side branch to forget.
