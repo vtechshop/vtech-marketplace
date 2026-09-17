@@ -156,14 +156,18 @@ function SettingsForm({ settings, canEdit }) {
         </Card.Body>
       </Card>
 
+      {/*
+        Laid out like the two cards above it: the explanation in the header,
+        fields capped at the same width, the action at the right of the footer.
+        This card had kept its explanation in the body, a full-width input and a
+        left-aligned button — three differences from its neighbours on one page.
+      */}
       <Card className={maintenanceOn ? 'border-danger' : undefined}>
-        <Card.Header title="Maintenance mode" />
-        <Card.Body className="flex flex-col gap-4">
-          <p className="text-sm text-muted">
-            Blocks every write across the API and returns 503 with the message below. Reads,
-            sign-in and the admin console stay open — otherwise nobody could turn it back off.
-          </p>
-
+        <Card.Header
+          title="Maintenance mode"
+          description="Blocks every write across the API and returns 503 with the message below. Reads, sign-in and the admin console stay open — otherwise nobody could turn it back off."
+        />
+        <Card.Body className="grid gap-4 sm:max-w-xl">
           <Input
             label="Message shown to customers"
             value={maintenanceMessage}
@@ -179,7 +183,7 @@ function SettingsForm({ settings, canEdit }) {
           )}
         </Card.Body>
         {canEdit && (
-          <Card.Footer>
+          <Card.Footer className="flex items-center justify-end gap-3">
             <Button
               variant={maintenanceOn ? 'secondary' : 'danger'}
               onClick={() => (maintenanceOn ? toggleMaintenance() : setConfirmingMaintenance(true))}

@@ -108,7 +108,17 @@ export function Cart() {
             return (
               <li key={line.id}>
                 <Card className={unavailable ? 'opacity-75' : undefined}>
-                  <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                  {/*
+                    A grid, so the image sits BESIDE the product on a phone.
+                    As a column-stack below `sm`, a 390px screen put the 80px
+                    image alone on its own row with the rest of the width empty,
+                    and the price landed under the quantity controls. Now the
+                    image and details share a row at every width, the line total
+                    takes the row beneath on a phone, and from `sm` the three
+                    tracks are exactly the old 5rem image / flexible details /
+                    8rem price — the desktop layout does not move.
+                  */}
+                  <Card.Body className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[5rem_minmax(0,1fr)_8rem] sm:items-start">
                     <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
                       <ProductImage
                         src={line.product?.image}
@@ -170,7 +180,7 @@ export function Cart() {
                       </div>
                     </div>
 
-                    <div className="text-right sm:w-32">
+                    <div className="col-span-2 text-right sm:col-span-1">
                       {line.unitPrice != null ? (
                         <>
                           <p className="text-sm font-semibold tabular-nums text-ink">

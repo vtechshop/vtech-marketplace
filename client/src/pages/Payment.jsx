@@ -12,8 +12,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { useOrder } from '@/features/orders/useOrders';
 import {
-  paymentTone,
-  paymentLabel,
+  paymentBadge,
   failureHeading,
   failureGuidance,
 } from '@/features/payments/paymentStatus';
@@ -140,7 +139,7 @@ export function Payment() {
         description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
         actions={
           payment && (
-            <Badge tone={paymentTone(payment.status)}>{paymentLabel(payment.status)}</Badge>
+            <Badge tone={paymentBadge(payment).tone}>{paymentBadge(payment).label}</Badge>
           )
         }
       />
@@ -292,9 +291,18 @@ function PaidPanel({ order, payment }) {
  */
 function FailedPanel({ payment }) {
   const expired = payment.failure?.code === 'EXPIRED';
+  const cancelled = payment.status === 'CANCELLED';
+
+  /**
+   * Three tones for three different stories: a cancellation the customer
+   * chose (info), a window that simply closed (warning), and a refusal
+   * (danger). Cancelled and failed were both red until this, which made the one
+   * the customer did on purpose look exactly like the one that went wrong.
+   */
+  const tone = cancelled ? 'info' : expired ? 'warning' : 'danger';
 
   return (
-    <Alert tone={expired ? 'warning' : 'danger'} title={failureHeading(payment)}>
+    <Alert tone={tone} title={failureHeading(payment)}>
       <p className="text-sm">{failureGuidance(payment)}</p>
       {payment.failure?.message && (
         <p className="mt-1 text-xs text-muted">{payment.failure.message}</p>

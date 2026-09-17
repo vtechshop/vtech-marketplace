@@ -106,7 +106,7 @@ export function CreateRfq() {
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6">
+    <Container size="form" className="flex flex-col gap-6">
       <PageHeader
         eyebrow="Wholesale"
         title="Request a quotation"
