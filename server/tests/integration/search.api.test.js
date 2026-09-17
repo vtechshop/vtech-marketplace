@@ -582,12 +582,34 @@ describe('filters and category discovery', () => {
   });
 
   /**
-   * A product with no inventory record yet is AVAILABLE. Treating "no row" as
-   * "out of stock" would hide a seller's whole catalogue the day they list it.
+   * A product with NO inventory record is not in stock, because checkout will
+   * not sell it.
+   *
+   * This test used to assert the opposite — "no row" counted as available, so a
+   * new seller's catalogue was not hidden. But reservation calls `ensureFor`,
+   * which creates the record at zero, and the atomic `available >= quantity`
+   * update then refuses; so the filter listed products under "In stock only"
+   * that no customer could buy. The storefront now agrees with checkout (the
+   * checkout half of that is proven in storefrontAvailability.api.test.js).
+   * Products created through the service get their record at creation, so a
+   * new listing is not hidden by this. Untracked stock is still in stock.
    */
-  it('treats a product with no inventory record as available', async () => {
+  it('does not treat a product with no inventory record as in stock', async () => {
     const seller = await approvedSellerAccount();
-    await publishedProduct(seller.seller, { name: 'Untracked Item' });
+    const recordless = await publishedProduct(seller.seller, { name: 'Recordless Item' });
+
+    // The premise, checked rather than assumed: this product really has no record.
+    expect(await Inventory.countDocuments({ product: recordless._id })).toBe(0);
+
+    const response = await api().get(`${CATALOG}/search?inStockOnly=true&q=Recordless`);
+    expect(response.body.data.map((p) => p.name)).not.toContain('Recordless Item');
+  });
+
+  it('still treats untracked stock as in stock', async () => {
+    const seller = await approvedSellerAccount();
+    const untracked = await publishedProduct(seller.seller, { name: 'Untracked Item' });
+    const inventory = await inventoryService.ensureFor(untracked._id);
+    await Inventory.updateOne({ _id: inventory._id }, { $set: { trackInventory: false } });
 
     const response = await api().get(`${CATALOG}/search?inStockOnly=true&q=Untracked`);
     expect(response.body.data.map((p) => p.name)).toContain('Untracked Item');

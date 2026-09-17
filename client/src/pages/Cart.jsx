@@ -4,11 +4,13 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { StockBadge } from '@/features/catalog/StockLabel';
+import { isOutOfStock } from '@/features/catalog/availability';
 import {
   useCart,
   useUpdateCartItem,
@@ -27,6 +29,10 @@ import {
  * Unavailable lines are shown rather than hidden. A shopper whose item was
  * unpublished needs to see why their total changed, and needs to be able to
  * remove it.
+ *
+ * Each line also carries the server's stock band. A sold-out line is labelled
+ * here, before checkout, instead of being discovered there. It is not removed
+ * or blocked: stock can come back, and checkout's reservation is what decides.
  */
 export function Cart() {
   useDocumentTitle('Your cart');
@@ -41,8 +47,8 @@ export function Cart() {
 
   if (isPending) {
     return (
-      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
-        <Spinner size="sm" /> Loading your cart…
+      <Container className="flex flex-col gap-4">
+        <SkeletonRows rows={4} label="Loading your cart…" />
       </Container>
     );
   }
@@ -62,6 +68,9 @@ export function Cart() {
 
   const lines = cart?.lines ?? [];
   const summary = cart?.summary;
+  const soldOutCount = lines.filter(
+    (line) => line.status === 'AVAILABLE' && isOutOfStock(line.availability),
+  ).length;
 
   if (lines.length === 0) {
     return (
@@ -100,6 +109,14 @@ export function Cart() {
         </Alert>
       )}
 
+      {soldOutCount > 0 && (
+        <Alert tone="warning">
+          {soldOutCount} {soldOutCount === 1 ? 'item in your cart is' : 'items in your cart are'}{' '}
+          out of stock. Checkout will not accept an order for{' '}
+          {soldOutCount === 1 ? 'it' : 'them'} until the seller restocks.
+        </Alert>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
         <ul className="flex flex-col gap-3">
           {lines.map((line) => {
@@ -108,7 +125,17 @@ export function Cart() {
             return (
               <li key={line.id}>
                 <Card className={unavailable ? 'opacity-75' : undefined}>
-                  <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-start">
+                  {/*
+                    A grid, so the image sits BESIDE the product on a phone.
+                    As a column-stack below `sm`, a 390px screen put the 80px
+                    image alone on its own row with the rest of the width empty,
+                    and the price landed under the quantity controls. Now the
+                    image and details share a row at every width, the line total
+                    takes the row beneath on a phone, and from `sm` the three
+                    tracks are exactly the old 5rem image / flexible details /
+                    8rem price — the desktop layout does not move.
+                  */}
+                  <Card.Body className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[5rem_minmax(0,1fr)_8rem] sm:items-start">
                     <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
                       <ProductImage
                         src={line.product?.image}
@@ -137,6 +164,10 @@ export function Cart() {
                         <p className="mt-1">
                           <Badge tone="warning">{line.reason}</Badge>
                         </p>
+                      )}
+
+                      {!unavailable && (
+                        <StockBadge availability={line.availability} className="mt-1" />
                       )}
 
                       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -170,7 +201,7 @@ export function Cart() {
                       </div>
                     </div>
 
-                    <div className="text-right sm:w-32">
+                    <div className="col-span-2 text-right sm:col-span-1">
                       {line.unitPrice != null ? (
                         <>
                           <p className="text-sm font-semibold tabular-nums text-ink">

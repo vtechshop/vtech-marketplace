@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/Badge';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { ProductImage } from './ProductImage';
+import { StockBadge } from './StockLabel';
 
 /**
  * One product in a grid.
@@ -11,6 +12,10 @@ import { ProductImage } from './ProductImage';
  * formatted, never computed. The discount percentage is the one derived value,
  * and it is derived for DISPLAY only — no total a customer pays is ever
  * calculated in the browser (master spec rule 11).
+ *
+ * Stock shows only when it matters — "Out of stock" or "Only a few left" — in
+ * the image's bottom corner, where it neither moves the price nor collides with
+ * the discount in the top corner on a two-column phone grid.
  */
 export function ProductCard({ product, className }) {
   const { b2c } = product;
@@ -43,6 +48,10 @@ export function ProductCard({ product, className }) {
             <Badge tone="danger">{discountPercent}% off</Badge>
           </span>
         )}
+        <StockBadge
+          availability={product.availability}
+          className="absolute bottom-2 left-2 max-w-[calc(100%-1rem)] shadow-sm"
+        />
       </div>
 
       <div className="flex flex-1 flex-col gap-1 p-3">

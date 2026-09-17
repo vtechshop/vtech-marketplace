@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
@@ -77,9 +78,7 @@ function Pager({ pagination, page, setPage, noun }) {
 function ListState({ query, emptyTitle, emptyDescription, label }) {
   if (query.isPending) {
     return (
-      <div className="flex items-center gap-2 py-8 text-sm text-muted">
-        <Spinner size="sm" /> Loading {label}…
-      </div>
+      <SkeletonRows rows={5} label={`Loading …`} />
     );
   }
 
@@ -256,17 +255,14 @@ export function AdminInventory() {
         </p>
       </header>
 
-      <label className="flex items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          checked={lowStockOnly}
-          onChange={(event) => {
-            setLowStockOnly(event.target.checked);
-            setPage(1);
-          }}
-        />
-        Low stock only
-      </label>
+      <Checkbox
+        label="Low stock only"
+        checked={lowStockOnly}
+        onChange={(event) => {
+          setLowStockOnly(event.target.checked);
+          setPage(1);
+        }}
+      />
 
       <ListState
         query={query}

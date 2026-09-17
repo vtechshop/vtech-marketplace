@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -95,9 +95,7 @@ export function Addresses() {
       {actionError && <Alert tone="danger">{actionError}</Alert>}
 
       {isPending && (
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Spinner size="sm" /> Loading your addresses…
-        </div>
+        <SkeletonRows rows={3} label="Loading your addresses…" />
       )}
 
       {isError && (

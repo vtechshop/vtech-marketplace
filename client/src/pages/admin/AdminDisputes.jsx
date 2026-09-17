@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -151,20 +152,12 @@ function ResolvePanel({ dispute, open, onClose }) {
           damaged do not go back on the shelf; a default of "yes" would quietly
           put them back on sale.
         */}
-        <label className="flex items-start gap-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={restock}
-            onChange={(event) => setRestock(event.target.checked)}
-            className="mt-1"
-          />
-          <span>
-            Return the goods to stock
-            <span className="block text-xs text-muted">
-              Only if the items came back and can be resold.
-            </span>
-          </span>
-        </label>
+        <Checkbox
+          label="Return the goods to stock"
+          description="Only if the items came back and can be resold."
+          checked={restock}
+          onChange={(event) => setRestock(event.target.checked)}
+        />
 
         {resolve.isError && <Alert tone="danger">{resolve.error.message}</Alert>}
       </div>

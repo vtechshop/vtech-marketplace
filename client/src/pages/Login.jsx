@@ -2,9 +2,9 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { Container } from '@/components/layout/Container';
-import { Card } from '@/components/ui/Card';
+import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input } from '@/components/ui/Input';
+import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 
@@ -14,6 +14,10 @@ import { Alert } from '@/components/ui/Alert';
  * Also the reference pattern for every form in the app: local state, a single
  * submit handler, and server-side field errors mapped straight onto inputs via
  * `ApiRequestError.fieldErrors`. No form library needed at this size.
+ *
+ * The redesign changed the frame around this form and the password field's
+ * ability to show itself. What is submitted, where it goes afterwards and how
+ * failures are reported are exactly as they were.
  */
 export function Login() {
   useDocumentTitle('Sign in');
@@ -57,45 +61,55 @@ export function Login() {
   };
 
   return (
-    <Container size="narrow">
-      <Card>
-        <Card.Header title="Sign in" description="Access your marketplace account." />
-        <Card.Body>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
-            {formError && <Alert tone="danger">{formError}</Alert>}
+    <AuthLayout>
+      <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
+        <header>
+          <h1 className="text-2xl font-semibold text-ink">Sign in</h1>
+          <p className="mt-1.5 text-sm text-muted">
+            Welcome back. Use the email address you registered with.
+          </p>
+        </header>
 
-            <Input
-              label="Email"
-              name="email"
-              type="email"
-              autoComplete="email"
-              value={form.email}
-              onChange={handleChange}
-              error={fieldErrors.email}
-              required
-            />
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+          {formError && <Alert tone="danger">{formError}</Alert>}
 
-            <Input
-              label="Password"
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              value={form.password}
-              onChange={handleChange}
-              error={fieldErrors.password}
-              required
-            />
+          <Input
+            label="Email"
+            name="email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={form.email}
+            onChange={handleChange}
+            error={fieldErrors.email}
+            required
+          />
 
-            <Button type="submit" isLoading={isSubmitting} fullWidth>
-              Sign in
-            </Button>
-          </form>
-        </Card.Body>
-        <Card.Footer className="text-center text-sm text-muted">
+          <PasswordInput
+            label="Password"
+            name="password"
+            autoComplete="current-password"
+            value={form.password}
+            onChange={handleChange}
+            error={fieldErrors.password}
+            required
+          />
+
+          <Button type="submit" isLoading={isSubmitting} fullWidth>
+            Sign in
+          </Button>
+        </form>
+
+        {/*
+          No "forgot password" link. This platform has no self-service reset —
+          see the note in Register — and a recovery route that goes nowhere is
+          worse than none at all.
+        */}
+        <p className="text-sm text-muted">
           No account yet? <Link to="/register">Create one</Link>
-        </Card.Footer>
-      </Card>
-    </Container>
+        </p>
+      </div>
+    </AuthLayout>
   );
 }
 

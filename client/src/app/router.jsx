@@ -215,8 +215,19 @@ export const router = createBrowserRouter([
           // not on the seller-profile group it sits beside. Both are on the
           // vendor bundle today, but the client gate should say what the API
           // will enforce, or the two drift apart silently.
-          // Phase F — B2B procurement, buyer side. Gated on the permission the
-          // server actually checks, so the client gate says what the API enforces.
+          /**
+           * Phase F — B2B procurement, buyer side.
+           *
+           * One gate for the whole wing, and it is deliberately TIGHTER than the
+           * API in one place: the order and dispute endpoints under
+           * `/customer/b2b` require ORDER_READ_OWN, which every CUSTOMER holds,
+           * so gating on that permission would put wholesale screens in front of
+           * retail shoppers who can never use them. B2B_QUOTE_REQUEST belongs to
+           * B2B_BUYER and ADMIN only, and it is what these screens are for.
+           *
+           * The server is still the authority — it scopes every one of these
+           * reads to the signed-in buyer regardless of what the browser renders.
+           */
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
@@ -335,12 +346,36 @@ export const router = createBrowserRouter([
             children: [
               { path: 'admin', element: <Navigate to="/admin/dashboard" replace /> },
               { path: 'admin/dashboard', element: withSuspense(AdminDashboard) },
-              { path: 'admin/sellers', element: withSuspense(AdminSellerReview) },
-              { path: 'admin/products', element: withSuspense(AdminProductReview) },
-              // Phase I. Sits inside the admin group but is additionally gated
-              // on SPONSORSHIP_MODERATE, which appears only in the ADMIN row.
-              { path: 'admin/ads', element: withSuspense(AdminCampaignReview) },
             ],
+          },
+
+          /**
+           * The three review queues, each behind the permission its OWN first
+           * request needs — not behind "admin" in general.
+           *
+           * `GET /admin/sellers/verifications` requires SELLER_APPROVE,
+           * `GET /admin/products/pending` requires PRODUCT_APPROVE and
+           * `GET /admin/ads/campaigns` requires SPONSORSHIP_MODERATE. Gated on
+           * ADMIN_PANEL_ACCESS alone, a console account holding that and
+           * nothing else would have rendered all three and then been refused by
+           * the server on load. Every other admin route here already names its
+           * own permission, and `AdminNav` already hides these three links on
+           * exactly these permissions — the router was the one place that
+           * disagreed with both the navigation and the API.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SELLER_APPROVE]} />,
+            children: [{ path: 'admin/sellers', element: withSuspense(AdminSellerReview) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_APPROVE]} />,
+            children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
+          },
+          {
+            // Phase I. SPONSORSHIP_MODERATE appears only in the ADMIN row — the
+            // comment here used to claim this gate existed; now it does.
+            element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MODERATE]} />,
+            children: [{ path: 'admin/ads', element: withSuspense(AdminCampaignReview) }],
           },
 
           {

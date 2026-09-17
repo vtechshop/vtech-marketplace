@@ -11,6 +11,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useCheckoutSummary, usePlaceOrder } from '@/features/orders/useOrders';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { StockBadge } from '@/features/catalog/StockLabel';
+import { useCart } from '@/features/cart/useCart';
 
 /**
  * Checkout.
@@ -23,6 +25,12 @@ import { ProductImage } from '@/features/catalog/ProductImage';
  * Placing the order and paying for it are two steps on purpose. Placement
  * reserves the stock and fixes the price; payment happens on the next screen
  * against the provider, and the page says exactly that.
+ *
+ * STOCK. Each item carries the band the cart reports. When placement is refused
+ * — most often because stock ran out after the page loaded — the server's own
+ * reason is shown as it was sent, and the cart and catalogue are refetched
+ * (`usePlaceOrder`), so the item that ran out is labelled here without a
+ * reload and the product page stops offering it.
  */
 export function Checkout() {
   useDocumentTitle('Checkout');
@@ -30,6 +38,10 @@ export function Checkout() {
   const navigate = useNavigate();
   const { data, isPending, isError, error, refetch } = useCheckoutSummary();
   const placeOrder = usePlaceOrder();
+  const { data: cart } = useCart();
+  const stockByProduct = new Map(
+    (cart?.lines ?? []).map((line) => [line.productId, line.availability]),
+  );
 
   // null means "the customer has not chosen yet", not "no address". The
   // preselection is DERIVED during render rather than pushed into state by an
@@ -88,10 +100,18 @@ export function Checkout() {
   const { lines, totals, sellerCount } = data;
 
   const handlePlaceOrder = async () => {
-    const order = await placeOrder.mutateAsync({
-      shippingAddressId: selectedAddressId,
-      note: note.trim() || undefined,
-    });
+    let order;
+    try {
+      order = await placeOrder.mutateAsync({
+        shippingAddressId: selectedAddressId,
+        note: note.trim() || undefined,
+      });
+    } catch {
+      // Not swallowed: the refusal stays on the mutation and is shown above,
+      // word for word. Without this catch it ALSO escaped as an unhandled
+      // promise rejection on every refused order — a stock refusal included.
+      return;
+    }
     // Straight to payment, and `replace` so the back button cannot return to a
     // checkout whose cart the server has already emptied.
     navigate(`/orders/${order.order.id}/pay`, { replace: true });
@@ -107,7 +127,16 @@ export function Checkout() {
         </p>
       </header>
 
-      {placeOrder.isError && <Alert tone="danger">{placeOrder.error.message}</Alert>}
+      {placeOrder.isError && (
+        <Alert tone="danger">
+          <p>{placeOrder.error.message}</p>
+          {placeOrder.error.fieldErrors?.quantity && (
+            <p className="mt-1">
+              <Link to="/cart">Review your cart</Link>
+            </p>
+          )}
+        </Alert>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
         <div className="flex flex-col gap-5">
@@ -181,6 +210,10 @@ export function Checkout() {
                         {line.taxRateBasisPoints > 0 &&
                           ` · ${formatRate(line.taxRateBasisPoints)} tax`}
                       </p>
+                      <StockBadge
+                        availability={stockByProduct.get(line.productId)}
+                        className="mt-1"
+                      />
                     </div>
                     <p className="text-sm font-medium tabular-nums text-ink">
                       {formatMoney(line.lineTotal)}

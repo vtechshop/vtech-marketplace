@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import Product from '../../models/Product.js';
 import productService from '../../services/product.service.js';
+import { withAvailability, withAvailabilityOne } from '../../services/storefrontAvailability.service.js';
 import escapeRegex from '../../utils/escapeRegex.js';
 import { CHANNELS } from '../../constants/status.js';
 import { SORT_OPTIONS } from './catalog.validation.js';
@@ -163,8 +164,11 @@ export async function listProducts(query = {}) {
   const total = result?.total?.[0]?.value ?? 0;
 
   return {
-    // Channel-scoped: a retail shopper receives b2b: null (§14, rule 7).
-    items: productService.toContractShapeList(docs, { channel: CHANNEL }),
+    // Channel-scoped: a retail shopper receives b2b: null (§14, rule 7). Each
+    // item carries its stock BAND beside it — see storefrontAvailability.service.
+    items: await withAvailability(productService.toContractShapeList(docs, { channel: CHANNEL }), {
+      channel: CHANNEL,
+    }),
     total,
     page,
     limit,
@@ -178,7 +182,9 @@ export async function listProducts(query = {}) {
  * a B2B-only or unpublished listing is indistinguishable from a missing one.
  */
 export async function getProduct(productId) {
-  return productService.getForBuyer(productId, { channel: CHANNEL });
+  return withAvailabilityOne(await productService.getForBuyer(productId, { channel: CHANNEL }), {
+    channel: CHANNEL,
+  });
 }
 
 /**

@@ -4,11 +4,18 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { useOrder } from '@/features/orders/useOrders';
+import {
+  paymentBadge,
+  failureHeading,
+  failureGuidance,
+} from '@/features/payments/paymentStatus';
 import {
   useInitiatePayment,
   useVerifyPayment,
@@ -126,13 +133,16 @@ export function Payment() {
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6 py-8">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Payment</h1>
-        <p className="mt-1 text-sm text-muted">
-          Order {order.orderNumber} · {formatMoney(order.totals.grandTotal)}
-        </p>
-      </header>
+    <Container size="narrow" className="flex flex-col gap-6">
+      <PageHeader
+        title="Payment"
+        description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
+        actions={
+          payment && (
+            <Badge tone={paymentBadge(payment).tone}>{paymentBadge(payment).label}</Badge>
+          )
+        }
+      />
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
 
@@ -218,6 +228,17 @@ function IdlePanel({ total }) {
 }
 
 function PendingPanel({ payment }) {
+  /**
+   * The attempt's own deadline, when the server sent one.
+   *
+   * "Waiting…" with no end in sight is the state this page was criticised for:
+   * it looks identical whether confirmation is seconds away or the window shut
+   * ten minutes ago. The server stamps every attempt with an expiry and sweeps
+   * the expired ones, so the page can say when the waiting stops.
+   */
+  const expiresAt = payment.expiresAt ? new Date(payment.expiresAt) : null;
+  const expiryIsReal = expiresAt && !Number.isNaN(expiresAt.getTime());
+
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-2 text-sm text-ink">
@@ -232,6 +253,15 @@ function PendingPanel({ payment }) {
         <Detail label="Amount" value={formatMoney(payment.amount)} />
         <Detail label="Method" value={payment.method} />
       </dl>
+      {expiryIsReal && (
+        <p className="text-xs text-muted">
+          This attempt is held until{' '}
+          <time dateTime={expiresAt.toISOString()} className="text-ink">
+            {expiresAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </time>
+          . If nothing has confirmed it by then it is closed, and you can start a new one.
+        </p>
+      )}
     </div>
   );
 }
@@ -247,13 +277,36 @@ function PaidPanel({ order, payment }) {
   );
 }
 
+/**
+ * How an attempt ended, and what that means for the order.
+ *
+ * Three outcomes arrive here wearing almost the same shape — a refusal, a
+ * cancellation, and an attempt that simply timed out — and they used to read
+ * identically: "Payment failed", in red. An expired attempt is not a refusal,
+ * nobody declined anything, and telling a customer their payment "failed" when
+ * the window merely closed invites them to go and check their bank.
+ *
+ * The server's own message is still shown verbatim underneath. This only adds
+ * the heading and the "so what do I do now" line above it.
+ */
 function FailedPanel({ payment }) {
+  const expired = payment.failure?.code === 'EXPIRED';
+  const cancelled = payment.status === 'CANCELLED';
+
+  /**
+   * Three tones for three different stories: a cancellation the customer
+   * chose (info), a window that simply closed (warning), and a refusal
+   * (danger). Cancelled and failed were both red until this, which made the one
+   * the customer did on purpose look exactly like the one that went wrong.
+   */
+  const tone = cancelled ? 'info' : expired ? 'warning' : 'danger';
+
   return (
-    <Alert tone="danger" title={payment.status === 'CANCELLED' ? 'Payment cancelled' : 'Payment failed'}>
-      <p className="text-sm">
-        {payment.failure?.message ??
-          'The payment did not go through. Nothing has been charged and your order is still waiting.'}
-      </p>
+    <Alert tone={tone} title={failureHeading(payment)}>
+      <p className="text-sm">{failureGuidance(payment)}</p>
+      {payment.failure?.message && (
+        <p className="mt-1 text-xs text-muted">{payment.failure.message}</p>
+      )}
     </Alert>
   );
 }

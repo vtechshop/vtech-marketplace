@@ -4,6 +4,7 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -27,29 +28,27 @@ export function Procurement() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink">Procurement</h1>
-          <p className="mt-1 text-sm text-muted">
-            Request wholesale quotations, negotiate terms, and convert an agreed quote into an
-            order.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <Link to="/b2b/products">
-            <Button variant="secondary">Wholesale catalogue</Button>
-          </Link>
-          <Link to="/b2b/orders">
-            <Button variant="secondary">Wholesale orders</Button>
-          </Link>
-          <Link to="/b2b/disputes">
-            <Button variant="secondary">Disputes</Button>
-          </Link>
-          <Link to="/b2b/rfqs/new">
-            <Button>New request</Button>
-          </Link>
-        </div>
-      </header>
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Procurement"
+        description="Request wholesale quotations, negotiate terms, and convert an agreed quote into an order."
+        actions={
+          <>
+            <Link to="/b2b/products">
+              <Button variant="secondary">Wholesale catalogue</Button>
+            </Link>
+            <Link to="/b2b/orders">
+              <Button variant="secondary">Wholesale orders</Button>
+            </Link>
+            <Link to="/b2b/disputes">
+              <Button variant="secondary">Disputes</Button>
+            </Link>
+            <Link to="/b2b/rfqs/new">
+              <Button>New request</Button>
+            </Link>
+          </>
+        }
+      />
 
       <nav className="flex gap-2 border-b border-border-subtle" aria-label="Procurement sections">
         <TabButton active={tab === 'rfqs'} onClick={() => setTab('rfqs')}>
