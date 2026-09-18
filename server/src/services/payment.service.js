@@ -137,6 +137,23 @@ function resolveIdempotencyKey(key, { orderId, attempt }) {
   return `auto:${orderId}:${attempt}`;
 }
 
+/**
+ * Cash on delivery is not a gateway payment, and no gateway path may touch it.
+ *
+ * A COD record has no provider behind it (`provider: 'cod'` is not in the
+ * provider registry), so verifying, cancelling or refunding it here would
+ * either fail obscurely or — worse — run an online state change against cash.
+ * It becomes PAID only through `cashOnDelivery.service.collect`, by a seller
+ * or administrator. Refused plainly, with a reason, instead.
+ */
+function refuseCashOnDelivery(payment, action) {
+  if (payment?.method === PAYMENT_METHOD.COD) {
+    throw ApiError.conflict(
+      `This is a cash-on-delivery payment and cannot be ${action} online. It is settled when the cash is collected.`,
+    );
+  }
+}
+
 function isDuplicateKeyError(error) {
   return error?.code === 11000 || error?.code === 11001;
 }
@@ -168,8 +185,18 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
 
   const provider = getProvider();
 
+  if (method === PAYMENT_METHOD.COD) {
+    throw ApiError.badRequest(
+      'Cash on delivery is not supported through the payment provider. Choose it for the order instead.',
+    );
+  }
+
   if (!provider.supportsMethod(method)) {
     throw ApiError.badRequest(`${method} is not supported by the configured payment provider.`);
+  }
+
+  if (order.payment?.method === PAYMENT_METHOD.COD) {
+    throw ApiError.conflict('This order is cash on delivery. It is paid when it is delivered.');
   }
 
   // --- Guards on the ORDER, read server-side -------------------------------
@@ -353,6 +380,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
  */
 export async function verify({ paymentId, providerPayload, customerId, req } = {}) {
   const payment = await loadPayment(paymentId, { customerId });
+  refuseCashOnDelivery(payment, 'verified');
   const provider = getProvider(payment.provider);
 
   // Already settled: report the settled truth rather than asking again. This is
@@ -723,6 +751,7 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
 /** A buyer abandoning an attempt. Releases the stock they were holding. */
 export async function cancel({ paymentId, customerId, reason, req } = {}) {
   const payment = await loadPayment(paymentId, { customerId });
+  refuseCashOnDelivery(payment, 'cancelled');
 
   if (payment.status === PAYMENT_TXN_STATUS.PAID) {
     throw ApiError.conflict('A completed payment cannot be cancelled. Request a refund instead.');
@@ -765,6 +794,7 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
 
   const payment = await Payment.findById(paymentId);
   if (!payment) throw ApiError.notFound('Payment not found');
+  refuseCashOnDelivery(payment, 'refunded');
 
   // Idempotent replay: the same key returns the refund it already made.
   const priorRefund = payment.refunds.find((entry) => entry.idempotencyKey === key);
@@ -931,6 +961,8 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
   const stale = await Payment.find({
     status: { $in: LIVE_STATUSES },
     expiresAt: { $lt: new Date() },
+    // Cash on delivery has no expiry to lapse; excluded by name, not by luck.
+    method: { $ne: PAYMENT_METHOD.COD },
   })
     .select('_id')
     .limit(limit);

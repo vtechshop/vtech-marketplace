@@ -152,6 +152,13 @@ export function registerNotificationSubscribers() {
         },
       });
 
+      /**
+       * Cash on delivery told its sellers when it was CONFIRMED — that is when
+       * their work arrived. This PAID is the cash being collected afterwards,
+       * so repeating "order received" now would be a second, wrong notice.
+       */
+      if (order.payment?.method === 'COD') return;
+
       // Each seller hears only about the order, never about the customer.
       for (const sellerId of order.sellers ?? []) {
         // eslint-disable-next-line no-await-in-loop
@@ -166,6 +173,53 @@ export function registerNotificationSubscribers() {
           scope: 'order',
           scopeId: order._id,
           sourceEvent: DOMAIN_EVENTS.PAID,
+          data: {
+            orderNumber: order.orderNumber,
+            itemCount: order.items.filter(
+              (item) => item.seller.toString() === sellerId.toString(),
+            ).length,
+            orderId: order._id.toString(),
+          },
+        });
+      }
+    }),
+
+    /**
+     * Cash on delivery accepted. The buyer learns what they owe; each seller
+     * learns work has arrived — the notice an online order gets on PAID, which
+     * a COD order reaches only later, when the cash is collected.
+     */
+    on(DOMAIN_EVENTS.ORDER_COD_CONFIRMED, async ({ orderId }) => {
+      const order = await Order.findById(orderId);
+      if (!order) return;
+
+      await notify({
+        type: 'ORDER_COD_CONFIRMED',
+        recipientId: order.user,
+        recipientType: RECIPIENT_TYPE.CUSTOMER,
+        scope: 'order',
+        scopeId: order._id,
+        sourceEvent: DOMAIN_EVENTS.ORDER_COD_CONFIRMED,
+        data: {
+          orderNumber: order.orderNumber,
+          amount: formatMoney(order.totals.grandTotal),
+          orderId: order._id.toString(),
+        },
+      });
+
+      for (const sellerId of order.sellers ?? []) {
+        // eslint-disable-next-line no-await-in-loop
+        const seller = await sellerUser(sellerId);
+        if (!seller?.user) continue;
+
+        // eslint-disable-next-line no-await-in-loop
+        await notify({
+          type: 'SELLER_ORDER_RECEIVED',
+          recipientId: seller.user,
+          recipientType: RECIPIENT_TYPE.VENDOR,
+          scope: 'order',
+          scopeId: order._id,
+          sourceEvent: DOMAIN_EVENTS.ORDER_COD_CONFIRMED,
           data: {
             orderNumber: order.orderNumber,
             itemCount: order.items.filter(

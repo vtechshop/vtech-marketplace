@@ -292,6 +292,16 @@ export const updateSettingsSchema = z
         suspendedSellerPayoutsAllowed: z.boolean().optional(),
       })
       .optional(),
+    /**
+     * Cash on delivery. `maxOrderAmount` is integer paise; `null` lifts the
+     * ceiling rather than meaning zero.
+     */
+    cod: z
+      .object({
+        enabled: z.boolean().optional(),
+        maxOrderAmount: z.number().int().min(1).nullable().optional(),
+      })
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one setting to change',

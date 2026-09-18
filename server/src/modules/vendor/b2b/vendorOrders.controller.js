@@ -2,7 +2,9 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import disputeService from '../../../services/dispute.service.js';
-import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
+import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
+import { CHANNELS, ORDER_STATUS, PAYMENT_STATUS } from '../../../constants/status.js';
+import { PERMISSIONS, hasPermission } from '../../../constants/permissions.js';
 
 /**
  * Supplier-side B2B fulfilment. Person 2.
@@ -87,6 +89,16 @@ export const getOrder = asyncHandler(async (req, res) => {
         ORDER_STATUS.SHIPPED,
       ].includes(order.status),
       canCancel: fulfillmentService.SELLER_CANCELLABLE.includes(order.status),
+      /**
+       * Whether "Cash collected" would succeed — the same checks the collect
+       * route makes, so the button is offered only where it can work. A hint
+       * for the page, never a permission: the route re-checks all of it.
+       */
+      canCollectCash:
+        cashOnDeliveryService.isCod(order) &&
+        order.paymentStatus !== PAYMENT_STATUS.VERIFIED &&
+        cashOnDeliveryService.COD_COLLECTIBLE.includes(order.status) &&
+        hasPermission(req.auth.roles ?? [], PERMISSIONS.PAYMENT_COD_COLLECT),
     },
   });
 });
@@ -131,6 +143,24 @@ export const cancelOrder = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: changed ? 'Order cancelled' : 'This order was already cancelled',
     data: { order: order.toCustomerJSON(), refunded: Boolean(refund?.refunded) },
+  });
+});
+
+/**
+ * POST /vendor/b2b/orders/:orderId/cod/collect
+ *
+ * The seller records that the courier collected the cash. Scoped to the
+ * seller: another seller's order resolves to 404 inside the service.
+ */
+export const collectCash = asyncHandler(async (req, res) => {
+  const { order } = await cashOnDeliveryService.collect(req.validated.params.orderId, {
+    actorId: req.auth.userId,
+    sellerId: req.sellerId,
+    req,
+  });
+  return sendSuccess(res, {
+    message: 'Cash collected recorded',
+    data: { order: order.toCustomerJSON() },
   });
 });
 

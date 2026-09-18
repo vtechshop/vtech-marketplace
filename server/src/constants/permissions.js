@@ -225,6 +225,15 @@ export const PERMISSIONS = Object.freeze({
    * not the same grant.
    */
   NOTIFICATION_TEMPLATE_MANAGE: 'notification:template:manage',
+  /**
+   * Record that the cash for a cash-on-delivery order was collected.
+   *
+   * The one way a COD payment becomes PAID. Held by sellers, who deliver
+   * retail orders themselves and may record it only for their OWN orders (the
+   * service scopes the order to the seller), and by administrators for any
+   * order. Never by a buyer: nobody may declare their own cash received.
+   */
+  PAYMENT_COD_COLLECT: 'payment:cod:collect',
 });
 
 export const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
@@ -289,6 +298,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     // Retail
     PERMISSIONS.ORDER_MANAGE,
     PERMISSIONS.RETURN_MANAGE,
+    PERMISSIONS.PAYMENT_COD_COLLECT,
 
     // Wholesale
     PERMISSIONS.B2B_RFQ_READ,

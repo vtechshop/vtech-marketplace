@@ -358,6 +358,13 @@ orders.get(
   adminOps.getOrder,
 );
 
+orders.post(
+  '/:orderId/cod/collect',
+  authorize(PERMISSIONS.PAYMENT_COD_COLLECT),
+  validate({ params: orderIdSchema }),
+  adminOps.collectCash,
+);
+
 /**
  * THERE IS NO `PATCH /admin/orders/:id`.
  *

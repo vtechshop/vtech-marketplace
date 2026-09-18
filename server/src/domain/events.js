@@ -80,6 +80,13 @@ export const DOMAIN_EVENTS = Object.freeze({
   // --- Orders, beyond the original four -------------------------------------
   ORDER_PLACED: 'order.placed',
   ORDER_PAYMENT_FAILED: 'order.payment_failed',
+  /**
+   * A cash-on-delivery order was accepted: stock committed, payment still due.
+   * NOT `order.paid` — nothing has been paid, so nothing that listens for
+   * money (affiliate commission, the buyer's "payment received") may run yet.
+   * `order.paid` follows later, when the cash is collected.
+   */
+  ORDER_COD_CONFIRMED: 'order.cod_confirmed',
   ORDER_SHIPPED: 'order.shipped',
   ORDER_REFUND_REQUESTED: 'order.refund_requested',
 

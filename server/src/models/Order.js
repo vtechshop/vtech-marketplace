@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import { moneyField } from '../utils/money.js';
-import { ORDER_STATUS, ORDER_STATUS_VALUES, PAYMENT_STATUS, PAYMENT_STATUS_VALUES } from '../constants/status.js';
+import {
+  ORDER_STATUS,
+  ORDER_STATUS_VALUES,
+  PAYMENT_STATUS,
+  PAYMENT_STATUS_VALUES,
+  PAYMENT_METHOD_VALUES,
+} from '../constants/status.js';
 
 /**
  * A placed order. Person 1 owns the model and the core service — the BUYER
@@ -145,6 +151,16 @@ const orderSchema = new Schema(
       provider: { type: String, default: null },
       reference: { type: String, default: null },
       verifiedAt: { type: Date, default: null },
+      /**
+       * How the buyer chose to pay, once they have. Written for cash on
+       * delivery, which is decided on the order rather than on a gateway
+       * attempt; online orders leave it null and their method stays on the
+       * Payment record, exactly as before.
+       */
+      method: { type: String, enum: [...PAYMENT_METHOD_VALUES, null], default: null },
+      /** Cash on delivery: when the cash was recorded as collected, and by whom. */
+      collectedAt: { type: Date, default: null },
+      collectedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     },
 
     /**
@@ -289,6 +305,14 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
     channel: this.channel,
     status: this.status,
     paymentStatus: this.paymentStatus,
+    /**
+     * The buyer's own payment facts: which method, and for cash on delivery
+     * whether the cash is still due. No provider ids, references or keys.
+     */
+    payment: {
+      method: this.payment?.method ?? null,
+      collectedAt: this.payment?.collectedAt ?? null,
+    },
     placedAt: this.placedAt,
     cancelledAt: this.cancelledAt,
     cancellationReason: this.cancellationReason,

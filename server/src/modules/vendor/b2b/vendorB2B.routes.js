@@ -231,6 +231,15 @@ router.post(
   orders.cancelOrder,
 );
 
+// Cash on delivery: its own permission, not B2B_ORDER_MANAGE — recording money
+// received is a different act from packing a parcel.
+router.post(
+  '/orders/:orderId/cod/collect',
+  authorize(PERMISSIONS.PAYMENT_COD_COLLECT),
+  validate({ params: orderIdSchema }),
+  orders.collectCash,
+);
+
 router.post(
   '/orders/:orderId/confirm-delivery',
   authorize(PERMISSIONS.B2B_ORDER_MANAGE),

@@ -6,6 +6,7 @@ import rfqService from '../../../services/rfq.service.js';
 import quotationService from '../../../services/quotation.service.js';
 import disputeService from '../../../services/dispute.service.js';
 import { auditLogService } from '../../../services/auditLog.service.js';
+import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
 
 /**
  * ==========================================================================
@@ -53,6 +54,22 @@ export const listOrders = asyncHandler(async (req, res) => {
 export const getOrder = asyncHandler(async (req, res) => {
   const order = await orderService.getForAdmin(req.validated.params.orderId);
   return sendSuccess(res, { message: 'Order fetched', data: { order: order.toAdminJSON() } });
+});
+
+/**
+ * POST /admin/orders/:orderId/cod/collect
+ *
+ * An administrator records a COD order's cash as collected — any order, not
+ * just one seller's, which is what separates this from the seller's route.
+ * Still an EVENT, not a status write: it goes through the same exactly-once
+ * collection the seller uses (see the no-PATCH note in admin.routes.js).
+ */
+export const collectCash = asyncHandler(async (req, res) => {
+  const { order } = await cashOnDeliveryService.collect(req.validated.params.orderId, {
+    actorId: req.auth.userId,
+    req,
+  });
+  return sendSuccess(res, { message: 'Cash collected recorded', data: { order: order.toAdminJSON() } });
 });
 
 /* -------------------------------------------------------------------------- *

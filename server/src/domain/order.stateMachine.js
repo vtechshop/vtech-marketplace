@@ -29,7 +29,22 @@ import { ORDER_STATUS } from '../constants/status.js';
  */
 export const ORDER_TRANSITIONS = Object.freeze({
   [ORDER_STATUS.PENDING]: [ORDER_STATUS.PAYMENT_PENDING, ORDER_STATUS.CANCELLED],
-  [ORDER_STATUS.PAYMENT_PENDING]: [ORDER_STATUS.PAYMENT_VERIFIED, ORDER_STATUS.CANCELLED],
+  /**
+   * PAYMENT_PENDING -> CONFIRMED is CASH ON DELIVERY, and only that.
+   *
+   * A COD order is accepted before any money moves: the buyer pays the courier.
+   * It never passes PAYMENT_VERIFIED, because nothing has been verified — the
+   * payment stays due (`paymentStatus: PENDING`) until the cash is collected.
+   * The one caller is `cashOnDelivery.service.confirm`, after eligibility is
+   * checked and the stock committed. There is deliberately no endpoint that
+   * sets an order's status directly (see admin.routes.js), so this edge is not
+   * reachable any other way.
+   */
+  [ORDER_STATUS.PAYMENT_PENDING]: [
+    ORDER_STATUS.PAYMENT_VERIFIED,
+    ORDER_STATUS.CONFIRMED,
+    ORDER_STATUS.CANCELLED,
+  ],
   [ORDER_STATUS.PAYMENT_VERIFIED]: [ORDER_STATUS.CONFIRMED, ORDER_STATUS.CANCELLED],
   [ORDER_STATUS.CONFIRMED]: [ORDER_STATUS.PROCESSING, ORDER_STATUS.CANCELLED],
   [ORDER_STATUS.PROCESSING]: [ORDER_STATUS.PACKED, ORDER_STATUS.CANCELLED],

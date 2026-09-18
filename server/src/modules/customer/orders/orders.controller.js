@@ -6,6 +6,7 @@ import Address from '../../../models/Address.js';
 import orderService from '../../../services/order.service.js';
 import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
+import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
 
 /**
  * Checkout and order HTTP layer.
@@ -97,6 +98,40 @@ export const listOrders = asyncHandler(async (req, res) => {
     limit,
     total,
     message: 'Orders fetched',
+  });
+});
+
+/**
+ * GET /customer/orders/:orderId/payment-options
+ *
+ * How this order can be paid, as the SERVER sees it. The payment page renders
+ * this list; it never decides for itself whether cash on delivery is allowed.
+ */
+export const getPaymentOptions = asyncHandler(async (req, res) => {
+  const options = await cashOnDeliveryService.paymentOptions(
+    req.validated.params.orderId,
+    req.auth.userId,
+  );
+  return sendSuccess(res, { message: 'Payment options', data: options });
+});
+
+/**
+ * POST /customer/orders/:orderId/cod
+ *
+ * Choose cash on delivery. No body: the method is the route, and the amount,
+ * the stock and the eligibility are all read from the order on the server.
+ * Nothing here can make the order paid — only a seller or administrator
+ * recording the cash can.
+ */
+export const confirmCashOnDelivery = asyncHandler(async (req, res) => {
+  const { order, changed } = await cashOnDeliveryService.confirm(
+    req.validated.params.orderId,
+    req.auth.userId,
+    { req },
+  );
+  return sendSuccess(res, {
+    message: changed ? 'Order confirmed for cash on delivery' : 'Order already confirmed for cash on delivery',
+    data: { order: order.toCustomerJSON(), amountDue: order.totals.grandTotal },
   });
 });
 

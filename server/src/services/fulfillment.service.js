@@ -12,6 +12,7 @@ import { withTransaction } from '../utils/withTransaction.js';
 import {
   CHANNELS,
   ORDER_STATUS,
+  PAYMENT_METHOD,
   PAYMENT_STATUS,
   PAYMENT_TXN_STATUS,
   SHIPMENT_STATUS,
@@ -842,6 +843,17 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
 
   const from = order.status;
   const wasPaid = order.paymentStatus === PAYMENT_STATUS.VERIFIED;
+  /**
+   * Whether the units were already taken off the shelf.
+   *
+   * A paid order committed its stock when it was paid. A cash-on-delivery order
+   * committed it when it was CONFIRMED, before any money — so "paid" is not the
+   * test for "committed" any more. Asking the paid question of an unpaid COD
+   * order sent it down the release branch, which does nothing to committed
+   * stock: the units would have been lost for good.
+   */
+  const cashOnDelivery = order.payment?.method === PAYMENT_METHOD.COD;
+  const committed = wasPaid || cashOnDelivery;
 
   const claimed = await withTransaction(async (session) => {
     // 1. Claim it. Two concurrent cancellations cannot both proceed.
@@ -869,7 +881,7 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
 
     // 2. Give the stock back through the correct operation.
     if (order.reservationId) {
-      if (wasPaid) {
+      if (committed) {
         // The commit already took the units off the shelf; put them back.
         await inventoryService.restockForOrder({
           reservationId: order.reservationId,
@@ -884,6 +896,35 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
         });
       }
       await Order.updateOne({ _id: order._id }, { $set: { stockReserved: false } }, { session });
+    }
+
+    /**
+     * 3. Cash on delivery that was never collected: close the payment.
+     *
+     * No money moved, so there is nothing to refund — the payment is CANCELLED,
+     * never PAID, and stops showing as due. A COD order whose cash WAS
+     * collected is VERIFIED and takes the refund path below like any paid order.
+     */
+    if (cashOnDelivery && !wasPaid) {
+      await Payment.updateOne(
+        { order: order._id, method: PAYMENT_METHOD.COD, status: PAYMENT_TXN_STATUS.PENDING },
+        {
+          $set: {
+            status: PAYMENT_TXN_STATUS.CANCELLED,
+            cancelledAt: new Date(),
+            failure: { code: 'ORDER_CANCELLED', message: 'The order was cancelled before delivery.', at: new Date() },
+          },
+          $push: {
+            statusHistory: {
+              status: PAYMENT_TXN_STATUS.CANCELLED,
+              at: new Date(),
+              source: 'SYSTEM',
+              note: 'Order cancelled before the cash was collected',
+            },
+          },
+        },
+        { session },
+      );
     }
 
     return true;
