@@ -85,10 +85,13 @@ test('payment: failed, cancelled, expired and paid each look like what they are'
   /** The status badge: the only Badge in the page header's actions. */
   const badge = page.locator('#main-content header span.rounded-full').first();
 
+  /** Choose a method when one is being asked for, then open the attempt. */
   const openAttempt = async () => {
+    const choosing = page.getByRole('button', { name: /^continue$/i });
+    if (await choosing.count()) await page.getByRole('radio', { name: /upi/i }).check();
     const [opened] = await Promise.all([
       page.waitForResponse((r) => new URL(r.url()).pathname === `${API}/customer/payments` && r.request().method() === 'POST'),
-      page.getByRole('button', { name: /^pay\b|^try again$/i }).first().click(),
+      page.getByRole('button', { name: /^continue$|^try again$/i }).first().click(),
     ]);
     await expect(page.getByText(/waiting for your payment/i)).toBeVisible({ timeout: 15_000 });
     return (await opened.json()).data.payment.paymentId;

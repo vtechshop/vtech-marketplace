@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
+import { cn } from '@/lib/cn';
 import { useOrder } from '@/features/orders/useOrders';
 import {
   paymentBadge,
@@ -49,6 +50,20 @@ import {
  * generated per visit and reused for every attempt from this page: the server
  * resolves a resend to the same payment rather than opening a second.
  *
+ * CHOOSING HOW TO PAY
+ * --------------------
+ * The method is chosen here and sent once, when the attempt is opened —
+ * `POST /customer/payments` takes it, and the configured provider decides
+ * whether it supports it. Only the methods the provider actually accepts are
+ * offered: UPI and card. Cash on delivery exists as a PAYMENT_METHOD constant
+ * on the server and nothing else — no provider supports it, no order path
+ * implements it, and `initiate` refuses it with 400 — so this page does not
+ * offer a control that cannot work.
+ *
+ * Nothing about the choice changes how a payment settles: whichever method is
+ * picked, the attempt is opened at the gateway and only the gateway's signed
+ * confirmation can mark it paid.
+ *
  * "CHECK PAYMENT STATUS" READS. IT NEVER CLAIMS.
  * ----------------------------------------------
  * When the provider hands back no hosted checkout URL (the mock provider in
@@ -72,6 +87,18 @@ import {
 
 const SETTLED = ['PAID', 'FAILED', 'CANCELLED', 'REFUNDED'];
 
+/**
+ * What the buyer can choose, and the value the API takes for it.
+ *
+ * Both providers in this project (mock and Razorpay) accept CARD, UPI,
+ * NETBANKING and WALLET. The two below are the ones a retail buyer recognises;
+ * adding another is one entry here, with no other change.
+ */
+const METHODS = [
+  { value: 'UPI', label: 'UPI / GPay', hint: 'Pay from any UPI app on your phone.' },
+  { value: 'CARD', label: 'Credit / Debit Card', hint: 'Visa, Mastercard, RuPay and others.' },
+];
+
 export function Payment() {
   const { orderId } = useParams();
   const navigate = useNavigate();
@@ -84,6 +111,8 @@ export function Payment() {
   const idempotencyKey = useRef(newIdempotencyKey());
 
   const [paymentId, setPaymentId] = useState(null);
+  // No default: nothing is chosen until the buyer chooses it.
+  const [method, setMethod] = useState(null);
 
   const initiate = useInitiatePayment();
   const cancel = useCancelPayment();
@@ -145,9 +174,10 @@ export function Payment() {
    * as an unhandled promise rejection.
    */
   const startPayment = () => {
+    if (!method) return;
     setCheckedAt(null);
     initiate.mutate(
-      { orderId, method: 'UPI', idempotencyKey: idempotencyKey.current },
+      { orderId, method, idempotencyKey: idempotencyKey.current },
       { onSuccess: (result) => setPaymentId(result.payment.paymentId) },
     );
   };
@@ -180,7 +210,9 @@ export function Payment() {
       ) : (
         <Card>
           <Card.Body className="flex flex-col gap-4">
-            {!payment && <IdlePanel total={order.totals.grandTotal} />}
+            {!payment && (
+              <IdlePanel total={order.totals.grandTotal} method={method} onChoose={setMethod} />
+            )}
 
             {payment && !settled && <PendingPanel payment={payment} checkedAt={checkedAt} />}
 
@@ -193,8 +225,13 @@ export function Payment() {
 
           <Card.Footer className="flex flex-col gap-2">
             {!payment && (
-              <Button fullWidth onClick={startPayment} isLoading={initiate.isPending} disabled={busy}>
-                Pay {formatMoney(order.totals.grandTotal)}
+              <Button
+                fullWidth
+                onClick={startPayment}
+                isLoading={initiate.isPending}
+                disabled={busy || !method}
+              >
+                Continue
               </Button>
             )}
 
@@ -242,12 +279,52 @@ export function Payment() {
   );
 }
 
-function IdlePanel({ total }) {
+function IdlePanel({ total, method, onChoose }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-ink">
         You are about to pay <strong className="tabular-nums">{formatMoney(total)}</strong>.
       </p>
+
+      {/*
+        A real radio group: one `fieldset`, one `legend`, and a `label` around
+        each input. Arrow keys move between the options and the whole row is a
+        hit target, which is what makes this usable on a phone — none of which
+        survives if the radio is replaced with a styled div.
+      */}
+      <fieldset className="flex flex-col gap-2 border-0 p-0">
+        <legend className="mb-2 text-sm font-medium text-ink">Payment method</legend>
+
+        {METHODS.map((option) => {
+          const chosen = method === option.value;
+
+          return (
+            <label
+              key={option.value}
+              className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors',
+                chosen ? 'border-brand-600 bg-brand-50' : 'border-border-subtle hover:bg-surface-muted',
+              )}
+            >
+              <input
+                type="radio"
+                name="paymentMethod"
+                value={option.value}
+                checked={chosen}
+                onChange={() => onChoose(option.value)}
+                className="mt-0.5"
+              />
+              <span className="text-sm">
+                <span className={cn('block font-medium', chosen ? 'text-brand-700' : 'text-ink')}>
+                  {option.label}
+                </span>
+                <span className="block text-xs text-muted">{option.hint}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+
       <p className="text-xs text-muted">
         The amount is taken from your order on the server. Nothing on this page can change it.
       </p>

@@ -137,11 +137,18 @@ async function placeOrder(page) {
   return orderId;
 }
 
-/** Open (or retry) an attempt from the page. Answers the payment id. */
-async function openAttempt(page) {
+/**
+ * Open (or retry) an attempt from the page. Answers the payment id.
+ *
+ * A first attempt starts with choosing how to pay; a retry reuses the method
+ * already chosen, so it goes straight through "Try again".
+ */
+async function openAttempt(page, method = /upi/i) {
+  const choosing = page.getByRole('button', { name: /^continue$/i });
+  if (await choosing.count()) await page.getByRole('radio', { name: method }).check();
   const [opened] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/customer/payments' && r.request().method() === 'POST'),
-    page.getByRole('button', { name: /^pay\b|^try again$/i }).first().click(),
+    page.getByRole('button', { name: /^continue$|^try again$/i }).first().click(),
   ]);
   expect(opened.status(), 'the payment attempt was refused').toBeLessThan(400);
   await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible({ timeout: 15_000 });
@@ -253,7 +260,7 @@ test('a declined payment stays FAILED, a cancelled one stays CANCELLED, and a re
     await setAvailable(request, product, 0);
     const [refused] = await Promise.all([
       page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/customer/payments' && r.request().method() === 'POST'),
-      page.getByRole('button', { name: /^try again$/i }).click(),
+      page.getByRole('button', { name: /^continue$|^try again$/i }).first().click(),
     ]);
     expect(refused.status()).toBe(400);
     await expect(page.getByRole('alert')).toContainText(`${product.name} does not have enough stock. Only 0 left.`);
@@ -314,6 +321,130 @@ test('a checkout refused for stock opens no payment page and creates no order', 
     ]);
 
     await emptyCart(page);
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('the buyer chooses how to pay, and nothing opens until they have', async ({
+  page,
+  signIn,
+  request,
+}) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  const adminToken = await tokenFor(request, 'admin');
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+
+    const opened = [];
+    page.on('request', (req) => {
+      if (new URL(req.url()).pathname === '/api/v1/customer/payments' && req.method() === 'POST') {
+        opened.push(req.postDataJSON());
+      }
+    });
+
+    await toCheckout(page, product);
+    await placeOrder(page);
+
+    // Both real methods are offered, and nothing is chosen for the buyer.
+    const upi = page.getByRole('radio', { name: /upi/i });
+    const card = page.getByRole('radio', { name: /card/i });
+    await expect(upi).toBeVisible();
+    await expect(card).toBeVisible();
+    await expect(upi).not.toBeChecked();
+    await expect(card).not.toBeChecked();
+    // Cash on delivery is not offered, because no provider accepts it.
+    await expect(page.getByRole('radio', { name: /cash|delivery|cod/i })).toHaveCount(0);
+
+    // Continue is unavailable until a method is chosen, and nothing was opened.
+    const cont = page.getByRole('button', { name: /^continue$/i });
+    await expect(cont).toBeDisabled();
+    await cont.click({ force: true }).catch(() => {});
+    await page.waitForTimeout(300);
+    expect(opened, 'an attempt was opened with no method chosen').toEqual([]);
+
+    // The keyboard reaches it, and the choice shows.
+    await upi.focus();
+    await page.keyboard.press('Space');
+    await expect(upi).toBeChecked();
+    await expect(cont).toBeEnabled();
+
+    // Switching is possible right up to the moment of paying.
+    await card.check();
+    await expect(card).toBeChecked();
+    await expect(upi).not.toBeChecked();
+
+    // Card goes down the existing gateway path, as CARD.
+    const [created] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/customer/payments' && r.request().method() === 'POST'),
+      cont.click(),
+    ]);
+    expect(created.status()).toBeLessThan(400);
+    expect(opened).toEqual([expect.objectContaining({ method: 'CARD' })]);
+    const paymentId = (await created.json()).data.payment.paymentId;
+    await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible();
+    expect((await serverPayment(request, adminToken, paymentId)).method).toBe('CARD');
+
+    // And it still settles only through the gateway's signed callback.
+    await settleAtGateway(request, adminToken, paymentId, 'PAID', { reference: 'flow_ref_card' });
+    await expect(page.getByText(/payment received/i)).toBeVisible({ timeout: 20_000 });
+    expect((await serverPayment(request, adminToken, paymentId)).status).toBe('PAID');
+
+    page.expectClean();
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('UPI opens the attempt as UPI', async ({ page, signIn, request }) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  const adminToken = await tokenFor(request, 'admin');
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    await placeOrder(page);
+
+    const paymentId = await openAttempt(page, /upi/i);
+    expect((await serverPayment(request, adminToken, paymentId)).method).toBe('UPI');
+    await expect(page.locator('#main-content')).toContainText('UPI');
+
+    page.expectClean();
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('cash on delivery is refused by the server, which is why it is not offered', async ({
+  request,
+  page,
+  signIn,
+}) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    const orderId = await placeOrder(page);
+
+    /**
+     * COD is a PAYMENT_METHOD constant on the server and nothing more: no
+     * provider accepts it and no order path implements it. The page offers only
+     * what the contract supports — and this is the contract, asserted rather
+     * than assumed. If COD is ever implemented, this test fails and the option
+     * belongs in the UI.
+     */
+    const customerToken = await tokenFor(request, 'customer');
+    const attempt = await request.post(`${API}/customer/payments`, {
+      ...bearer(customerToken),
+      data: { orderId, method: 'COD', idempotencyKey: `cod-probe-${Date.now()}` },
+    });
+    expect(attempt.status(), 'the server accepted COD — the UI should now offer it').toBe(400);
+    expect((await attempt.json()).message).toMatch(/not supported by the configured payment provider/i);
   } finally {
     await restore(request, product);
   }

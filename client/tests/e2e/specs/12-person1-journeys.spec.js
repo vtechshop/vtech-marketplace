@@ -87,12 +87,14 @@ test('a customer places an order, and the browser cannot mark its own payment pa
   await expect(page).toHaveURL(new RegExp(`/orders/${orderId}/pay$`));
   await expect(page.getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
 
-  // Opening an attempt. The page sends an idempotency key it generated once.
+  // A method is chosen before anything is opened; the page sends an
+  // idempotency key it generated once.
+  await page.getByRole('radio', { name: /upi/i }).check();
   const [opened] = await Promise.all([
     page.waitForResponse(
       (r) => new URL(r.url()).pathname === `${API}/customer/payments` && r.request().method() === 'POST',
     ),
-    page.getByRole('button', { name: /^pay\b/i }).click(),
+    page.getByRole('button', { name: /^continue$/i }).click(),
   ]);
   expect(opened.status(), 'the payment attempt was refused').toBeLessThan(400);
 
