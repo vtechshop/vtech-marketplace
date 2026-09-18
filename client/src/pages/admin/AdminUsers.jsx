@@ -228,7 +228,17 @@ export function AdminUsers() {
                   <Badge tone={statusTone(user.status)}>{user.status.replace(/_/g, ' ')}</Badge>
                   {isSelf && <Badge tone="brand">you</Badge>}
                 </div>
-                <p className="mt-1 text-xs text-muted">{user.email}</p>
+                {/*
+                  `break-words`: an email address is one unbreakable word. On a
+                  320px screen the card shrinks but the address does not, so it
+                  painted past the card and scrolled the whole page sideways —
+                  invisibly, because the BOX still fitted and only the text ink
+                  ran over. It showed up on CI, whose Linux font is wider than
+                  the one this is usually read in, on the longest address in the
+                  list. Breaking the address is the only thing here that can
+                  give: truncating it would hide which account a row is.
+                */}
+                <p className="mt-1 break-words text-xs text-muted">{user.email}</p>
                 <p className="text-xs text-muted">
                   {user.roles.join(', ')} · joined{' '}
                   {new Date(user.createdAt).toLocaleDateString()}
