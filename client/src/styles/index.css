@@ -52,6 +52,24 @@
     @apply outline-2 outline-offset-2 outline-brand-600;
   }
 
+  /**
+   * A native file input sizes itself to its own button label plus "No file
+   * chosen", in the platform's font — roughly 265px where this is written and
+   * 303px on the Linux CI runner. Left alone it cannot shrink, so on a 320px
+   * screen it pushed the page sideways by ~20px wherever an upload field
+   * appears.
+   *
+   * `width: 100%` — not `max-width` — because the field sits in a flex item
+   * that sizes to its content: a maximum measured against that content is no
+   * constraint at all, and the input kept its intrinsic width. Taking the
+   * column's width instead is also what every other input in this app does.
+   * It stays a normal, fully usable file input; no upload behaviour, validation
+   * or accepted type depends on its width.
+   */
+  input[type='file'] {
+    width: 100%;
+  }
+
   a {
     @apply text-brand-700 no-underline;
   }
