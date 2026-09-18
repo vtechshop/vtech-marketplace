@@ -9,6 +9,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatMoney, fromMinor, toMinor } from '@/lib/money';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useAdminSettings, useUpdateSettings } from '@/features/admin/useAdmin';
@@ -56,6 +57,8 @@ function SettingsForm({ settings, canEdit }) {
     settings.maintenance?.message ?? '',
   );
   const [confirmingMaintenance, setConfirmingMaintenance] = useState(false);
+  // Cash on delivery ceiling, as typed, in rupees. Empty means no ceiling.
+  const [codMax, setCodMax] = useState(fromMinor(settings.cod?.maxOrderAmount ?? null));
 
   const maintenanceOn = settings.maintenance?.enabled ?? false;
 
@@ -81,6 +84,17 @@ function SettingsForm({ settings, canEdit }) {
   };
 
   const setLimit = (key, value) => update.mutate({ limits: { [key]: value } });
+
+  const codEnabled = settings.cod?.enabled ?? false;
+  const codMaxTyped = codMax.trim();
+  const codMaxMinor = codMaxTyped === '' ? null : toMinor(codMaxTyped);
+  /** A typed ceiling that is not a positive amount of money is explained, not sent. */
+  const codMaxProblem =
+    codMaxTyped !== '' && (codMaxMinor === null || codMaxMinor <= 0)
+      ? 'Enter an amount in rupees, like 5000 or 4999.50 — or leave it empty for no maximum.'
+      : null;
+  const codMaxDirty = codMaxMinor !== (settings.cod?.maxOrderAmount ?? null);
+  const saveCodMax = () => update.mutate({ cod: { maxOrderAmount: codMaxMinor } });
 
   return (
     <>
@@ -154,6 +168,55 @@ function SettingsForm({ settings, canEdit }) {
             onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
           />
         </Card.Body>
+      </Card>
+
+      {/*
+        Cash on delivery. The switch saves as it changes, like Registration;
+        the ceiling is typed, so it has a Save of its own. Both are enforced by
+        the server on every order — this card only sets them.
+      */}
+      <Card>
+        <Card.Header
+          title="Cash on delivery"
+          description="Let retail buyers pay the courier in cash. Online payments are unaffected."
+        />
+        <Card.Body className="flex flex-col gap-4">
+          <div className="divide-y divide-border-subtle">
+            <ToggleRow
+              label="Cash on delivery available"
+              description="When off, the option is not offered and any request for it is refused."
+              checked={codEnabled}
+              disabled={!canEdit || update.isPending}
+              onChange={(event) => update.mutate({ cod: { enabled: event.target.checked } })}
+            />
+          </div>
+          <div className="grid gap-4 sm:max-w-xl">
+            <Input
+              label="Maximum order value for cash on delivery (₹)"
+              inputMode="decimal"
+              value={codMax}
+              onChange={(event) => setCodMax(event.target.value)}
+              disabled={!canEdit}
+              error={codMaxProblem}
+              hint={
+                settings.cod?.maxOrderAmount
+                  ? `Now ${formatMoney(settings.cod.maxOrderAmount)}. Leave empty for no maximum.`
+                  : 'No maximum is set. Leave empty to keep it that way.'
+              }
+            />
+          </div>
+        </Card.Body>
+        {canEdit && (
+          <Card.Footer className="flex items-center justify-end gap-3">
+            <Button
+              onClick={saveCodMax}
+              isLoading={update.isPending}
+              disabled={!codMaxDirty || Boolean(codMaxProblem)}
+            >
+              Save
+            </Button>
+          </Card.Footer>
+        )}
       </Card>
 
       {/*

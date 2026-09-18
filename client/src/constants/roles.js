@@ -84,6 +84,8 @@ export const PERMISSIONS = Object.freeze({
   USER_MANAGE: 'user:manage',
   ROLE_MANAGE: 'role:manage',
   PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
+  /** Record a cash-on-delivery order's cash as collected. Sellers (own orders) and admins. */
+  PAYMENT_COD_COLLECT: 'payment:cod:collect',
 
   /* Phase J — the Super Admin console.
    *

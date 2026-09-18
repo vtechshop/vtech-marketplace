@@ -126,6 +126,21 @@ export function OrderDetail() {
         </Alert>
       )}
 
+      {/*
+        Cash on delivery: confirmed, with money still to pay. Said plainly,
+        because nothing else on the page asks for payment — there is no gateway
+        step, and the amount is paid to whoever delivers the order.
+      */}
+      {order.payment?.method === 'COD' &&
+        order.paymentStatus !== 'VERIFIED' &&
+        order.status !== 'CANCELLED' && (
+          <Alert tone="info" title="Cash on delivery">
+            <p>
+              {formatMoney(order.totals.grandTotal)} is due in cash when this order is delivered.
+            </p>
+          </Alert>
+        )}
+
       {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
         <Alert tone="danger" title="The last payment did not go through">
           <p>Nothing was charged. You can try again from the payment page.</p>
@@ -217,9 +232,28 @@ export function OrderDetail() {
                   {formatMoney(order.totals.grandTotal)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-muted">
-                Payment status: {statusLabel(order.paymentStatus)}
-              </p>
+              {order.payment?.method === 'COD' ? (
+                <dl className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
+                  <div>
+                    <dt className="inline">Payment method: </dt>
+                    <dd className="inline text-ink">Cash on Delivery</dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Payment status: </dt>
+                    <dd className="inline text-ink">
+                      {order.paymentStatus === 'VERIFIED'
+                        ? 'Paid'
+                        : order.status === 'CANCELLED'
+                          ? 'Not due — order cancelled'
+                          : 'Due on delivery'}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  Payment status: {statusLabel(order.paymentStatus)}
+                </p>
+              )}
             </Card.Body>
           </Card>
 

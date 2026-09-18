@@ -19,6 +19,7 @@ export const orderKeys = {
   list: (params) => ['orders', 'list', params],
   detail: (orderId) => ['orders', 'detail', orderId],
   checkoutSummary: ['orders', 'checkout-summary'],
+  paymentOptions: (orderId) => ['orders', 'payment-options', orderId],
 };
 
 /** Priced by the server, recomputed on every open. */
@@ -95,6 +96,42 @@ export function usePlaceOrder() {
         queryKey: orderKeys.all,
         predicate: (query) => query.queryKey[1] !== orderKeys.checkoutSummary[1],
       });
+    },
+  });
+}
+
+/**
+ * How this order can be paid, as the SERVER sees it.
+ *
+ * The payment page renders this list and nothing else — in particular it never
+ * decides for itself that cash on delivery is allowed. `staleTime: 0`: the
+ * answer depends on settings an administrator can change at any moment.
+ */
+export function usePaymentOptions(orderId, { enabled = true } = {}) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: orderKeys.paymentOptions(orderId),
+    queryFn: () => api.get(ENDPOINTS.customer.orders.paymentOptions(orderId)),
+    enabled: isAuthenticated && Boolean(orderId) && enabled,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * Choose cash on delivery for an order. No body: the server reads the amount,
+ * the stock and the eligibility from the order itself.
+ */
+export function useConfirmCashOnDelivery() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    retry: false,
+    mutationFn: (orderId) => api.post(ENDPOINTS.customer.orders.cashOnDelivery(orderId), {}),
+    onSuccess: (data, orderId) => {
+      queryClient.setQueryData(orderKeys.detail(orderId), (previous) => ({ ...previous, order: data.order }));
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
     },
   });
 }

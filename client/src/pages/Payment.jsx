@@ -11,7 +11,7 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { useOrder } from '@/features/orders/useOrders';
+import { useOrder, usePaymentOptions, useConfirmCashOnDelivery } from '@/features/orders/useOrders';
 import {
   paymentBadge,
   failureHeading,
@@ -52,17 +52,15 @@ import {
  *
  * CHOOSING HOW TO PAY
  * --------------------
- * The method is chosen here and sent once, when the attempt is opened —
- * `POST /customer/payments` takes it, and the configured provider decides
- * whether it supports it. Only the methods the provider actually accepts are
- * offered: UPI and card. Cash on delivery exists as a PAYMENT_METHOD constant
- * on the server and nothing else — no provider supports it, no order path
- * implements it, and `initiate` refuses it with 400 — so this page does not
- * offer a control that cannot work.
+ * The list of methods comes from the SERVER (`GET …/payment-options`): the
+ * online methods the configured provider accepts, and cash on delivery only
+ * when the server says this order may use it. The page never decides COD
+ * eligibility for itself.
  *
- * Nothing about the choice changes how a payment settles: whichever method is
- * picked, the attempt is opened at the gateway and only the gateway's signed
- * confirmation can mark it paid.
+ * UPI and card open an attempt at the gateway, and only the gateway's signed
+ * confirmation can mark it paid. Cash on delivery opens no attempt at all: the
+ * order is confirmed with the amount due, and it becomes paid only when a
+ * seller or an administrator records the cash as collected.
  *
  * "CHECK PAYMENT STATUS" READS. IT NEVER CLAIMS.
  * ----------------------------------------------
@@ -97,7 +95,11 @@ const SETTLED = ['PAID', 'FAILED', 'CANCELLED', 'REFUNDED'];
 const METHODS = [
   { value: 'UPI', label: 'UPI / GPay', hint: 'Pay from any UPI app on your phone.' },
   { value: 'CARD', label: 'Credit / Debit Card', hint: 'Visa, Mastercard, RuPay and others.' },
+  { value: 'COD', label: 'Cash on Delivery', hint: 'Pay in cash when your order is delivered.' },
 ];
+
+/** The online methods, offered if the options request itself fails. */
+const ONLINE_FALLBACK = ['UPI', 'CARD'];
 
 export function Payment() {
   const { orderId } = useParams();
@@ -116,6 +118,7 @@ export function Payment() {
 
   const initiate = useInitiatePayment();
   const cancel = useCancelPayment();
+  const confirmCod = useConfirmCashOnDelivery();
 
   // Poll while an attempt is live: a webhook may settle it before the customer
   // ever comes back to this tab.
@@ -129,6 +132,15 @@ export function Payment() {
 
   const order = orderData?.order ?? null;
   const alreadyPaid = order?.paymentStatus === 'VERIFIED';
+  const isCod = order?.payment?.method === 'COD';
+
+  // The server's list of ways to pay — asked for only while the buyer is choosing.
+  const choosing =
+    Boolean(order) && !isCod && !alreadyPaid && !paymentId && order.status === 'PAYMENT_PENDING';
+  const options = usePaymentOptions(orderId, { enabled: choosing });
+  const offered = options.isError
+    ? ONLINE_FALLBACK
+    : (options.data?.methods ?? []).filter((m) => m.available).map((m) => m.method);
 
   // A gateway with a hosted page: send the customer there, once.
   const redirectedTo = useRef(null);
@@ -142,11 +154,11 @@ export function Payment() {
 
   const settled = payment && SETTLED.includes(payment.status);
 
-  const busy = initiate.isPending || cancel.isPending || checking;
+  const busy = initiate.isPending || cancel.isPending || confirmCod.isPending || checking;
 
   const failure = useMemo(
-    () => initiate.error ?? cancel.error ?? null,
-    [initiate.error, cancel.error],
+    () => initiate.error ?? cancel.error ?? confirmCod.error ?? null,
+    [initiate.error, cancel.error, confirmCod.error],
   );
 
   if (orderPending) return <PageLoader label="Loading your order…" />;
@@ -175,6 +187,11 @@ export function Payment() {
    */
   const startPayment = () => {
     if (!method) return;
+    // Cash on delivery opens no gateway attempt: the server confirms the order.
+    if (method === 'COD') {
+      confirmCod.mutate(orderId);
+      return;
+    }
     setCheckedAt(null);
     initiate.mutate(
       { orderId, method, idempotencyKey: idempotencyKey.current },
@@ -197,21 +214,35 @@ export function Payment() {
         title="Payment"
         description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
         actions={
-          payment && (
-            <Badge tone={paymentBadge(payment).tone}>{paymentBadge(payment).label}</Badge>
+          isCod ? (
+            <Badge tone={alreadyPaid ? 'success' : 'warning'}>
+              {alreadyPaid ? 'Paid' : 'Due on delivery'}
+            </Badge>
+          ) : (
+            payment && (
+              <Badge tone={paymentBadge(payment).tone}>{paymentBadge(payment).label}</Badge>
+            )
           )
         }
       />
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
 
-      {alreadyPaid ? (
+      {isCod ? (
+        <CashOnDeliveryPanel order={order} collected={alreadyPaid} />
+      ) : alreadyPaid ? (
         <PaidPanel order={order} />
       ) : (
         <Card>
           <Card.Body className="flex flex-col gap-4">
             {!payment && (
-              <IdlePanel total={order.totals.grandTotal} method={method} onChoose={setMethod} />
+              <IdlePanel
+                total={order.totals.grandTotal}
+                methods={offered}
+                loading={options.isPending && choosing}
+                method={method}
+                onChoose={setMethod}
+              />
             )}
 
             {payment && !settled && <PendingPanel payment={payment} checkedAt={checkedAt} />}
@@ -228,8 +259,8 @@ export function Payment() {
               <Button
                 fullWidth
                 onClick={startPayment}
-                isLoading={initiate.isPending}
-                disabled={busy || !method}
+                isLoading={initiate.isPending || confirmCod.isPending}
+                disabled={busy || !method || !offered.includes(method)}
               >
                 Continue
               </Button>
@@ -279,7 +310,7 @@ export function Payment() {
   );
 }
 
-function IdlePanel({ total, method, onChoose }) {
+function IdlePanel({ total, methods, loading, method, onChoose }) {
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-ink">
@@ -295,7 +326,13 @@ function IdlePanel({ total, method, onChoose }) {
       <fieldset className="flex flex-col gap-2 border-0 p-0">
         <legend className="mb-2 text-sm font-medium text-ink">Payment method</legend>
 
-        {METHODS.map((option) => {
+        {loading && (
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <Spinner size="sm" /> Loading payment methods…
+          </p>
+        )}
+
+        {METHODS.filter((option) => methods.includes(option.value)).map((option) => {
           const chosen = method === option.value;
 
           return (
@@ -329,6 +366,52 @@ function IdlePanel({ total, method, onChoose }) {
         The amount is taken from your order on the server. Nothing on this page can change it.
       </p>
     </div>
+  );
+}
+
+/**
+ * A cash-on-delivery order: confirmed, with the amount still to pay — or paid,
+ * once the cash has been collected.
+ *
+ * No gateway controls anywhere on it: no "Pay", no "Check payment status", no
+ * retry. There is no online attempt to act on, and nothing the buyer does here
+ * can mark it paid — a seller or an administrator records the cash.
+ */
+function CashOnDeliveryPanel({ order, collected }) {
+  return (
+    <Card>
+      <Card.Body className="flex flex-col gap-4">
+        <Alert tone={collected ? 'success' : 'info'} title={collected ? 'Payment received' : 'Order confirmed'}>
+          <p className="text-sm">
+            {collected
+              ? `The cash for order ${order.orderNumber} was collected on delivery.`
+              : `Order ${order.orderNumber} is confirmed. You pay in cash when it is delivered.`}
+          </p>
+        </Alert>
+
+        <dl className="grid grid-cols-1 gap-3 rounded-lg bg-surface-muted p-3 text-sm sm:grid-cols-3">
+          <Detail label="Payment method" value="Cash on Delivery" />
+          <Detail label="Payment status" value={collected ? 'Paid' : 'Due on delivery'} />
+          <Detail
+            label={collected ? 'Amount paid' : 'Amount due on delivery'}
+            value={formatMoney(order.totals.grandTotal)}
+          />
+        </dl>
+
+        {!collected && (
+          <p className="text-xs text-muted">
+            Please keep the amount ready. The payment is recorded when the cash is collected — nothing
+            on this page can mark it paid.
+          </p>
+        )}
+      </Card.Body>
+
+      <Card.Footer>
+        <Link to={`/orders/${order.id}`}>
+          <Button fullWidth>View your order</Button>
+        </Link>
+      </Card.Footer>
+    </Card>
   );
 }
 

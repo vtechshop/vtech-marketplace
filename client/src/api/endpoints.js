@@ -68,6 +68,9 @@ export const ENDPOINTS = Object.freeze({
       // delivery is what triggers settlement.
       confirmDelivery: (orderId) => `/customer/orders/${orderId}/confirm-delivery`,
       initiatePayment: (orderId) => `/customer/orders/${orderId}/payment/initiate`,
+      // Cash on delivery: the server says whether it is offered, and takes the choice.
+      paymentOptions: (orderId) => `/customer/orders/${orderId}/payment-options`,
+      cashOnDelivery: (orderId) => `/customer/orders/${orderId}/cod`,
     },
 
     // Phase E. The order-scoped initiate above and `payments.base` below reach
@@ -203,6 +206,7 @@ export const ENDPOINTS = Object.freeze({
       readyToShip: (id) => `/vendor/b2b/orders/${id}/ready-to-ship`,
       cancelOrder: (id) => `/vendor/b2b/orders/${id}/cancel`,
       confirmDelivery: (id) => `/vendor/b2b/orders/${id}/confirm-delivery`,
+      collectCash: (id) => `/vendor/b2b/orders/${id}/cod/collect`,
       shipments: (id) => `/vendor/b2b/orders/${id}/shipments`,
       ship: (orderId, shipmentId) =>
         `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/ship`,
@@ -274,6 +278,7 @@ export const ENDPOINTS = Object.freeze({
 
     orders: '/admin/orders',
     orderById: (id) => `/admin/orders/${id}`,
+    collectCash: (id) => `/admin/orders/${id}/cod/collect`,
 
     payments: '/admin/payments',
     paymentById: (id) => `/admin/payments/${id}`,

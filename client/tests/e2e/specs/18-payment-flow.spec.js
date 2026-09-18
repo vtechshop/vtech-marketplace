@@ -355,7 +355,7 @@ test('the buyer chooses how to pay, and nothing opens until they have', async ({
     await expect(card).toBeVisible();
     await expect(upi).not.toBeChecked();
     await expect(card).not.toBeChecked();
-    // Cash on delivery is not offered, because no provider accepts it.
+    // Cash on delivery is off until an administrator turns it on (20-cash-on-delivery covers it on).
     await expect(page.getByRole('radio', { name: /cash|delivery|cod/i })).toHaveCount(0);
 
     // Continue is unavailable until a method is chosen, and nothing was opened.
@@ -418,7 +418,7 @@ test('UPI opens the attempt as UPI', async ({ page, signIn, request }) => {
   }
 });
 
-test('cash on delivery is refused by the server, which is why it is not offered', async ({
+test('cash on delivery never goes through the gateway, and is not offered while switched off', async ({
   request,
   page,
   signIn,
@@ -432,19 +432,23 @@ test('cash on delivery is refused by the server, which is why it is not offered'
     const orderId = await placeOrder(page);
 
     /**
-     * COD is a PAYMENT_METHOD constant on the server and nothing more: no
-     * provider accepts it and no order path implements it. The page offers only
-     * what the contract supports — and this is the contract, asserted rather
-     * than assumed. If COD is ever implemented, this test fails and the option
-     * belongs in the UI.
+     * Cash on delivery is now real, and it lives on the ORDER
+     * (`POST /customer/orders/:id/cod`), never on the gateway. So the gateway
+     * route still refuses it — a COD payment opened as an online attempt would
+     * be the one thing worse than none. Its own flow is 20-cash-on-delivery.
      */
     const customerToken = await tokenFor(request, 'customer');
     const attempt = await request.post(`${API}/customer/payments`, {
       ...bearer(customerToken),
       data: { orderId, method: 'COD', idempotencyKey: `cod-probe-${Date.now()}` },
     });
-    expect(attempt.status(), 'the server accepted COD — the UI should now offer it').toBe(400);
-    expect((await attempt.json()).message).toMatch(/not supported by the configured payment provider/i);
+    expect(attempt.status(), 'COD was opened as a gateway attempt').toBe(400);
+    expect((await attempt.json()).message).toMatch(/not supported through the payment provider/i);
+
+    // And the server decides whether it is offered: off by default, so not listed.
+    const options = await request.get(`${API}/customer/orders/${orderId}/payment-options`, bearer(customerToken));
+    const cod = (await options.json()).data.methods.find((m) => m.method === 'COD');
+    expect(cod.available, 'COD was offered while the administrator has it switched off').toBe(false);
   } finally {
     await restore(request, product);
   }

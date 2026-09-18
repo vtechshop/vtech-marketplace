@@ -6,14 +6,17 @@ import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Modal } from '@/components/ui/Modal';
+import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import {
   useAdminOrders,
+  useAdminCollectCash,
   useAdminInventory,
   useAdminAdjustStock,
   useAdminRfqs,
@@ -118,8 +121,19 @@ const ORDER_STATUS_FILTERS = [
   { value: 'DISPUTED', label: 'Disputed' },
 ];
 
+/**
+ * Where a COD order's cash can be recorded — the server's own list
+ * (`COD_COLLECTIBLE`), repeated here only to decide whether to OFFER the
+ * button. The server re-checks every one of these on the request.
+ */
+const COD_COLLECTIBLE = ['SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'BUYER_CONFIRMED', 'COMPLETED'];
+
 export function AdminOrders() {
   useDocumentTitle('Orders');
+  const { hasPermission } = useAuth();
+  const canCollect = hasPermission(PERMISSIONS.PAYMENT_COD_COLLECT);
+  const collectCash = useAdminCollectCash();
+  const [collecting, setCollecting] = useState(null);
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -139,8 +153,9 @@ export function AdminOrders() {
       <header>
         <h1 className="text-2xl font-semibold text-ink">Orders</h1>
         <p className="mt-1 text-sm text-muted">
-          Every order across the platform. Read-only — an order moves when something happens to it,
-          not because a status was typed in here.
+          Every order across the platform. An order moves when something happens to it, not because
+          a status was typed in here — the one action, recording cash on delivery as collected, is
+          itself such an event.
         </p>
       </header>
 
@@ -185,26 +200,66 @@ export function AdminOrders() {
         emptyDescription="Try a different filter."
       />
 
-      {query.data?.items.map((order) => (
-        <Card key={order.id}>
-          <Card.Body className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-ink">{order.orderNumber}</span>
-                <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
-                <Badge tone="neutral">{order.channel === 'B2B' ? 'Wholesale' : 'Retail'}</Badge>
+      {collectCash.error && <Alert tone="danger">{collectCash.error.message}</Alert>}
+
+      {query.data?.items.map((order) => {
+        const cod = order.payment?.method === 'COD';
+        const collected = cod && order.paymentStatus === 'VERIFIED';
+        const offerCollect =
+          canCollect && cod && !collected && COD_COLLECTIBLE.includes(order.status);
+
+        return (
+          <Card key={order.id}>
+            <Card.Body className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{order.orderNumber}</span>
+                  <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
+                  <Badge tone="neutral">{order.channel === 'B2B' ? 'Wholesale' : 'Retail'}</Badge>
+                  {cod && (
+                    <Badge tone={collected ? 'success' : 'warning'}>
+                      {collected ? 'COD · collected' : 'COD · cash due'}
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {order.itemCount} item{order.itemCount === 1 ? '' : 's'} ·{' '}
+                  {new Date(order.placedAt).toLocaleDateString()} · payment{' '}
+                  {order.paymentStatus.toLowerCase()}
+                  {order.refundedAmount > 0 && ` · ${formatMoney(order.refundedAmount)} refunded`}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-muted">
-                {order.itemCount} item{order.itemCount === 1 ? '' : 's'} ·{' '}
-                {new Date(order.placedAt).toLocaleDateString()} · payment{' '}
-                {order.paymentStatus.toLowerCase()}
-                {order.refundedAmount > 0 && ` · ${formatMoney(order.refundedAmount)} refunded`}
-              </p>
-            </div>
-            <span className="font-medium text-ink">{formatMoney(order.totals.grandTotal)}</span>
-          </Card.Body>
-        </Card>
-      ))}
+              <div className="flex flex-col items-start gap-2 sm:items-end">
+                <span className="font-medium text-ink">{formatMoney(order.totals.grandTotal)}</span>
+                {offerCollect && (
+                  <Button size="sm" onClick={() => setCollecting(order)} disabled={collectCash.isPending}>
+                    Cash collected
+                  </Button>
+                )}
+              </div>
+            </Card.Body>
+          </Card>
+        );
+      })}
+
+      <ConfirmDialog
+        open={Boolean(collecting)}
+        onCancel={() => setCollecting(null)}
+        onConfirm={() =>
+          collectCash.mutate(
+            { orderId: collecting.id },
+            { onSettled: () => setCollecting(null) },
+          )
+        }
+        title="Record the cash as collected?"
+        description={
+          collecting
+            ? `Confirm ${formatMoney(collecting.totals.grandTotal)} was collected in cash for order ${collecting.orderNumber}. The payment is then marked paid and the seller's settlement can proceed.`
+            : ''
+        }
+        confirmLabel="Cash collected"
+        isLoading={collectCash.isPending}
+      />
 
       <Pager pagination={query.data?.pagination} page={page} setPage={setPage} noun="orders" />
     </Container>
