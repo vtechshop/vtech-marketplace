@@ -332,7 +332,7 @@ export function VendorB2BOrderDetail() {
           collectCash.mutate({ orderId: order.id }, { onSettled: () => setConfirmCollect(false) })
         }
         title="Record the cash as collected?"
-        description={`Confirm you have received ${formatMoney(order.totals.grandTotal)} in cash for order ${order.orderNumber}. The payment is then marked paid and cannot be undone here.`}
+        description={`Confirm you have received ${formatMoney(order.totals.grandTotal)} in cash for order ${order.orderNumber}. You keep the cash, so nothing is paid out to you for this sale; the platform's commission on it is charged to your settlement balance instead. This cannot be undone here.`}
         confirmLabel="Cash collected"
         isLoading={collectCash.isPending}
       />

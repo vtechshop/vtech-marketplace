@@ -98,6 +98,7 @@ export const getOrder = asyncHandler(async (req, res) => {
         cashOnDeliveryService.isCod(order) &&
         order.paymentStatus !== PAYMENT_STATUS.VERIFIED &&
         cashOnDeliveryService.COD_COLLECTIBLE.includes(order.status) &&
+        (order.sellers?.length ?? 0) <= 1 &&
         hasPermission(req.auth.roles ?? [], PERMISSIONS.PAYMENT_COD_COLLECT),
     },
   });

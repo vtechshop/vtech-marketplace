@@ -161,6 +161,17 @@ const orderSchema = new Schema(
       /** Cash on delivery: when the cash was recorded as collected, and by whom. */
       collectedAt: { type: Date, default: null },
       collectedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      /**
+       * Cash on delivery: who is holding the buyer's cash.
+       *
+       *   SELLER    the seller collected it and keeps it
+       *   PLATFORM  the platform received it (recorded by an administrator)
+       *
+       * Settlement reads this: a seller already holding the sale proceeds must
+       * not be credited them again, but still owes the platform its fee. Set
+       * once, in the same transaction that marks the payment PAID.
+       */
+      cashHeldBy: { type: String, enum: ['SELLER', 'PLATFORM', null], default: null },
     },
 
     /**
@@ -403,8 +414,12 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
  * what the customer already sees on their own order.
  */
 orderSchema.methods.toAdminJSON = function toAdminJSON() {
+  const customerView = this.toCustomerJSON();
   return {
-    ...this.toCustomerJSON(),
+    ...customerView,
+    // Cash on delivery: who holds the cash — how the sale settles. An
+    // operator's fact, so it is here and not in the buyer's own view.
+    payment: { ...customerView.payment, cashHeldBy: this.payment?.cashHeldBy ?? null },
     userId: this.user?.toString?.() ?? String(this.user),
     sellerIds: (this.sellers ?? []).map((id) => id.toString()),
     reservationId: this.reservationId?.toString?.() ?? null,

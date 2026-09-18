@@ -162,6 +162,31 @@ async function adminOrder(request, adminToken, orderId) {
   return (await response.json()).data.order;
 }
 
+/**
+ * The seller's own view of their money: the balance and the ledger rows for
+ * one order, read through the seller settlement API.
+ */
+async function sellerSettlement(request, vendorToken, orderNumber) {
+  const balance = (await (await request.get(`${API}/vendor/settlements/balance`, bearer(vendorToken))).json()).data;
+  const rows = (await (await request.get(`${API}/vendor/settlements?limit=100`, bearer(vendorToken))).json()).data ?? [];
+  return {
+    total: balance.balance.held + balance.balance.payable,
+    recoverable: balance.balance.recoverable,
+    feeBasisPoints: balance.terms.b2cFeeBasisPoints,
+    rows: rows.filter((row) => row.orderNumber === orderNumber),
+  };
+}
+
+/**
+ * What the platform's commission on this order must be — derived from the
+ * order's own lines and the configured retail rate, exactly as settlement
+ * derives it (integer paise, rounded half up). Not a number typed in here.
+ */
+function expectedFee(order, feeBasisPoints) {
+  const feeBase = order.items.reduce((sum, item) => sum + item.lineSubtotal, 0) - (order.totals.discountTotal ?? 0);
+  return { feeBase, fee: Math.floor((feeBase * feeBasisPoints + 5000) / 10000) };
+}
+
 async function paymentsFor(request, adminToken, orderId) {
   const response = await request.get(`${API}/admin/payments?orderId=${orderId}&limit=20`, bearer(adminToken));
   return (await response.json()).data ?? [];
@@ -296,6 +321,9 @@ test.describe.serial('cash on delivery', () => {
     const orderId = await placeOrder(page, product);
     await chooseCod(page);
     await fulfil(request, vendorToken, orderId);
+    const orderBefore = await adminOrder(request, adminToken, orderId);
+    const before = await sellerSettlement(request, vendorToken, orderBefore.orderNumber);
+    expect(before.rows, 'the order settled before any cash was collected').toEqual([]);
 
     // The seller, in the browser.
     await signOut(page);
@@ -322,9 +350,27 @@ test.describe.serial('cash on delivery', () => {
     const [payment] = await paymentsFor(request, adminToken, orderId);
     expect(payment.status).toBe('PAID');
 
-    // A second press is refused, not double-counted.
+    /**
+     * THE SELLER KEEPS THE CASH, SO THE LEDGER HOLDS ONLY WHAT THEY OWE.
+     *
+     * No SELLER_EARNING — crediting the sale proceeds they already collected
+     * would pay them twice. One PLATFORM_FEE debit: the commission, charged
+     * against their balance.
+     */
+    expect(order.payment.cashHeldBy).toBe('SELLER');
+    const after = await sellerSettlement(request, vendorToken, order.orderNumber);
+    const { fee } = expectedFee(order, after.feeBasisPoints);
+    expect(fee).toBeGreaterThan(0);
+    expect(after.rows.map((row) => [row.type, row.direction, row.amount])).toEqual([
+      ['PLATFORM_FEE', 'DEBIT', fee],
+    ]);
+    expect(after.rows.some((row) => row.type === 'SELLER_EARNING'), 'the seller was credited cash they already hold').toBe(false);
+    expect(after.total - before.total, 'the seller balance did not move by exactly the commission').toBe(-fee);
+
+    // A second press is refused, not double-counted — and the ledger does not move.
     const again = await request.post(`${API}/vendor/b2b/orders/${orderId}/cod/collect`, { ...bearer(vendorToken), data: {} });
     expect(again.status()).toBe(409);
+    expect((await sellerSettlement(request, vendorToken, order.orderNumber)).rows).toHaveLength(1);
 
     // The customer now sees it paid.
     await signOut(page);
@@ -344,6 +390,7 @@ test.describe.serial('cash on delivery', () => {
     await chooseCod(page);
     await fulfil(request, vendorToken, orderId);
     const orderNumber = (await adminOrder(request, adminToken, orderId)).orderNumber;
+    const before = await sellerSettlement(request, vendorToken, orderNumber);
 
     await signOut(page);
     await signIn('admin');
@@ -363,7 +410,21 @@ test.describe.serial('cash on delivery', () => {
     await expect(card).toContainText(/COD · collected/);
     await expect(card.getByRole('button', { name: /^cash collected$/i })).toHaveCount(0);
 
-    expect((await adminOrder(request, adminToken, orderId)).paymentStatus).toBe('VERIFIED');
+    const order = await adminOrder(request, adminToken, orderId);
+    expect(order.paymentStatus).toBe('VERIFIED');
+    expect(order.payment.cashHeldBy).toBe('PLATFORM');
+
+    // The platform holds the cash, so the seller settles as for an online payment:
+    // their share credited, the commission debited, the net owed to them.
+    const after = await sellerSettlement(request, vendorToken, orderNumber);
+    const { feeBase, fee } = expectedFee(order, after.feeBasisPoints);
+    expect(after.rows.map((row) => [row.type, row.direction, row.amount]).sort()).toEqual(
+      [
+        ['PLATFORM_FEE', 'DEBIT', fee],
+        ['SELLER_EARNING', 'CREDIT', feeBase],
+      ].sort(),
+    );
+    expect(after.total - before.total).toBe(feeBase - fee);
     page.expectClean();
   });
 });

@@ -254,7 +254,7 @@ export function AdminOrders() {
         title="Record the cash as collected?"
         description={
           collecting
-            ? `Confirm ${formatMoney(collecting.totals.grandTotal)} was collected in cash for order ${collecting.orderNumber}. The payment is then marked paid and the seller's settlement can proceed.`
+            ? `Confirm the platform has received ${formatMoney(collecting.totals.grandTotal)} in cash for order ${collecting.orderNumber}. The payment is marked paid and the seller is settled their share, as for an online payment.`
             : ''
         }
         confirmLabel="Cash collected"

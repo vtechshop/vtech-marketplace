@@ -332,6 +332,25 @@ export async function collect(orderId, { actorId, sellerId = null, req } = {}) {
     );
   }
 
+  /**
+   * ONE SELLER CANNOT HOLD ANOTHER SELLER'S PROCEEDS.
+   *
+   * A seller recording cash says "I have the money". On an order with goods
+   * from several sellers that money would include other sellers' sales, and
+   * the settlement ledger has no way to move a sale's proceeds from one seller
+   * to another — so it would either double-credit or lose them. The platform
+   * can record it instead (it then holds the cash and settles each seller as
+   * usual); the seller cannot.
+   */
+  if (sellerId && (scoped.sellers?.length ?? 0) > 1) {
+    throw ApiError.conflict(
+      'This order has goods from more than one seller, so its cash is recorded by the platform, not by a single seller.',
+    );
+  }
+
+  // Who ends up holding the cash decides how the sale settles (see Order.payment.cashHeldBy).
+  const cashHeldBy = sellerId ? 'SELLER' : 'PLATFORM';
+
   const collectedAt = new Date();
 
   const applied = await withTransaction(async (session) => {
@@ -390,6 +409,7 @@ export async function collect(orderId, { actorId, sellerId = null, req } = {}) {
           'payment.verifiedAt': collectedAt,
           'payment.collectedAt': collectedAt,
           'payment.collectedBy': actorId ?? null,
+          'payment.cashHeldBy': cashHeldBy,
         },
       },
       { session },
@@ -406,7 +426,12 @@ export async function collect(orderId, { actorId, sellerId = null, req } = {}) {
     resourceType: 'Payment',
     resourceId: applied.paymentId,
     message: `Cash collected for order ${scoped.orderNumber}`,
-    after: { status: PAYMENT_TXN_STATUS.PAID, via: 'COD_COLLECTION', by: sellerId ? 'SELLER' : 'ADMIN' },
+    after: {
+      status: PAYMENT_TXN_STATUS.PAID,
+      via: 'COD_COLLECTION',
+      by: sellerId ? 'SELLER' : 'ADMIN',
+      cashHeldBy,
+    },
   }).catch(() => {});
 
   // After the commit, the same event an online payment raises: commission and

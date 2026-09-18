@@ -16,6 +16,7 @@ import {
   LEDGER_STATE,
   ORDER_STATUS,
   PAYEE_TYPE,
+  PAYMENT_METHOD,
 } from '../constants/status.js';
 
 /**
@@ -361,6 +362,44 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   const shares = computeSellerShares(order, feeBasisPoints);
   if (shares.length === 0) return { created: false, reason: 'NO_LINES' };
 
+  /**
+   * CASH ON DELIVERY THAT THE SELLER COLLECTED — THE SELLER ALREADY HAS IT.
+   *
+   * Everywhere else, the platform captured the customer's money and this
+   * function allocates it: it CREDITS the seller their share (SELLER_EARNING)
+   * and DEBITS the platform's commission (PLATFORM_FEE), and the seller is paid
+   * the difference.
+   *
+   * When a seller records a COD order's cash as collected, the platform never
+   * received that money — the seller did, and kept it. Crediting SELLER_EARNING
+   * would pay them their sale proceeds a second time. So only the commission is
+   * written: the same PLATFORM_FEE, computed by the same `computeSellerShares`,
+   * as a DEBIT. The seller's balance goes down by the fee — money they owe the
+   * platform out of cash already in their hands — and a negative balance is
+   * this ledger's existing representation of a recoverable debt (see
+   * SellerBalance): payouts claim debits too, so it nets against their next
+   * earnings.
+   *
+   * No entry is invented to make this work, and none is removed from the
+   * online path: the fee entry is the genuine commission, and an order whose
+   * cash the PLATFORM holds (recorded by an administrator) settles exactly as a
+   * card or UPI order does.
+   *
+   * One seller only. A seller cannot hold another seller's proceeds, so
+   * collection by a seller is refused on multi-seller orders
+   * (cashOnDelivery.service); this is the backstop if one ever arrives here.
+   */
+  const sellerHoldsCash =
+    order.payment?.method === PAYMENT_METHOD.COD && order.payment?.cashHeldBy === 'SELLER';
+
+  if (sellerHoldsCash && shares.length !== 1) {
+    logger.error('Seller-held COD cash on a multi-seller order; not settling', {
+      orderId: String(order._id),
+      sellers: shares.length,
+    });
+    return { created: false, reason: 'COD_SELLER_HELD_MULTI_SELLER' };
+  }
+
   const now = new Date();
   const releaseAt = new Date(now.getTime() + config.sellerHoldDays * 24 * 60 * 60 * 1000);
 
@@ -414,22 +453,25 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
       // eslint-disable-next-line no-await-in-loop
       await withTransaction(
         async (session) => {
+          const earningEntry = {
+            ...common,
+            referenceKey: referenceKeys.earning(order._id, share.sellerId),
+            type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
+            direction: LEDGER_DIRECTION.CREDIT,
+            amount: share.feeBase,
+            metadata: {
+              gross: share.gross,
+              discountShare: share.discountShare,
+              quantity: share.quantity,
+              // Carried, never credited. See the header.
+              taxCollected: share.tax,
+            },
+          };
+
           await SettlementLedgerEntry.create(
             [
-              {
-                ...common,
-                referenceKey: referenceKeys.earning(order._id, share.sellerId),
-                type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
-                direction: LEDGER_DIRECTION.CREDIT,
-                amount: share.feeBase,
-                metadata: {
-                  gross: share.gross,
-                  discountShare: share.discountShare,
-                  quantity: share.quantity,
-                  // Carried, never credited. See the header.
-                  taxCollected: share.tax,
-                },
-              },
+              // Not for seller-held COD cash: they already have the proceeds.
+              ...(sellerHoldsCash ? [] : [earningEntry]),
               /**
                * The fee sits on the SELLER's ledger as a DEBIT, not on a
                * separate platform ledger.
@@ -448,7 +490,14 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
                 type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
                 direction: LEDGER_DIRECTION.DEBIT,
                 amount: share.platformFee,
-                metadata: { feeBase: share.feeBase },
+                metadata: sellerHoldsCash
+                  ? {
+                      feeBase: share.feeBase,
+                      // Why no SELLER_EARNING stands beside this entry.
+                      cashHeldBy: 'SELLER',
+                      collectedBySellerAmount: order.totals.grandTotal,
+                    }
+                  : { feeBase: share.feeBase },
               },
             ],
             { session, ordered: true },
@@ -463,18 +512,29 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
            */
           await applyBalanceDelta(
             sellerId,
-            {
-              [immediatelyPayable ? 'payable' : 'held']: share.net,
-              lifetimeGross: share.feeBase,
-              lifetimeFees: share.platformFee,
-            },
+            sellerHoldsCash
+              ? {
+                  // The one row written: the fee, as a debit.
+                  [immediatelyPayable ? 'payable' : 'held']: -share.platformFee,
+                  lifetimeFees: share.platformFee,
+                }
+              : {
+                  [immediatelyPayable ? 'payable' : 'held']: share.net,
+                  lifetimeGross: share.feeBase,
+                  lifetimeFees: share.platformFee,
+                },
             session,
           );
         },
         { label: 'settlement.recordEarnings' },
       );
 
-      created.push({ sellerId: share.sellerId, net: share.net, fee: share.platformFee });
+      created.push({
+        sellerId: share.sellerId,
+        net: sellerHoldsCash ? -share.platformFee : share.net,
+        fee: share.platformFee,
+        ...(sellerHoldsCash && { cashHeldBy: 'SELLER' }),
+      });
     } catch (error) {
       // The expected outcome of a replay. Not a fault, and not worth a log line
       // at error level — the entry is already there and says the same thing.
