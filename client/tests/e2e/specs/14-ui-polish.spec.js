@@ -181,7 +181,9 @@ test('a pending payment says when it stops waiting', async ({ page, signIn }) =>
   expect(created.status()).toBe(201);
 
   await expect(page.getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
-  await page.getByRole('button', { name: /^pay\b/i }).click();
+  // A method is chosen before an attempt is opened.
+  await page.getByRole('radio', { name: /upi/i }).check();
+  await page.getByRole('button', { name: /^continue$/i }).click();
 
   // The state is named where it can be seen, not only inferred from a spinner.
   await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible();

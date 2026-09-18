@@ -10,6 +10,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
+import { cn } from '@/lib/cn';
 import { useOrder } from '@/features/orders/useOrders';
 import {
   paymentBadge,
@@ -18,7 +19,6 @@ import {
 } from '@/features/payments/paymentStatus';
 import {
   useInitiatePayment,
-  useVerifyPayment,
   useCancelPayment,
   usePayment,
   newIdempotencyKey,
@@ -50,16 +50,54 @@ import {
  * generated per visit and reused for every attempt from this page: the server
  * resolves a resend to the same payment rather than opening a second.
  *
- * WHAT THE "SIMULATE" CONTROLS ARE
- * --------------------------------
- * They appear only against the mock provider and only when it hands back no
- * hosted checkout URL, which is the development configuration. They do not
- * confirm anything: they ask the server to verify, and the server refuses
- * without a valid provider signature. Against a real gateway the customer is
- * redirected instead and these never render.
+ * CHOOSING HOW TO PAY
+ * --------------------
+ * The method is chosen here and sent once, when the attempt is opened —
+ * `POST /customer/payments` takes it, and the configured provider decides
+ * whether it supports it. Only the methods the provider actually accepts are
+ * offered: UPI and card. Cash on delivery exists as a PAYMENT_METHOD constant
+ * on the server and nothing else — no provider supports it, no order path
+ * implements it, and `initiate` refuses it with 400 — so this page does not
+ * offer a control that cannot work.
+ *
+ * Nothing about the choice changes how a payment settles: whichever method is
+ * picked, the attempt is opened at the gateway and only the gateway's signed
+ * confirmation can mark it paid.
+ *
+ * "CHECK PAYMENT STATUS" READS. IT NEVER CLAIMS.
+ * ----------------------------------------------
+ * When the provider hands back no hosted checkout URL (the mock provider in
+ * development), the page offers two controls while an attempt is open: check
+ * its status, or cancel it.
+ *
+ * Checking used to POST `{ outcome: 'PAID' }` to the verify endpoint. The
+ * browser holds no provider signature, so the server rightly refused that
+ * claim — and a refused verification is a terminal FAILED that releases the
+ * stock. A customer pressing the one button that promised to LOOK at their
+ * payment therefore failed it, every time: "Payment failed — the payment result
+ * could not be verified", with nothing wrong at the provider at all. That is
+ * the failure observed on a real order (PENDING -> FAILED via CLIENT_VERIFY,
+ * SIGNATURE_MISMATCH).
+ *
+ * Now the button refetches the payment from the server, which is what its label
+ * says. Only the provider's signed confirmation settles an attempt, and the
+ * server still refuses an unsigned claim from anyone who sends one — that
+ * guarantee lives server-side and is tested there, not in this page.
  */
 
 const SETTLED = ['PAID', 'FAILED', 'CANCELLED', 'REFUNDED'];
+
+/**
+ * What the buyer can choose, and the value the API takes for it.
+ *
+ * Both providers in this project (mock and Razorpay) accept CARD, UPI,
+ * NETBANKING and WALLET. The two below are the ones a retail buyer recognises;
+ * adding another is one entry here, with no other change.
+ */
+const METHODS = [
+  { value: 'UPI', label: 'UPI / GPay', hint: 'Pay from any UPI app on your phone.' },
+  { value: 'CARD', label: 'Credit / Debit Card', hint: 'Visa, Mastercard, RuPay and others.' },
+];
 
 export function Payment() {
   const { orderId } = useParams();
@@ -73,14 +111,20 @@ export function Payment() {
   const idempotencyKey = useRef(newIdempotencyKey());
 
   const [paymentId, setPaymentId] = useState(null);
+  // No default: nothing is chosen until the buyer chooses it.
+  const [method, setMethod] = useState(null);
 
   const initiate = useInitiatePayment();
-  const verify = useVerifyPayment();
   const cancel = useCancelPayment();
 
   // Poll while an attempt is live: a webhook may settle it before the customer
   // ever comes back to this tab.
-  const { data: paymentData } = usePayment(paymentId, { poll: true });
+  const { data: paymentData, refetch: refetchPayment } = usePayment(paymentId, { poll: true });
+
+  // A check the customer asked for, told apart from the background poll so the
+  // button does not flicker every three seconds.
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(null);
   const payment = paymentData?.payment ?? null;
 
   const order = orderData?.order ?? null;
@@ -98,11 +142,11 @@ export function Payment() {
 
   const settled = payment && SETTLED.includes(payment.status);
 
-  const busy = initiate.isPending || verify.isPending || cancel.isPending;
+  const busy = initiate.isPending || cancel.isPending || checking;
 
   const failure = useMemo(
-    () => initiate.error ?? verify.error ?? cancel.error ?? null,
-    [initiate.error, verify.error, cancel.error],
+    () => initiate.error ?? cancel.error ?? null,
+    [initiate.error, cancel.error],
   );
 
   if (orderPending) return <PageLoader label="Loading your order…" />;
@@ -123,13 +167,28 @@ export function Payment() {
     );
   }
 
-  const startPayment = async () => {
-    const result = await initiate.mutateAsync({
-      orderId,
-      method: 'UPI',
-      idempotencyKey: idempotencyKey.current,
-    });
-    setPaymentId(result.payment.paymentId);
+  /**
+   * `mutate`, not `mutateAsync`: a refused attempt — the stock a retry must
+   * re-reserve may be gone — is shown above from `initiate.error`, verbatim.
+   * Awaiting `mutateAsync` with nothing to catch it ALSO threw that refusal
+   * as an unhandled promise rejection.
+   */
+  const startPayment = () => {
+    if (!method) return;
+    setCheckedAt(null);
+    initiate.mutate(
+      { orderId, method, idempotencyKey: idempotencyKey.current },
+      { onSuccess: (result) => setPaymentId(result.payment.paymentId) },
+    );
+  };
+
+  /** Ask the server what this attempt's status is now. Changes nothing. */
+  const checkStatus = async () => {
+    setChecking(true);
+    // `refetch` resolves with the query result, error included; it never rejects.
+    await refetchPayment();
+    setChecking(false);
+    setCheckedAt(new Date());
   };
 
   return (
@@ -151,9 +210,11 @@ export function Payment() {
       ) : (
         <Card>
           <Card.Body className="flex flex-col gap-4">
-            {!payment && <IdlePanel total={order.totals.grandTotal} />}
+            {!payment && (
+              <IdlePanel total={order.totals.grandTotal} method={method} onChoose={setMethod} />
+            )}
 
-            {payment && !settled && <PendingPanel payment={payment} />}
+            {payment && !settled && <PendingPanel payment={payment} checkedAt={checkedAt} />}
 
             {payment?.status === 'PAID' && <PaidPanel order={order} payment={payment} />}
 
@@ -164,19 +225,23 @@ export function Payment() {
 
           <Card.Footer className="flex flex-col gap-2">
             {!payment && (
-              <Button fullWidth onClick={startPayment} isLoading={initiate.isPending} disabled={busy}>
-                Pay {formatMoney(order.totals.grandTotal)}
+              <Button
+                fullWidth
+                onClick={startPayment}
+                isLoading={initiate.isPending}
+                disabled={busy || !method}
+              >
+                Continue
               </Button>
             )}
 
             {payment && !settled && (
-              <SimulateControls
+              <PendingControls
                 payment={payment}
                 busy={busy}
-                onVerify={(providerPayload) =>
-                  verify.mutateAsync({ paymentId: payment.id, providerPayload })
-                }
-                onCancel={() => cancel.mutateAsync({ paymentId: payment.id })}
+                checking={checking}
+                onCheck={checkStatus}
+                onCancel={() => cancel.mutate({ paymentId: payment.id })}
               />
             )}
 
@@ -214,12 +279,52 @@ export function Payment() {
   );
 }
 
-function IdlePanel({ total }) {
+function IdlePanel({ total, method, onChoose }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-4">
       <p className="text-sm text-ink">
         You are about to pay <strong className="tabular-nums">{formatMoney(total)}</strong>.
       </p>
+
+      {/*
+        A real radio group: one `fieldset`, one `legend`, and a `label` around
+        each input. Arrow keys move between the options and the whole row is a
+        hit target, which is what makes this usable on a phone — none of which
+        survives if the radio is replaced with a styled div.
+      */}
+      <fieldset className="flex flex-col gap-2 border-0 p-0">
+        <legend className="mb-2 text-sm font-medium text-ink">Payment method</legend>
+
+        {METHODS.map((option) => {
+          const chosen = method === option.value;
+
+          return (
+            <label
+              key={option.value}
+              className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors',
+                chosen ? 'border-brand-600 bg-brand-50' : 'border-border-subtle hover:bg-surface-muted',
+              )}
+            >
+              <input
+                type="radio"
+                name="paymentMethod"
+                value={option.value}
+                checked={chosen}
+                onChange={() => onChoose(option.value)}
+                className="mt-0.5"
+              />
+              <span className="text-sm">
+                <span className={cn('block font-medium', chosen ? 'text-brand-700' : 'text-ink')}>
+                  {option.label}
+                </span>
+                <span className="block text-xs text-muted">{option.hint}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+
       <p className="text-xs text-muted">
         The amount is taken from your order on the server. Nothing on this page can change it.
       </p>
@@ -227,7 +332,7 @@ function IdlePanel({ total }) {
   );
 }
 
-function PendingPanel({ payment }) {
+function PendingPanel({ payment, checkedAt }) {
   /**
    * The attempt's own deadline, when the server sent one.
    *
@@ -249,6 +354,15 @@ function PendingPanel({ payment }) {
         You can safely leave this page open. If you completed the payment elsewhere, this will
         update on its own — confirmation comes from the payment provider, not from this browser.
       </p>
+      {checkedAt && (
+        <p role="status" className="text-xs text-muted">
+          Checked at{' '}
+          <time dateTime={checkedAt.toISOString()} className="text-ink">
+            {checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </time>
+          {' '}— the payment provider has not confirmed this payment yet.
+        </p>
+      )}
       <dl className="grid grid-cols-2 gap-2 rounded-lg bg-surface-muted p-3 text-sm">
         <Detail label="Amount" value={formatMoney(payment.amount)} />
         <Detail label="Method" value={payment.method} />
@@ -312,15 +426,15 @@ function FailedPanel({ payment }) {
 }
 
 /**
- * Development-only controls, shown when the configured provider hands back no
- * hosted checkout page.
+ * The controls beside an open attempt when the provider hands back no hosted
+ * checkout page.
  *
- * They post an UNSIGNED payload, which the server rejects — that is the point.
- * There is no way for this page to produce a valid result, because producing
- * one requires the provider's secret. A tester who wants a successful payment
- * has to drive the signed webhook, exactly as the real gateway would.
+ * Neither can make a payment succeed. "Check payment status" only reads, and
+ * "Cancel payment" is the customer abandoning the attempt on purpose. A tester
+ * who wants a successful payment has to drive the signed webhook, exactly as
+ * the real gateway would.
  */
-function SimulateControls({ payment, busy, onVerify, onCancel }) {
+function PendingControls({ payment, busy, checking, onCheck, onCancel }) {
   if (payment.redirectUrl) {
     return (
       <p className="text-center text-xs text-muted">
@@ -336,7 +450,8 @@ function SimulateControls({ payment, busy, onVerify, onCancel }) {
           variant="secondary"
           className="flex-1"
           disabled={busy}
-          onClick={() => onVerify({ outcome: 'PAID' })}
+          isLoading={checking}
+          onClick={onCheck}
         >
           Check payment status
         </Button>
@@ -346,8 +461,8 @@ function SimulateControls({ payment, busy, onVerify, onCancel }) {
       </div>
       <p className="text-center text-xs text-muted">
         No hosted checkout is configured for the <strong>{payment.provider}</strong> provider.
-        Checking asks the server to verify with the provider; the server confirms nothing this
-        page claims.
+        Checking asks the server for this payment&rsquo;s current status. Only the payment
+        provider&rsquo;s signed confirmation can change it.
       </p>
     </div>
   );

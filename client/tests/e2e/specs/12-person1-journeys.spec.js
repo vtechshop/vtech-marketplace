@@ -1,4 +1,4 @@
-import { test, expect, settled, expectRendered } from '../fixtures.mjs';
+import { test, expect, settled, expectRendered, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
 
 /**
  * ==========================================================================
@@ -61,7 +61,11 @@ function addressCard(page, label) {
     .last();
 }
 
-test('a customer places an order, and the browser cannot mark its own payment paid', async ({ page, signIn }) => {
+test('a customer places an order, and the browser cannot mark its own payment paid', async ({
+  page,
+  signIn,
+  request,
+}) => {
   await signIn('customer');
   await openFirstProduct(page);
 
@@ -83,36 +87,70 @@ test('a customer places an order, and the browser cannot mark its own payment pa
   await expect(page).toHaveURL(new RegExp(`/orders/${orderId}/pay$`));
   await expect(page.getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
 
-  // Opening an attempt. The page sends an idempotency key it generated once.
+  // A method is chosen before anything is opened; the page sends an
+  // idempotency key it generated once.
+  await page.getByRole('radio', { name: /upi/i }).check();
   const [opened] = await Promise.all([
     page.waitForResponse(
       (r) => new URL(r.url()).pathname === `${API}/customer/payments` && r.request().method() === 'POST',
     ),
-    page.getByRole('button', { name: /^pay\b/i }).click(),
+    page.getByRole('button', { name: /^continue$/i }).click(),
   ]);
   expect(opened.status(), 'the payment attempt was refused').toBeLessThan(400);
 
+  const paymentId = (await opened.json()).data.payment.paymentId;
+
   /**
-   * THE BROWSER CANNOT SETTLE ITS OWN PAYMENT.
+   * CHECKING THE STATUS ONLY READS IT.
    *
-   * This control does not mark anything paid. It asks the server to verify with
-   * the provider, and the provider requires an HMAC over the payment id, amount,
-   * currency and outcome (`payment/providers/mock.provider.js`) — the same check
-   * Razorpay's signature gets. A page claiming `{ outcome: 'PAID' }` has no
-   * signature to offer, so the claim is refused and the attempt fails.
+   * This button used to POST an unsigned `{ outcome: 'PAID' }` to the verify
+   * endpoint. The server refused the claim, as it must, and a refused
+   * verification is a terminal FAILED — so the button labelled "Check payment
+   * status" failed every attempt it touched. It now asks the server for the
+   * payment, and nothing else.
+   */
+  const verifyCalls = [];
+  page.on('request', (req) => {
+    if (/\/customer\/payments\/[0-9a-f]{24}\/verify$/.test(new URL(req.url()).pathname)) verifyCalls.push(req.url());
+  });
+
+  const check = page.getByRole('button', { name: /check payment status/i });
+  await expect(check).toBeVisible();
+  const [read] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `${API}/customer/payments/${paymentId}` && r.request().method() === 'GET',
+    ),
+    check.click(),
+  ]);
+  expect(read.status()).toBe(200);
+  await expect(page.getByRole('status').filter({ hasText: /checked at/i })).toBeVisible();
+  await expect(page.getByText(/waiting for your payment to be confirmed/i), 'checking the status changed it').toBeVisible();
+  await expect(page.getByText(/could not be verified/i)).toHaveCount(0);
+  expect(verifyCalls, 'checking the status sent a payment claim').toEqual([]);
+
+  /**
+   * THE BROWSER CANNOT SETTLE ITS OWN PAYMENT — PROVEN AGAINST THE SERVER.
+   *
+   * The claim the page no longer sends is sent here directly, as a customer
+   * trying it by hand would. The provider requires an HMAC over the payment id,
+   * amount, currency and outcome (`payment/providers/mock.provider.js`), and
+   * a customer has no secret to make one with, so the claim is refused.
    *
    * Money moves on the provider's signed callback, never on the buyer's say-so.
    * If this test ever ends with a paid order, that check has been removed.
    */
-  const check = page.getByRole('button', { name: /check payment status/i });
-  await expect(check, 'the mock provider offered no way to verify the attempt').toBeVisible();
+  const login = await request.post(`${API_URL}${API}/auth/login`, {
+    data: { email: ACCOUNTS.customer, password: PASSWORD },
+  });
+  const customerToken = (await login.json()).data.accessToken;
+  const claim = await request.post(`${API_URL}${API}/customer/payments/${paymentId}/verify`, {
+    headers: { Authorization: `Bearer ${customerToken}` },
+    data: { providerPayload: { outcome: 'PAID' } },
+  });
+  expect(claim.status(), 'the verification request itself errored').toBeLessThan(400);
+  expect((await claim.json()).data.verified, 'an unsigned claim of payment was accepted').toBe(false);
 
-  const [verified] = await Promise.all([
-    page.waitForResponse((r) => /\/customer\/payments\/[0-9a-f]{24}\/verify$/.test(new URL(r.url()).pathname)),
-    check.click(),
-  ]);
-  expect(verified.status(), 'the verification request itself errored').toBeLessThan(400);
-
+  // The page polls the server and shows the refusal it recorded.
   await expect(
     page.getByText(/could not be verified/i),
     'an unsigned claim of payment was NOT refused',
