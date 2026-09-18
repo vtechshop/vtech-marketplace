@@ -1,4 +1,4 @@
-import apiClient, { api, setAccessToken } from '@/api/client';
+import apiClient, { api, setAccessToken, refreshSession } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 
 /**
@@ -32,7 +32,13 @@ export function login(credentials) {
  * ever exposing a long-lived token to JavaScript.
  */
 export function restoreSession() {
-  return withTokenCapture(apiClient.post(ENDPOINTS.auth.refresh));
+  /**
+   * Through the client's single-flight refresh, not a post of its own: the
+   * refresh cookie is single-use, and a 401 arriving while this restore was in
+   * flight used to start a second, competing refresh against the same cookie.
+   * It also stores the token, so `withTokenCapture` is not needed here.
+   */
+  return refreshSession();
 }
 
 export async function logout() {
