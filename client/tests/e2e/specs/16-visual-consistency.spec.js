@@ -94,10 +94,50 @@ test('payment: failed, cancelled, expired and paid each look like what they are'
     return (await opened.json()).data.payment.paymentId;
   };
 
-  // FAILED — the page's own unsigned claim, refused by the server. Red.
-  await openAttempt();
-  await page.getByRole('button', { name: /check payment status/i }).click();
-  await expect(page.getByText(/could not be verified/i)).toBeVisible({ timeout: 15_000 });
+  /**
+   * Settle an attempt the way the gateway does: a webhook signed with the
+   * harness's test secret, carrying the provider reference that only the admin
+   * reconciliation endpoint exposes. The same HMAC the server verifies for a
+   * real gateway — nothing is bypassed.
+   */
+  const login = await request.post(`${API_URL}${API}/auth/login`, {
+    data: { email: ACCOUNTS.admin, password: PASSWORD },
+  });
+  const adminToken = (await login.json()).data.accessToken;
+  const settleAtGateway = async (paymentId, status, extra = {}) => {
+    const adminView = await request.get(`${API_URL}${API}/admin/payments/${paymentId}`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    const { providerPaymentId, amount } = (await adminView.json()).data.payment;
+    const raw = JSON.stringify({
+      id: `evt_visual_${status.toLowerCase()}_${Date.now()}`,
+      type: status === 'PAID' ? 'payment.captured' : 'payment.failed',
+      paymentId: providerPaymentId,
+      status,
+      amount,
+      currency: 'INR',
+      ...extra,
+    });
+    const signature = `sha256=${crypto.createHmac('sha256', E2E_WEBHOOK_SECRET).update(raw).digest('hex')}`;
+    const delivered = await request.post(`${API_URL}${API}/payments/webhook/mock`, {
+      headers: { 'Content-Type': 'application/json', 'X-Mock-Signature': signature },
+      data: raw,
+    });
+    expect(delivered.status(), 'the signed webhook was refused').toBe(200);
+  };
+
+  /**
+   * FAILED — the gateway declining, through its signed callback. Red.
+   *
+   * This used to be produced by pressing "Check payment status", which posted
+   * an unsigned claim the server refused as a failure. That button now only
+   * reads, so a failure comes from where real ones come from.
+   */
+  const declined = await openAttempt();
+  await settleAtGateway(declined, 'FAILED', {
+    failure: { code: 'DECLINED', message: 'The payment was declined.' },
+  });
+  await expect(page.getByText(/the payment was declined/i)).toBeVisible({ timeout: 20_000 });
   await expect(badge).toHaveText('Failed');
   await expect(badge).toHaveClass(/text-danger/);
   await expect(page.getByRole('alert').filter({ hasText: /payment failed/i })).toBeVisible();
@@ -147,36 +187,12 @@ test('payment: failed, cancelled, expired and paid each look like what they are'
   await settled(page);
   const paying = await openAttempt();
 
-  const login = await request.post(`${API_URL}${API}/auth/login`, {
-    data: { email: ACCOUNTS.admin, password: PASSWORD },
-  });
-  const adminToken = (await login.json()).data.accessToken;
-  const adminView = await request.get(`${API_URL}${API}/admin/payments/${paying}`, {
-    headers: { Authorization: `Bearer ${adminToken}` },
-  });
-  const { providerPaymentId, amount } = (await adminView.json()).data.payment;
-
-  const raw = JSON.stringify({
-    id: `evt_visual_${Date.now()}`,
-    type: 'payment.captured',
-    paymentId: providerPaymentId,
-    status: 'PAID',
-    reference: 'visual_ref_001',
-    amount,
-    currency: 'INR',
-  });
-  const signature = `sha256=${crypto.createHmac('sha256', E2E_WEBHOOK_SECRET).update(raw).digest('hex')}`;
-  const delivered = await request.post(`${API_URL}${API}/payments/webhook/mock`, {
-    headers: { 'Content-Type': 'application/json', 'X-Mock-Signature': signature },
-    data: raw,
-  });
-  expect(delivered.status(), 'the signed webhook was refused').toBe(200);
+  await settleAtGateway(paying, 'PAID', { reference: 'visual_ref_001' });
 
   await expect(page.getByText(/payment received/i)).toBeVisible({ timeout: 20_000 });
   await expect(badge).toHaveText('Paid');
   await expect(badge).toHaveClass(/text-success/);
 
-  // The unsigned claim is still refused and the failure it earns is the point.
   expect(page.consoleErrors, page.consoleErrors.join('\n')).toEqual([]);
 });
 
