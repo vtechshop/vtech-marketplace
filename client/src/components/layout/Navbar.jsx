@@ -9,6 +9,7 @@ import { useCartCount } from '@/features/cart/useCart';
 import { cn } from '@/lib/cn';
 import env from '@/config/env';
 import { BrandMark } from './BrandMark';
+import { ShoppingModeSwitch } from './ShoppingMode';
 
 /**
  * Top navigation.
@@ -416,6 +417,8 @@ export function Navbar() {
           </span>
         ) : isAuthenticated ? (
           <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Retail or B2B, for a buyer who can shop both ways. From `xl` up. */}
+            <ShoppingModeSwitch />
             <HeaderSearch />
             {/*
               Who is signed in, and as what. From `lg` up only: on a tablet the

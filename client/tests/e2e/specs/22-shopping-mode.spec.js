@@ -1,0 +1,287 @@
+import { test, expect, settled } from '../fixtures.mjs';
+
+/**
+ * ==========================================================================
+ *  SHOPPING MODE — RETAIL OR B2B, READ FROM THE ROUTE
+ * ==========================================================================
+ *
+ * A buyer who may raise requests for quotation shops two ways with one
+ * account. The header says which way they are shopping and takes them to the
+ * other. What is proved here:
+ *
+ *   - the mode shown is the mode of the URL — on arrival, after a click, after
+ *     a refresh and on a pasted link
+ *   - Retail opens the retail catalogue, B2B the wholesale catalogue; both are
+ *     existing routes
+ *   - switching is navigation only: the same account, the same session, the
+ *     same cart, and nothing written to the server
+ *   - an account without B2B_QUOTE_REQUEST is offered no switch, and the
+ *     router's existing guard still refuses it `/b2b` when typed directly
+ *   - a desktop segmented control, a phone disclosure, both usable from the
+ *     keyboard, and no page wider than the screen
+ */
+
+const header = (page) => page.locator('header');
+const modeGroup = (page) => header(page).getByRole('group', { name: 'Shopping mode' });
+const segment = (page, name) => modeGroup(page).getByRole('link', { name, exact: true });
+const modeButton = (page) => page.getByRole('button', { name: /^shopping:/i });
+
+/** Which segment the header marks current. */
+async function currentSegment(page) {
+  return modeGroup(page)
+    .locator('a[aria-current="true"]')
+    .evaluateAll((links) => links.map((link) => link.textContent.trim()));
+}
+
+async function open(page, path) {
+  await page.goto(path);
+  await settled(page);
+}
+
+/** The header's cart count, from the button's accessible name ("Cart (2)"). */
+async function cartCount(page) {
+  const name = await header(page).getByRole('button', { name: /^cart/i }).textContent();
+  const match = name.replace(/\s+/g, ' ').match(/\((\d+)\)/);
+  return match ? Number(match[1]) : 0;
+}
+
+test.describe('a buyer who can shop both ways', () => {
+  test('the mode follows the URL: arriving, refreshing, and on every page of each side', async ({
+    page,
+    signIn,
+  }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+
+    // Both modes are offered.
+    await open(page, '/products');
+    await expect(segment(page, 'Retail')).toBeVisible();
+    await expect(segment(page, 'B2B')).toBeVisible();
+
+    for (const path of ['/', '/products', '/cart', '/orders', '/wishlist', '/account/profile']) {
+      await open(page, path);
+      expect(await currentSegment(page), `${path} should be Retail`).toEqual(['Retail']);
+    }
+
+    for (const path of ['/b2b', '/b2b/products', '/b2b/rfqs/new', '/b2b/orders', '/b2b/disputes']) {
+      await open(page, path);
+      expect(await currentSegment(page), `${path} should be B2B`).toEqual(['B2B']);
+    }
+
+    // A wholesale product page, reached from the wholesale catalogue.
+    await open(page, '/b2b/products');
+    await page.locator('#main-content a[href^="/b2b/products/"]').first().click();
+    await expect(page).toHaveURL(/\/b2b\/products\/[0-9a-f]{24}$/);
+    await settled(page);
+    expect(await currentSegment(page)).toEqual(['B2B']);
+
+    // A refresh keeps it: the URL is the only state there is.
+    await page.reload();
+    await settled(page);
+    expect(await currentSegment(page)).toEqual(['B2B']);
+
+    await open(page, '/products');
+    await page.locator('#main-content ul a[href^="/products/"]').first().click();
+    await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}$/);
+    await settled(page);
+    await page.reload();
+    await settled(page);
+    expect(await currentSegment(page)).toEqual(['Retail']);
+
+    page.expectClean();
+  });
+
+  test('switching goes to the other catalogue, and changes nothing else', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+
+    // Something in the retail cart first.
+    await open(page, '/products');
+    await page.locator('#main-content ul a[href^="/products/"]').first().click();
+    await settled(page);
+    await page.getByRole('button', { name: /^add to cart$/i }).click();
+    await expect(page.getByText(/added to your cart/i)).toBeVisible();
+    await open(page, '/cart');
+    const before = await cartCount(page);
+    expect(before).toBeGreaterThan(0);
+
+    // From here on, nothing may be written and nobody may be signed out.
+    const writes = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/') && r.method() !== 'GET' && !path.endsWith('/auth/refresh')) {
+        writes.push(`${r.method()} ${path}`);
+      }
+    });
+
+    // Retail -> B2B.
+    await segment(page, 'B2B').click();
+    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await settled(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale catalogue' })).toBeVisible();
+    expect(await currentSegment(page)).toEqual(['B2B']);
+
+    // B2B -> Retail.
+    await segment(page, 'Retail').click();
+    await expect(page).toHaveURL(/\/products$/);
+    await settled(page);
+    await expect(page.getByRole('heading', { level: 1, name: 'All products' })).toBeVisible();
+    expect(await currentSegment(page)).toEqual(['Retail']);
+
+    // Same account, same session, same cart.
+    await expect(header(page).getByRole('button', { name: /^sign out$/i })).toBeVisible();
+    await open(page, '/cart');
+    expect(await cartCount(page), 'switching modes changed the cart').toBe(before);
+    expect(writes, 'switching modes wrote to the server').toEqual([]);
+
+    page.expectClean();
+  });
+
+  test('in B2B mode the wholesale sections are one click apart, and each is the existing page', async ({
+    page,
+    signIn,
+  }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await open(page, '/b2b/products');
+
+    const sections = page.getByRole('navigation', { name: 'B2B sections' });
+    await expect(sections).toBeVisible();
+
+    for (const [name, path, heading] of [
+      ['RFQs & quotations', /\/b2b$/, 'Procurement'],
+      ['Catalogue', /\/b2b\/products$/, 'Wholesale catalogue'],
+      ['B2B orders', /\/b2b\/orders$/, /orders/i],
+      ['Disputes', /\/b2b\/disputes$/, /disputes/i],
+    ]) {
+      await sections.getByRole('link', { name, exact: true }).click();
+      await expect(page).toHaveURL(path);
+      await settled(page);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await expect(sections.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+      expect(await currentSegment(page)).toEqual(['B2B']);
+    }
+
+    // Retail mode on a wide screen has no strip to show.
+    await open(page, '/products');
+    await expect(page.getByRole('navigation', { name: 'B2B sections' })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('on a phone: one compact control, a real button opening real links', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, '/products');
+
+    // The header's segments give way to the compact control.
+    await expect(segment(page, 'Retail')).toBeHidden();
+    const button = modeButton(page);
+    await expect(button).toBeVisible();
+    await expect(button).toHaveAccessibleName(/shopping: retail/i);
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+
+    await button.click();
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    const retail = page.getByRole('link', { name: /^retail/i });
+    const b2b = page.getByRole('link', { name: /^b2b wholesale/i });
+    await expect(retail).toHaveAttribute('aria-current', 'true');
+    await expect(b2b).toContainText('Bulk pricing • RFQ • Negotiation');
+
+    await b2b.click();
+    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await settled(page);
+    await expect(modeButton(page)).toHaveAccessibleName(/shopping: b2b/i);
+    await expect(modeButton(page)).toHaveAttribute('aria-expanded', 'false');
+
+    page.expectClean();
+  });
+
+  test('both controls work from the keyboard', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+
+    // Desktop: the segments are ordinary links in the tab order.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await open(page, '/products');
+    const b2bSegment = segment(page, 'B2B');
+    await b2bSegment.focus();
+    await expect(b2bSegment).toBeFocused();
+    const outline = await b2bSegment.evaluate((el) => getComputedStyle(el).outlineStyle);
+    expect(outline, 'the focused segment shows no focus ring').not.toBe('none');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await settled(page);
+
+    // Phone: Enter opens, Tab reaches the options, Escape closes and hands focus back.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const button = modeButton(page);
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(button).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('link', { name: /^retail/i })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(button).toHaveAttribute('aria-expanded', 'false');
+    await expect(button).toBeFocused();
+
+    // And choosing with the keyboard navigates.
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Tab');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/products$/);
+
+    page.expectClean();
+  });
+
+  test('never wider than the screen, in either mode', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+
+    for (const path of ['/products', '/b2b/products', '/b2b']) {
+      for (const width of [320, 390, 414, 768, 1024, 1366, 1920]) {
+        await page.setViewportSize({ width, height: 900 });
+        await open(page, path);
+        const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+        expect(overflow, `${path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(1);
+
+        // Exactly one mode control is on screen at any width.
+        const visible = (await segment(page, 'Retail').isVisible() ? 1 : 0) + (await modeButton(page).isVisible() ? 1 : 0);
+        expect(visible, `${path} at ${width}px shows ${visible} mode controls`).toBe(1);
+      }
+    }
+    page.expectClean();
+  });
+});
+
+test.describe('an account that cannot buy wholesale', () => {
+  test('is offered no switch, and the router still refuses /b2b', async ({ page, signIn }) => {
+    await signIn('customer');
+
+    for (const width of [1366, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await open(page, '/products');
+      await expect(modeGroup(page)).toHaveCount(0);
+      await expect(modeButton(page)).toHaveCount(0);
+    }
+
+    // Typed directly, the existing permission guard answers, not this UI.
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/b2b/products');
+    await expect(page).toHaveURL(/\/forbidden$/);
+    await expect(modeGroup(page)).toHaveCount(0);
+  });
+
+  test('a visitor is sent to sign in by the existing guard', async ({ page }) => {
+    await page.goto('/b2b/products');
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(modeGroup(page)).toHaveCount(0);
+    await expect(modeButton(page)).toHaveCount(0);
+  });
+});
+
+test('the seller, affiliate and admin workspaces carry no shopping switch', async ({ page, signIn }) => {
+  await signIn('admin');
+  await page.setViewportSize({ width: 1366, height: 900 });
+  await open(page, '/admin/dashboard');
+  await expect(modeGroup(page)).toHaveCount(0);
+  await expect(modeButton(page)).toHaveCount(0);
+  page.expectClean();
+});

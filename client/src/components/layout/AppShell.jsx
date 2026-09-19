@@ -2,6 +2,7 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import AdminNav from './AdminNav';
+import { ShoppingBar } from './ShoppingMode';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
 import { cn } from '@/lib/cn';
 
@@ -50,6 +51,7 @@ export function AppShell() {
       <ReferralCapture />
 
       <Navbar />
+      <ShoppingBar />
       {showAdminNav && <AdminNav />}
 
       <main id="main-content" className="flex-1 py-8">
