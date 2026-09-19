@@ -12,6 +12,7 @@ import { formatMoney, formatRate } from '@/lib/money';
 import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { OrderTracking } from '@/features/orders/OrderTracking';
 
 /**
  * Order detail and tracking.
@@ -158,6 +159,9 @@ export function OrderDetail() {
         </Alert>
       )}
 
+      {/* Where the order is, from its own status and history. */}
+      <OrderTracking order={order} />
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
         <div className="flex flex-col gap-5">
           <Card>
@@ -189,43 +193,6 @@ export function OrderDetail() {
                   </li>
                 ))}
               </ul>
-            </Card.Body>
-          </Card>
-
-          <Card>
-            <Card.Header title="Tracking" description="Every status change on this order." />
-            <Card.Body>
-              <ol className="flex flex-col">
-                {order.timeline.map((event, index) => (
-                  <li
-                    key={`${event.status}-${index}`}
-                    className="relative flex gap-4 pb-5 last:pb-0"
-                  >
-                    {/* The rail between events; the last event ends it. */}
-                    {index < order.timeline.length - 1 && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute left-[0.4375rem] top-4 bottom-0 w-px bg-border-strong"
-                      />
-                    )}
-                    <span
-                      aria-hidden="true"
-                      className={`relative mt-1 size-3.5 shrink-0 rounded-full border-2 border-surface ring-2 ${
-                        index === order.timeline.length - 1
-                          ? 'bg-brand-600 ring-brand-200'
-                          : 'bg-brand-300 ring-transparent'
-                      }`}
-                    />
-                    <div>
-                      <p className="text-sm font-semibold text-ink">{statusLabel(event.status)}</p>
-                      <p className="text-xs text-muted">
-                        {new Date(event.at).toLocaleString('en-IN')}
-                        {event.note ? ` · ${event.note}` : ''}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
             </Card.Body>
           </Card>
         </div>
