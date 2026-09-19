@@ -247,6 +247,20 @@ const DISCOUNT_BP = {
  * ========================================================================== */
 
 /**
+ * The prefix every descendant's path starts with: the category's own path,
+ * ending in exactly one `/`.
+ *
+ * The category service stores paths WITH a trailing slash (`/kitchen/`, and a
+ * child `/kitchen/mixers/`). Appending another `/` produced `/kitchen//`, which
+ * no real path starts with — so a parent category matched none of its
+ * children. A path without the slash (`/kitchen`) still gets one, so `/audio`
+ * can never match `/audio-cables` in either form.
+ */
+function descendantPrefix(path) {
+  return path.endsWith('/') ? path : `${path}/`;
+}
+
+/**
  * Resolve a category to itself and everything beneath it.
  *
  * Uses the MATERIALISED PATH the Category model already maintains, so "show me
@@ -254,8 +268,8 @@ const DISCOUNT_BP = {
  * recursive walk. The path is anchored and the category's own path is escaped —
  * an unescaped path containing a regex character would match siblings.
  *
- * The trailing `/` on the descendant pattern is what stops `/audio` matching
- * `/audio-cables`.
+ * The trailing `/` on the descendant prefix is what stops `/audio` matching
+ * `/audio-cables`. See `descendantPrefix`.
  */
 export async function resolveCategoryScope(categoryId) {
   if (!categoryId || !mongoose.isValidObjectId(categoryId)) return null;
@@ -264,7 +278,8 @@ export async function resolveCategoryScope(categoryId) {
   if (!category || category.isActive === false) return null;
 
   const descendants = await Category.find({
-    path: new RegExp(`^${escapeRegex(category.path)}/`),
+    // `.+`: at least one more segment, so the category is not its own descendant.
+    path: new RegExp(`^${escapeRegex(descendantPrefix(category.path))}.+`),
     isActive: true,
   })
     .select('_id name slug path depth')
@@ -753,7 +768,7 @@ export async function categoryTree({ parent = null, withCounts = true } = {}) {
     const productCount = counts.reduce((sum, row) => {
       const leafPath = pathById.get(row._id?.toString());
       if (!leafPath) return sum;
-      const inScope = leafPath === category.path || leafPath.startsWith(`${category.path}/`);
+      const inScope = leafPath === category.path || leafPath.startsWith(descendantPrefix(category.path));
       return inScope ? sum + row.count : sum;
     }, 0);
 
