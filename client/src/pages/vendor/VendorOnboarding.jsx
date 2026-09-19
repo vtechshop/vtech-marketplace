@@ -136,7 +136,7 @@ function RegisterForm() {
   return (
     <Container size="default" className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Sell on the marketplace</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Sell on the marketplace</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">
           One account sells both retail and wholesale. You keep the account you already have —
           this adds a seller profile to it, and nothing about your shopping changes.
@@ -299,7 +299,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">{seller.businessName}</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{seller.businessName}</h1>
           <p className="mt-1 flex items-center gap-2 text-sm text-muted">
             Seller account
             <Badge tone={STATUS_TONE[seller.status] ?? 'neutral'}>
@@ -454,7 +454,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
                 type="file"
                 accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/avif,image/gif"
                 onChange={chooseFile}
-                className="text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-3 file:py-1.5 file:text-sm"
+                className="text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-border-strong file:bg-surface file:px-4 file:py-1.5 file:text-sm file:font-semibold file:text-ink hover:file:bg-surface-muted"
               />
             </label>
             <Button type="submit" variant="secondary" disabled={!file || busy}>

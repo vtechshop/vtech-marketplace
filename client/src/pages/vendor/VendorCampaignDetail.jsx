@@ -65,7 +65,7 @@ export function VendorCampaignDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Campaign not found' : 'Could not load this campaign'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -105,7 +105,7 @@ export function VendorCampaignDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{campaign.name}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{campaign.name}</h1>
             <Badge tone={campaignTone(campaign.status)}>{campaignLabel(campaign.status)}</Badge>
             {campaign.isServable && <Badge tone="success">Live now</Badge>}
           </div>
@@ -289,7 +289,7 @@ export function VendorCampaignDetail() {
 function Stat({ label, value, emphasis }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd
         className={`mt-0.5 tabular-nums ${emphasis ? 'text-xl font-semibold text-ink' : 'text-lg text-ink'}`}
       >
@@ -302,7 +302,7 @@ function Stat({ label, value, emphasis }) {
 function Field({ label, value, mono }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className={`mt-0.5 text-ink ${mono ? 'break-all font-mono text-xs' : ''}`}>
         {value ?? '—'}
       </dd>

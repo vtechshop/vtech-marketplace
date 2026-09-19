@@ -34,7 +34,7 @@ export function CompareQuotations() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Request not found' : 'Could not load the comparison'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -67,7 +67,7 @@ export function CompareQuotations() {
       </nav>
 
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Compare quotations</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Compare quotations</h1>
         <p className="mt-1 text-sm text-muted">
           {entries.length} {entries.length === 1 ? 'quotation' : 'quotations'} for {rfq.rfqNumber}
         </p>
@@ -88,7 +88,7 @@ export function CompareQuotations() {
           <Card.Body className="overflow-x-auto">
             <table className="w-full min-w-[760px] text-sm">
               <thead>
-                <tr className="border-b border-border-subtle text-left text-xs uppercase tracking-wide text-muted">
+                <tr className="border-b border-border-subtle bg-surface-muted text-left text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                   <th className="py-2 pr-4">Quotation</th>
                   <th className="py-2 pr-4">Status</th>
                   <th className="py-2 pr-4 text-right">Total</th>

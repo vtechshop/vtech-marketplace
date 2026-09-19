@@ -56,7 +56,7 @@ export function AdminProductReview() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Product review</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Product review</h1>
         <p className="mt-1 text-sm text-muted">
           {queue.length} {queue.length === 1 ? 'listing' : 'listings'} awaiting review, oldest
           first. Approving a product publishes it.
@@ -79,7 +79,7 @@ export function AdminProductReview() {
                       : 'border-border-subtle bg-surface hover:bg-surface-muted'
                   }`}
                 >
-                  <span className="size-12 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <span className="size-12 shrink-0 overflow-hidden rounded-lg bg-surface-sunken">
                     <ProductImage src={product.media?.[0]?.url} compact />
                   </span>
                   <span className="min-w-0">
@@ -154,7 +154,7 @@ function ReviewPanel({ productId, onDecided }) {
             <ul className="flex flex-wrap gap-2">
               {product.media.map((asset) => (
                 <li key={asset.publicId}>
-                  <span className="block size-24 overflow-hidden rounded-md border border-border-subtle">
+                  <span className="block size-24 overflow-hidden rounded-xl border border-border-subtle">
                     <ProductImage src={asset.url} alt={asset.alt ?? product.name} />
                   </span>
                 </li>
@@ -273,7 +273,7 @@ function ReviewPanel({ productId, onDecided }) {
 function Field({ label, value }) {
   return (
     <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value}</dd>
     </div>
   );

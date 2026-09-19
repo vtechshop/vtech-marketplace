@@ -15,11 +15,13 @@ export function Container({ size = 'default', className, children }) {
   const widths = {
     narrow: 'max-w-md',
     form: 'max-w-2xl',
-    default: 'max-w-6xl',
-    wide: 'max-w-7xl',
+    default: 'max-w-7xl',
+    wide: 'max-w-[90rem]',
   };
 
-  return <div className={cn('mx-auto w-full px-4', widths[size], className)}>{children}</div>;
+  return (
+    <div className={cn('mx-auto w-full px-4 sm:px-6 lg:px-8', widths[size], className)}>{children}</div>
+  );
 }
 
 export default Container;

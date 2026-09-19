@@ -54,7 +54,7 @@ export function AdminSellerReview() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Seller verification</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Seller verification</h1>
         <p className="mt-1 text-sm text-muted">
           {queue.length} {queue.length === 1 ? 'application' : 'applications'} awaiting review,
           oldest first.
@@ -202,7 +202,7 @@ function ReviewPanel({ verificationId, onDecided }) {
               rows={3}
               value={changes}
               onChange={(event) => setChanges(event.target.value)}
-              className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+              className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
             />
           </label>
         </Card.Body>
@@ -229,7 +229,7 @@ function ReviewPanel({ verificationId, onDecided }) {
 function Field({ label, value }) {
   return (
     <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value}</dd>
     </div>
   );

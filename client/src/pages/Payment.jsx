@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
+import { CheckoutSteps } from '@/components/layout/CheckoutSteps';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
@@ -165,8 +166,8 @@ export function Payment() {
 
   if (isError) {
     return (
-      <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+      <Container className="flex flex-col items-center gap-4 py-20 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -209,7 +210,8 @@ export function Payment() {
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6">
+    <Container size="form" className="flex flex-col gap-6">
+      <CheckoutSteps current={2} />
       <PageHeader
         title="Payment"
         description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
@@ -254,10 +256,11 @@ export function Payment() {
             )}
           </Card.Body>
 
-          <Card.Footer className="flex flex-col gap-2">
+          <Card.Footer className="flex flex-col gap-3">
             {!payment && (
               <Button
                 fullWidth
+                size="lg"
                 onClick={startPayment}
                 isLoading={initiate.isPending || confirmCod.isPending}
                 disabled={busy || !method || !offered.includes(method)}
@@ -300,7 +303,10 @@ export function Payment() {
               </Button>
             )}
 
-            <Link to={`/orders/${orderId}`} className="text-center text-xs text-muted underline">
+            <Link
+              to={`/orders/${orderId}`}
+              className="text-center text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink"
+            >
               Back to the order
             </Link>
           </Card.Footer>
@@ -313,8 +319,12 @@ export function Payment() {
 function IdlePanel({ total, methods, loading, method, onChoose }) {
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-sm text-ink">
-        You are about to pay <strong className="tabular-nums">{formatMoney(total)}</strong>.
+      <p className="text-sm text-ink-soft">
+        You are about to pay{' '}
+        <strong className="font-display text-2xl font-semibold tracking-tight text-ink tabular-nums">
+          {formatMoney(total)}
+        </strong>
+        .
       </p>
 
       {/*
@@ -323,8 +333,8 @@ function IdlePanel({ total, methods, loading, method, onChoose }) {
         hit target, which is what makes this usable on a phone — none of which
         survives if the radio is replaced with a styled div.
       */}
-      <fieldset className="flex flex-col gap-2 border-0 p-0">
-        <legend className="mb-2 text-sm font-medium text-ink">Payment method</legend>
+      <fieldset className="flex flex-col gap-2.5 border-0 p-0">
+        <legend className="mb-2.5 text-sm font-semibold text-ink">Payment method</legend>
 
         {loading && (
           <p className="flex items-center gap-2 text-sm text-muted">
@@ -339,8 +349,10 @@ function IdlePanel({ total, methods, loading, method, onChoose }) {
             <label
               key={option.value}
               className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors',
-                chosen ? 'border-brand-600 bg-brand-50' : 'border-border-subtle hover:bg-surface-muted',
+                'flex cursor-pointer items-center gap-3.5 rounded-xl border p-4 transition-[border-color,background-color,box-shadow]',
+                chosen
+                  ? 'border-brand-600 bg-brand-50/70 shadow-[0_0_0_1px_var(--color-brand-600)]'
+                  : 'border-border-strong hover:border-ink/35 hover:bg-surface-muted',
               )}
             >
               <input
@@ -349,10 +361,11 @@ function IdlePanel({ total, methods, loading, method, onChoose }) {
                 value={option.value}
                 checked={chosen}
                 onChange={() => onChoose(option.value)}
-                className="mt-0.5"
+                className="size-[1.125rem] shrink-0 cursor-pointer accent-brand-600"
               />
-              <span className="text-sm">
-                <span className={cn('block font-medium', chosen ? 'text-brand-700' : 'text-ink')}>
+              <MethodIcon method={option.value} chosen={chosen} />
+              <span className="min-w-0 text-sm">
+                <span className={cn('block font-semibold', chosen ? 'text-brand-800' : 'text-ink')}>
                   {option.label}
                 </span>
                 <span className="block text-xs text-muted">{option.hint}</span>
@@ -389,7 +402,7 @@ function CashOnDeliveryPanel({ order, collected }) {
           </p>
         </Alert>
 
-        <dl className="grid grid-cols-1 gap-3 rounded-lg bg-surface-muted p-3 text-sm sm:grid-cols-3">
+        <dl className="grid grid-cols-1 gap-4 rounded-xl bg-surface-muted p-4 text-sm sm:grid-cols-3">
           <Detail label="Payment method" value="Cash on Delivery" />
           <Detail label="Payment status" value={collected ? 'Paid' : 'Due on delivery'} />
           <Detail
@@ -408,7 +421,7 @@ function CashOnDeliveryPanel({ order, collected }) {
 
       <Card.Footer>
         <Link to={`/orders/${order.id}`}>
-          <Button fullWidth>View your order</Button>
+          <Button fullWidth size="lg">View your order</Button>
         </Link>
       </Card.Footer>
     </Card>
@@ -429,8 +442,8 @@ function PendingPanel({ payment, checkedAt }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-sm text-ink">
-        <Spinner size="sm" />
+      <div className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-ink">
+        <Spinner size="sm" className="text-brand-600" />
         Waiting for your payment to be confirmed…
       </div>
       <p className="text-xs text-muted">
@@ -446,7 +459,7 @@ function PendingPanel({ payment, checkedAt }) {
           {' '}— the payment provider has not confirmed this payment yet.
         </p>
       )}
-      <dl className="grid grid-cols-2 gap-2 rounded-lg bg-surface-muted p-3 text-sm">
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-surface-muted p-4 text-sm">
         <Detail label="Amount" value={formatMoney(payment.amount)} />
         <Detail label="Method" value={payment.method} />
       </dl>
@@ -551,11 +564,53 @@ function PendingControls({ payment, busy, checking, onCheck, onCancel }) {
   );
 }
 
+/** A small picture for each payment method. Decorative: the label names it. */
+function MethodIcon({ method, chosen }) {
+  const paths = {
+    UPI: <path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5ZM10.5 17.5h3" />,
+    CARD: (
+      <>
+        <rect x="3" y="5.5" width="18" height="13" rx="2" />
+        <path d="M3 10h18M7 14.5h3" />
+      </>
+    ),
+    COD: (
+      <>
+        <rect x="2.5" y="6.5" width="19" height="11" rx="1.5" />
+        <circle cx="12" cy="12" r="2.5" />
+        <path d="M6 9.5v5M18 9.5v5" />
+      </>
+    ),
+  };
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid size-10 shrink-0 place-items-center rounded-full transition-colors',
+        chosen ? 'bg-brand-600 text-white' : 'bg-surface-sunken text-ink-soft',
+      )}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-5"
+      >
+        {paths[method]}
+      </svg>
+    </span>
+  );
+}
+
 function Detail({ label, value }) {
   return (
-    <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
-      <dd className="mt-0.5 tabular-nums text-ink">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
+      <dd className="mt-1 font-semibold tabular-nums text-ink">{value}</dd>
     </div>
   );
 }

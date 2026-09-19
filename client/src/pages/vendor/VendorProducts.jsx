@@ -61,7 +61,7 @@ export function VendorProducts() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Your products</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Your products</h1>
           {pagination && (
             <p className="mt-1 text-sm text-muted">
               {pagination.total} {pagination.total === 1 ? 'product' : 'products'}
@@ -146,7 +146,7 @@ export function VendorProducts() {
             <li key={product.id}>
               <Card>
                 <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                  <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <div className="size-16 shrink-0 overflow-hidden rounded-lg bg-surface-sunken">
                     <ProductImage src={product.media?.[0]?.url} alt={product.name} compact />
                   </div>
 

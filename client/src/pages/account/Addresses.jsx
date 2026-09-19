@@ -76,7 +76,7 @@ export function Addresses() {
     <Container className="flex flex-col gap-6">
       <section className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Delivery addresses</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Delivery addresses</h1>
           <p className="mt-1 text-sm text-muted">
             Where your orders are sent. The default is preselected at checkout.
           </p>

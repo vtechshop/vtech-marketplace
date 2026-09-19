@@ -47,11 +47,11 @@ function QueueCard({ label, count, to = null, description }) {
   const waiting = count > 0;
 
   return (
-    <Card className={waiting ? 'border-amber-300' : undefined}>
+    <Card className={waiting ? 'border-warning/40' : undefined}>
       <Card.Body className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-2xl font-semibold text-ink">{count}</span>
+            <span className="font-display text-3xl font-semibold tabular-nums text-ink">{count}</span>
             {waiting && <Badge tone="warning">needs review</Badge>}
           </div>
           <p className="mt-1 font-medium text-ink">{label}</p>
@@ -80,14 +80,14 @@ function FinanceSection({ finance }) {
   const cell = (label, amount, hint) => (
     <div key={label}>
       <dt className="text-xs text-muted">{label}</dt>
-      <dd className="text-lg font-medium text-ink">{formatMoney(amount ?? 0)}</dd>
+      <dd className="font-display text-xl font-semibold tabular-nums text-ink">{formatMoney(amount ?? 0)}</dd>
       {hint && <p className="text-xs text-muted">{hint}</p>}
     </div>
   );
 
   return (
     <section>
-      <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">Money</h2>
+      <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted">Money</h2>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card>
           <Card.Header>
@@ -147,7 +147,7 @@ function StatBlock({ title, stats }) {
           {stats.map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs text-muted">{label}</dt>
-              <dd className="text-lg font-medium text-ink">{value ?? 0}</dd>
+              <dd className="font-display text-xl font-semibold tabular-nums text-ink">{value ?? 0}</dd>
             </div>
           ))}
         </dl>
@@ -210,7 +210,7 @@ export function AdminDashboard() {
       />
 
       <section>
-        <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
           Needs attention
         </h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

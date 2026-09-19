@@ -51,7 +51,7 @@ export function VendorCampaigns() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Sponsored ads</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Sponsored ads</h1>
           <p className="mt-1 text-sm text-muted">
             Pay for placement on the storefront for products you already list. You are charged per
             click, never more than your budget.

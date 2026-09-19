@@ -26,7 +26,7 @@ export function Skeleton({ className }) {
   return (
     <span
       aria-hidden="true"
-      className={cn('block animate-pulse rounded-md bg-surface-muted', className)}
+      className={cn('block animate-pulse rounded-md bg-ink/[0.06]', className)}
     />
   );
 }
@@ -40,7 +40,7 @@ export function SkeletonRows({ rows = 4, label = 'Loading…', className }) {
         <div
           key={index}
           aria-hidden="true"
-          className="flex items-center gap-3 rounded-xl border border-border-subtle p-4"
+          className="flex items-center gap-3 rounded-card border border-border-subtle bg-surface p-4"
         >
           <Skeleton className="h-10 w-10 shrink-0 rounded-lg" />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -70,7 +70,7 @@ export function SkeletonProductGrid({ items = 8, className, label = 'Loading pro
       <ul className={cn('grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4', className)}>
         {Array.from({ length: items }, (_, index) => (
           <li key={index} aria-hidden="true" className="flex flex-col gap-2">
-            <Skeleton className="aspect-square w-full rounded-xl" />
+            <Skeleton className="aspect-square w-full rounded-2xl" />
             <Skeleton className="h-3.5 w-3/4" />
             <Skeleton className="h-3.5 w-1/3" />
           </li>
@@ -93,7 +93,7 @@ export function SkeletonCards({ cards = 4, label = 'Loading…', className }) {
         <div
           key={index}
           aria-hidden="true"
-          className="flex flex-col gap-3 rounded-xl border border-border-subtle p-4"
+          className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-5"
         >
           <Skeleton className="h-3 w-24" />
           <Skeleton className="h-6 w-16" />

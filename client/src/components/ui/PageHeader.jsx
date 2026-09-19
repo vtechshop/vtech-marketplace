@@ -25,7 +25,12 @@ import { cn } from '@/lib/cn';
  */
 export function PageHeader({ title, description, actions, eyebrow, className, children, id }) {
   return (
-    <header className={cn('flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between', className)}>
+    <header
+      className={cn(
+        'flex flex-col gap-4 pb-1 sm:flex-row sm:items-end sm:justify-between',
+        className,
+      )}
+    >
       <div className="min-w-0">
         {/*
           `eyebrow` is how the wholesale side says which side it is on.
@@ -37,14 +42,19 @@ export function PageHeader({ title, description, actions, eyebrow, className, ch
           inventing a parallel design language to carry it.
         */}
         {eyebrow && (
-          <p className="mb-1 text-xs font-medium uppercase tracking-wide text-brand-700">
+          <p className="mb-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-brand-700">
             {eyebrow}
           </p>
         )}
-        <h1 id={id} className="text-2xl font-semibold text-ink">
+        <h1
+          id={id}
+          className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]"
+        >
           {title}
         </h1>
-        {description && <p className="mt-1 max-w-2xl text-sm text-muted">{description}</p>}
+        {description && (
+          <p className="mt-2 max-w-2xl text-[0.9375rem] leading-relaxed text-muted">{description}</p>
+        )}
         {children}
       </div>
 

@@ -60,18 +60,24 @@ export function AdminNav() {
       aria-label="Console sections"
       className="overflow-x-auto border-b border-border-subtle bg-surface"
     >
-      <ul className="mx-auto flex w-full max-w-6xl gap-1 px-4 py-2">
+      <ul className="mx-auto flex w-full max-w-7xl items-center gap-1 px-4 py-2 sm:px-6 lg:px-8">
+        <li aria-hidden="true" className="mr-2 hidden shrink-0 items-center gap-1.5 2xl:flex">
+          <span className="size-1.5 rounded-full bg-brand-600" />
+          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
+            Console
+          </span>
+        </li>
         {visible.map((section) => (
-          <li key={section.to}>
+          <li key={section.to} className="shrink-0">
             <NavLink
               to={section.to}
               className={({ isActive }) =>
                 cn(
-                  'inline-block whitespace-nowrap rounded-lg px-3 py-1.5 text-sm no-underline',
+                  'inline-block whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline',
                   'transition-colors hover:no-underline',
                   isActive
-                    ? 'bg-brand-50 font-medium text-brand-700'
-                    : 'text-muted hover:bg-surface-muted hover:text-ink',
+                    ? 'bg-brand-600 text-white'
+                    : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
                 )
               }
             >

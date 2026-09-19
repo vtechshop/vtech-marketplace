@@ -151,7 +151,7 @@ export function AdminOrders() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Orders</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Orders</h1>
         <p className="mt-1 text-sm text-muted">
           Every order across the platform. An order moves when something happens to it, not because
           a status was typed in here — the one action, recording cash on delivery as collected, is
@@ -303,7 +303,7 @@ export function AdminInventory() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Inventory</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Inventory</h1>
         <p className="mt-1 text-sm text-muted">
           Stock across every seller. A correction here runs the same checks a seller&apos;s own
           adjustment does — it cannot push on-hand below what live orders have reserved.
@@ -428,7 +428,7 @@ export function AdminB2B() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">B2B oversight</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">B2B oversight</h1>
         <p className="mt-1 text-sm text-muted">
           Read-only. The platform watches procurement; it does not take part in a negotiation
           between two of its customers.
@@ -506,7 +506,7 @@ export function AdminAudit() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Audit log</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Audit log</h1>
         <p className="mt-1 text-sm text-muted">
           Who did what, and when. Entries cannot be edited or removed by anybody, including an
           administrator — a trail you can rewrite is not a trail.

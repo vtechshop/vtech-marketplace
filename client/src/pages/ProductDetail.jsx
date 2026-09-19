@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
-import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -45,8 +44,8 @@ export function ProductDetail() {
   if (isError) {
     const notFound = error.status === 404;
     return (
-      <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+      <Container className="flex flex-col items-center gap-4 py-20 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {notFound ? 'Product not available' : 'Could not load this product'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -67,16 +66,20 @@ export function ProductDetail() {
   const images = product.media?.filter((asset) => asset.kind === 'IMAGE') ?? [];
 
   return (
-    <Container className="flex flex-col gap-8">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/products">All products</Link>
-        <span aria-hidden="true"> / </span>
-        <span className="text-ink">{product.name}</span>
+    <Container className="flex flex-col gap-10">
+      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-sm text-muted">
+        <Link to="/products" className="shrink-0 font-semibold">
+          All products
+        </Link>
+        <span aria-hidden="true" className="text-border-strong">
+          /
+        </span>
+        <span className="truncate text-ink">{product.name}</span>
       </nav>
 
-      <div className="grid gap-8 lg:grid-cols-2">
-        <div className="flex flex-col gap-3">
-          <div className="aspect-square overflow-hidden rounded-card border border-border-subtle bg-surface-muted">
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12">
+        <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24 lg:self-start">
+          <div className="aspect-square overflow-hidden rounded-[1.5rem] bg-surface-sunken ring-1 ring-ink/5">
             <ProductImage
               src={images[activeImage]?.url}
               alt={images[activeImage]?.alt || product.name}
@@ -86,7 +89,7 @@ export function ProductDetail() {
           </div>
 
           {images.length > 1 && (
-            <ul className="flex flex-wrap gap-2">
+            <ul className="flex flex-wrap gap-2.5">
               {images.map((image, index) => (
                 <li key={image.url}>
                   <button
@@ -94,8 +97,10 @@ export function ProductDetail() {
                     onClick={() => setActiveImage(index)}
                     aria-label={`View image ${index + 1}`}
                     aria-current={index === activeImage}
-                    className={`size-16 overflow-hidden rounded-md border-2 ${
-                      index === activeImage ? 'border-brand-600' : 'border-border-subtle'
+                    className={`size-18 cursor-pointer overflow-hidden rounded-xl bg-surface-sunken ring-2 transition-shadow ${
+                      index === activeImage
+                        ? 'ring-brand-600 ring-offset-2'
+                        : 'ring-transparent hover:ring-border-strong'
                     }`}
                   >
                     <ProductImage src={image.url} compact />
@@ -106,36 +111,50 @@ export function ProductDetail() {
           )}
         </div>
 
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-6">
           <div>
             {product.brand && (
-              <p className="text-sm uppercase tracking-wide text-muted">{product.brand}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-brand-700">
+                {product.brand}
+              </p>
             )}
-            <h1 className="mt-1 text-2xl font-semibold text-ink">{product.name}</h1>
+            <h1 className="mt-2 text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2.125rem]">
+              {product.name}
+            </h1>
             {product.shortDescription && (
-              <p className="mt-2 text-sm text-muted">{product.shortDescription}</p>
+              <p className="mt-3 text-[0.9375rem] leading-relaxed text-ink-soft">
+                {product.shortDescription}
+              </p>
             )}
           </div>
 
-          <div className="flex flex-wrap items-baseline gap-3">
-            <span className="text-3xl font-semibold text-ink">{formatMoney(effective)}</span>
-            {hasOffer && (
-              <>
-                <span className="text-base text-muted line-through">{formatMoney(b2c.mrp)}</span>
-                <Badge tone="danger">{discountPercent}% off</Badge>
-              </>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-display text-[2rem] font-semibold tracking-tight text-ink tabular-nums">
+                {formatMoney(effective)}
+              </span>
+              {hasOffer && (
+                <>
+                  <span className="text-base text-muted line-through tabular-nums">
+                    {formatMoney(b2c.mrp)}
+                  </span>
+                  <span className="inline-flex items-center rounded-full bg-accent-400 px-2.5 py-0.5 text-xs font-bold leading-5 text-ink">
+                    {discountPercent}% off
+                  </span>
+                </>
+              )}
+            </div>
+
+            {b2c?.taxRateBasisPoints > 0 && (
+              <p className="text-xs text-muted">Inclusive of {b2c.taxRateBasisPoints / 100}% tax</p>
             )}
           </div>
 
-          {b2c?.taxRateBasisPoints > 0 && (
-            <p className="-mt-2 text-xs text-muted">
-              Inclusive of {b2c.taxRateBasisPoints / 100}% tax
-            </p>
-          )}
+          <div className="rounded-[1.25rem] border border-border-subtle bg-surface p-5 shadow-soft">
+            <ProductActions product={product} />
+          </div>
 
-          <ProductActions product={product} />
-
-          <dl className="grid gap-3 sm:grid-cols-2">
+          <dl className="grid gap-x-6 gap-y-4 rounded-[1.25rem] bg-surface-muted p-5 sm:grid-cols-2">
             <Field label="SKU" value={product.sku} />
             <Field label="Sold in" value={b2c?.unit ?? '—'} />
             {b2c?.estimatedDeliveryDays != null && (
@@ -160,59 +179,80 @@ export function ProductDetail() {
           </dl>
 
           {b2c?.freeDeliveryThresholdMinor != null && (
-            <p className="text-sm text-muted">
+            <p className="flex items-center gap-2 text-sm text-ink-soft">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-400" />
               Free delivery on orders over {formatMoney(b2c.freeDeliveryThresholdMinor)}.
             </p>
           )}
         </div>
       </div>
 
-      {product.description && (
-        <Card>
-          <Card.Header title="About this product" />
-          <Card.Body>
-            <p className="whitespace-pre-line text-sm text-ink">{product.description}</p>
-          </Card.Body>
-        </Card>
-      )}
+      {(product.description || product.features?.length > 0 || product.specifications?.length > 0) && (
+        <div className="grid gap-6 lg:grid-cols-2">
+          {product.description && (
+            <Card className="lg:col-span-2">
+              <Card.Header title="About this product" />
+              <Card.Body>
+                <p className="max-w-3xl whitespace-pre-line text-[0.9375rem] leading-relaxed text-ink">
+                  {product.description}
+                </p>
+              </Card.Body>
+            </Card>
+          )}
 
-      {product.features?.length > 0 && (
-        <Card>
-          <Card.Header title="Key features" />
-          <Card.Body>
-            <ul className="list-inside list-disc text-sm text-ink">
-              {product.features.map((feature) => (
-                <li key={feature}>{feature}</li>
-              ))}
-            </ul>
-          </Card.Body>
-        </Card>
-      )}
+          {product.features?.length > 0 && (
+            <Card>
+              <Card.Header title="Key features" />
+              <Card.Body>
+                <ul className="flex flex-col gap-2.5 text-sm text-ink">
+                  {product.features.map((feature) => (
+                    <li key={feature} className="flex gap-2.5">
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="mt-0.5 size-4 shrink-0 text-brand-600"
+                      >
+                        <path d="m5 12.5 4.5 4.5L19 7.5" />
+                      </svg>
+                      <span>{feature}</span>
+                    </li>
+                  ))}
+                </ul>
+              </Card.Body>
+            </Card>
+          )}
 
-      {product.specifications?.length > 0 && (
-        <Card>
-          <Card.Header title="Specifications" />
-          <Card.Body className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <tbody>
-                {product.specifications.map((spec) => (
-                  <tr key={spec.key} className="border-b border-border-subtle last:border-0">
-                    <th scope="row" className="py-2 pr-4 text-left font-medium text-muted">
-                      {spec.key}
-                    </th>
-                    <td className="py-2 text-ink">{spec.value}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card.Body>
-        </Card>
+          {product.specifications?.length > 0 && (
+            <Card>
+              <Card.Header title="Specifications" />
+              <Card.Body className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <tbody>
+                    {product.specifications.map((spec) => (
+                      <tr key={spec.key} className="border-b border-border-subtle last:border-0">
+                        <th scope="row" className="py-2.5 pr-4 text-left font-medium text-muted">
+                          {spec.key}
+                        </th>
+                        <td className="py-2.5 text-ink">{spec.value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </Card.Body>
+            </Card>
+          )}
+        </div>
       )}
 
       {related?.products?.length > 0 && (
-        <section className="mt-8 flex flex-col gap-3">
-          <h2 className="text-lg font-semibold text-ink">Related products</h2>
-          <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+        <section className="mt-4 flex flex-col gap-5">
+          <h2 className="text-2xl font-semibold tracking-tight text-ink">Related products</h2>
+          <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-6">
             {related.products.map((item) => (
               <li key={item.id}>
                 <ProductCard product={item} />
@@ -227,9 +267,9 @@ export function ProductDetail() {
 
 function Field({ label, value }) {
   return (
-    <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
-      <dd className="mt-0.5 text-sm text-ink">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
+      <dd className="mt-1 break-words text-sm font-medium text-ink">{value}</dd>
     </div>
   );
 }

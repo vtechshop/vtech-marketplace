@@ -87,7 +87,7 @@ export function ProductPicker({
       {selected || value ? (
         <div className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink">{label}</span>
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-border-subtle bg-surface px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-sm text-ink">{selected?.name ?? value}</p>
               {selected?.sku && <p className="text-xs text-muted">{selected.sku}</p>}
@@ -122,7 +122,7 @@ export function ProductPicker({
           />
 
           {open && (
-            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-lg border border-border-subtle bg-surface shadow-lg">
+            <div className="absolute left-0 right-0 top-full z-40 mt-1 max-h-64 overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-lift">
               {isFetching && (
                 <div className="flex items-center gap-2 px-3 py-3 text-sm text-muted">
                   <Spinner size="sm" /> Searching…

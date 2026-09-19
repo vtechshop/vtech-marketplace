@@ -5,10 +5,10 @@ import { useMySeller } from '@/features/vendor/useVendor';
 import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { useCartCount } from '@/features/cart/useCart';
 import { cn } from '@/lib/cn';
 import env from '@/config/env';
+import { BrandMark } from './BrandMark';
 
 /**
  * Top navigation.
@@ -59,6 +59,113 @@ const NAV_LINKS = [
     permission: PERMISSIONS.ADMIN_PANEL_ACCESS,
   },
 ];
+
+function SearchIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
+
+function CartIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2" />
+      <circle cx="9.5" cy="20" r="1.2" />
+      <circle cx="17" cy="20" r="1.2" />
+    </svg>
+  );
+}
+
+/**
+ * Storefront search, in the header.
+ *
+ * The same search the home page has always had: it goes to the catalogue with
+ * `?q=` and nothing else, so the listing page does the searching exactly as it
+ * does for a term typed there.
+ *
+ * The field needs a laptop's row. Below that it is a link to the catalogue,
+ * whose own search box is the first thing on it; below 360px it is left out,
+ * because the account controls need every pixel of a 320px row and Products,
+ * one row down, already goes to the same place.
+ *
+ * Named "Search products" — not "Search" — so it never collides with a page's
+ * own Search button.
+ */
+function HeaderSearch() {
+  const navigate = useNavigate();
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+    const term = new FormData(event.currentTarget).get('q')?.toString().trim();
+    navigate(term ? `/products?q=${encodeURIComponent(term)}` : '/products');
+  };
+
+  return (
+    <>
+      <form role="search" onSubmit={handleSearch} className="relative hidden lg:block">
+        <label htmlFor="header-search" className="sr-only">
+          Search products
+        </label>
+        <input
+          id="header-search"
+          name="q"
+          type="search"
+          placeholder="Search products"
+          className={cn(
+            'h-10 w-56 rounded-full border border-border-strong bg-surface-muted pl-4 pr-11 text-sm text-ink xl:w-72',
+            'placeholder:text-muted transition-[border-color,box-shadow,background-color]',
+            'hover:border-ink/30 focus:border-brand-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-brand-600/15',
+          )}
+        />
+        {/*
+          `type="button"`, submitting the form itself. Enter in the field still
+          submits (a form with one text field submits implicitly), but the
+          header then carries no SUBMIT button of its own — so on any page, the
+          form with a submit button is that page's own form, as it was before
+          the header had a search in it. The affiliate join test finds its form
+          exactly that way.
+        */}
+        <button
+          type="button"
+          aria-label="Search products"
+          onClick={(event) => event.currentTarget.form?.requestSubmit()}
+          className="absolute right-1 top-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full bg-ink text-white transition-colors hover:bg-brand-700"
+        >
+          <SearchIcon className="size-4" />
+        </button>
+      </form>
+
+      <Link
+        to="/products"
+        aria-label="Search products"
+        className="hidden size-9 items-center justify-center rounded-full text-ink-soft no-underline transition-colors hover:bg-ink/5 hover:text-ink hover:no-underline min-[22.5rem]:inline-flex lg:hidden"
+      >
+        <SearchIcon className="size-5" />
+      </Link>
+    </>
+  );
+}
 
 /** Room kept spare on a one-row header, so sub-pixel layout cannot tuck the last link under the controls. */
 const ROW_SLACK = 8;
@@ -187,7 +294,7 @@ export function Navbar() {
   const oneRow = useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/95 backdrop-blur-md">
       {/*
         THE ROW'S FIXED PARTS HAVE TO FIT A PHONE.
 
@@ -232,15 +339,22 @@ export function Navbar() {
           their own; `py-4` with `leading-6` gives that row the same 56px height
           `h-14` gives the single row above `sm`.
         */}
+        {/*
+          The mark is 32px, so `py-3` keeps this row the same 56px `py-4` with a
+          24px line used to give it. The name itself truncates, not the mark.
+        */}
         <Link
           ref={brandRef}
           to="/"
           className={cn(
-            'min-w-0 flex-1 truncate py-4 text-base leading-6 font-semibold text-ink no-underline hover:no-underline sm:flex-initial',
+            'flex min-w-0 flex-1 items-center gap-2 py-3 text-ink no-underline hover:no-underline sm:flex-initial sm:gap-2.5',
             oneRow && 'sm:py-0',
           )}
         >
-          {env.APP_NAME}
+          <BrandMark />
+          <span className="truncate font-display text-lg leading-6 font-bold tracking-tight">
+            {env.APP_NAME}
+          </span>
         </Link>
 
         {/*
@@ -283,8 +397,8 @@ export function Navbar() {
                 end={link.end}
                 className={({ isActive }) =>
                   cn(
-                    'whitespace-nowrap rounded-md px-3 py-1.5 text-sm no-underline transition-colors hover:no-underline',
-                    isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-surface-muted',
+                    'inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
+                    isActive ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
                   )
                 }
               >
@@ -301,15 +415,34 @@ export function Navbar() {
             Loading…
           </span>
         ) : isAuthenticated ? (
-          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
-            <div className="hidden text-right sm:block">
-              <p className="text-sm font-medium text-ink">{user.fullName}</p>
-              <div className="flex justify-end gap-1">
-                {user.roles.map((role) => (
-                  <Badge key={role} tone="brand">
-                    {ROLE_LABELS[role] ?? role}
-                  </Badge>
-                ))}
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <HeaderSearch />
+            {/*
+              Who is signed in, and as what. From `lg` up only: on a tablet the
+              row is better spent on the links, and the account page still says
+              it at every width.
+            */}
+            <div className="hidden items-center gap-2.5 pl-1 lg:flex">
+              <span
+                aria-hidden="true"
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-50 font-display text-sm font-bold text-brand-800"
+              >
+                {(user.fullName ?? '?').trim().charAt(0).toUpperCase()}
+              </span>
+              <div className="text-left">
+                <p className="max-w-[11rem] truncate text-sm leading-5 font-semibold text-ink">
+                  {user.fullName}
+                </p>
+                <div className="flex gap-1">
+                  {user.roles.map((role) => (
+                    <span
+                      key={role}
+                      className="inline-flex items-center rounded-full bg-brand-50 px-1.5 text-[0.6875rem] leading-4 font-semibold text-brand-800"
+                    >
+                      {ROLE_LABELS[role] ?? role}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
             {/*
@@ -319,19 +452,35 @@ export function Navbar() {
               have notifications on the current surface.
             */}
             <NotificationBell />
-            <Button variant="secondary" size="sm" onClick={() => navigate('/cart')}>
-              Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+            {/*
+              The count is a pill, but the button's accessible name is still
+              "Cart (3)" — the sr-only brackets keep it reading as it always has.
+            */}
+            <Button variant="secondary" size="sm" onClick={() => navigate('/cart')} className="max-sm:px-2.5">
+              <CartIcon className="size-[1.125rem]" />
+              {/* Visible from `sm` up; below it the icon and count carry it, and the name stays. */}
+              <span className="max-sm:sr-only">Cart</span>
+              {cartCount > 0 && (
+                <>
+                  <span className="sr-only"> (</span>
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[0.6875rem] leading-5 font-bold text-white tabular-nums">
+                    {cartCount}
+                  </span>
+                  <span className="sr-only">)</span>
+                </>
+              )}
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout}>
+            <Button variant="ghost" size="sm" onClick={handleLogout} className="max-sm:px-2.5">
               Sign out
             </Button>
           </div>
         ) : (
-          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <HeaderSearch />
+            <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="max-sm:px-2.5">
               Sign in
             </Button>
-            <Button size="sm" onClick={() => navigate('/register')}>
+            <Button size="sm" onClick={() => navigate('/register')} className="max-sm:px-3">
               Create account
             </Button>
           </div>

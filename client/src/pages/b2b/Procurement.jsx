@@ -50,7 +50,10 @@ export function Procurement() {
         }
       />
 
-      <nav className="flex gap-2 border-b border-border-subtle" aria-label="Procurement sections">
+      <nav
+        className="flex w-fit gap-1 rounded-full border border-border-subtle bg-surface p-1 shadow-soft"
+        aria-label="Procurement sections"
+      >
         <TabButton active={tab === 'rfqs'} onClick={() => setTab('rfqs')}>
           My requests
         </TabButton>
@@ -70,8 +73,8 @@ function TabButton({ active, onClick, children }) {
       type="button"
       onClick={onClick}
       aria-current={active ? 'page' : undefined}
-      className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium transition-colors ${
-        active ? 'border-brand-500 text-ink' : 'border-transparent text-muted hover:text-ink'
+      className={`cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors ${
+        active ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink'
       }`}
     >
       {children}
@@ -109,7 +112,7 @@ function RfqList() {
             <Card.Body className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Link to={`/b2b/rfqs/${rfq.id}`} className="font-medium text-ink hover:underline">
+                  <Link to={`/b2b/rfqs/${rfq.id}`} className="font-mono text-sm font-semibold text-ink hover:underline">
                     {rfq.rfqNumber}
                   </Link>
                   <Badge tone={rfqTone(rfq.status)}>{rfqLabel(rfq.status)}</Badge>
@@ -172,7 +175,7 @@ function QuotationList() {
                 <div className="flex flex-wrap items-center gap-2">
                   <Link
                     to={`/b2b/quotations/${quotation.id}`}
-                    className="font-medium text-ink hover:underline"
+                    className="font-mono text-sm font-semibold text-ink hover:underline"
                   >
                     {quotation.quotationNumber}
                   </Link>
@@ -187,7 +190,7 @@ function QuotationList() {
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 {quotation.grandTotal != null && (
-                  <span className="tabular-nums font-semibold text-ink">
+                  <span className="font-display text-lg font-semibold tabular-nums text-ink">
                     {formatMoney(quotation.grandTotal)}
                   </span>
                 )}

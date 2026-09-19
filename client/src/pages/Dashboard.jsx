@@ -20,9 +20,15 @@ export function Dashboard() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <section>
-        <h1 className="text-2xl font-semibold text-ink">Welcome, {user.firstName}</h1>
-        <p className="mt-1 text-sm text-muted">
+      <section className="relative overflow-hidden rounded-card border border-brand-100 bg-brand-50/80 px-6 py-7 sm:px-8">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -right-10 -top-16 size-48 rounded-full bg-accent-100/80 blur-2xl"
+        />
+        <h1 className="relative text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+          Welcome, {user.firstName}
+        </h1>
+        <p className="relative mt-1.5 text-sm text-ink-soft">
           Your session is active. Business modules are not built yet.
         </p>
       </section>
@@ -39,7 +45,7 @@ export function Dashboard() {
             </dl>
 
             <div className="mt-4">
-              <p className="text-xs font-medium uppercase tracking-wide text-muted">Roles</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Roles</p>
               <div className="mt-1.5 flex flex-wrap gap-1.5">
                 {roles.map((role) => (
                   <Badge key={role} tone="brand">
@@ -79,12 +85,12 @@ export function Dashboard() {
 function Field({ label, value }) {
   return (
     <div>
-      <dt className="text-xs font-medium uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       {/* `wrap-anywhere`: an email address is one unbreakable word, and a long
           one pushed the Account card 26px past a 320px screen. `anywhere`
           rather than `break-word`, because only `anywhere` also lets the grid
           cell shrink to fit. */}
-      <dd className="mt-0.5 text-sm text-ink wrap-anywhere">{value}</dd>
+      <dd className="mt-1 text-sm font-medium text-ink wrap-anywhere">{value}</dd>
     </div>
   );
 }

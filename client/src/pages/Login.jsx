@@ -64,7 +64,7 @@ export function Login() {
     <AuthLayout>
       <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
         <header>
-          <h1 className="text-2xl font-semibold text-ink">Sign in</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Sign in</h1>
           <p className="mt-1.5 text-sm text-muted">
             Welcome back. Use the email address you registered with.
           </p>
@@ -95,7 +95,7 @@ export function Login() {
             required
           />
 
-          <Button type="submit" isLoading={isSubmitting} fullWidth>
+          <Button type="submit" size="lg" isLoading={isSubmitting} fullWidth>
             Sign in
           </Button>
         </form>
@@ -106,7 +106,9 @@ export function Login() {
           worse than none at all.
         */}
         <p className="text-sm text-muted">
-          No account yet? <Link to="/register">Create one</Link>
+          No account yet? <Link to="/register" className="font-semibold">
+            Create one
+          </Link>
         </p>
       </div>
     </AuthLayout>

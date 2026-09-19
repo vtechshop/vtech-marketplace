@@ -58,8 +58,8 @@ export function Wishlist() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Saved items</h1>
-        <p className="mt-1 text-sm text-muted">
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Saved items</h1>
+        <p className="mt-1.5 text-sm text-muted">
           {items.length} {items.length === 1 ? 'product' : 'products'} saved for later.
         </p>
       </header>
@@ -77,37 +77,37 @@ export function Wishlist() {
           }
         />
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {items.map((item) => (
             <li key={item.id}>
-              <Card className={item.available ? undefined : 'opacity-75'}>
-                <Card.Body className="flex gap-3">
-                  <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
-                    <ProductImage
-                      src={item.product?.image}
-                      alt={item.product?.name ?? ''}
-                      compact
-                    />
-                  </div>
-
+              <Card
+                className={`flex h-full flex-col overflow-hidden ${item.available ? '' : 'opacity-75'}`}
+              >
+                <div className="aspect-[4/3] overflow-hidden bg-surface-sunken">
+                  <ProductImage
+                    src={item.product?.image}
+                    alt={item.product?.name ?? ''}
+                  />
+                </div>
+                <Card.Body className="flex flex-1 gap-3">
                   <div className="min-w-0 flex-1">
                     {item.available ? (
                       <Link
                         to={`/products/${item.productId}`}
-                        className="line-clamp-2 text-sm font-medium text-ink no-underline hover:underline"
+                        className="line-clamp-2 text-[0.9375rem] font-semibold leading-snug text-ink no-underline hover:underline"
                       >
                         {item.product.name}
                       </Link>
                     ) : (
-                      <p className="text-sm font-medium text-ink">No longer available</p>
+                      <p className="text-[0.9375rem] font-semibold text-ink">No longer available</p>
                     )}
 
                     {item.product?.brand && (
-                      <p className="text-xs text-muted">{item.product.brand}</p>
+                      <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{item.product.brand}</p>
                     )}
 
                     {item.available ? (
-                      <p className="mt-1 text-sm font-semibold tabular-nums text-ink">
+                      <p className="mt-2 text-base font-bold tabular-nums text-ink">
                         {formatMoney(item.product.price)}
                       </p>
                     ) : (
@@ -120,7 +120,7 @@ export function Wishlist() {
                   </div>
                 </Card.Body>
 
-                <Card.Footer className="flex justify-end gap-2">
+                <Card.Footer className="flex flex-wrap justify-end gap-2">
                   <Button
                     variant="ghost"
                     size="sm"

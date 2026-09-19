@@ -10,17 +10,18 @@ import Spinner from './Spinner';
  */
 
 const VARIANTS = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 disabled:hover:bg-brand-600',
+  primary:
+    'bg-brand-600 text-white shadow-soft hover:bg-brand-700 active:bg-brand-800 disabled:hover:bg-brand-600',
   secondary:
-    'bg-white text-ink border border-border-subtle hover:bg-surface-muted disabled:hover:bg-white',
-  ghost: 'bg-transparent text-ink hover:bg-surface-muted disabled:hover:bg-transparent',
-  danger: 'bg-danger text-white hover:opacity-90',
+    'bg-surface text-ink border border-border-strong hover:border-ink/35 hover:bg-surface-muted disabled:hover:border-border-strong disabled:hover:bg-surface',
+  ghost: 'bg-transparent text-ink hover:bg-ink/5 disabled:hover:bg-transparent',
+  danger: 'bg-danger text-white shadow-soft hover:bg-danger/90',
 };
 
 const SIZES = {
-  sm: 'h-8 px-3 text-sm gap-1.5',
-  md: 'h-10 px-4 text-sm gap-2',
-  lg: 'h-12 px-6 text-base gap-2',
+  sm: 'h-9 px-4 text-sm gap-1.5',
+  md: 'h-11 px-5 text-sm gap-2',
+  lg: 'h-12 px-7 text-[0.9375rem] gap-2',
 };
 
 export function Button({
@@ -41,8 +42,8 @@ export function Button({
       // Communicates the pending state to screen readers, not just visually.
       aria-busy={isLoading || undefined}
       className={cn(
-        'inline-flex items-center justify-center rounded-lg font-medium',
-        'transition-colors duration-150 cursor-pointer',
+        'inline-flex items-center justify-center rounded-full font-semibold leading-tight text-center',
+        'transition-[background-color,border-color,color,box-shadow] duration-150 cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-60',
         VARIANTS[variant],
         SIZES[size],

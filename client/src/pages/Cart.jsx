@@ -90,9 +90,12 @@ export function Cart() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-ink">
-          Your cart <span className="text-base font-normal text-muted">({summary.itemCount})</span>
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+          Your cart{' '}
+          <span className="align-middle font-sans text-base font-semibold tracking-normal text-muted tabular-nums">
+            ({summary.itemCount})
+          </span>
         </h1>
         <Button variant="ghost" size="sm" onClick={() => clearCart.mutate()} disabled={busy}>
           Clear cart
@@ -117,7 +120,7 @@ export function Cart() {
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
         <ul className="flex flex-col gap-3">
           {lines.map((line) => {
             const unavailable = line.status !== 'AVAILABLE';
@@ -135,8 +138,8 @@ export function Cart() {
                     tracks are exactly the old 5rem image / flexible details /
                     8rem price — the desktop layout does not move.
                   */}
-                  <Card.Body className="grid grid-cols-[5rem_minmax(0,1fr)] gap-3 sm:grid-cols-[5rem_minmax(0,1fr)_8rem] sm:items-start">
-                    <div className="size-20 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <Card.Body className="grid grid-cols-[5rem_minmax(0,1fr)] gap-4 sm:grid-cols-[6rem_minmax(0,1fr)_8rem] sm:items-start">
+                    <div className="size-20 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5 sm:size-24">
                       <ProductImage
                         src={line.product?.image}
                         alt={line.product?.name ?? ''}
@@ -148,16 +151,16 @@ export function Cart() {
                       {line.product ? (
                         <Link
                           to={`/products/${line.productId}`}
-                          className="text-sm font-medium text-ink no-underline hover:underline"
+                          className="text-[0.9375rem] font-semibold leading-snug text-ink no-underline hover:underline"
                         >
                           {line.product.name}
                         </Link>
                       ) : (
-                        <p className="text-sm font-medium text-ink">Unavailable product</p>
+                        <p className="text-[0.9375rem] font-semibold text-ink">Unavailable product</p>
                       )}
 
                       {line.product?.brand && (
-                        <p className="text-xs text-muted">{line.product.brand}</p>
+                        <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{line.product.brand}</p>
                       )}
 
                       {line.reason && (
@@ -171,7 +174,7 @@ export function Cart() {
                       )}
 
                       <div className="mt-3 flex flex-wrap items-center gap-3">
-                        <label className="flex items-center gap-2 text-sm text-muted">
+                        <label className="flex items-center gap-2 text-sm font-semibold text-ink-soft">
                           <span>Qty</span>
                           <input
                             type="number"
@@ -186,7 +189,7 @@ export function Cart() {
                                 updateItem.mutate({ itemId: line.id, quantity });
                               }
                             }}
-                            className="h-9 w-20 rounded-lg border border-border-subtle bg-white px-2 text-sm text-ink disabled:bg-surface-muted"
+                            className="h-9 w-20 rounded-full border border-border-strong bg-surface px-3 text-center text-sm font-semibold text-ink tabular-nums focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 disabled:bg-surface-muted"
                           />
                         </label>
 
@@ -204,7 +207,7 @@ export function Cart() {
                     <div className="col-span-2 text-right sm:col-span-1">
                       {line.unitPrice != null ? (
                         <>
-                          <p className="text-sm font-semibold tabular-nums text-ink">
+                          <p className="text-base font-bold tabular-nums text-ink">
                             {formatMoney(line.lineTotal)}
                           </p>
                           <p className="text-xs tabular-nums text-muted">
@@ -222,23 +225,23 @@ export function Cart() {
           })}
         </ul>
 
-        <aside className="lg:sticky lg:top-20 lg:self-start">
-          <Card>
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <Card className="overflow-hidden">
             <Card.Header title="Order summary" />
-            <Card.Body className="flex flex-col gap-2 text-sm">
+            <Card.Body className="flex flex-col gap-2.5 text-sm">
               <Row label={`Items (${summary.totalQuantity})`} value={formatMoney(summary.subtotal)} />
               <Row label="Delivery" value="Calculated at checkout" muted />
               <Row label="Taxes" value="Calculated at checkout" muted />
-              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-4">
                 <span className="font-semibold text-ink">Subtotal</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-xl font-semibold tabular-nums text-ink">
                   {formatMoney(summary.subtotal)}
                 </span>
               </div>
             </Card.Body>
             <Card.Footer>
               <Link to="/checkout">
-                <Button fullWidth disabled={summary.totalQuantity === 0}>
+                <Button fullWidth size="lg" disabled={summary.totalQuantity === 0}>
                   Proceed to checkout
                 </Button>
               </Link>

@@ -25,13 +25,13 @@ export function Checkbox({ label, description, className, containerClassName, id
   const describedById = description ? `${inputId}-description` : undefined;
 
   return (
-    <div className={cn('flex items-start gap-2.5', containerClassName)}>
+    <div className={cn('flex items-start gap-3', containerClassName)}>
       <input
         id={inputId}
         type="checkbox"
         aria-describedby={describedById}
         className={cn(
-          'mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border-subtle accent-brand-600',
+          'mt-px size-[1.125rem] shrink-0 cursor-pointer rounded border-border-strong accent-brand-600',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
           'disabled:cursor-not-allowed disabled:opacity-60',
           className,
@@ -78,24 +78,25 @@ export function ToggleRow({ label, description, checked, onChange, disabled, id 
   const describedById = description ? `${inputId}-description` : undefined;
 
   return (
-    <div className="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+    <div className="flex items-start justify-between gap-4 py-3.5 first:pt-0 last:pb-0">
       <div className="min-w-0">
         <label
           htmlFor={inputId}
           className={cn(
-            'cursor-pointer text-sm font-medium text-ink',
+            'cursor-pointer text-sm font-semibold text-ink',
             disabled && 'cursor-not-allowed opacity-70',
           )}
         >
           {label}
         </label>
         {description && (
-          <p id={describedById} className="mt-0.5 text-xs text-muted">
+          <p id={describedById} className="mt-0.5 text-[0.8125rem] leading-relaxed text-muted">
             {description}
           </p>
         )}
       </div>
 
+      {/* Still a native checkbox with role="switch": `.switch` only repaints it. */}
       <input
         id={inputId}
         type="checkbox"
@@ -105,9 +106,8 @@ export function ToggleRow({ label, description, checked, onChange, disabled, id 
         onChange={onChange}
         aria-describedby={describedById}
         className={cn(
-          'mt-0.5 h-4 w-4 shrink-0 cursor-pointer rounded border-border-subtle accent-brand-600',
+          'switch',
           'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500',
-          'disabled:cursor-not-allowed disabled:opacity-60',
         )}
       />
     </div>

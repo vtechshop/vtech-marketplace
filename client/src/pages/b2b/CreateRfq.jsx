@@ -130,8 +130,8 @@ export function CreateRfq() {
 
             {lines.map((line, index) => (
               // eslint-disable-next-line react/no-array-index-key
-              <fieldset key={index} className="flex flex-col gap-3 rounded-lg border border-border-subtle p-3">
-                <legend className="px-1 text-xs uppercase tracking-wide text-muted">
+              <fieldset key={index} className="flex flex-col gap-3 rounded-xl border border-border-subtle p-4">
+                <legend className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                   Item {index + 1}
                 </legend>
 

@@ -63,7 +63,7 @@ export function AdminCampaignReview() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Sponsored campaigns</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Sponsored campaigns</h1>
         <p className="mt-1 text-sm text-muted">
           Approve or decline paid placement. Approval re-checks that the product is still published
           and the seller still approved.
@@ -176,7 +176,7 @@ function ReviewPanel({ campaignId, onDone }) {
         <Badge tone={campaignTone(campaign.status)}>{campaignLabel(campaign.status)}</Badge>
       </div>
 
-      <dl className="grid gap-3 rounded-lg bg-surface-muted p-3 text-sm sm:grid-cols-2">
+      <dl className="grid gap-3 rounded-xl bg-surface-muted p-4 text-sm sm:grid-cols-2">
         <Field label="Seller" value={seller ? `${seller.businessName} (${seller.status})` : '—'} />
         <Field
           label="Advertising"
@@ -271,7 +271,7 @@ function ReviewPanel({ campaignId, onDone }) {
 function Field({ label, value }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value ?? '—'}</dd>
     </div>
   );

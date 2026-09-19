@@ -110,7 +110,7 @@ export function ProductActions({ product }) {
   };
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       {error && <Alert tone="danger">{error.message}</Alert>}
       {addToCart.isSuccess && !error && (
         <Alert tone="success">
@@ -118,7 +118,7 @@ export function ProductActions({ product }) {
           <button
             type="button"
             onClick={() => navigate('/cart')}
-            className="cursor-pointer border-0 bg-transparent p-0 underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-2"
           >
             View cart
           </button>
@@ -128,7 +128,7 @@ export function ProductActions({ product }) {
       <StockStatus availability={product.availability} id={stockId} />
 
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-ink">
           Quantity
           <input
             type="number"
@@ -142,9 +142,11 @@ export function ProductActions({ product }) {
             aria-invalid={quantityError ? true : undefined}
             aria-describedby={quantityError ? quantityErrorId : soldOut ? stockId : undefined}
             className={cn(
-              'h-10 w-24 rounded-lg border bg-white px-3 text-sm text-ink',
-              'disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted',
-              quantityError ? 'border-danger' : 'border-border-subtle',
+              'h-12 w-24 rounded-full border bg-surface px-4 text-center text-[0.9375rem] font-semibold text-ink tabular-nums',
+              'focus:outline-none focus:ring-4 disabled:cursor-not-allowed disabled:bg-surface-muted disabled:text-muted',
+              quantityError
+                ? 'border-danger focus:ring-danger/15'
+                : 'border-border-strong focus:border-brand-600 focus:ring-brand-600/15',
             )}
           />
         </label>
@@ -155,6 +157,7 @@ export function ProductActions({ product }) {
           disabled={busy || soldOut || Boolean(localProblem)}
           aria-describedby={soldOut ? stockId : undefined}
           size="lg"
+          className="min-w-[10.5rem] flex-1 sm:flex-none"
         >
           Add to cart
         </Button>
@@ -166,6 +169,17 @@ export function ProductActions({ product }) {
           disabled={busy}
           aria-pressed={Boolean(isSaved)}
         >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill={isSaved ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinejoin="round"
+            className={cn('size-[1.125rem]', isSaved && 'text-danger')}
+          >
+            <path d="M12 20.5s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.5 2.7c0 5.6-7.5 10.2-7.5 10.2Z" />
+          </svg>
           {isSaved ? 'Saved' : 'Save for later'}
         </Button>
       </div>

@@ -50,7 +50,7 @@ function Point({ children }) {
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
-        className="mt-0.5 h-4 w-4 shrink-0 text-brand-200"
+        className="mt-0.5 h-4 w-4 shrink-0 text-accent-300"
         aria-hidden="true"
       >
         <path d="m20 6-11 11-5-5" />
@@ -62,8 +62,8 @@ function Point({ children }) {
 
 export function AuthLayout({ children }) {
   return (
-    <div className="mx-auto w-full max-w-5xl px-4">
-      <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-sm">
+    <div className="mx-auto w-full max-w-5xl px-4 sm:px-6">
+      <div className="overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-lift">
         <div className="grid lg:grid-cols-[1.05fr_1fr]">
           {/*
             The brand half.
@@ -86,19 +86,24 @@ export function AuthLayout({ children }) {
             copy now stays together and the extra height shares out above and
             below it.
           */}
-          <section className="flex flex-col justify-center gap-8 bg-brand-700 px-6 py-6 text-white sm:px-10 sm:py-8 lg:py-12">
+          <section className="relative isolate flex flex-col justify-center gap-8 overflow-hidden bg-brand-900 px-6 py-6 text-white sm:px-10 sm:py-8 lg:py-14">
+            {/* Texture only: a faint dot grid, fading out toward the form. */}
+            <span
+              aria-hidden="true"
+              className="absolute inset-0 -z-10 bg-[radial-gradient(oklch(1_0_0/0.09)_1px,transparent_1px)] [background-size:18px_18px] [mask-image:linear-gradient(to_right,black,transparent)]"
+            />
             <div>
               {/* A statement, not a section heading: the page's one <h1> is the form's own. */}
-              <p className="text-xl font-semibold leading-tight sm:text-2xl lg:text-3xl">
+              <p className="font-display text-xl font-semibold leading-tight tracking-tight sm:text-2xl lg:text-[2.125rem]">
                 Retail and wholesale, in one catalogue.
               </p>
-              <p className="mt-2 max-w-sm text-sm text-brand-100 lg:mt-3">
+              <p className="mt-2 max-w-sm text-sm leading-relaxed text-brand-100 lg:mt-4 lg:text-[0.9375rem]">
                 Shop as a customer, or buy for a business and request quotations from the same
                 suppliers.
               </p>
             </div>
 
-            <ul className="hidden flex-col gap-3 text-sm text-brand-50 lg:flex">
+            <ul className="hidden flex-col gap-3.5 text-sm text-brand-50 lg:flex">
               <Point>Browse the retail storefront and order in a few steps.</Point>
               <Point>Request wholesale quotations and negotiate terms with suppliers.</Point>
               <Point>One account, whichever way you are buying.</Point>
@@ -106,7 +111,7 @@ export function AuthLayout({ children }) {
           </section>
 
           {/* The form half. Everything the page actually does lives here. */}
-          <section className="px-6 py-8 sm:px-10 lg:py-12">{children}</section>
+          <section className="px-6 py-8 sm:px-10 lg:py-14">{children}</section>
         </div>
       </div>
     </div>

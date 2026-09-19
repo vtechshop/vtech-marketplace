@@ -50,7 +50,7 @@ export function VendorInventory() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Inventory</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Inventory</h1>
           {pagination && (
             <p className="mt-1 text-sm text-muted">
               {pagination.total} {pagination.total === 1 ? 'product' : 'products'}
@@ -105,10 +105,10 @@ export function VendorInventory() {
       )}
 
       {rows.length > 0 && (
-        <div className="overflow-x-auto rounded-card border border-border-subtle bg-surface">
+        <div className="overflow-x-auto rounded-card border border-border-subtle bg-surface shadow-soft">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-b border-border-subtle text-left text-xs uppercase tracking-wide text-muted">
+              <tr className="border-b border-border-subtle bg-surface-muted text-left text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                 <th className="px-4 py-3">Product</th>
                 <th className="px-4 py-3 text-right">On hand</th>
                 <th className="px-4 py-3 text-right">Reserved</th>
@@ -121,7 +121,7 @@ export function VendorInventory() {
                 <tr key={row.id} className="border-b border-border-subtle last:border-0">
                   <td className="px-4 py-3">
                     <div className="flex items-center gap-3">
-                      <span className="size-10 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                      <span className="size-10 shrink-0 overflow-hidden rounded-lg bg-surface-sunken">
                         <ProductImage src={row.product?.image} compact />
                       </span>
                       <span className="min-w-0">
@@ -227,7 +227,7 @@ function AdjustPanel({ productId, onDone }) {
     <div className="flex flex-col gap-4">
       {adjust.isError && <Alert tone="danger">{adjust.error.message}</Alert>}
 
-      <dl className="grid grid-cols-3 gap-3 rounded-lg bg-surface-muted p-3 text-center text-sm">
+      <dl className="grid grid-cols-3 gap-3 rounded-xl bg-surface-muted p-4 text-center text-sm">
         <Stat label="On hand" value={inventory.totals.onHand} />
         <Stat label="Reserved" value={inventory.totals.reserved} />
         <Stat label="Available" value={inventory.totals.available} emphasis />
@@ -316,7 +316,7 @@ function AdjustPanel({ productId, onDone }) {
 function Stat({ label, value, emphasis }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className={`mt-0.5 tabular-nums ${emphasis ? 'text-lg font-semibold text-ink' : 'text-ink'}`}>
         {value}
       </dd>

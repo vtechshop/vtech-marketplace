@@ -27,7 +27,7 @@ export function StockBadge({ availability, showInStock = false, className }) {
       data-stock={state}
       className={cn(
         'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-border-subtle',
-        'bg-surface px-2 py-0.5 text-xs font-medium text-ink',
+        'bg-surface/95 px-2.5 py-0.5 text-xs leading-5 font-semibold text-ink backdrop-blur-sm',
         className,
       )}
     >
@@ -46,7 +46,7 @@ export function StockStatus({ availability, id, className }) {
     <p
       id={id}
       data-stock={state}
-      className={cn('flex items-center gap-2 text-sm font-medium text-ink', className)}
+      className={cn('flex items-center gap-2 text-sm font-semibold text-ink', className)}
     >
       <span aria-hidden="true" className={cn('size-2.5 shrink-0 rounded-full', DOT[state])} />
       {STOCK_LABELS[state]}

@@ -137,7 +137,7 @@ function CreateForm({ categories, onCreated }) {
   return (
     <Container size="default" className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">New product</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">New product</h1>
         <p className="mt-1 text-sm text-muted">
           Saves as a draft. You add images, wholesale terms and submit for review next.
         </p>
@@ -178,7 +178,7 @@ function CreateForm({ categories, onCreated }) {
                 rows={4}
                 value={form.description}
                 onChange={change}
-                className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+                className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
               />
             </label>
 
@@ -217,7 +217,7 @@ function EditView({ product, readiness, categories }) {
           <Link to="/vendor/products" className="text-sm">
             ← Your products
           </Link>
-          <h1 className="mt-1 text-2xl font-semibold text-ink">{product.name}</h1>
+          <h1 className="mt-1 text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{product.name}</h1>
           <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
             SKU {product.sku}
             <Badge tone={product.status === 'PUBLISHED' ? 'success' : 'neutral'}>
@@ -281,7 +281,7 @@ function MediaPanel({ product, editable }) {
           <ul className="flex flex-wrap gap-3">
             {product.media.map((asset) => (
               <li key={asset.publicId} className="relative">
-                <span className="block size-24 overflow-hidden rounded-md border border-border-subtle">
+                <span className="block size-24 overflow-hidden rounded-xl border border-border-subtle">
                   <ProductImage src={asset.url} alt={asset.alt ?? product.name} />
                 </span>
                 {editable && (
@@ -315,7 +315,7 @@ function MediaPanel({ product, editable }) {
                 type="file"
                 accept="image/*"
                 onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                className="text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-surface-muted file:px-3 file:py-1.5 file:text-sm"
+                className="text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-border-strong file:bg-surface file:px-4 file:py-1.5 file:text-sm file:font-semibold file:text-ink hover:file:bg-surface-muted"
               />
             </label>
             <Button type="submit" variant="secondary" disabled={!file} isLoading={upload.isPending}>
@@ -386,7 +386,7 @@ function CommonPanel({ product, categories, editable }) {
               value={form.description}
               onChange={change}
               disabled={!editable}
-              className="rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink disabled:bg-surface-muted"
+              className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 disabled:bg-surface-muted"
             />
           </label>
 

@@ -65,9 +65,9 @@ export function WholesaleProductPicker({ value, onSelect, onResolved, sellerId =
     const from = lowestWholesalePrice(product.b2b);
 
     return (
-      <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg bg-surface-muted p-3">
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl bg-surface-muted p-4">
         <div className="min-w-0">
-          <p className="text-xs uppercase tracking-wide text-muted">Selected product</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Selected product</p>
           <p className="font-medium text-ink">{product.name}</p>
           <p className="text-xs text-muted">
             SKU {product.sku}
@@ -141,7 +141,7 @@ export function WholesaleProductPicker({ value, onSelect, onResolved, sellerId =
       )}
 
       {items.length > 0 && (
-        <ul className="flex flex-col divide-y divide-border-subtle rounded-lg border border-border-subtle">
+        <ul className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle bg-surface">
           {items.map((product) => (
             /*
               No `flex-wrap`. With it, whether the Select button stayed on the

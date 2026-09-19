@@ -80,7 +80,7 @@ export function Register() {
     <AuthLayout>
       <div className="mx-auto flex w-full max-w-sm flex-col gap-6">
         <header>
-          <h1 className="text-2xl font-semibold text-ink">Create your account</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Create your account</h1>
           <p className="mt-1.5 text-sm text-muted">
             One account, whether you are buying for yourself or for a business.
           </p>
@@ -165,13 +165,15 @@ export function Register() {
             }))}
           />
 
-          <Button type="submit" isLoading={isSubmitting} fullWidth>
+          <Button type="submit" size="lg" isLoading={isSubmitting} fullWidth>
             Create account
           </Button>
         </form>
 
         <p className="text-sm text-muted">
-          Already registered? <Link to="/login">Sign in</Link>
+          Already registered? <Link to="/login" className="font-semibold">
+            Sign in
+          </Link>
         </p>
       </div>
     </AuthLayout>

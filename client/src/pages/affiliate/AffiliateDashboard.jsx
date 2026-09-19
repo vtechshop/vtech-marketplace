@@ -76,7 +76,7 @@ export function AffiliateDashboard() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">Affiliate</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Affiliate</h1>
             <Badge tone={affiliateTone(profile.status)}>{affiliateLabel(profile.status)}</Badge>
           </div>
           <p className="mt-1 text-sm text-muted">{profile.displayName}</p>
@@ -145,7 +145,7 @@ function JoinProgramme() {
   return (
     <Container size="narrow" className="flex flex-col gap-6 py-8">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Join the affiliate programme</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Join the affiliate programme</h1>
         <p className="mt-1 text-sm text-muted">
           Promote listings with your own referral link and earn a commission on orders that come
           through it. You keep the account you already have — this adds a capability to it.
@@ -387,10 +387,10 @@ function Earnings({ data }) {
 function Stat({ label, value, note, emphasis }) {
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd
         className={`mt-0.5 tabular-nums ${
-          emphasis ? 'text-2xl font-semibold text-ink' : 'text-xl text-ink'
+          emphasis ? 'font-display text-[1.75rem] font-semibold tracking-tight tabular-nums text-ink' : 'font-display text-xl font-semibold text-ink'
         }`}
       >
         {formatMoney(value)}

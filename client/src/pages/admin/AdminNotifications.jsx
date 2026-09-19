@@ -118,7 +118,7 @@ export function AdminNotificationDeliveries() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Notification delivery</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Notification delivery</h1>
           <p className="mt-1 text-sm text-muted">
             Why a message did or did not reach somebody. In-app notifications always arrive; this is
             about email.
@@ -413,7 +413,7 @@ function TemplateEditor({ catalogue, template, onClose }) {
 
         {/* The allowlist, shown rather than discovered by being refused. */}
         {definition && (
-          <div className="rounded-lg bg-surface-muted p-3">
+          <div className="rounded-xl bg-surface-muted p-4">
             <p className="text-xs font-medium text-ink">Available variables</p>
             <p className="mt-1 font-mono text-xs text-muted">
               {(definition.variables ?? []).map((name) => `{{${name}}}`).join('  ') || 'none'}
@@ -434,14 +434,14 @@ function TemplateEditor({ catalogue, template, onClose }) {
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink">Body</span>
           <textarea
-            className="min-h-28 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-ink"
+            className="min-h-28 rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
             value={body}
             onChange={(event) => setBody(event.target.value)}
           />
         </label>
 
         {preview && (
-          <div className="rounded-lg border border-border-subtle p-3">
+          <div className="rounded-xl border border-border-subtle p-4">
             <p className="text-xs font-medium text-muted">Preview</p>
             {preview.subject && <p className="mt-1 text-sm text-ink">Subject: {preview.subject}</p>}
             <p className="mt-1 font-medium text-ink">{preview.title}</p>
@@ -491,7 +491,7 @@ export function AdminNotificationTemplates() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Notification templates</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Notification templates</h1>
           <p className="mt-1 text-sm text-muted">
             The wording that goes out under the platform&apos;s name. Every change is a new version;
             nothing already sent is rewritten.

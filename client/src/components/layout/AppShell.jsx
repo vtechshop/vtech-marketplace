@@ -3,6 +3,7 @@ import Navbar from './Navbar';
 import Footer from './Footer';
 import AdminNav from './AdminNav';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
+import { cn } from '@/lib/cn';
 
 /**
  * The frame every page renders inside.
@@ -21,13 +22,27 @@ export function AppShell() {
   // would put eleven administrative links above every storefront page, and
   // AdminNav's own permission filter would then be the only thing hiding them —
   // one gate where there should be two.
-  const showAdminNav = useLocation().pathname.startsWith('/admin');
+  const { pathname } = useLocation();
+  const showAdminNav = pathname.startsWith('/admin');
+
+  /**
+   * Two grounds, one design. Shopping — the home page, the catalogue, a
+   * product, signing in — sits on white, where images carry the page. Every
+   * workspace — cart, checkout, orders, account, wholesale, selling, the
+   * console — sits on a faintly tinted canvas, so its cards read as the
+   * objects they are. Purely a background: nothing about the route changes.
+   */
+  const onWhite =
+    pathname === '/' ||
+    pathname.startsWith('/products') ||
+    pathname === '/login' ||
+    pathname === '/register';
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div className={cn('flex min-h-screen flex-col', onWhite ? 'bg-surface' : 'bg-surface-muted')}>
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
       >
         Skip to content
       </a>

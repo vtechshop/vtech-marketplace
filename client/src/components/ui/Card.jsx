@@ -5,7 +5,7 @@ export function Card({ className, children, ...props }) {
   return (
     <div
       className={cn(
-        'rounded-card border border-border-subtle bg-surface shadow-sm',
+        'rounded-card border border-border-subtle bg-surface shadow-soft',
         className,
       )}
       {...props}
@@ -27,10 +27,17 @@ export function Card({ className, children, ...props }) {
  */
 Card.Header = function CardHeader({ title, description, action, className, children, as: Heading = 'h2' }) {
   return (
-    <div className={cn('flex items-start justify-between gap-4 border-b border-border-subtle px-5 py-4', className)}>
+    <div
+      className={cn(
+        'flex items-start justify-between gap-4 border-b border-border-subtle px-5 py-4 sm:px-6',
+        className,
+      )}
+    >
       <div className="min-w-0">
-        {title && <Heading className="text-base font-semibold text-ink">{title}</Heading>}
-        {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+        {title && (
+          <Heading className="text-[1.0625rem] font-semibold leading-snug text-ink">{title}</Heading>
+        )}
+        {description && <p className="mt-1 text-sm text-muted">{description}</p>}
         {children}
       </div>
       {action}
@@ -39,12 +46,17 @@ Card.Header = function CardHeader({ title, description, action, className, child
 };
 
 Card.Body = function CardBody({ className, children }) {
-  return <div className={cn('px-5 py-4', className)}>{children}</div>;
+  return <div className={cn('px-5 py-5 sm:px-6', className)}>{children}</div>;
 };
 
 Card.Footer = function CardFooter({ className, children }) {
   return (
-    <div className={cn('border-t border-border-subtle bg-surface-muted px-5 py-3', className)}>
+    <div
+      className={cn(
+        'rounded-b-card border-t border-border-subtle bg-surface-muted px-5 py-3.5 sm:px-6',
+        className,
+      )}
+    >
       {children}
     </div>
   );

@@ -99,7 +99,7 @@ export function WholesaleCatalogue() {
           Showing one supplier&apos;s wholesale listings.{' '}
           <button
             type="button"
-            className="cursor-pointer border-0 bg-transparent p-0 underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-2"
             onClick={() => update({ seller: '', page: '' })}
           >
             Show all suppliers
@@ -137,7 +137,7 @@ export function WholesaleCatalogue() {
       )}
 
       {items.length > 0 && (
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-4">
           {items.map((product) => (
             <li key={product.id}>
               <WholesaleProductCard product={product} />
@@ -156,7 +156,7 @@ export function WholesaleCatalogue() {
           >
             Previous
           </Button>
-          <span className="text-sm tabular-nums text-muted">
+          <span className="rounded-full bg-surface px-4 py-1.5 text-sm font-semibold tabular-nums text-ink-soft shadow-soft">
             Page {pagination.page} of {pagination.totalPages}
           </span>
           <Button

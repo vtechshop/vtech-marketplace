@@ -84,10 +84,10 @@ export function SponsoredStrip({ categoryId, limit = 3, className, placements })
   return (
     <section
       aria-label="Sponsored products"
-      className={`flex flex-col gap-3 rounded-card border border-border-subtle bg-surface-muted p-4 ${className ?? ''}`}
+      className={`flex flex-col gap-4 rounded-card border border-border-subtle bg-surface-muted p-4 sm:p-5 ${className ?? ''}`}
     >
-      <header className="flex items-baseline justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Sponsored</h2>
+      <header className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h2 className="font-sans text-xs font-semibold uppercase tracking-[0.08em] text-muted">Sponsored</h2>
         <p className="text-xs text-muted">
           Paid placement by the seller. It does not affect the ranking below.
         </p>
@@ -98,18 +98,18 @@ export function SponsoredStrip({ categoryId, limit = 3, className, placements })
           <li key={entry.placement.placementId}>
             <Link
               to={`/products/${entry.product.id}`}
-              className="flex h-full flex-col gap-2 rounded-lg border border-border-subtle bg-surface p-3 no-underline transition-colors hover:border-brand-200"
+              className="group flex h-full items-center gap-3 rounded-xl border border-border-subtle bg-surface p-2.5 no-underline transition-[border-color,box-shadow] hover:border-brand-300 hover:no-underline hover:shadow-soft"
               onClick={() => {
                 // Fired, not awaited — navigation happens immediately.
                 reportEvent({ placement: entry.placement, type: 'CLICK' });
               }}
             >
-              <span className="aspect-square w-full overflow-hidden rounded-md bg-surface-muted">
+              <span className="aspect-square w-20 shrink-0 overflow-hidden rounded-lg bg-surface-sunken">
                 <ProductImage src={entry.product.media?.[0]?.url} />
               </span>
 
-              <span className="flex items-start justify-between gap-2">
-                <span className="line-clamp-2 text-sm font-medium text-ink">
+              <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                <span className="line-clamp-2 text-sm font-semibold text-ink">
                   {entry.product.name}
                 </span>
                 {/* On every card, not only in the heading. A card that gets

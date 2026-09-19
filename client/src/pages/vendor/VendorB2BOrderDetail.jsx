@@ -62,7 +62,7 @@ export function VendorB2BOrderDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -111,7 +111,7 @@ export function VendorB2BOrderDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{order.orderNumber}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{order.orderNumber}</h1>
             <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
             {order.disputeId && <Badge tone="danger">Disputed</Badge>}
           </div>
@@ -226,7 +226,7 @@ export function VendorB2BOrderDetail() {
                 ))}
               </ul>
               {sellerNote && (
-                <p className="mt-3 rounded-md bg-surface-muted p-2 text-sm text-ink">
+                <p className="mt-3 rounded-lg bg-surface-muted p-3 text-sm text-ink">
                   Your note: {sellerNote}
                 </p>
               )}
@@ -344,7 +344,7 @@ function Term({ label, value }) {
   if (!value) return null;
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value}</dd>
     </div>
   );
@@ -449,7 +449,7 @@ function DispatchForm({ orderId, shipment, onDispatch, isLoading }) {
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2 rounded-lg bg-surface-muted p-3"
+      className="flex flex-wrap items-end gap-2 rounded-xl bg-surface-muted p-4"
       onSubmit={(event) => {
         event.preventDefault();
         onDispatch({

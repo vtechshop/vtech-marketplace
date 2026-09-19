@@ -3,7 +3,6 @@ import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -54,36 +53,67 @@ export function VendorDashboard() {
   }
 
   const { seller, onboarding, actionRequired } = data;
+  const setupDone = [
+    onboarding.profileComplete,
+    onboarding.channelsChosen,
+    onboarding.documentsUploaded,
+    onboarding.verified,
+  ].filter(Boolean).length;
 
   return (
     <Container className="flex flex-col gap-6">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink">{seller.businessName}</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-            <Badge tone="success">Verified seller</Badge>
-            {seller.sellingChannels.map((channel) => (
-              <Badge key={channel} tone="brand">
-                {channel === 'B2C' ? 'Retail' : 'Wholesale'}
-              </Badge>
-            ))}
-          </p>
+      <header className="relative overflow-hidden rounded-card bg-brand-900 px-6 py-7 text-white sm:px-8">
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-20 -right-10 size-64 rounded-full bg-brand-600/50 blur-2xl"
+        />
+        <div className="relative flex flex-wrap items-end justify-between gap-4">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-300">
+              Seller workspace
+            </p>
+            <h1 className="mt-1.5 text-[1.75rem] font-semibold leading-tight tracking-tight sm:text-[2rem]">
+              {seller.businessName}
+            </h1>
+            <p className="mt-2.5 flex flex-wrap items-center gap-2 text-sm">
+              {/* Pills drawn for the dark band, rather than a Badge re-coloured
+                  by overriding its tone classes. */}
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 text-xs leading-5 font-semibold text-success">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
+                Verified seller
+              </span>
+              {seller.sellingChannels.map((channel) => (
+                <span
+                  key={channel}
+                  className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs leading-5 font-semibold text-white"
+                >
+                  {channel === 'B2C' ? 'Retail' : 'Wholesale'}
+                </span>
+              ))}
+            </p>
+          </div>
+          <Link to="/vendor">
+            <Button variant="secondary" size="sm">
+              Account settings
+            </Button>
+          </Link>
         </div>
-        <Link to="/vendor">
-          <Button variant="secondary" size="sm">
-            Account settings
-          </Button>
-        </Link>
       </header>
 
       {actionRequired.length > 0 && (
-        <Card>
+        <Card className="border-warning/30">
           <Card.Header title="Action required" />
           <Card.Body>
-            <ul className="flex flex-col gap-2">
+            <ul className="flex flex-col divide-y divide-border-subtle">
               {actionRequired.map((action) => (
-                <li key={action.key} className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm text-ink">{action.label}</span>
+                <li
+                  key={action.key}
+                  className="flex flex-wrap items-center justify-between gap-2 py-3 first:pt-0 last:pb-0"
+                >
+                  <span className="flex items-center gap-2.5 text-sm font-medium text-ink">
+                    <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-warning" />
+                    {action.label}
+                  </span>
                   <Link to={action.href}>
                     <Button variant="secondary" size="sm">
                       Resolve
@@ -98,8 +128,17 @@ export function VendorDashboard() {
 
       <Card>
         <Card.Header title="Setup" description="Where you are in getting ready to sell." />
-        <Card.Body>
-          <ul className="grid gap-3 sm:grid-cols-2">
+        <Card.Body className="flex flex-col gap-4">
+          <div
+            aria-hidden="true"
+            className="h-2 w-full overflow-hidden rounded-full bg-surface-sunken"
+          >
+            <div
+              className="h-full rounded-full bg-brand-600 transition-[width]"
+              style={{ width: `${(setupDone / 4) * 100}%` }}
+            />
+          </div>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Step done={onboarding.profileComplete} label="Business profile" />
             <Step done={onboarding.channelsChosen} label="Selling channels chosen" />
             <Step done={onboarding.documentsUploaded} label="Documents uploaded" />
@@ -108,36 +147,35 @@ export function VendorDashboard() {
         </Card.Body>
       </Card>
 
-      <Card>
-        <Card.Header title="Catalogue" description="List products and submit them for review." />
-        <Card.Body className="flex flex-wrap gap-2">
+      <div className="grid gap-6 md:grid-cols-2">
+        <HubCard
+          title="Catalogue"
+          description="List products and submit them for review."
+          icon={<path d="M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5 12 12l8-4.5M12 12v9" />}
+        >
           <Link to="/vendor/products">
             <Button variant="secondary">Your products</Button>
           </Link>
           <Link to="/vendor/products/new">
             <Button>Add a product</Button>
           </Link>
-        </Card.Body>
-      </Card>
+        </HubCard>
 
-      <Card>
-        <Card.Header
+        <HubCard
           title="Stock"
           description="What you hold, what live orders are holding, and what is still sellable."
-        />
-        <Card.Body className="flex flex-wrap gap-2">
+          icon={<path d="M3 9h18M3 15h18M8 4v16M16 4v16" />}
+        >
           <Link to="/vendor/inventory">
             <Button variant="secondary">Inventory</Button>
           </Link>
-        </Card.Body>
-      </Card>
+        </HubCard>
 
-      <Card>
-        <Card.Header
+        <HubCard
           title="Wholesale"
           description="Quotation requests from business buyers, and the quotes you have sent."
-        />
-        <Card.Body className="flex flex-wrap gap-2">
+          icon={<path d="M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 20h16" />}
+        >
           <Link to="/vendor/b2b/rfqs">
             <Button variant="secondary">Quotation requests</Button>
           </Link>
@@ -147,20 +185,18 @@ export function VendorDashboard() {
           <Link to="/vendor/b2b/disputes">
             <Button variant="secondary">Disputes</Button>
           </Link>
-        </Card.Body>
-      </Card>
+        </HubCard>
 
-      <Card>
-        <Card.Header
+        <HubCard
           title="Advertising"
           description="Pay for placement on the storefront for products you already list."
-        />
-        <Card.Body className="flex flex-wrap gap-2">
+          icon={<path d="M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6" />}
+        >
           <Link to="/vendor/ads">
             <Button variant="secondary">Sponsored ads</Button>
           </Link>
-        </Card.Body>
-      </Card>
+        </HubCard>
+      </div>
 
       <EmptyState
         title="Payouts are next"
@@ -170,18 +206,55 @@ export function VendorDashboard() {
   );
 }
 
+/** One area of the seller's work: what it is, and the ways into it. */
+function HubCard({ title, description, icon, children }) {
+  return (
+    <Card className="flex flex-col">
+      <Card.Body className="flex flex-1 flex-col gap-4">
+        <div className="flex items-start gap-4">
+          <span
+            aria-hidden="true"
+            className="grid size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="size-5"
+            >
+              {icon}
+            </svg>
+          </span>
+          <div className="min-w-0">
+            <h2 className="text-[1.0625rem] font-semibold leading-snug text-ink">{title}</h2>
+            <p className="mt-1 text-sm text-muted">{description}</p>
+          </div>
+        </div>
+        <div className="mt-auto flex flex-wrap gap-2">{children}</div>
+      </Card.Body>
+    </Card>
+  );
+}
+
 function Step({ done, label }) {
   return (
-    <li className="flex items-center gap-2 text-sm">
+    <li
+      className={`flex items-center gap-2.5 rounded-xl border px-3.5 py-3 text-sm ${
+        done ? 'border-success/25 bg-success/[0.06]' : 'border-border-subtle bg-surface-muted'
+      }`}
+    >
       <span
         aria-hidden="true"
-        className={`flex size-5 shrink-0 items-center justify-center rounded-full text-xs ${
-          done ? 'bg-success/15 text-success' : 'bg-surface-muted text-muted'
+        className={`flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+          done ? 'bg-success text-white' : 'bg-surface-sunken text-muted'
         }`}
       >
         {done ? '✓' : '•'}
       </span>
-      <span className={done ? 'text-ink' : 'text-muted'}>{label}</span>
+      <span className={done ? 'font-medium text-ink' : 'text-muted'}>{label}</span>
       <span className="sr-only">{done ? 'complete' : 'not complete'}</span>
     </li>
   );

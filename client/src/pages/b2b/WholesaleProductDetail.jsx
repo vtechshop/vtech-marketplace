@@ -35,7 +35,7 @@ export function WholesaleProductDetail() {
     const notFound = error.status === 404;
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {notFound ? 'Product not available for wholesale' : 'Could not load this product'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -67,7 +67,7 @@ export function WholesaleProductDetail() {
 
       <div className="grid gap-8 lg:grid-cols-2">
         <div className="flex flex-col gap-3">
-          <div className="aspect-square overflow-hidden rounded-card border border-border-subtle bg-surface-muted">
+          <div className="aspect-square overflow-hidden rounded-[1.5rem] bg-surface-sunken ring-1 ring-ink/5">
             <ProductImage
               src={images[activeImage]?.url}
               alt={images[activeImage]?.alt || product.name}
@@ -99,9 +99,9 @@ export function WholesaleProductDetail() {
         <div className="flex flex-col gap-4">
           <div>
             {product.brand && (
-              <p className="text-sm uppercase tracking-wide text-muted">{product.brand}</p>
+              <p className="text-xs font-semibold uppercase tracking-[0.1em] text-brand-700">{product.brand}</p>
             )}
-            <h1 className="mt-1 text-2xl font-semibold text-ink">{product.name}</h1>
+            <h1 className="mt-1 text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{product.name}</h1>
             <p className="mt-1 text-xs text-muted">SKU {product.sku}</p>
             {product.shortDescription && (
               <p className="mt-2 text-sm text-muted">{product.shortDescription}</p>
@@ -110,7 +110,7 @@ export function WholesaleProductDetail() {
 
           <div className="flex flex-wrap items-baseline gap-3">
             {b2b.wholesalePrice != null && (
-              <span className="text-3xl font-semibold text-ink">
+              <span className="font-display text-[2rem] font-semibold tracking-tight tabular-nums text-ink">
                 {formatMoney(b2b.wholesalePrice)}
                 <span className="text-base font-normal text-muted"> / {unit}</span>
               </span>
@@ -181,7 +181,7 @@ export function WholesaleProductDetail() {
           <Card.Body>
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="text-xs uppercase tracking-wide text-muted">
+                <tr className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                   <th className="py-2 font-medium">Quantity</th>
                   <th className="py-2 text-right font-medium">Unit price</th>
                 </tr>
@@ -220,7 +220,7 @@ export function WholesaleProductDetail() {
 function Field({ label, value }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="text-sm text-ink">{value}</dd>
     </div>
   );

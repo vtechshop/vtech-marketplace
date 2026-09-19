@@ -103,9 +103,9 @@ function NotificationRow({ notification, onRead, onNavigate }) {
   );
 
   const className = cn(
-    'block w-full rounded-lg px-3 py-2 text-left no-underline transition-colors',
+    'block w-full rounded-xl px-3 py-2.5 text-left no-underline transition-colors',
     'hover:bg-surface-muted hover:no-underline',
-    unread && 'bg-brand-50/40',
+    unread && 'bg-brand-50/60',
   );
 
   /**
@@ -208,12 +208,12 @@ export function NotificationBell() {
         onClick={() => setOpen((current) => !current)}
         aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications'}
         aria-expanded={open}
-        className="relative inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition-colors hover:bg-surface-muted hover:text-ink"
+        className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
       >
         <BellIcon className="h-5 w-5" />
         {count > 0 && (
           <span
-            className="absolute -right-0.5 -top-0.5 inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-brand-600 px-1 text-[0.65rem] font-semibold leading-4 text-white"
+            className="absolute -right-0.5 -top-0.5 inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-accent-600 px-1 text-[0.65rem] font-bold leading-4 text-white ring-2 ring-surface"
             // The badge is decorative — the count is already in the button's
             // accessible name, and announcing it twice is worse than once.
             aria-hidden="true"
@@ -225,12 +225,12 @@ export function NotificationBell() {
 
       {open && (
         <div
-          className="absolute right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-xl border border-border-subtle bg-surface shadow-lg"
+          className="absolute right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-lift"
           role="dialog"
           aria-label="Notifications"
         >
-          <div className="flex items-center justify-between border-b border-border-subtle px-3 py-2">
-            <span className="text-sm font-semibold text-ink">Notifications</span>
+          <div className="flex items-center justify-between border-b border-border-subtle px-4 py-2.5">
+            <span className="font-display text-[0.9375rem] font-semibold text-ink">Notifications</span>
             {count > 0 && (
               <Button
                 variant="ghost"
@@ -243,7 +243,7 @@ export function NotificationBell() {
             )}
           </div>
 
-          <div className="max-h-[24rem] overflow-y-auto p-1">
+          <div className="max-h-[24rem] overflow-y-auto p-1.5">
             {list.isPending && (
               <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted">
                 <Spinner size="sm" /> Loading…
@@ -277,17 +277,17 @@ export function NotificationBell() {
             </ul>
           </div>
 
-          <div className="flex items-center justify-between border-t border-border-subtle px-3 py-2">
+          <div className="flex items-center justify-between border-t border-border-subtle bg-surface-muted px-4 py-2.5">
             <Link
               to="/account/notifications"
-              className="text-xs text-muted no-underline hover:text-ink hover:no-underline"
+              className="text-xs font-semibold text-brand-700 no-underline hover:text-brand-800 hover:underline"
               onClick={() => setOpen(false)}
             >
               All notifications
             </Link>
             <Link
               to="/account/notifications#preferences"
-              className="text-xs text-muted no-underline hover:text-ink hover:no-underline"
+              className="text-xs font-semibold text-brand-700 no-underline hover:text-brand-800 hover:underline"
               onClick={() => setOpen(false)}
             >
               Settings

@@ -162,7 +162,7 @@ export function AdminUsers() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Users</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Users</h1>
         <p className="mt-1 text-sm text-muted">
           Suspending an account ends its sessions immediately. Accounts are never deleted —
           suspension is reversible and keeps the commercial record intact.

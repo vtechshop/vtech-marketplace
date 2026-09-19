@@ -253,7 +253,7 @@ function DisputeDetail({ disputeId, onClose }) {
               <h3 className="font-medium text-ink">Correspondence</h3>
               <ul className="mt-2 flex flex-col gap-2">
                 {dispute.responses.map((response) => (
-                  <li key={response.id} className="rounded-lg bg-surface-muted p-3">
+                  <li key={response.id} className="rounded-xl bg-surface-muted p-4">
                     <p className="text-xs font-medium text-ink">
                       {response.authorType === 'BUYER' ? 'Buyer' : 'Seller'} ·{' '}
                       {new Date(response.at).toLocaleString()}
@@ -319,7 +319,7 @@ export function AdminDisputes() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Disputes</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Disputes</h1>
         <p className="mt-1 text-sm text-muted">
           Deciding a case in the buyer&apos;s favour issues a real refund. Read both sides before
           you decide.

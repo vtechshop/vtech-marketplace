@@ -56,7 +56,7 @@ export function QuotationDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Quotation not found' : 'Could not load this quotation'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -92,7 +92,7 @@ export function QuotationDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{quotation.quotationNumber}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{quotation.quotationNumber}</h1>
             <Badge tone={quoteTone(quotation.status)}>{quoteLabel(quotation.status)}</Badge>
             {quotation.isFinal && <Badge tone="warning">Final offer</Badge>}
           </div>
@@ -158,7 +158,7 @@ export function QuotationDetail() {
             <div className="overflow-x-auto">
               <table className="w-full min-w-[560px] text-sm">
                 <thead>
-                  <tr className="border-b border-border-subtle text-left text-xs uppercase tracking-wide text-muted">
+                  <tr className="border-b border-border-subtle bg-surface-muted text-left text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                     <th className="py-2">Item</th>
                     <th className="py-2 text-right">Qty</th>
                     <th className="py-2 text-right">Unit price</th>
@@ -192,7 +192,7 @@ export function QuotationDetail() {
               )}
               <div className="mt-1 flex items-baseline justify-between border-t border-border-subtle pt-2">
                 <span className="font-medium text-ink">Total</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-xl font-semibold tabular-nums text-ink">
                   {formatMoney(current.totals.grandTotal)}
                 </span>
               </div>
@@ -309,7 +309,7 @@ function Terms({ terms }) {
     <dl className="mt-4 grid gap-2 border-t border-border-subtle pt-3 text-sm sm:grid-cols-2">
       {entries.map(([label, value]) => (
         <div key={label}>
-          <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+          <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
           <dd className="mt-0.5 text-ink">{value}</dd>
         </div>
       ))}

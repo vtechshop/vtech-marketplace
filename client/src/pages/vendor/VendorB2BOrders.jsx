@@ -90,7 +90,7 @@ export function VendorB2BOrders() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
           {channel === 'B2C' ? 'Retail orders' : 'Wholesale orders'}
         </h1>
         <p className="mt-1 text-sm text-muted">
@@ -103,7 +103,7 @@ export function VendorB2BOrders() {
       <div
         role="tablist"
         aria-label="Order channel"
-        className="flex w-fit gap-1 rounded-lg border border-border-subtle bg-surface-muted p-1"
+        className="flex w-fit gap-1 rounded-full border border-border-subtle bg-surface p-1 shadow-soft"
       >
         {CHANNEL_TABS.map((tab) => (
           <button
@@ -117,10 +117,10 @@ export function VendorB2BOrders() {
               setPage(1);
             }}
             className={cn(
-              'rounded-md px-3 py-1.5 text-sm transition-colors',
+              'cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors',
               channel === tab.value
-                ? 'bg-surface font-medium text-ink shadow-sm'
-                : 'text-muted hover:text-ink',
+                ? 'bg-ink text-white'
+                : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
             )}
           >
             {tab.label}

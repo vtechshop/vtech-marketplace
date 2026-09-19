@@ -40,7 +40,7 @@ export function OrderDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -59,16 +59,20 @@ export function OrderDetail() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/orders">Your orders</Link>
-        <span aria-hidden="true"> / </span>
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-muted">
+        <Link to="/orders" className="font-semibold">
+          Your orders
+        </Link>
+        <span aria-hidden="true" className="text-border-strong">
+          /
+        </span>
         <span className="font-mono text-ink">{order.orderNumber}</span>
       </nav>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-mono text-xl font-semibold text-ink">{order.orderNumber}</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <h1 className="font-mono text-2xl font-semibold tracking-tight text-ink">{order.orderNumber}</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             Placed{' '}
             {new Date(order.placedAt).toLocaleString('en-IN', {
               day: 'numeric',
@@ -154,21 +158,21 @@ export function OrderDetail() {
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
         <div className="flex flex-col gap-5">
           <Card>
             <Card.Header title="Items" description="Prices as charged at the time you ordered." />
             <Card.Body>
               <ul className="flex flex-col divide-y divide-border-subtle">
                 {order.items.map((item) => (
-                  <li key={item.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <li key={item.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+                    <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5">
                       <ProductImage src={item.image} alt={item.name} compact />
                     </div>
                     <div className="min-w-0 flex-1">
                       <Link
                         to={`/products/${item.productId}`}
-                        className="text-sm font-medium text-ink no-underline hover:underline"
+                        className="text-sm font-semibold text-ink no-underline hover:underline"
                       >
                         {item.name}
                       </Link>
@@ -179,7 +183,7 @@ export function OrderDetail() {
                           ` · ${formatRate(item.taxRateBasisPoints)} tax ${formatMoney(item.taxAmount)}`}
                       </p>
                     </div>
-                    <p className="text-sm font-medium tabular-nums text-ink">
+                    <p className="text-sm font-bold tabular-nums text-ink">
                       {formatMoney(item.lineTotal)}
                     </p>
                   </li>
@@ -191,15 +195,29 @@ export function OrderDetail() {
           <Card>
             <Card.Header title="Tracking" description="Every status change on this order." />
             <Card.Body>
-              <ol className="flex flex-col gap-3">
+              <ol className="flex flex-col">
                 {order.timeline.map((event, index) => (
-                  <li key={`${event.status}-${index}`} className="flex gap-3">
+                  <li
+                    key={`${event.status}-${index}`}
+                    className="relative flex gap-4 pb-5 last:pb-0"
+                  >
+                    {/* The rail between events; the last event ends it. */}
+                    {index < order.timeline.length - 1 && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-[0.4375rem] top-4 bottom-0 w-px bg-border-strong"
+                      />
+                    )}
                     <span
                       aria-hidden="true"
-                      className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-600"
+                      className={`relative mt-1 size-3.5 shrink-0 rounded-full border-2 border-surface ring-2 ${
+                        index === order.timeline.length - 1
+                          ? 'bg-brand-600 ring-brand-200'
+                          : 'bg-brand-300 ring-transparent'
+                      }`}
                     />
                     <div>
-                      <p className="text-sm font-medium text-ink">{statusLabel(event.status)}</p>
+                      <p className="text-sm font-semibold text-ink">{statusLabel(event.status)}</p>
                       <p className="text-xs text-muted">
                         {new Date(event.at).toLocaleString('en-IN')}
                         {event.note ? ` · ${event.note}` : ''}
@@ -215,7 +233,7 @@ export function OrderDetail() {
         <div className="flex flex-col gap-4">
           <Card>
             <Card.Header title="Payment summary" />
-            <Card.Body className="flex flex-col gap-2 text-sm">
+            <Card.Body className="flex flex-col gap-2.5 text-sm">
               <Row label="Subtotal" value={formatMoney(order.totals.subtotal)} />
               <Row label="Tax" value={formatMoney(order.totals.taxTotal)} />
               <Row
@@ -226,9 +244,9 @@ export function OrderDetail() {
                     : formatMoney(order.totals.deliveryTotal)
                 }
               />
-              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-4">
                 <span className="font-semibold text-ink">Total</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-xl font-semibold tabular-nums text-ink">
                   {formatMoney(order.totals.grandTotal)}
                 </span>
               </div>
@@ -260,8 +278,8 @@ export function OrderDetail() {
           <Card>
             <Card.Header title="Delivery address" />
             <Card.Body>
-              <address className="not-italic text-sm text-muted">
-                <span className="block text-ink">{order.shippingAddress.recipientName}</span>
+              <address className="not-italic text-sm leading-relaxed text-muted">
+                <span className="block font-semibold text-ink">{order.shippingAddress.recipientName}</span>
                 <span className="block">
                   {[
                     order.shippingAddress.line1,
