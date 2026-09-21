@@ -229,7 +229,18 @@ test.describe('the header uses the width it is given', () => {
     for (const path of ['/dashboard', '/vendor']) {
       await openSignedIn(page, path);
       const links = await checkHeader(page, `b2b-buyer+vendor ${path}`);
-      expect(links).toEqual(expect.arrayContaining(['Orders', 'Procurement', 'Sell', 'Earnings']));
+      // The shopping row, then every workspace this account holds behind the
+      // "Workspaces" disclosure — all of them still offered, none of them lost.
+      expect(links).toEqual(expect.arrayContaining(['Orders', 'Saved', 'Account']));
+      await page.setViewportSize({ width: 1920, height: 900 });
+      const button = page.locator('header').getByRole('button', { name: /^workspaces/i });
+      await button.click();
+      await expect(button).toHaveAttribute('aria-expanded', 'true');
+      const menu = page.getByRole('navigation', { name: 'Workspaces' });
+      for (const name of ['Procurement', 'Sell', 'Earnings']) {
+        await expect(menu.getByRole('link', { name, exact: true })).toBeVisible();
+      }
+      await page.keyboard.press('Escape');
     }
   });
 });

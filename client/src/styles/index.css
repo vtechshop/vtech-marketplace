@@ -43,6 +43,22 @@
   --color-accent-600: oklch(0.64 0.15 62);
   --color-accent-800: oklch(0.44 0.1 52);
 
+  /*
+   * Trade steel — the wholesale side's chrome. Retail is white and teal, where
+   * product photographs carry the page; B2B is a procurement desk, so its bar,
+   * canvas and spec panels sit on a cool steel blue. Actions stay teal on both
+   * sides, so a button means the same thing wherever it appears.
+   */
+  --color-trade-50: oklch(0.972 0.008 245);
+  --color-trade-100: oklch(0.935 0.016 245);
+  --color-trade-200: oklch(0.87 0.03 245);
+  --color-trade-300: oklch(0.76 0.05 245);
+  --color-trade-600: oklch(0.47 0.07 248);
+  --color-trade-700: oklch(0.39 0.062 250);
+  --color-trade-800: oklch(0.32 0.05 252);
+  --color-trade-900: oklch(0.265 0.04 254);
+  --color-trade-950: oklch(0.215 0.032 256);
+
   --color-surface: oklch(1 0 0);
   /* The canvas behind cards, and the fill of quiet controls. */
   --color-surface-muted: oklch(0.977 0.004 190);

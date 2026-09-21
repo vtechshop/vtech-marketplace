@@ -37,10 +37,10 @@ import { WholesaleProductPicker } from '@/features/b2b/WholesaleProductPicker';
  * the quantity that was actually agreed.
  */
 
-const emptyLine = (productId = '') => ({
+const emptyLine = (productId = '', quantity = '') => ({
   productId,
   sellerId: null,
-  quantity: '',
+  quantity,
   targetPrice: '',
   notes: '',
 });
@@ -52,8 +52,13 @@ export function CreateRfq() {
   const [searchParams] = useSearchParams();
   const createRfq = useCreateRfq();
 
-  // `?productId=` still prefills the first line — the product page links here.
-  const [lines, setLines] = useState([emptyLine(searchParams.get('productId') ?? '')]);
+  // `?productId=` still prefills the first line — the product page links here,
+  // with `&quantity=` when the buyer already chose one there. Only a whole
+  // number above zero is carried over; anything else leaves the box empty.
+  const [lines, setLines] = useState(() => {
+    const quantity = searchParams.get('quantity') ?? '';
+    return [emptyLine(searchParams.get('productId') ?? '', /^[1-9]\d{0,6}$/.test(quantity) ? quantity : '')];
+  });
   const [requirements, setRequirements] = useState('');
   const [delivery, setDelivery] = useState({ city: '', state: '', pincode: '' });
   const [fieldErrors, setFieldErrors] = useState({});

@@ -6,7 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { ProductImage } from '@/features/catalog/ProductImage';
-import { useHome, useCategoryTree } from '@/features/catalog/useCatalog';
+import { useHome, useCategoryTree, useSearchFacets } from '@/features/catalog/useCatalog';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -34,6 +34,10 @@ export function Home() {
   const { isAuthenticated, hasPermission } = useAuth();
   const { data, isPending, isError, error, refetch } = useHome(8);
   const { data: categoryData } = useCategoryTree(null);
+  // The storefront's own brand facet: every brand with published retail
+  // products, and how many. Real counts, not a curated brand wall.
+  const { data: facets } = useSearchFacets({});
+  const brands = [...(facets?.brands ?? [])].sort((a, b) => b.count - a.count).slice(0, 12);
 
   const newArrivals = data?.newArrivals ?? [];
   const deals = data?.deals ?? [];
@@ -90,14 +94,14 @@ export function Home() {
           >
             <p className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-surface/80 px-3 py-1 text-xs font-semibold tracking-wide text-brand-800">
               <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-400" />
-              Retail and trade, one catalogue
+              Shop the storefront
             </p>
             <h1 className="max-w-2xl text-[2.25rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl">
-              Everything for your home and business, in one place
+              Find it, add it to your cart, and it&apos;s on its way
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-ink-soft">
-              {env.APP_NAME} brings retail and wholesale sellers together. Shop retail today, or
-              request wholesale quotes from the same catalogue.
+              Approved listings from sellers on {env.APP_NAME}, with today&apos;s deals, the newest
+              arrivals and every category — and tax and delivery shown before you pay.
             </p>
 
             <form
@@ -254,6 +258,31 @@ export function Home() {
             to="/products?sort=newest"
             products={newArrivals}
           />
+        )}
+
+        {brands.length > 1 && (
+          <section aria-labelledby="home-brands" className="flex flex-col gap-5">
+            <SectionHeading
+              id="home-brands"
+              title="Shop by brand"
+              description="Brands with products in the storefront right now."
+            />
+            <ul className="flex flex-wrap gap-2">
+              {brands.map((brand) => (
+                <li key={brand.name}>
+                  <Link
+                    to={`/products?brand=${encodeURIComponent(brand.name)}`}
+                    className="inline-flex items-center gap-2 rounded-full border border-border-strong bg-surface py-2 pl-4 pr-3 text-sm font-semibold text-ink no-underline transition-colors hover:border-brand-400 hover:bg-brand-50 hover:no-underline"
+                  >
+                    {brand.name}
+                    <span className="rounded-full bg-surface-sunken px-2 text-xs font-semibold tabular-nums text-muted">
+                      {brand.count}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         {tradeLink && (

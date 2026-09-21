@@ -67,6 +67,11 @@ export function searchFacets(params = {}) {
   return api.get(ENDPOINTS.catalog.searchFacets, { params: toQuery(params) });
 }
 
+/** Every active category, flat, with `parentId` and `ancestors` for building paths. */
+export function categories() {
+  return api.get(ENDPOINTS.catalog.categories).then((data) => data.categories ?? []);
+}
+
 export function categoryTree(params = {}) {
   return api.get(ENDPOINTS.catalog.categoryTree, { params: toQuery(params) });
 }

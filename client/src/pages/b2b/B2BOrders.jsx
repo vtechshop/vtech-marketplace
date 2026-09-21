@@ -13,6 +13,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { useB2BOrders } from '@/features/b2b/useFulfillment';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
+import { paymentLabel, paymentTone } from '@/features/payments/paymentStatus';
+import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
  * The buyer's wholesale orders.
@@ -46,6 +48,12 @@ export function B2BOrders() {
 
   return (
     <Container className="flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" className="text-sm text-muted">
+        <Link to="/b2b">B2B home</Link>
+        <span aria-hidden="true"> / </span>
+        <span className="text-ink">B2B orders</span>
+      </nav>
+
       <PageHeader
         eyebrow="Wholesale"
         title="Wholesale orders"
@@ -99,52 +107,15 @@ export function B2BOrders() {
         />
       )}
 
-      {data?.items.map((order) => (
-        <Card key={order.id}>
-          <Card.Body className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <Link
-                  to={`/b2b/orders/${order.id}`}
-                  className="font-medium text-ink hover:underline"
-                >
-                  {order.orderNumber}
-                </Link>
-                <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
-                {order.disputeId && <Badge tone="danger">Disputed</Badge>}
-                {order.refundedAmount > 0 && (
-                  <Badge tone="warning">{formatMoney(order.refundedAmount)} refunded</Badge>
-                )}
-              </div>
-              <p className="mt-1 truncate text-sm text-muted">
-                {order.items.map((item) => `${item.name} × ${item.quantity}`).join(', ')}
-              </p>
-              {order.b2b?.quotationNumber && (
-                <p className="text-xs text-muted">From quotation {order.b2b.quotationNumber}</p>
-              )}
-              {order.fulfillment.shipmentCount > 0 && (
-                <p className="text-xs text-muted">
-                  {order.fulfillment.shipmentCount}{' '}
-                  {order.fulfillment.shipmentCount === 1 ? 'consignment' : 'consignments'}
-                  {order.fulfillment.shippedAt &&
-                    ` · dispatched ${new Date(order.fulfillment.shippedAt).toLocaleDateString()}`}
-                </p>
-              )}
-            </div>
-
-            <div className="flex shrink-0 items-center gap-3">
-              <span className="tabular-nums font-semibold text-ink">
-                {formatMoney(order.totals.grandTotal)}
-              </span>
-              <Link to={`/b2b/orders/${order.id}`}>
-                <Button variant="secondary" size="sm">
-                  Open
-                </Button>
-              </Link>
-            </div>
-          </Card.Body>
-        </Card>
-      ))}
+      {data?.items.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {data.items.map((order) => (
+            <li key={order.id}>
+              <B2BOrderRow order={order} />
+            </li>
+          ))}
+        </ul>
+      )}
 
       {data?.pagination && data.pagination.totalPages > 1 && (
         <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
@@ -170,6 +141,95 @@ export function B2BOrders() {
         </nav>
       )}
     </Container>
+  );
+}
+
+/**
+ * One wholesale order: what was bought, at what AGREED price, and where it
+ * stands — payment and fulfilment as two separate states, because a paid
+ * order can still be waiting to ship. The unit price is the one on the
+ * order's own line, which is the price the accepted quotation fixed; nothing
+ * here is recalculated.
+ */
+function B2BOrderRow({ order }) {
+  const shipped = order.fulfillment?.shipmentCount ?? 0;
+  return (
+    <Card>
+      <Card.Body className="flex flex-col gap-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to={`/b2b/orders/${order.id}`} className="font-mono text-sm font-semibold text-ink hover:underline">
+                {order.orderNumber}
+              </Link>
+              {order.disputeId && <Badge tone="danger">Disputed</Badge>}
+              {order.refundedAmount > 0 && (
+                <Badge tone="warning">{formatMoney(order.refundedAmount)} refunded</Badge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              {order.placedAt && `Placed ${new Date(order.placedAt).toLocaleDateString()}`}
+              {order.b2b?.quotationNumber && ` · from quotation ${order.b2b.quotationNumber}`}
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end gap-0.5">
+            <span className="text-xs text-muted">Order total</span>
+            <span className="font-display text-lg font-semibold tabular-nums text-ink">
+              {formatMoney(order.totals.grandTotal)}
+            </span>
+          </div>
+        </div>
+
+        <ul className="flex flex-col divide-y divide-border-subtle rounded-xl border border-border-subtle">
+          {order.items.map((item) => (
+            <li key={item.id} className="flex items-center gap-3 px-3 py-2.5">
+              <span className="size-12 shrink-0 overflow-hidden rounded-lg bg-surface-sunken">
+                <ProductImage src={item.image} alt="" compact />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium text-ink">{item.name}</span>
+                <span className="block text-xs text-muted">
+                  {item.sku && <span className="font-mono">{item.sku} · </span>}
+                  {item.quantity} {item.unit ?? 'units'} × {formatMoney(item.unitPrice)} agreed
+                </span>
+              </span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums text-ink">{formatMoney(item.lineTotal)}</span>
+            </li>
+          ))}
+        </ul>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <dl className="flex flex-wrap gap-x-5 gap-y-2 text-xs">
+            <div className="flex items-center gap-1.5">
+              <dt className="text-muted">Payment</dt>
+              <dd>
+                <Badge tone={paymentTone(order.paymentStatus)}>{paymentLabel(order.paymentStatus)}</Badge>
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt className="text-muted">Fulfilment</dt>
+              <dd>
+                <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
+              </dd>
+            </div>
+            {shipped > 0 && (
+              <div className="flex items-center gap-1.5">
+                <dt className="text-muted">Shipments</dt>
+                <dd className="font-semibold text-ink">
+                  {shipped}
+                  {order.fulfillment.shippedAt && ` · dispatched ${new Date(order.fulfillment.shippedAt).toLocaleDateString()}`}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <Link to={`/b2b/orders/${order.id}`}>
+            <Button variant="secondary" size="sm">
+              {shipped > 0 ? 'Track order' : 'Open'}
+            </Button>
+          </Link>
+        </div>
+      </Card.Body>
+    </Card>
   );
 }
 

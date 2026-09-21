@@ -39,8 +39,20 @@ export function AppShell() {
     pathname === '/login' ||
     pathname === '/register';
 
+  /**
+   * The wholesale side's canvas is trade steel rather than the storefront's
+   * teal-grey, so a buyer can tell from the page itself — not only from the
+   * header — that the prices in front of them are wholesale.
+   */
+  const onTrade = pathname === '/b2b' || pathname.startsWith('/b2b/');
+
   return (
-    <div className={cn('flex min-h-screen flex-col', onWhite ? 'bg-surface' : 'bg-surface-muted')}>
+    <div
+      className={cn(
+        'flex min-h-screen flex-col',
+        onTrade ? 'bg-trade-50' : onWhite ? 'bg-surface' : 'bg-surface-muted',
+      )}
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"

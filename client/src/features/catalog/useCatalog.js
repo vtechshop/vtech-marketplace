@@ -24,6 +24,7 @@ export const catalogKeys = {
   search: (params) => ['catalog', 'search', params],
   searchFacets: (params) => ['catalog', 'search-facets', params],
   categories: (parent) => ['catalog', 'category-tree', parent ?? 'root'],
+  flatCategories: ['catalog', 'categories-flat'],
   discover: (limit) => ['catalog', 'discover', limit],
   related: (productId) => ['catalog', 'related', productId],
 };
@@ -81,6 +82,20 @@ export function useCategoryTree(parent = null) {
   return useQuery({
     queryKey: catalogKeys.categories(parent),
     queryFn: () => catalogApi.categoryTree(parent ? { parent } : {}),
+    staleTime: 10 * 60_000,
+  });
+}
+
+/**
+ * Every category as one flat list — names and parent links, no counts. The
+ * wholesale side uses it to name the categories its listings sit in and to
+ * group them under their parents; counts there come from the wholesale
+ * listings themselves, never from the storefront's retail counts.
+ */
+export function useCategories() {
+  return useQuery({
+    queryKey: catalogKeys.flatCategories,
+    queryFn: catalogApi.categories,
     staleTime: 10 * 60_000,
   });
 }

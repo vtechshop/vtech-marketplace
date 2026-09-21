@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { useShoppingMode, SHOPPING_DESTINATION as DESTINATION } from './useShoppingMode';
 
@@ -228,18 +228,31 @@ function ModeDisclosure({ mode }) {
   );
 }
 
+/** The procurement hub's tabs that are about requests and quotations. */
+const WORKFLOW_TABS = ['rfqs', 'quotations', 'counter', 'accepted'];
+
 /**
- * The wholesale side's own sections — every one an existing `/b2b` route — so a
- * buyer in B2B mode can move around it without going back to the procurement
- * page each time.
+ * The wholesale side's own navigation — every entry an existing `/b2b` route.
+ * The RFQ, quotation and comparison lists are TABS of the existing procurement
+ * page (`/b2b?tab=…`), not routes of their own: there is no separate list page
+ * for any of them, and this does not invent one.
  */
 const B2B_SECTIONS = [
-  {
-    to: '/b2b',
-    label: 'RFQs & quotations',
-    match: (path) => path === '/b2b' || path.startsWith('/b2b/rfqs') || path.startsWith('/b2b/quotations'),
-  },
+  { to: '/b2b', label: 'B2B home', match: (path, tab) => path === '/b2b' && !tab },
   { to: '/b2b/products', label: 'Catalogue', match: (path) => path.startsWith('/b2b/products') },
+  {
+    to: '/b2b?tab=rfqs',
+    label: 'RFQs & quotations',
+    match: (path, tab) =>
+      (path === '/b2b' && WORKFLOW_TABS.includes(tab)) ||
+      (path.startsWith('/b2b/rfqs/') && !path.endsWith('/compare') && path !== '/b2b/rfqs/new') ||
+      path.startsWith('/b2b/quotations'),
+  },
+  {
+    to: '/b2b?tab=compare',
+    label: 'Compare',
+    match: (path, tab) => (path === '/b2b' && tab === 'compare') || /^\/b2b\/rfqs\/[^/]+\/compare$/.test(path),
+  },
   { to: '/b2b/orders', label: 'B2B orders', match: (path) => path.startsWith('/b2b/orders') },
   { to: '/b2b/disputes', label: 'Disputes', match: (path) => path.startsWith('/b2b/disputes') },
 ];
@@ -248,52 +261,80 @@ const B2B_SECTIONS = [
  * The strip under the header for a buyer who can shop both ways.
  *
  * Below `xl` it holds the mode control (the header has no room for it there).
- * In B2B mode it also carries the B2B sections. In Retail mode on a wide
- * screen it has nothing to add — the header's switch and links cover it — so it
- * is not drawn.
+ * In B2B mode it is the wholesale side's own navigation bar, drawn in trade
+ * steel so the two modes cannot be mistaken for each other at a glance, with
+ * "New RFQ" — the one action the whole side exists for — always in reach,
+ * never scrolled away with the section links. In Retail mode on a wide screen
+ * it has nothing to add, so it is not drawn.
  */
 export function ShoppingBar() {
   const { visible, mode, pathname } = useShoppingMode();
+  const [searchParams] = useSearchParams();
   if (!visible) return null;
 
   const b2b = mode === 'b2b';
+  const tab = pathname === '/b2b' ? searchParams.get('tab') : null;
+
+  if (!b2b) {
+    return (
+      <div className="border-b border-border-subtle bg-surface xl:hidden">
+        <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2 sm:px-6 lg:px-8">
+          <ModeDisclosure mode={mode} />
+        </div>
+      </div>
+    );
+  }
+
+  const onNewRfq = pathname === '/b2b/rfqs/new';
 
   return (
-    <div className={cn('border-b border-border-subtle bg-surface', !b2b && 'xl:hidden')}>
-      <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2 sm:px-6 lg:px-8">
+    <div className="border-b border-trade-900 bg-trade-950 text-white">
+      <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
         <ModeDisclosure mode={mode} />
 
-        {b2b && (
-          <>
-            <p className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
-              <WholesaleIcon className="size-4 text-brand-700" />
-              <span className="font-semibold text-ink">B2B Wholesale</span>
-              <span className="text-muted">Bulk pricing • RFQ • Negotiation</span>
-            </p>
-            <span aria-hidden="true" className="h-5 w-px shrink-0 bg-border-subtle" />
-            <nav aria-label="B2B sections" className="min-w-0 flex-1 overflow-x-auto">
-              <ul className="flex items-center gap-1">
-                {B2B_SECTIONS.map((section) => {
-                  const active = section.match(pathname);
-                  return (
-                    <li key={section.to} className="shrink-0">
-                      <Link
-                        to={section.to}
-                        aria-current={active ? 'page' : undefined}
-                        className={cn(
-                          'inline-block whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
-                          active ? 'bg-brand-600 text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
-                        )}
-                      >
-                        {section.label}
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
-          </>
-        )}
+        <p className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
+          <WholesaleIcon className="size-4 text-trade-300" />
+          <span className="font-semibold">B2B Wholesale</span>
+          <span className="text-trade-300">Bulk pricing • RFQ • Negotiation</span>
+        </p>
+        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-trade-700 xl:block" />
+
+        <nav
+          aria-label="B2B sections"
+          className="scroll-row order-last -mx-4 w-[calc(100%+2rem)] min-w-0 overflow-x-auto px-4 md:order-none md:mx-0 md:w-auto md:flex-1 md:px-0"
+        >
+          <ul className="flex items-center gap-1">
+            {B2B_SECTIONS.map((section) => {
+              const active = section.match(pathname, tab);
+              return (
+                <li key={section.to} className="shrink-0">
+                  <Link
+                    to={section.to}
+                    aria-current={active ? 'page' : undefined}
+                    className={cn(
+                      'inline-block whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
+                      'focus-visible:outline-white',
+                      active ? 'bg-white text-trade-950' : 'text-trade-100 hover:bg-white/10 hover:text-white',
+                    )}
+                  >
+                    {section.label}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+
+        <Link
+          to="/b2b/rfqs/new"
+          aria-current={onNewRfq ? 'page' : undefined}
+          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white no-underline shadow-soft ring-1 ring-white/20 transition-colors hover:bg-brand-700 hover:no-underline focus-visible:outline-white"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-4">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          New RFQ
+        </Link>
       </div>
     </div>
   );

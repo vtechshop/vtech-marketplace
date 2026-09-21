@@ -148,8 +148,12 @@ test.describe('a buyer who can shop both ways', () => {
     const sections = page.getByRole('navigation', { name: 'B2B sections' });
     await expect(sections).toBeVisible();
 
+    // RFQs, quotations and comparison are TABS of the existing /b2b page — no
+    // list route of their own is invented for them.
     for (const [name, path, heading] of [
-      ['RFQs & quotations', /\/b2b$/, 'Procurement'],
+      ['B2B home', /\/b2b$/, /source in bulk/i],
+      ['RFQs & quotations', /\/b2b\?tab=rfqs$/, 'Procurement'],
+      ['Compare', /\/b2b\?tab=compare$/, 'Procurement'],
       ['Catalogue', /\/b2b\/products$/, 'Wholesale catalogue'],
       ['B2B orders', /\/b2b\/orders$/, /orders/i],
       ['Disputes', /\/b2b\/disputes$/, /disputes/i],
@@ -160,7 +164,13 @@ test.describe('a buyer who can shop both ways', () => {
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await expect(sections.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       expect(await currentSegment(page)).toEqual(['B2B']);
+      // Exactly one section is current at a time.
+      await expect(sections.locator('a[aria-current="page"]')).toHaveCount(1);
     }
+
+    // The RFQ call to action is in the bar on every B2B page, and it is the existing route.
+    await page.getByRole('link', { name: 'New RFQ', exact: true }).click();
+    await expect(page).toHaveURL(/\/b2b\/rfqs\/new$/);
 
     // Retail mode on a wide screen has no strip to show.
     await open(page, '/products');
