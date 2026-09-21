@@ -18,7 +18,6 @@ import {
   withdrawRfqSchema,
   answerClarificationSchema,
   quotationIdSchema,
-  listQuotationSchema,
   counterQuotationSchema,
   rejectQuotationSchema,
   acceptQuotationSchema,
@@ -29,6 +28,7 @@ import {
   sendMessageSchema,
   attachmentSchema,
 } from '../../b2b/b2b.validation.js';
+import { listBuyerQuotationSchema } from './buyerQuotations.validation.js';
 import {
   orderIdSchema,
   shipmentIdSchema,
@@ -134,10 +134,17 @@ router.post(
 
 /* --- Quotations ----------------------------------------------------------- */
 
+/**
+ * The buyer's own quotations.
+ *
+ * Validated with the BUYER's schema, not the shared one: the supplier's list
+ * may filter by DRAFT and this one may not, because an unsent quotation is not
+ * the buyer's to read (buyerQuotations.validation.js).
+ */
 router.get(
   '/quotations',
   authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
-  validate({ query: listQuotationSchema }),
+  validate({ query: listBuyerQuotationSchema }),
   controller.listQuotations,
 );
 

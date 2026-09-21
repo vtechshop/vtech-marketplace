@@ -437,10 +437,27 @@ export async function createShipment(orderId, sellerId, input, { actorId, req } 
     }
   }
 
+  /**
+   * A CONSIGNMENT CARRIES ONLY THE CALLER'S OWN LINES.
+   *
+   * An order can hold lines from several sellers, and `getForSeller` admits
+   * any seller ON the order — membership, which is the right test for "may I
+   * see this order at all" and the wrong one for "whose goods are these".
+   * Every line names the seller that owes it (`Order.items[].seller`), and
+   * shipments are already read back per seller (`listShipments`), so the
+   * boundary exists; creation is where it was missing. Left unscoped, a
+   * default shipment swept up every unshipped line on the order — a
+   * competitor's goods included — and stamped the consignment with THIS
+   * seller's id, and an explicit line naming another seller's item was
+   * accepted just as readily.
+   */
+  const ownLines = order.items.filter((item) => String(item.seller) === String(sellerId));
+  const ownItemIds = new Set(ownLines.map((item) => item._id.toString()));
+
   const requested =
     Array.isArray(input.lines) && input.lines.length > 0
       ? input.lines
-      : order.items
+      : ownLines
           .map((item) => ({
             orderItemId: item._id.toString(),
             quantity: item.quantity - (alreadyShipped.get(item._id.toString()) ?? 0),
@@ -448,13 +465,20 @@ export async function createShipment(orderId, sellerId, input, { actorId, req } 
           .filter((line) => line.quantity > 0);
 
   if (requested.length === 0) {
-    throw ApiError.conflict('Every line on this order has already been shipped.');
+    throw ApiError.conflict('Every line you fulfil on this order has already been shipped.');
   }
 
   const lines = [];
   for (const line of requested) {
     const item = order.items.id(line.orderItemId);
-    if (!item) throw ApiError.badRequest('A shipment line names an item that is not on this order');
+    /**
+     * Another seller's line is refused with the SAME message as a line that is
+     * not on the order at all: a supplier learns nothing about what else the
+     * basket holds from the way their mistake is rejected.
+     */
+    if (!item || !ownItemIds.has(item._id.toString())) {
+      throw ApiError.badRequest('A shipment line names an item that is not on this order');
+    }
 
     const remaining = item.quantity - (alreadyShipped.get(item._id.toString()) ?? 0);
     if (!Number.isInteger(line.quantity) || line.quantity < 1) {

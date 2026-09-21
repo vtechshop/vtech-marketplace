@@ -293,7 +293,10 @@ export async function signAttachment(conversationId, userId, { messageId, attach
   if (!attachment) throw ApiError.notFound('Attachment not found');
 
   return {
-    url: signPrivateUrl(attachment.publicId, { resourceType: attachment.resourceType }),
+    url: signPrivateUrl(attachment.publicId, {
+      resourceType: attachment.resourceType,
+      format: attachment.format ?? null,
+    }),
     filename: attachment.filename,
     contentType: attachment.contentType,
   };

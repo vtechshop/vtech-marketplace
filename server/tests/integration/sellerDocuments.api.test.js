@@ -241,7 +241,13 @@ describe('who may upload and open a verification document', () => {
 
     const mine = await authed(owner.token).get(`${DOCUMENTS}/${documentId}/link`);
     expect(mine.status).toBe(200);
-    expect(signPrivateUrl).toHaveBeenCalledWith(expect.any(String), { resourceType: 'image' });
+    // The asset's OWN resource type and format: an asset is found by the
+    // triple (resource type, delivery type, public id), so a URL that names
+    // either one wrongly points at nothing (privateAssetUrl.api.test.js).
+    expect(signPrivateUrl).toHaveBeenCalledWith(expect.any(String), {
+      resourceType: 'image',
+      format: 'pdf',
+    });
 
     signPrivateUrl.mockClear();
 
