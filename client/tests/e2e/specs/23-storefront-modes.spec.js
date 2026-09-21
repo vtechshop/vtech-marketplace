@@ -171,7 +171,7 @@ test.describe('B2B: a wholesale procurement portal', () => {
   });
 });
 
-test('both modes fit every screen, and the RFQ action stays in reach', async ({ page, signIn }) => {
+test('both modes fit every screen, and the B2B sections stay reachable', async ({ page, signIn }) => {
   await signIn('b2bBuyer');
 
   for (const path of ['/', '/products', '/b2b', '/b2b/products', '/b2b?tab=rfqs', '/b2b/orders']) {
@@ -182,8 +182,8 @@ test('both modes fit every screen, and the RFQ action stays in reach', async ({ 
       expect(overflow, `${path} at ${width}px scrolls sideways`).toBeLessThanOrEqual(1);
 
       if (path.startsWith('/b2b')) {
-        const cta = page.getByRole('link', { name: 'New RFQ', exact: true });
-        await expect(cta, `${path} at ${width}px hides New RFQ`).toBeInViewport();
+        const sections = page.getByRole('navigation', { name: 'B2B sections' });
+        await expect(sections, `${path} at ${width}px hides the B2B sections`).toBeVisible();
       }
     }
   }

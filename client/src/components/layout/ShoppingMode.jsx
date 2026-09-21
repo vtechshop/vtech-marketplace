@@ -262,10 +262,9 @@ const B2B_SECTIONS = [
  *
  * Below `xl` it holds the mode control (the header has no room for it there).
  * In B2B mode it is the wholesale side's own navigation bar, drawn in trade
- * steel so the two modes cannot be mistaken for each other at a glance, with
- * "New RFQ" — the one action the whole side exists for — always in reach,
- * never scrolled away with the section links. In Retail mode on a wide screen
- * it has nothing to add, so it is not drawn.
+ * steel so the two modes cannot be mistaken for each other at a glance. It is
+ * navigation between the wholesale side's existing pages and nothing more. In
+ * Retail mode on a wide screen it has nothing to add, so it is not drawn.
  */
 export function ShoppingBar() {
   const { visible, mode, pathname } = useShoppingMode();
@@ -284,8 +283,6 @@ export function ShoppingBar() {
       </div>
     );
   }
-
-  const onNewRfq = pathname === '/b2b/rfqs/new';
 
   return (
     <div className="border-b border-trade-900 bg-trade-950 text-white">
@@ -324,17 +321,6 @@ export function ShoppingBar() {
             })}
           </ul>
         </nav>
-
-        <Link
-          to="/b2b/rfqs/new"
-          aria-current={onNewRfq ? 'page' : undefined}
-          className="ml-auto inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-sm font-semibold text-white no-underline shadow-soft ring-1 ring-white/20 transition-colors hover:bg-brand-700 hover:no-underline focus-visible:outline-white"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-4">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          New RFQ
-        </Link>
       </div>
     </div>
   );

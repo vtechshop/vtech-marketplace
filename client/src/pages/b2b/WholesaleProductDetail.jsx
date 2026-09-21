@@ -9,6 +9,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useWholesaleProduct } from '@/features/b2b/useB2B';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { publishedPriceFor, tierRange, unitLabel } from '@/features/b2b/wholesale';
+import { hasRetailListing, retailPath } from '@/features/catalog/crossMode';
 import { formatMoney, formatRate } from '@/lib/money';
 import { cn } from '@/lib/cn';
 
@@ -248,6 +249,30 @@ export function WholesaleProductDetail() {
               <Alert tone="info">This supplier is not taking quotation requests for this product.</Alert>
             )}
           </div>
+
+          {/*
+            THE SAME PRODUCT, ON THE STOREFRONT — offered only when this
+            product is actually sold retail, which `channels` on the product
+            already says. The retail page is public, so there is nothing to
+            gate here. Quieter than "Request a quote", which stays this page's
+            action.
+          */}
+          {hasRetailListing(product) && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[1.25rem] border border-border-subtle bg-surface px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink">Also available for retail</p>
+                <p className="text-xs text-muted">
+                  Buy single units at the storefront price, without a quotation.
+                </p>
+              </div>
+              <Link
+                to={retailPath(product)}
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface px-4 text-sm font-semibold text-ink no-underline transition-colors hover:border-ink/35 hover:no-underline"
+              >
+                View retail product
+              </Link>
+            </div>
+          )}
 
           <ol aria-label="How wholesale buying works" className="grid gap-2 text-sm sm:grid-cols-5">
             {['Request a quote', 'Supplier quotes', 'Review & counter', 'Accept', 'B2B order'].map((step, index) => (

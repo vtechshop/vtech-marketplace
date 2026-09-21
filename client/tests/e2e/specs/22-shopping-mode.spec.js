@@ -214,9 +214,8 @@ test.describe('a buyer who can shop both ways', () => {
       await expect(sections.locator('a[aria-current="page"]')).toHaveCount(1);
     }
 
-    // The RFQ call to action is in the bar on every B2B page, and it is the existing route.
-    await page.getByRole('link', { name: 'New RFQ', exact: true }).click();
-    await expect(page).toHaveURL(/\/b2b\/rfqs\/new$/);
+    // The bar is navigation between existing pages — it adds no action of its own.
+    await expect(page.getByRole('navigation', { name: 'B2B sections' }).getByRole('button')).toHaveCount(0);
 
     // Retail mode on a wide screen has no strip to show.
     await open(page, '/products');

@@ -9,6 +9,9 @@ import { useProduct, useRelatedProducts } from '@/features/catalog/useCatalog';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { ProductActions } from '@/features/cart/ProductActions';
+import { hasWholesaleListing, wholesalePath } from '@/features/catalog/crossMode';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -25,6 +28,7 @@ import { formatMoney } from '@/lib/money';
  */
 export function ProductDetail() {
   const { productId } = useParams();
+  const { hasPermission } = useAuth();
   const { data: product, isPending, isError, error } = useProduct(productId);
   /**
    * Phase M. Deterministic, derived from the catalogue — same category, then
@@ -64,6 +68,10 @@ export function ProductDetail() {
   const discountPercent = hasOffer ? Math.round(((b2c.mrp - b2c.offerPrice) / b2c.mrp) * 100) : 0;
 
   const images = product.media?.filter((asset) => asset.kind === 'IMAGE') ?? [];
+
+  // The wholesale side refuses an account without this permission, so an
+  // account that could not open the page is not offered the way to it.
+  const showWholesale = hasWholesaleListing(product) && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
 
   return (
     <Container className="flex flex-col gap-10">
@@ -153,6 +161,33 @@ export function ProductDetail() {
           <div className="rounded-[1.25rem] border border-border-subtle bg-surface p-5 shadow-soft">
             <ProductActions product={product} />
           </div>
+
+          {/*
+            THE SAME PRODUCT, ON THE WHOLESALE SIDE.
+
+            Offered only when this product is actually listed for wholesale —
+            `channels` says so, and it comes with the product already on this
+            page — and only to an account that may open the wholesale side at
+            all, which is the permission its routes already require. A link,
+            because it goes somewhere; deliberately quieter than Add to cart,
+            which remains this page's action.
+          */}
+          {showWholesale && (
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[1.25rem] border border-trade-200 bg-trade-50 px-5 py-4">
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-ink">Wholesale pricing available</p>
+                <p className="text-xs text-muted">
+                  Minimum order quantities, volume tiers and lead time for buying in bulk.
+                </p>
+              </div>
+              <Link
+                to={wholesalePath(product)}
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-trade-300 bg-surface px-4 text-sm font-semibold text-trade-900 no-underline transition-colors hover:border-trade-600 hover:no-underline"
+              >
+                View wholesale pricing
+              </Link>
+            </div>
+          )}
 
           <dl className="grid gap-x-6 gap-y-4 rounded-[1.25rem] bg-surface-muted p-5 sm:grid-cols-2">
             <Field label="SKU" value={product.sku} />
