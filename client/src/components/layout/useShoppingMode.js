@@ -2,8 +2,16 @@ import { useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 
-/** Where each mode opens: the two existing catalogues. */
-export const SHOPPING_DESTINATION = Object.freeze({ retail: '/products', b2b: '/b2b/products' });
+/**
+ * Where each mode opens: that mode's HOME, not its catalogue.
+ *
+ * Choosing a mode is entering a side of the marketplace, so it lands where
+ * that side starts — the storefront home, or the wholesale sourcing home —
+ * and the buyer goes on to the catalogue from there. Sending them straight to
+ * a listing made the control read as a filter over the page they were on.
+ * Both routes already exist.
+ */
+export const SHOPPING_DESTINATION = Object.freeze({ retail: '/', b2b: '/b2b' });
 
 /** Workspaces that are not shopping: the switch stays out of them. */
 const WORKSPACES = ['/admin', '/vendor', '/affiliate'];

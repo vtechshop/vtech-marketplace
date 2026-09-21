@@ -91,7 +91,7 @@ test.describe('a buyer who can shop both ways', () => {
     page.expectClean();
   });
 
-  test('switching goes to the other catalogue, and changes nothing else', async ({ page, signIn }) => {
+  test('switching opens the other mode’s home, and changes nothing else', async ({ page, signIn }) => {
     await signIn('b2bBuyer');
     await page.setViewportSize({ width: 1366, height: 900 });
 
@@ -114,18 +114,18 @@ test.describe('a buyer who can shop both ways', () => {
       }
     });
 
-    // Retail -> B2B.
+    // Retail -> B2B: the wholesale HOME, not a listing.
     await segment(page, 'B2B').click();
-    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
-    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale catalogue' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
     expect(await currentSegment(page)).toEqual(['B2B']);
 
-    // B2B -> Retail.
+    // B2B -> Retail: the storefront home.
     await segment(page, 'Retail').click();
-    await expect(page).toHaveURL(/\/products$/);
+    await expect(page).toHaveURL(/\/$/);
     await settled(page);
-    await expect(page.getByRole('heading', { level: 1, name: 'All products' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(/add it to your cart/i);
     expect(await currentSegment(page)).toEqual(['Retail']);
 
     // Same account, same session, same cart.
@@ -134,6 +134,52 @@ test.describe('a buyer who can shop both ways', () => {
     expect(await cartCount(page), 'switching modes changed the cart').toBe(before);
     expect(writes, 'switching modes wrote to the server').toEqual([]);
 
+    page.expectClean();
+  });
+
+  test('from any page, the switch opens the chosen mode’s home — and writes nothing', async ({
+    page,
+    signIn,
+  }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+
+    // A real product page on each side, reached the way a buyer reaches it.
+    await open(page, '/products');
+    await page.locator('#main-content ul a[href^="/products/"]').first().click();
+    await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}$/);
+    await settled(page);
+    const retailProduct = page.url();
+
+    await open(page, '/b2b/products');
+    await page.locator('#main-content a[href^="/b2b/products/"]').first().click();
+    await expect(page).toHaveURL(/\/b2b\/products\/[0-9a-f]{24}$/);
+    await settled(page);
+    const wholesaleProduct = page.url();
+
+    // Nothing below may write to the server: switching is navigation.
+    const writes = [];
+    page.on('request', (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/') && r.method() !== 'GET' && !path.endsWith('/auth/refresh')) {
+        writes.push(`${r.method()} ${path}`);
+      }
+    });
+
+    for (const [from, to, url, mode] of [
+      [retailProduct, 'B2B', /\/b2b$/, 'B2B'],
+      [wholesaleProduct, 'Retail', /\/$/, 'Retail'],
+      ['/cart', 'B2B', /\/b2b$/, 'B2B'],
+      ['/b2b/rfqs/new', 'Retail', /\/$/, 'Retail'],
+    ]) {
+      await open(page, from);
+      await segment(page, to).click();
+      await expect(page, `${from} → ${to}`).toHaveURL(url);
+      await settled(page);
+      expect(await currentSegment(page), `${from} → ${to}`).toEqual([mode]);
+    }
+
+    expect(writes, 'switching modes wrote to the server').toEqual([]);
     page.expectClean();
   });
 
@@ -198,7 +244,7 @@ test.describe('a buyer who can shop both ways', () => {
     await expect(b2b).toContainText('Bulk pricing • RFQ • Negotiation');
 
     await b2b.click();
-    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
     await expect(modeButton(page)).toHaveAccessibleName(/shopping: b2b/i);
     await expect(modeButton(page)).toHaveAttribute('aria-expanded', 'false');
@@ -218,7 +264,7 @@ test.describe('a buyer who can shop both ways', () => {
     const outline = await b2bSegment.evaluate((el) => getComputedStyle(el).outlineStyle);
     expect(outline, 'the focused segment shows no focus ring').not.toBe('none');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/b2b\/products$/);
+    await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
 
     // Phone: Enter opens, Tab reaches the options, Escape closes and hands focus back.
@@ -233,19 +279,27 @@ test.describe('a buyer who can shop both ways', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'false');
     await expect(button).toBeFocused();
 
-    // And choosing with the keyboard navigates.
+    // And choosing with the keyboard navigates — to that mode's home.
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/\/products$/);
+    await expect(page).toHaveURL(/\/$/);
 
     page.expectClean();
   });
 
-  test('never wider than the screen, in either mode', async ({ page, signIn }) => {
-    await signIn('b2bBuyer');
+  /**
+   * Both mode HOMES — where the switch now lands — and both catalogues.
+   *
+   * One test per page rather than one test for all four: seven widths each is
+   * twenty-eight page loads, which outgrew the suite's per-test budget when the
+   * homes were added. Split, each test does its own seven and the failure names
+   * the page.
+   */
+  for (const path of ['/', '/products', '/b2b', '/b2b/products']) {
+    test(`never wider than the screen: ${path}`, async ({ page, signIn }) => {
+      await signIn('b2bBuyer');
 
-    for (const path of ['/products', '/b2b/products', '/b2b']) {
       for (const width of [320, 390, 414, 768, 1024, 1366, 1920]) {
         await page.setViewportSize({ width, height: 900 });
         await open(page, path);
@@ -256,9 +310,9 @@ test.describe('a buyer who can shop both ways', () => {
         const visible = (await segment(page, 'Retail').isVisible() ? 1 : 0) + (await modeButton(page).isVisible() ? 1 : 0);
         expect(visible, `${path} at ${width}px shows ${visible} mode controls`).toBe(1);
       }
-    }
-    page.expectClean();
-  });
+      page.expectClean();
+    });
+  }
 });
 
 test.describe('an account that cannot buy wholesale', () => {
