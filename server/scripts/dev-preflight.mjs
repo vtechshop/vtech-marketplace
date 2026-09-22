@@ -42,18 +42,59 @@
 
 import net from 'node:net';
 import { execFileSync } from 'node:child_process';
+import mongoose from 'mongoose';
 import env from '../src/config/env.js';
 
 const OK = '  ok   ';
 const BAD = '  FAIL ';
 
-/** Host and port from a Mongo URI, with the credentials discarded. */
-function mongoAddress(uri) {
+/** The host a Mongo URI points at, with the credentials discarded. */
+function mongoHost(uri) {
   try {
-    const { hostname, port } = new URL(uri.replace(/^mongodb\+srv:/, 'mongodb:'));
-    return { host: hostname || '127.0.0.1', port: Number(port) || 27017 };
+    const { hostname } = new URL(uri.replace(/^mongodb\+srv:/, 'mongodb:'));
+    return hostname || '(unnamed host)';
   } catch {
-    return { host: '127.0.0.1', port: 27017 };
+    return '(unparseable MONGODB_URI)';
+  }
+}
+
+/**
+ * Ask the DRIVER whether the database is usable, rather than opening a socket.
+ *
+ * A raw TCP probe was the wrong question for the deployment this project
+ * actually uses. A `mongodb+srv://` URI names a SEEDLIST, not a server: that
+ * hostname answers a DNS SRV lookup and listens on nothing itself, so
+ * connecting to it on 27017 fails however healthy the cluster is. This check
+ * therefore reported "MongoDB is NOT reachable" for a working Atlas cluster and
+ * sent the developer off to start a Docker container that is no part of this
+ * setup — a preflight that fails only for the supported configuration.
+ *
+ * The driver resolves the seedlist, authenticates and selects a server. That is
+ * the question that matters, and it is the same code path the API takes a second
+ * later, so a pass here means the API will connect too.
+ */
+async function probeMongo(uri) {
+  try {
+    await mongoose.connect(uri, {
+      dbName: env.MONGODB_DB_NAME,
+      serverSelectionTimeoutMS: 8000,
+    });
+
+    // Registration, verification, checkout and settlement all write inside a
+    // transaction, which MongoDB offers only on a replica set or a sharded
+    // cluster. A standalone would fail those writes at runtime instead of here.
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    const replicated = Boolean(hello.setName || hello.msg === 'isdbgrid');
+
+    await mongoose.disconnect();
+    return { ok: true, replicated, topology: hello.setName ?? hello.msg ?? 'standalone' };
+  } catch (error) {
+    try {
+      await mongoose.disconnect();
+    } catch {
+      /* there was nothing to close */
+    }
+    return { ok: false, message: error?.message ?? String(error) };
   }
 }
 
@@ -128,24 +169,37 @@ const problems = [];
 
 /* -------------------------------------------------------------- 1. MongoDB */
 
-const mongo = mongoAddress(env.MONGODB_URI);
-const mongoUp = await isListening(mongo.host, mongo.port);
+const mongo = await probeMongo(env.MONGODB_URI);
 
-if (mongoUp) {
-  console.log(`${OK} MongoDB reachable at ${mongo.host}:${mongo.port}`);
+if (mongo.ok) {
+  console.log(`${OK} MongoDB reachable at ${mongoHost(env.MONGODB_URI)} (${mongo.topology})`);
+
+  if (!mongo.replicated) {
+    console.log(`${BAD} That server is a standalone, so transactions are unavailable`);
+    problems.push(
+      [
+        '  Seller registration, verification submission, checkout and settlement',
+        '  all write inside a transaction, which MongoDB offers only on a replica',
+        '  set or a sharded cluster. Point MONGODB_URI at one; an Atlas cluster',
+        '  already is one.',
+      ].join('\n'),
+    );
+  }
 } else {
-  console.log(`${BAD} MongoDB is NOT reachable at ${mongo.host}:${mongo.port}`);
+  console.log(`${BAD} MongoDB is NOT reachable at ${mongoHost(env.MONGODB_URI)}`);
   problems.push(
     [
+      `  The driver reported: ${mongo.message}`,
+      '',
       '  The API cannot start without it, and the browser will show 502 /',
       '  "Could not load the storefront" rather than anything about a database.',
       '',
-      '  Start the existing container (it keeps its data):',
-      '      docker start mp-mongo',
-      '',
-      '  If Docker Desktop itself is not running, start that first. If the',
-      '  container does not exist, docs/GETTING_STARTED.md has the create command —',
-      '  transactions need a replica set, so it must be --replSet rs0.',
+      '  Check, in this order:',
+      '    1. MONGODB_URI in server/.env — username, password and cluster host.',
+      '    2. Whether this machine\'s current IP is on the cluster\'s access list',
+      '       (Atlas: Network Access). A changed IP is the usual cause of a',
+      '       timeout here, and it is silent from the application\'s side.',
+      '    3. That the cluster is running rather than paused.',
     ].join('\n'),
   );
 }
