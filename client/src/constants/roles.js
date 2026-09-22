@@ -33,6 +33,29 @@ export const SELF_ASSIGNABLE_ROLES = Object.freeze([
   ROLES.AFFILIATE,
 ]);
 
+/**
+ * What the signup form OFFERS as an account type.
+ *
+ * VENDOR appears here and deliberately NOT in `SELF_ASSIGNABLE_ROLES`, because
+ * the two answer different questions. `SELF_ASSIGNABLE_ROLES` mirrors the server
+ * enum that `POST /auth/register` validates against: sending VENDOR there is a
+ * 422, and it must stay that way. An account holding the role with no
+ * SellerProfile behind it is the defect `scripts/repair-legacy-vendor-roles.js`
+ * exists to clean up.
+ *
+ * Choosing "Vendor" on the form therefore does not CLAIM the role. It registers
+ * an ordinary customer account and then calls `POST /vendor/register` - the one
+ * path that creates the profile and grants the role together, and the same two
+ * steps `seed-demo.js` and the server test helpers already take. The account
+ * keeps its buying permissions, which is the half the old flow lost.
+ *
+ * See `pages/Register.jsx`.
+ */
+export const REGISTRATION_ACCOUNT_TYPES = Object.freeze([
+  ...SELF_ASSIGNABLE_ROLES,
+  ROLES.VENDOR,
+]);
+
 export const ROLE_LABELS = Object.freeze({
   [ROLES.CUSTOMER]: 'Customer',
   [ROLES.B2B_BUYER]: 'Business buyer',
