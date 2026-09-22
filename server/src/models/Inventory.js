@@ -134,7 +134,23 @@ inventorySchema.methods.toSellerJSON = function toSellerJSON() {
 
   return {
     id: this._id.toString(),
-    productId: this.product.toString(),
+    /**
+     * The product's id, whether or not `product` was populated.
+     *
+     * `listForSeller` populates it to show the seller a product name, which
+     * makes `this.product` a Document rather than an ObjectId - and
+     * `Document.toString()` renders the WHOLE document. This field became a
+     * 251-character dump beginning `{ _id: new ObjectId('...')` instead of an
+     * id, but only on the list endpoint; the detail endpoint does not populate,
+     * so it looked correct everywhere anyone thought to check.
+     *
+     * The vendor inventory page passes this straight to
+     * `GET /vendor/inventory/:productId`, whose 24-hex validator answered 422,
+     * leaving the Adjust dialog to read `data.inventory` on an undefined
+     * result. The contract always said this is an id; this makes it one in
+     * both cases rather than changing what it promises.
+     */
+    productId: (this.product?._id ?? this.product).toString(),
     mode: this.mode,
     trackInventory: this.trackInventory,
     lowStockThreshold: this.lowStockThreshold,

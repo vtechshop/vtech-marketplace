@@ -190,7 +190,7 @@ export function VendorInventory() {
 }
 
 function AdjustPanel({ productId, onDone }) {
-  const { data, isPending } = useInventory(productId);
+  const { data, isPending, isError, error } = useInventory(productId);
   const adjust = useAdjustStock();
   const settings = useUpdateInventorySettings();
 
@@ -207,8 +207,35 @@ function AdjustPanel({ productId, onDone }) {
     );
   }
 
-  const inventory = data.inventory;
-  const holds = data.activeHolds ?? [];
+  /**
+   * A FAILED lookup is not a PENDING one, and this treated them alike.
+   *
+   * `isPending` goes false the moment the query settles - error included -
+   * and `data` is undefined on an error. Reading `data.inventory` then threw
+   * "Cannot read properties of undefined", which replaced a message the
+   * seller could act on with an empty dialog and a stack trace in the
+   * console. The seller's stock was fine; only this screen was broken.
+   */
+  const inventory = data?.inventory;
+  const holds = data?.activeHolds ?? [];
+
+  if (isError || !inventory) {
+    return (
+      <div className="flex flex-col gap-3 py-2">
+        <Alert tone="danger" title="Could not load this product's stock">
+          <p>
+            {error?.message ??
+              'The server did not return an inventory record for this product.'}
+          </p>
+        </Alert>
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onDone}>
+            Close
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   const submit = async (event) => {
     event.preventDefault();
@@ -228,9 +255,9 @@ function AdjustPanel({ productId, onDone }) {
       {adjust.isError && <Alert tone="danger">{adjust.error.message}</Alert>}
 
       <dl className="grid grid-cols-3 gap-3 rounded-lg bg-surface-muted p-3 text-center text-sm">
-        <Stat label="On hand" value={inventory.totals.onHand} />
-        <Stat label="Reserved" value={inventory.totals.reserved} />
-        <Stat label="Available" value={inventory.totals.available} emphasis />
+        <Stat label="On hand" value={inventory.totals?.onHand ?? 0} />
+        <Stat label="Reserved" value={inventory.totals?.reserved ?? 0} />
+        <Stat label="Available" value={inventory.totals?.available ?? 0} emphasis />
       </dl>
 
       {holds.length > 0 && (
@@ -301,7 +328,7 @@ function AdjustPanel({ productId, onDone }) {
           inputMode="numeric"
           value={threshold}
           onChange={(event) => setThreshold(event.target.value)}
-          placeholder={String(inventory.lowStockThreshold)}
+          placeholder={String(inventory.lowStockThreshold ?? 0)}
           hint="0 turns the warning off"
           containerClassName="flex-1"
         />
