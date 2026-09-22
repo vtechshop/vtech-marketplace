@@ -7,7 +7,7 @@ import orderService from './order.service.js';
 import fulfillmentService from './fulfillment.service.js';
 import settlementService from './settlement.service.js';
 import platformSettingsService from './platformSettings.service.js';
-import { paymentStateMachine } from './payment.service.js';
+import paymentService, { paymentStateMachine } from './payment.service.js';
 import { getProvider } from './payment/providers/index.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { DOMAIN_EVENTS, ORDER_EVENTS, emit } from '../domain/events.js';
@@ -459,11 +459,64 @@ export async function collect(orderId, { actorId, sellerId = null, req } = {}) {
   return { order: fresh, paymentId: applied.paymentId.toString(), settlement };
 }
 
+/**
+ * Record that the buyer's cash has actually been handed back.
+ *
+ * The other half of a COD refund. Cancelling or resolving a dispute writes the
+ * refund down as OWED (`paymentService.recordCashRefundDue`); this is somebody
+ * stating they have physically returned the notes, which is the only thing that
+ * can truthfully complete it.
+ *
+ * WHO MAY SAY IT: whoever is holding the money. A seller may confirm only an
+ * order whose cash they collected — `cashHeldBy === 'SELLER'` — and the scoped
+ * read already refuses another seller's order entirely. An administrator may
+ * confirm either, because the platform oversees both and holds the cash itself
+ * on every multi-seller order.
+ */
+export async function confirmRefund(orderId, { actorId, sellerId = null, req } = {}) {
+  if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
+
+  const scoped = sellerId
+    ? await fulfillmentService.getForSeller(orderId, sellerId)
+    : await Order.findById(orderId);
+  if (!scoped) throw ApiError.notFound('Order not found');
+
+  if (!isCod(scoped)) {
+    throw ApiError.conflict(
+      'This order is not cash on delivery. Its refund is settled by the payment provider.',
+    );
+  }
+
+  if (sellerId && scoped.payment?.cashHeldBy !== 'SELLER') {
+    throw ApiError.conflict(
+      'The platform is holding this order’s cash, so the platform records its return.',
+    );
+  }
+
+  const payment = await Payment.findOne({ order: scoped._id, method: PAYMENT_METHOD.COD });
+  if (!payment) throw ApiError.conflict('This order has no cash-on-delivery payment.');
+
+  const result = await paymentService.confirmCashRefund({
+    paymentId: payment._id,
+    actorId,
+    source: sellerId ? 'SELLER' : 'ADMIN',
+    req,
+  });
+
+  if (!result.confirmed) {
+    throw ApiError.conflict('This order has no cash refund waiting to be returned.');
+  }
+
+  const fresh = await Order.findById(scoped._id);
+  return { order: fresh, refund: result };
+}
+
 export const cashOnDeliveryService = Object.freeze({
   eligibility,
   paymentOptions,
   confirm,
   collect,
+  confirmRefund,
   isCod,
   COD_PROVIDER,
   COD_COLLECTIBLE,

@@ -165,6 +165,18 @@ export const collectCash = asyncHandler(async (req, res) => {
   });
 });
 
+/** The seller states they have handed the buyer's cash back. */
+export const confirmCashRefund = asyncHandler(async (req, res) => {
+  const { order, refund } = await cashOnDeliveryService.confirmRefund(
+    req.validated.params.orderId,
+    { actorId: req.auth.userId, sellerId: req.sellerId, req },
+  );
+  return sendSuccess(res, {
+    message: 'Cash refund confirmed returned',
+    data: { order: order.toCustomerJSON(), refundedAmount: refund.refundedAmount },
+  });
+});
+
 export const confirmDelivery = asyncHandler(async (req, res) => {
   const { order, changed } = await fulfillmentService.confirmDelivery(
     req.validated.params.orderId,

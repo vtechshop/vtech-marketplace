@@ -1037,6 +1037,32 @@ export async function refundOrder(order, { amount, reason, actorId, req, keySuff
     return { refunded: false, reason: 'NO_SETTLED_PAYMENT' };
   }
 
+  /**
+   * CASH TAKES THE CASH PATH.
+   *
+   * A collected cash-on-delivery order has a PAID payment like any other, so it
+   * used to fall straight through to `paymentService.refund` — which refuses a
+   * COD payment outright, because there is no gateway transfer to reverse. The
+   * 409 that came back was swallowed by `cancelB2BOrder` and aborted
+   * `dispute.resolve` outright, so the buyer's cash was never returned and
+   * nothing recorded that it was owed.
+   *
+   * Recording it as OWED is the honest answer here: no money has moved yet, and
+   * it moves when somebody hands the notes over and says so
+   * (`paymentService.confirmCashRefund`). The seller's entitlement is unwound
+   * separately by the cancellation's own settlement reversal.
+   */
+  if (payment.method === PAYMENT_METHOD.COD) {
+    return paymentService.recordCashRefundDue({
+      paymentId: payment._id,
+      amount,
+      reason,
+      idempotencyKey: `order:${order._id.toString()}:${keySuffix}`,
+      actorId,
+      req,
+    });
+  }
+
   const result = await paymentService.refund({
     paymentId: payment._id,
     amount,
