@@ -10,6 +10,7 @@ import { Alert } from '@/components/ui/Alert';
 import { ROLES, ROLE_LABELS, ROLE_DESCRIPTIONS, REGISTRATION_ACCOUNT_TYPES } from '@/constants/roles';
 import { SELLER_TYPES, DEFAULT_SELLER_TYPE } from '@/constants/seller';
 import { useRegisterSeller } from '@/features/vendor/useVendor';
+import { useRegisterAffiliate } from '@/features/affiliate/useAffiliate';
 
 /**
  * Account creation.
@@ -30,6 +31,15 @@ import { useRegisterSeller } from '@/features/vendor/useVendor';
  * `POST /vendor/register` — the one path that creates the profile and grants
  * the role in a single transaction.
  *
+ * AFFILIATE IS OFFERED ON THE SAME TERMS, AND ALSO NOT CLAIMED.
+ * ------------------------------------------------------------
+ * `/auth/register` refuses it too. Choosing Affiliate registers a customer and
+ * then calls `POST /affiliate/register`, the one path that creates the
+ * AffiliateProfile and grants the role together, leaving the application
+ * PENDING for an administrator to review — which is the whole of the
+ * programme's admission control, and exactly what claiming the role at signup
+ * used to skip.
+ *
  * The redesign changed the frame, grouped the name fields into their own block
  * and let the password show itself. The fields, the values they submit and the
  * roles on offer are untouched — the options still come from
@@ -42,6 +52,7 @@ export function Register() {
   const { register } = useAuth();
   const navigate = useNavigate();
   const registerSeller = useRegisterSeller();
+  const registerAffiliate = useRegisterAffiliate();
 
   const [form, setForm] = useState({
     firstName: '',
@@ -52,6 +63,8 @@ export function Register() {
     // Sent only when the account type is Vendor. The server validates both.
     businessName: '',
     sellerType: DEFAULT_SELLER_TYPE,
+    // Sent only when the account type is Affiliate.
+    displayName: '',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
@@ -68,10 +81,12 @@ export function Register() {
    * A different problem from a failed registration: they are signed in, and
    * submitting again would earn a 409. The way out is the onboarding page.
    */
-  const [sellerStepFailed, setSellerStepFailed] = useState(false);
+  const [profileStepFailed, setProfileStepFailed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isVendor = form.role === ROLES.VENDOR;
+  const isAffiliate = form.role === ROLES.AFFILIATE;
+  const joinsAfterSignup = isVendor || isAffiliate;
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -84,20 +99,30 @@ export function Register() {
     setFormError(null);
     setFieldErrors({});
     setEmailTaken(false);
-    setSellerStepFailed(false);
+    setProfileStepFailed(false);
     setIsSubmitting(true);
 
     let accountCreated = false;
 
     try {
-      const { businessName, sellerType, role, ...identity } = form;
+      const { businessName, sellerType, displayName, role, ...identity } = form;
 
-      // VENDOR is never sent to /auth/register — see the header.
-      await register({ ...identity, role: isVendor ? ROLES.CUSTOMER : role });
+      // Neither VENDOR nor AFFILIATE is ever sent to /auth/register — see the
+      // header. Both are granted by the route that creates their profile.
+      await register({ ...identity, role: joinsAfterSignup ? ROLES.CUSTOMER : role });
       accountCreated = true;
 
-      if (!isVendor) {
+      if (!joinsAfterSignup) {
         navigate('/dashboard', { replace: true });
+        return;
+      }
+
+      if (isAffiliate) {
+        // Creates the AffiliateProfile as PENDING, adds AFFILIATE to this same
+        // account, and refreshes the session so the new permissions apply
+        // without a reload. The referral code is issued server-side.
+        await registerAffiliate.mutateAsync({ displayName: displayName.trim() });
+        navigate('/affiliate', { replace: true });
         return;
       }
 
@@ -112,7 +137,7 @@ export function Register() {
     } catch (error) {
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);
-      setSellerStepFailed(accountCreated);
+      setProfileStepFailed(accountCreated);
       // Only this one status, and only from the server. Guessing from the
       // message text would break the moment the wording changes, and treating
       // any failure as "already registered" would send someone to a sign-in
@@ -149,11 +174,14 @@ export function Register() {
                 again would earn a 409, so the way out is onboarding, not this
                 form.
               */}
-              {sellerStepFailed && (
+              {profileStepFailed && (
                 <>
                   {'. Your account was created and you are signed in — '}
-                  <Link to="/vendor" className="font-medium underline">
-                    finish setting up selling
+                  <Link
+                    to={isAffiliate ? '/affiliate' : '/vendor'}
+                    className="font-medium underline"
+                  >
+                    {isAffiliate ? 'finish joining the programme' : 'finish setting up selling'}
                   </Link>
                   .
                 </>
@@ -230,6 +258,23 @@ export function Register() {
               label: ROLE_LABELS[role],
             }))}
           />
+
+          {/*
+            Shown only for Affiliate, because `registerAffiliateSchema`
+            requires nothing else. The website and promotion method are
+            optional and are filled in on the affiliate profile afterwards.
+          */}
+          {isAffiliate && (
+            <Input
+              label="Display name"
+              name="displayName"
+              value={form.displayName}
+              onChange={handleChange}
+              error={fieldErrors.displayName}
+              hint="How you are identified in the programme."
+              required
+            />
+          )}
 
           {/*
             Shown only for Vendor, because these are the only two fields

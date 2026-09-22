@@ -181,6 +181,19 @@ services:
       # a localhost origin and production refuses it.
       - key: CORS_ORIGINS
         sync: false
+      # Optional. The host affiliate referral links are published on.
+      #
+      # Unset, links are built from the request's own origin and point at this
+      # service's /api/v1/r/:code - the route that records the click and then
+      # redirects to the storefront. So the programme works with nothing
+      # configured here, which is what it did NOT do before.
+      #
+      # Set this only for a short domain that serves /r itself and proxies it
+      # back here. It is not the storefront: CORS_ORIGINS above is.
+      #
+      # Must be an absolute URL; the schema rejects anything else.
+      - key: AFFILIATE_REFERRAL_BASE_URL
+        sync: false
 
       # --- Secrets each rail needs ---------------------------------------
       # Authenticates gateway callbacks. Without it a live gateway's webhook

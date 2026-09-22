@@ -47,12 +47,26 @@ export const DEFAULT_ROLE = ROLES.CUSTOMER;
  * account is not registered as a seller". The user was told they were a vendor
  * by one half of the system and that they were not by the other.
  *
+ * AFFILIATE IS NOT ONE OF THEM EITHER, FOR EXACTLY THE SAME REASON.
+ *
+ * It was, and that was the same defect wearing different clothes. An affiliate
+ * is an AffiliateProfile — a referral code, a commission rate, an attribution
+ * window, and a status an administrator moves — and `POST /affiliate/register`
+ * creates that profile and grants the role in one transaction, exactly as
+ * `/vendor/register` does for sellers.
+ *
+ * Claiming it at signup skipped the profile and handed out the permissions
+ * anyway: AFFILIATE_DASHBOARD_READ, AFFILIATE_PROFILE_MANAGE and
+ * COMMISSION_READ_OWN, on an account with nothing behind them. Worse than the
+ * vendor case, because it also skipped the REVIEW — the programme's whole
+ * admission control is the PENDING status that `/affiliate/register` sets, and
+ * a self-assigned affiliate never had a status to review.
+ *
  * ADMIN is absent for the older reason: it is granted, never claimed.
  */
 export const SELF_ASSIGNABLE_ROLES = Object.freeze([
   ROLES.CUSTOMER,
   ROLES.B2B_BUYER,
-  ROLES.AFFILIATE,
 ]);
 
 export function isValidRole(role) {

@@ -121,10 +121,57 @@ async function generateUniqueCode({ attempts = 5 } = {}) {
   throw ApiError.internal('Could not generate a unique referral code');
 }
 
-/** The link an affiliate publishes. Null when no public base URL is configured. */
-export function referralUrlFor(profile) {
-  if (!env.AFFILIATE_REFERRAL_BASE_URL) return null;
-  return `${env.AFFILIATE_REFERRAL_BASE_URL.replace(/\/$/, '')}/r/${profile.referralCode}`;
+/**
+ * The origin this request arrived on.
+ *
+ * Behind Render the scheme comes from the proxy, which is why `app.js` sets
+ * `trust proxy` in production; off it, this is simply the host that was asked.
+ * Either way it is the one origin known to reach this server, without a new
+ * environment variable to forget to set.
+ */
+function originOf(req) {
+  const host = req?.get?.('host');
+  return host ? `${req.protocol}://${host}` : null;
+}
+
+/**
+ * The link an affiliate publishes.
+ *
+ * IT USED TO BE NULL, ALWAYS.
+ * ---------------------------
+ * It answered only when AFFILIATE_REFERRAL_BASE_URL was set, and nothing set
+ * it — not `.env`, not the Render blueprint. So every affiliate was shown an
+ * empty link and had nothing to promote, which is the whole programme.
+ *
+ * IT POINTS AT THE API, NOT AT THE STOREFRONT.
+ * --------------------------------------------
+ * `/r/:code` is a route on THIS server (`routes/v1/index.js`): it records the
+ * click and then redirects the visitor to the storefront carrying `?ref=CODE`,
+ * where `ReferralCapture` claims it. A link built on the frontend origin would
+ * land on a page that records nothing, so the click — and the attribution, and
+ * the commission — would be lost.
+ *
+ * That is why `followReferral` resolves its base differently and correctly: it
+ * needs the REDIRECT TARGET, which genuinely is the storefront. Two different
+ * questions about two different hosts, not one fact answered twice.
+ *
+ * With no configuration at all the link is built from the request's own origin,
+ * so the programme works out of the box in every environment. Setting
+ * AFFILIATE_REFERRAL_BASE_URL overrides it for the deployment that publishes on
+ * a short domain proxying /r — that host serves the bare path, which is the
+ * shape this variable always meant, so its behaviour is unchanged wherever it
+ * was already set.
+ */
+export function referralUrlFor(profile, { req } = {}) {
+  if (env.AFFILIATE_REFERRAL_BASE_URL) {
+    const base = env.AFFILIATE_REFERRAL_BASE_URL.replace(/\/$/, '');
+    return `${base}/r/${profile.referralCode}`;
+  }
+
+  const origin = originOf(req);
+  if (!origin) return null;
+
+  return `${origin}${env.API_PREFIX}/v1/r/${profile.referralCode}`;
 }
 
 /* ========================================================================== *

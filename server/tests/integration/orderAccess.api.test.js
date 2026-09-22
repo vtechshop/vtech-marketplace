@@ -105,9 +105,21 @@ describe('who may read the customer order history', () => {
     expect((await authed(token).get(ORDERS)).status).toBe(403);
   });
 
+  /**
+   * An affiliate-only account can no longer be REGISTERED: AFFILIATE is not
+   * self-assignable, and joining the programme ADDS the role to a customer
+   * account rather than replacing it. So this is built the way such an account
+   * now arises at all — as legacy data, exactly like the vendor case above.
+   *
+   * The invariant is untouched and was never about the road in: promoting does
+   * not confer buying, and a bundle that quietly gained ORDER_READ_OWN should
+   * still fail here.
+   */
   it('refuses an account that cannot buy for another reason — an affiliate only', async () => {
-    const affiliate = await registerAndLogin({ role: ROLES.AFFILIATE });
-    expect((await authed(affiliate.token).get(ORDERS)).status).toBe(403);
+    const affiliateOnly = await makeUser({ roles: [ROLES.AFFILIATE] });
+    const token = await signInAs(affiliateOnly);
+
+    expect((await authed(token).get(ORDERS)).status).toBe(403);
   });
 
   it('leaves an administrator as it was', async () => {
