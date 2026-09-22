@@ -111,14 +111,19 @@ rotation, stolen-token detection) against a real database on an ephemeral port.
 
 ## 4. Scheduled work — the operational requirement
 
-**There is no scheduler in this codebase, and none was invented for this
-phase.** Eight sweeps exist as bounded, idempotent, concurrency-safe service
-functions. What actually calls them today, and what breaks if nothing does:
+**There is exactly ONE scheduled job in this codebase.** `server/render.yaml`
+declares a cron service for the affiliate commission sweep, and for that one
+only - because it is the single sweep whose absence is not degraded reporting
+but money that never moves (audit A2). Nine sweeps exist as bounded,
+idempotent, concurrency-safe service functions; the other eight still have no
+scheduler, and none was invented for them. What actually calls them today, and
+what breaks if nothing does:
 
 | Sweep | Triggered today | If it never runs |
 |---|---|---|
 | `inventory.releaseExpired` | opportunistically on **every order placement** (bounded to 20) | stock stays held longer on a quiet platform; self-heals on the next order |
 | `settlement.releaseDueEntries` | admin sweep endpoint, **and per-payee inside `requestPayout`** | nothing — a payout releases its own due entries first |
+| `commission.promotePayable` | **the `marketplace-affiliate-housekeeping` cron in `server/render.yaml`**, daily at 02:00 UTC, running `npm run housekeeping:affiliate` | **affiliates can never be paid.** APPROVED -> PAYABLE is the only edge into PAYABLE, and a payout claims only PAYABLE rows, so every payout request answers "There is nothing payable to pay out yet" for ever |
 | `notificationDelivery.processDue` | `POST /api/v1/admin/notification-deliveries/process` | **email is never sent.** In-app notifications are unaffected |
 | `notificationDelivery.recoverStale` | `processDue` also claims expired leases | nothing |
 | `payment.expireStaleAttempts` | nothing | a stale attempt holds stock until the inventory sweep releases it |
@@ -126,8 +131,11 @@ functions. What actually calls them today, and what breaks if nothing does:
 | `rfq.expireOverdue` | nothing | a cosmetic status only |
 | `sponsorship.expireElapsed` | nothing | nothing — `isServable(now)` is re-checked at serve time |
 
-**The one thing an operator must arrange: a periodic call to
-`POST /api/v1/admin/notification-deliveries/process`.**
+**The one thing an operator must STILL arrange: a periodic call to
+`POST /api/v1/admin/notification-deliveries/process`.** (The affiliate
+commission sweep above no longer needs arranging - the blueprint declares it.
+Delete that cron service and affiliate payouts stop working, so if you drive
+it from a different scheduler, drive it from something.)
 
 ```
 POST  https://<api-host>/api/v1/admin/notification-deliveries/process

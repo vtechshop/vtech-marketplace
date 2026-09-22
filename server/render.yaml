@@ -5,7 +5,7 @@
 # non-secret configuration.
 #
 # ---------------------------------------------------------------------------
-# TWO THINGS THIS BLUEPRINT DELIBERATELY DOES NOT DO
+# WHAT THIS BLUEPRINT DOES, AND DELIBERATELY DOES NOT, DO
 # ---------------------------------------------------------------------------
 #
 # 1. IT DOES NOT RUN MIGRATIONS. `npm run migrate` is an operator step, run
@@ -15,12 +15,28 @@
 #    every deploy including a rollback, and a rollback must not be the thing
 #    that changes the database.
 #
-# 2. IT DOES NOT DECLARE A CRON SERVICE. The notification delivery sweep
-#    (`POST /api/v1/admin/notification-deliveries/process`) needs a periodic
-#    caller — see §4 of docs/RELEASE_READINESS.md. A Render cron job is a
-#    separate billable service, so it is an operator decision rather than
-#    something a blueprint should create silently. Any scheduler works: a
+# 2. IT DECLARES EXACTLY ONE CRON SERVICE, and no others.
+#
+#    `marketplace-affiliate-housekeeping` runs the affiliate commission
+#    sweep. That one is declared here rather than left to an operator
+#    because without it the platform CANNOT PAY AFFILIATES AT ALL:
+#    APPROVED -> PAYABLE is the only edge into PAYABLE, a payout claims
+#    only PAYABLE commissions, and nothing else in the system promotes
+#    them. A missing cron there is not degraded reporting, it is money
+#    that never moves.
+#
+#    The OTHER sweeps remain an operator decision, unchanged — the
+#    notification delivery sweep
+#    (`POST /api/v1/admin/notification-deliveries/process`) and the
+#    sponsored-ads housekeeping script still need a periodic caller; see
+#    §4 of docs/RELEASE_READINESS.md. Any scheduler works for those: a
 #    Render cron, a GitHub Actions schedule, or an external uptime pinger.
+#
+#    NOTE ON COST: a Render cron is a separate billable service and is not
+#    available on the free plan, which is why the web service above is
+#    `free` and this one is `starter`. If that is not wanted, delete the
+#    cron service and drive `npm run housekeeping:affiliate` from any other
+#    scheduler instead — the script is the contract, not the cron.
 #
 # 3. IT CANNOT ATTEST THAT A PROVIDER WORKS. `PROVIDER_SANDBOX_VERIFIED` is
 #    declared below but left empty: it records that a HUMAN ran an adapter
@@ -97,6 +113,18 @@ services:
         value: "60"
       - key: SEARCH_RATE_LIMIT_WINDOW_MS
         value: "60000"
+
+      # --- Affiliate -----------------------------------------------------
+      # The commission return window, in days. Stated explicitly HERE and on
+      # the housekeeping cron below, with the same literal, because the two
+      # services must agree: this one tells an affiliate when their
+      # commission clears, and the cron is what actually clears it.
+      #
+      # 15 is the schema default in src/config/env.js, so this changes no
+      # business rule - it only removes the possibility of the two services
+      # being configured differently.
+      - key: AFFILIATE_HOLD_DAYS
+        value: "15"
 
       # --- Providers -----------------------------------------------------
       # `mock` is REFUSED in production with no override, so these must name a
@@ -189,4 +217,68 @@ services:
       - key: CLOUDINARY_API_KEY
         sync: false
       - key: CLOUDINARY_API_SECRET
+        sync: false
+
+  # =====================================================================
+  # Affiliate commission sweep — the one scheduled job this blueprint owns.
+  # =====================================================================
+  #
+  # Promotes APPROVED commissions whose return window has closed to PAYABLE.
+  # Without it, `POST /api/v1/affiliate/payouts` answers "There is nothing
+  # payable to pay out yet" for ever. See scripts/affiliate-housekeeping.js.
+  #
+  # DAILY, not every five minutes: the window it waits on is
+  # AFFILIATE_HOLD_DAYS, measured in days (15 by default). A commission
+  # promoted at the next 02:00 has waited ~0.4% longer than configured.
+  #
+  # The env below is the MINIMUM this process needs, and most of it is
+  # needed only because `src/config/env.js` validates the whole schema at
+  # import: the job itself touches nothing but MongoDB. The provider keys
+  # are deliberately absent — they default to `mock`, which production
+  # only WARNS about, and this job neither takes money nor sends any.
+  - type: cron
+    name: marketplace-affiliate-housekeeping
+    runtime: node
+    rootDir: server
+    plan: starter
+    # 02:00 UTC daily.
+    schedule: "0 2 * * *"
+    buildCommand: npm ci
+    startCommand: npm run housekeeping:affiliate
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TELEMETRY_PROVIDER
+        value: console
+      # Production refuses to boot with COOKIE_SECURE=false. This process
+      # sets no cookies; it has to satisfy the same schema regardless.
+      - key: COOKIE_SECURE
+        value: "true"
+      # The return window, pinned to the SAME literal as the web service
+      # above so the two cannot drift.
+      #
+      # An earlier version of this note said the sweep and the PAYOUT path
+      # had to agree on it. That was wrong: the payout path never reads this
+      # variable. The two real readers are
+      #   - this sweep, which ENFORCES the window
+      #     (commission.service.js promotePayable), and
+      #   - the API, which DISPLAYS it to the affiliate
+      #     (modules/affiliate/affiliate.controller.js).
+      # So a mismatch would not mis-pay anyone; it would tell an affiliate
+      # their commission clears in N days while the sweep waited M - a
+      # promise the platform then fails to keep. A literal rather than
+      # `sync: false` removes the dashboard prompt that made that possible.
+      - key: AFFILIATE_HOLD_DAYS
+        value: "15"
+      # The only thing the job actually uses. Same cluster as the API.
+      - key: MONGODB_URI
+        sync: false
+      # Required by the env schema, unused by this job.
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: CORS_ORIGINS
         sync: false
