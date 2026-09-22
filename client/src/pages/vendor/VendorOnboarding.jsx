@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { SELLER_TYPES } from '@/constants/seller';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
@@ -29,17 +30,6 @@ import {
  * Every status renders honestly. A rejected seller sees the reviewer's note; a
  * seller asked for changes sees the itemised list and can resubmit from here.
  */
-
-const SELLER_TYPES = [
-  { value: 'MANUFACTURER', label: 'Manufacturer' },
-  { value: 'SUPPLIER', label: 'Supplier' },
-  { value: 'WHOLESALER', label: 'Wholesaler' },
-  { value: 'DISTRIBUTOR', label: 'Distributor' },
-  { value: 'RETAILER', label: 'Retailer' },
-  { value: 'BRAND', label: 'Brand' },
-  { value: 'BUSINESS_SELLER', label: 'Business seller' },
-  { value: 'OTHER', label: 'Other' },
-];
 
 const DOCUMENT_TYPES = [
   { value: 'GST_CERTIFICATE', label: 'GST certificate' },
