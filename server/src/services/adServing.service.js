@@ -9,6 +9,7 @@ import env from '../config/env.js';
 import logger from '../config/logger.js';
 import productService from './product.service.js';
 import sponsorshipService from './sponsorship.service.js';
+import settlementService from './settlement.service.js';
 import {
   AD_EVENT_TYPE,
   AD_PRICING_MODEL,
@@ -470,6 +471,61 @@ export async function recordEvent({ token, type, req } = {}) {
     charged = claim.matchedCount > 0;
 
     if (charged) {
+      /**
+       * THE CHARGE BECOMES MONEY THE SELLER OWES, before it is called charged.
+       *
+       * Advertising is postpaid: the budget above is a counter, not cash, so
+       * until this the spend was recorded and never collectible. The debit goes
+       * to the canonical ledger, keyed on this event's own identity, and only
+       * once it exists is the event marked charged.
+       *
+       * IF THE LEDGER REFUSES, THE CHARGE IS GIVEN BACK. Leaving the budget
+       * decremented with no debit behind it would be the one state worse than
+       * not charging at all: the seller's money spent and the platform unable
+       * to collect, with nothing to say so. The `$inc` is reversed, the event
+       * stays `charged: false`, and the caller is told plainly.
+       */
+      try {
+        await settlementService.recordAdSpend({
+          sellerId: campaign.seller,
+          campaignId: campaign._id,
+          adEventId: event._id,
+          eventId,
+          amount: charge,
+          req,
+        });
+      } catch (error) {
+        await SponsoredCampaign.updateOne(
+          { _id: campaign._id },
+          { $inc: { spend: -charge, remainingBudget: charge } },
+        ).catch((rollbackError) => {
+          // Now the counters and the ledger disagree and only a human can say
+          // which is right. Said loudly rather than swallowed.
+          logger.error('Ad charge rollback failed; campaign spend is overstated', {
+            campaignId: campaign._id.toString(),
+            eventId,
+            charge,
+            message: rollbackError.message,
+          });
+        });
+
+        logger.error('Ad charge could not be booked to the ledger; charge reversed', {
+          campaignId: campaign._id.toString(),
+          eventId,
+          charge,
+          message: error.message,
+        });
+
+        return {
+          recorded: true,
+          charged: false,
+          charge: 0,
+          reason: 'BILLING_FAILED',
+          eventId,
+          campaignId: campaign._id.toString(),
+        };
+      }
+
       await AdEvent.updateOne({ _id: event._id }, { $set: { charge, charged: true } });
     }
   } else {

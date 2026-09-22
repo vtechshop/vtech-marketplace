@@ -320,15 +320,27 @@ describe('the rest of the advertising contract is unchanged', () => {
     expect(campaign.spend).toBe(0);
   });
 
-  it('writes nothing to the settlement ledger — advertising has never touched it', async () => {
+  /**
+   * This assertion used to read "writes nothing to the settlement ledger —
+   * advertising has never touched it", and it was true: the chargeability fix
+   * deliberately stopped at the campaign budget and left monetisation alone.
+   *
+   * The postpaid decision crossed that boundary on purpose — a billable click
+   * is now credit extended to the seller and books an AD_SPEND debit. So the
+   * test keeps its job, pinning where advertising money goes, and states the
+   * contract that now holds instead of the one that no longer does.
+   */
+  it('books the charge to the settlement ledger, once, for what it cost', async () => {
     const { campaignId } = await liveCampaign();
     const placement = await servePlacement();
     await reportEvent(placement, AD_EVENT_TYPE.CLICK);
 
-    // Guarding the boundary this fix deliberately did not cross: ad spend is
-    // still a campaign-budget drawdown, not a settlement entry.
-    expect(await SettlementLedgerEntry.countDocuments({})).toBe(0);
-    const { campaign } = await billingOf(campaignId);
+    const { campaign, chargedEvents } = await billingOf(campaignId);
     expect(campaign.spend).toBe(toMinor('10.00'));
+
+    const debits = await SettlementLedgerEntry.find({ type: 'AD_SPEND' });
+    expect(debits).toHaveLength(1);
+    expect(debits[0].amount).toBe(chargedEvents[0].charge);
+    expect(debits[0].direction).toBe('DEBIT');
   });
 });

@@ -421,6 +421,16 @@ export const LEDGER_ENTRY_TYPE = Object.freeze({
   SELLER_REVERSAL: 'SELLER_REVERSAL',
   /** The fee on reversed goods, returned. The platform keeps no fee on a refund. */
   PLATFORM_FEE_REVERSAL: 'PLATFORM_FEE_REVERSAL',
+  /**
+   * Advertising the seller ran and owes for.
+   *
+   * Postpaid: a campaign declares a budget but pays nothing up front, so every
+   * billable click is credit extended. Booked as a DEBIT for the same reason
+   * PLATFORM_FEE is — money the seller owes the platform, netted against their
+   * next payout, and a negative balance is this ledger's existing way of
+   * saying "recoverable debt".
+   */
+  AD_SPEND: 'AD_SPEND',
 });
 
 export const LEDGER_DIRECTION = Object.freeze({

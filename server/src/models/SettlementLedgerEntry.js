@@ -105,6 +105,8 @@ const FROZEN_PATHS = Object.freeze([
   'orderNumber',
   'payment',
   'commission',
+  'campaign',
+  'adEvent',
   'grossAmount',
   'feeBasisPoints',
   'sourceEvent',
@@ -148,6 +150,14 @@ const settlementLedgerEntrySchema = new Schema(
     orderNumber: { type: String, trim: true, default: null },
     payment: { type: Schema.Types.ObjectId, ref: 'Payment', default: null },
     commission: { type: Schema.Types.ObjectId, ref: 'Commission', default: null },
+    /**
+     * Advertising provenance. A row can come from something that is not a sale:
+     * an ad charge belongs to a campaign and to the one billable event that
+     * produced it, and naming both is what lets a seller's statement explain a
+     * debit that has no order behind it.
+     */
+    campaign: { type: Schema.Types.ObjectId, ref: 'SponsoredCampaign', default: null },
+    adEvent: { type: Schema.Types.ObjectId, ref: 'AdEvent', default: null },
 
     /** The domain event that produced this row, for tracing a replay. */
     sourceEvent: { type: String, trim: true, maxlength: 60, default: null },
