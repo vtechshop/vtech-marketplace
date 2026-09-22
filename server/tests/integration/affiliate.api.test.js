@@ -22,6 +22,13 @@ import commissionService from '../../src/services/commission.service.js';
 import fulfillmentService from '../../src/services/fulfillment.service.js';
 import { signResult } from '../../src/services/payment/providers/mock.provider.js';
 import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.js';
+import { readFileSync } from 'node:fs';
+import env from '../../src/config/env.js';
+import {
+  runAffiliateHousekeeping,
+  parseLimit,
+  DEFAULT_LIMIT,
+} from '../../scripts/affiliate-housekeeping.js';
 
 /**
  * PHASE H — affiliate programme.
@@ -1122,5 +1129,167 @@ describe('ARCHITECTURE: no second order or product domain', () => {
     expect(order.status).toBe('CONFIRMED');
     expect(order.paymentStatus).toBe('VERIFIED');
     expect(await Commission.countDocuments({})).toBe(0);
+  });
+});
+
+/* ========================================================================== *
+ * A2 - the production sweep that promotes payable commissions
+ * ========================================================================== */
+
+/**
+ * THESE SPECS DRIVE THE PRODUCTION ENTRY POINT, NOT THE SERVICE.
+ *
+ * `promotePayable()` was already correct and already covered. What was missing
+ * was anything in production that CALLS it: no scheduler existed, so APPROVED
+ * commissions never became PAYABLE and `POST /affiliate/payouts` answered
+ * "There is nothing payable to pay out yet" for ever.
+ *
+ * The specs earlier in this file call `commissionService.promotePayable()`
+ * directly and therefore could never have caught that - they supply by hand the
+ * very call production was missing. So every spec below goes through
+ * `runAffiliateHousekeeping()`, the function the cron service actually runs.
+ * Remove the promotion from that script and these fail; keep it and they pass.
+ *
+ * Elapsed time is simulated the way this file already does it, by backdating
+ * `approvedAt`. That moves the CLOCK, not the outcome - the status transition
+ * is still performed by the production job under test.
+ */
+describe('A2 - the affiliate housekeeping job', () => {
+  it('is importable without running or connecting to anything', () => {
+    expect(typeof runAffiliateHousekeeping).toBe('function');
+    expect(DEFAULT_LIMIT).toBe(200);
+  });
+
+  it('reads --limit, and refuses to turn a typo into a no-op', () => {
+    expect(parseLimit(['--limit=50'])).toBe(50);
+    expect(parseLimit(['--limit=0'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit(['--limit=-5'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit(['--limit=abc'])).toBe(DEFAULT_LIMIT);
+    expect(parseLimit([])).toBe(DEFAULT_LIMIT);
+  });
+
+  /**
+   * The window must come from configuration, not from a constant in the script.
+   * Hard-coded, it would mean changing AFFILIATE_HOLD_DAYS moved the payout
+   * rule everywhere EXCEPT in the job that enforces it.
+   */
+  it('applies the CONFIGURED hold window rather than a hard-coded one', async () => {
+    const result = await runAffiliateHousekeeping();
+
+    expect(result.action).toBe('AFFILIATE_HOUSEKEEPING');
+    expect(result.holdDays).toBe(env.AFFILIATE_HOLD_DAYS);
+    expect(result.limit).toBe(DEFAULT_LIMIT);
+    expect(Number.isFinite(Date.parse(result.at))).toBe(true);
+  });
+
+  it('leaves a commission still inside its return window APPROVED', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    await commissionService.approveForOrder(orderId);
+
+    const result = await runAffiliateHousekeeping();
+
+    expect(result.promoted).toBe(0);
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission.status).toBe(COMMISSION_STATUS.APPROVED);
+    expect(commission.payableAt ?? null).toBeNull();
+  });
+
+  it('promotes a commission whose return window has closed', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    await commissionService.approveForOrder(orderId);
+
+    // Backdate the approval past the configured window: the clock, not the
+    // outcome. The promotion itself is the job's to perform.
+    await Commission.updateOne({ order: orderId }, { $set: { approvedAt: new Date(Date.now() - (env.AFFILIATE_HOLD_DAYS + 5) * 86400000) } });
+
+    const result = await runAffiliateHousekeeping();
+
+    expect(result.promoted).toBe(1);
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission.status).toBe(COMMISSION_STATUS.PAYABLE);
+    expect(commission.payableAt).toBeTruthy();
+  });
+
+  /**
+   * A cron runs this every night for ever. The second pass must change nothing,
+   * and must not append a second transition to a row it already moved.
+   */
+  it('is idempotent: a second pass promotes nothing and records one transition', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    await commissionService.approveForOrder(orderId);
+    await Commission.updateOne({ order: orderId }, { $set: { approvedAt: new Date(Date.now() - (env.AFFILIATE_HOLD_DAYS + 5) * 86400000) } });
+
+    expect((await runAffiliateHousekeeping()).promoted).toBe(1);
+
+    const second = await runAffiliateHousekeeping();
+    expect(second.promoted).toBe(0);
+
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission.status).toBe(COMMISSION_STATUS.PAYABLE);
+    expect(
+      commission.statusHistory.filter((entry) => entry.status === COMMISSION_STATUS.PAYABLE),
+    ).toHaveLength(1);
+    // One commission, not two - the sweep promotes, it never creates.
+    expect(await Commission.countDocuments({ order: orderId })).toBe(1);
+  });
+
+  it('promotes only the expired commission and leaves an unexpired one alone', async () => {
+    const affiliate = await activeAffiliate();
+
+    const agedCustomer = await referredCustomer(affiliate);
+    const aged = await paidOrder(agedCustomer);
+    await commissionService.approveForOrder(aged.orderId);
+    await Commission.updateOne({ order: aged.orderId }, { $set: { approvedAt: new Date(Date.now() - (env.AFFILIATE_HOLD_DAYS + 5) * 86400000) } });
+
+    const freshCustomer = await referredCustomer(affiliate);
+    const fresh = await paidOrder(freshCustomer);
+    await commissionService.approveForOrder(fresh.orderId);
+
+    const result = await runAffiliateHousekeeping();
+
+    expect(result.promoted).toBe(1);
+    expect((await Commission.findOne({ order: aged.orderId })).status).toBe(
+      COMMISSION_STATUS.PAYABLE,
+    );
+    expect((await Commission.findOne({ order: fresh.orderId })).status).toBe(
+      COMMISSION_STATUS.APPROVED,
+    );
+  });
+
+  it('never writes PAID - that edge belongs to a payout', async () => {
+    const affiliate = await activeAffiliate();
+    const customer = await referredCustomer(affiliate);
+    const { orderId } = await paidOrder(customer);
+    await commissionService.approveForOrder(orderId);
+    await Commission.updateOne(
+      { order: orderId },
+      { $set: { approvedAt: new Date(Date.now() - 400 * 86400000) } },
+    );
+
+    await runAffiliateHousekeeping();
+
+    expect(await Commission.countDocuments({ status: COMMISSION_STATUS.PAID })).toBe(0);
+  });
+
+  /**
+   * The point of A2. A correct sweep that nobody runs IS the defect, so the
+   * wiring is asserted rather than described: delete the cron service or rename
+   * the npm script and this fails.
+   */
+  it('is wired into the deployment rather than left as an unused script', () => {
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    expect(pkg.scripts['housekeeping:affiliate']).toContain('affiliate-housekeeping.js');
+
+    const blueprint = readFileSync(new URL('../../render.yaml', import.meta.url), 'utf8');
+    expect(blueprint).toContain('type: cron');
+    expect(blueprint).toContain('npm run housekeeping:affiliate');
+    // A schedule, not merely a service definition.
+    expect(blueprint).toMatch(/schedule:/);
   });
 });
