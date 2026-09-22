@@ -15,6 +15,7 @@ import {
 } from '@/constants/roles';
 import { SELLER_TYPES, DEFAULT_SELLER_TYPE } from '@/constants/seller';
 import { useRegisterSeller } from '@/features/vendor/useVendor';
+import { useRegisterAffiliate } from '@/features/affiliate/useAffiliate';
 
 /**
  * Account creation.
@@ -37,12 +38,22 @@ import { useRegisterSeller } from '@/features/vendor/useVendor';
  *
  * One account type covers selling to both retail and business buyers; there is
  * no separate B2C/B2B seller signup.
+ *
+ * AFFILIATE IS OFFERED ON THE SAME TERMS, AND ALSO NOT CLAIMED.
+ * ------------------------------------------------------------
+ * `/auth/register` refuses it too. Choosing Affiliate registers a customer and
+ * then calls `POST /affiliate/register`, the one path that creates the
+ * AffiliateProfile and grants the role together, leaving the application
+ * PENDING for an administrator to review - which is the whole of the
+ * programme's admission control, and exactly what claiming the role at signup
+ * used to skip.
  */
 export function Register() {
   useDocumentTitle('Create account');
 
   const { register } = useAuth();
   const registerSeller = useRegisterSeller();
+  const registerAffiliate = useRegisterAffiliate();
   const navigate = useNavigate();
 
   const [form, setForm] = useState({
@@ -54,6 +65,8 @@ export function Register() {
     // Sent only when the account type is Vendor. The server validates both.
     businessName: '',
     sellerType: DEFAULT_SELLER_TYPE,
+    // Sent only when the account type is Affiliate. The server validates it.
+    displayName: '',
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
@@ -70,10 +83,13 @@ export function Register() {
    * A different problem from a failed registration: they are signed in, and
    * submitting again would earn a 409. The way out is the onboarding page.
    */
-  const [sellerStepFailed, setSellerStepFailed] = useState(false);
+  const [profileStepFailed, setProfileStepFailed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const isVendor = form.role === ROLES.VENDOR;
+  const isAffiliate = form.role === ROLES.AFFILIATE;
+  // Neither is claimable at signup: both register a customer, then join.
+  const joinsAfterSignup = isVendor || isAffiliate;
 
   const handleChange = (event) => {
     const { name, value } = event.target;
@@ -86,20 +102,30 @@ export function Register() {
     setFormError(null);
     setFieldErrors({});
     setEmailTaken(false);
-    setSellerStepFailed(false);
+    setProfileStepFailed(false);
     setIsSubmitting(true);
 
     let accountCreated = false;
 
     try {
-      const { businessName, sellerType, role, ...identity } = form;
+      const { businessName, sellerType, displayName, role, ...identity } = form;
 
-      // VENDOR is never sent to /auth/register - see the header.
-      await register({ ...identity, role: isVendor ? ROLES.CUSTOMER : role });
+      // Neither VENDOR nor AFFILIATE is ever sent to /auth/register - see the
+      // header. Both are granted by the route that creates their profile.
+      await register({ ...identity, role: joinsAfterSignup ? ROLES.CUSTOMER : role });
       accountCreated = true;
 
-      if (!isVendor) {
+      if (!joinsAfterSignup) {
         navigate('/dashboard', { replace: true });
+        return;
+      }
+
+      if (isAffiliate) {
+        // Creates the AffiliateProfile as PENDING, adds AFFILIATE to this same
+        // account, and refreshes the session so the new permissions apply
+        // without a reload. The referral code is issued server-side.
+        await registerAffiliate.mutateAsync({ displayName: displayName.trim() });
+        navigate('/affiliate', { replace: true });
         return;
       }
 
@@ -114,7 +140,7 @@ export function Register() {
     } catch (error) {
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);
-      setSellerStepFailed(accountCreated);
+      setProfileStepFailed(accountCreated);
       // Only this one status, and only from the server. Guessing from the
       // message text would break the moment the wording changes, and treating
       // any failure as "already registered" would send someone to a sign-in
@@ -140,11 +166,14 @@ export function Register() {
                   a recovery route that does not exist is worse than saying
                   nothing at all.
                 */}
-                {sellerStepFailed && (
+                {profileStepFailed && (
                   <>
                     {'. Your account was created and you are signed in - '}
-                    <Link to="/vendor" className="font-medium underline">
-                      finish setting up selling
+                    <Link
+                      to={isAffiliate ? '/affiliate' : '/vendor'}
+                      className="font-medium underline"
+                    >
+                      {isAffiliate ? 'finish joining the programme' : 'finish setting up selling'}
                     </Link>
                     .
                   </>
@@ -221,6 +250,23 @@ export function Register() {
                 label: ROLE_LABELS[role],
               }))}
             />
+
+            {/*
+              Shown only for Affiliate, because `registerAffiliateSchema`
+              requires nothing else. The website and promotion method are
+              optional and are filled in on the affiliate profile afterwards.
+            */}
+            {isAffiliate && (
+              <Input
+                label="Display name"
+                name="displayName"
+                value={form.displayName}
+                onChange={handleChange}
+                error={fieldErrors.displayName}
+                hint="How you are identified in the programme."
+                required
+              />
+            )}
 
             {/*
               Shown only for Vendor, because these are the only two fields

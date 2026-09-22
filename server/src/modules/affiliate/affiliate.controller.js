@@ -32,7 +32,7 @@ export const register = asyncHandler(async (req, res) => {
   return sendCreated(res, {
     message: 'Your affiliate application has been received',
     data: {
-      affiliate: profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile) }),
+      affiliate: profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile, { req }) }),
     },
   });
 });
@@ -45,7 +45,7 @@ export const getMyProfile = asyncHandler(async (req, res) => {
     message: profile ? 'Affiliate profile fetched' : 'Not registered as an affiliate',
     data: {
       affiliate: profile
-        ? profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile) })
+        ? profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile, { req }) })
         : null,
       isRegistered: Boolean(profile),
     },
@@ -60,7 +60,7 @@ export const updateMyProfile = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: 'Profile updated',
     data: {
-      affiliate: profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile) }),
+      affiliate: profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile, { req }) }),
     },
   });
 });
@@ -93,7 +93,7 @@ export const getDashboard = asyncHandler(async (req, res) => {
     message: 'Dashboard fetched',
     data: {
       affiliate: {
-        ...profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile) }),
+        ...profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile, { req }) }),
         stats,
       },
       // The rate that will actually be applied, so the dashboard does not have
@@ -215,6 +215,8 @@ export const followReferral = asyncHandler(async (req, res) => {
     await affiliateService.recordClick(profile._id).catch(() => {});
   }
 
+  // The STOREFRONT, deliberately — not the base the referral link uses.
+  // This is where the visitor is being sent, not where the link lived.
   const base = env.AFFILIATE_REFERRAL_BASE_URL ?? env.CORS_ORIGINS[0] ?? '/';
   // The code travels on so the frontend can offer to attach it once the
   // visitor signs in — the attribution itself still happens server-side,

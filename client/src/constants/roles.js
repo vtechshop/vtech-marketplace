@@ -30,7 +30,6 @@ export const ROLES = Object.freeze({
 export const SELF_ASSIGNABLE_ROLES = Object.freeze([
   ROLES.CUSTOMER,
   ROLES.B2B_BUYER,
-  ROLES.AFFILIATE,
 ]);
 
 /**
@@ -49,11 +48,23 @@ export const SELF_ASSIGNABLE_ROLES = Object.freeze([
  * steps `seed-demo.js` and the server test helpers already take. The account
  * keeps its buying permissions, which is the half the old flow lost.
  *
+ * AFFILIATE IS THE SAME STORY, AND FOR THE SAME REASON.
+ *
+ * It used to sit in `SELF_ASSIGNABLE_ROLES`, so the form claimed it directly
+ * and produced an account holding the affiliate permissions with no
+ * AffiliateProfile behind them - and, worse, with no PENDING status for an
+ * administrator to review. The programme's admission control WAS that status.
+ *
+ * So Affiliate is offered here and registered the same way Vendor is: an
+ * ordinary customer account, then `POST /affiliate/register`, which creates the
+ * profile and grants the role in one transaction and leaves it PENDING.
+ *
  * See `pages/Register.jsx`.
  */
 export const REGISTRATION_ACCOUNT_TYPES = Object.freeze([
   ...SELF_ASSIGNABLE_ROLES,
   ROLES.VENDOR,
+  ROLES.AFFILIATE,
 ]);
 
 export const ROLE_LABELS = Object.freeze({

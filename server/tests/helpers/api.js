@@ -76,9 +76,50 @@ export async function registerAndLogin({ role = 'CUSTOMER', password = 'TestPass
     };
   }
 
+  /**
+   * AFFILIATE, BY THE SAME ROAD.
+   *
+   * The role is granted by `POST /affiliate/register`, in the transaction that
+   * creates the AffiliateProfile. So a test affiliate registers, joins the
+   * programme, and signs in again — and the profile it leaves behind is
+   * PENDING, which is where a real applicant genuinely starts. A test that
+   * needs an ACTIVE one has an administrator activate it, because that is the
+   * only way an affiliate becomes active in the product.
+   */
+  if (role === ROLES.AFFILIATE) {
+    const joined = await api()
+      .post('/api/v1/affiliate/register')
+      .set('Authorization', `Bearer ${response.body.data.accessToken}`)
+      .send({ displayName: `Api Tester Affiliate ${email.split('@')[0]}` });
+
+    if (joined.status !== 201) {
+      throw new Error(
+        `registerAndLogin could not join the affiliate programme: ${joined.status} ${JSON.stringify(joined.body)}`,
+      );
+    }
+
+    // The token in hand predates the grant, exactly as in the seller case.
+    const affiliateSignIn = await api().post('/api/v1/auth/login').send({ email, password });
+
+    if (affiliateSignIn.status !== 200) {
+      throw new Error(
+        `registerAndLogin could not sign the new affiliate back in: ${affiliateSignIn.status} ${JSON.stringify(affiliateSignIn.body)}`,
+      );
+    }
+
+    return {
+      token: affiliateSignIn.body.data.accessToken,
+      user: affiliateSignIn.body.data.user,
+      email,
+      password,
+      // PENDING, as `/affiliate/register` leaves it.
+      affiliate: joined.body.data.affiliate,
+    };
+  }
+
   if (role !== ROLES.VENDOR) {
     throw new Error(
-      `registerAndLogin cannot grant ${role}: it is neither self-assignable nor obtainable through seller registration.`,
+      `registerAndLogin cannot grant ${role}: it is neither self-assignable nor obtainable through seller or affiliate registration.`,
     );
   }
 

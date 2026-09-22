@@ -84,7 +84,8 @@ function must(response, what) {
 /* -------------------------------------------------------------------------- */
 
 /**
- * THE VENDOR ACCOUNTS ASK FOR `CUSTOMER`, AND THAT IS NOT AN OVERSIGHT.
+ * THE VENDOR AND AFFILIATE ACCOUNTS ASK FOR `CUSTOMER`, AND THAT IS NOT AN
+ * OVERSIGHT.
  *
  * Public registration grants only what a visitor may claim, and VENDOR is not
  * on that list: selling is a SellerProfile and an administrator's decision, not
@@ -92,6 +93,10 @@ function must(response, what) {
  * five accounts are ordinary customers at the moment they are created, and
  * `onboardVendor` turns each one into a seller afterwards through
  * POST /vendor/register, which is the only thing that grants the role.
+ *
+ * The two affiliate accounts are the same story: AFFILIATE is not claimable
+ * either, and the affiliate step below already calls POST /affiliate/register
+ * for both — so they only ever needed to be customers at the point of signup.
  *
  * One user, one seller profile, one identity: the account registered here is
  * the same account that gains the role, so nothing is duplicated.
@@ -106,8 +111,8 @@ export const ACCOUNTS = {
   customer: { email: 'audit.customer@example.com', firstName: 'Chitra', lastName: 'Kumar', role: 'CUSTOMER' },
   customer2: { email: 'audit.customer2@example.com', firstName: 'Deepak', lastName: 'Menon', role: 'CUSTOMER' },
   b2bBuyer: { email: 'audit.b2b@example.com', firstName: 'Bala', lastName: 'Procure', role: 'B2B_BUYER' },
-  affiliate: { email: 'audit.affiliate@example.com', firstName: 'Anita', lastName: 'Link', role: 'AFFILIATE' },
-  affiliate2: { email: 'audit.affiliate2@example.com', firstName: 'Arun', lastName: 'Ref', role: 'AFFILIATE' },
+  affiliate: { email: 'audit.affiliate@example.com', firstName: 'Anita', lastName: 'Link', role: 'CUSTOMER' },
+  affiliate2: { email: 'audit.affiliate2@example.com', firstName: 'Arun', lastName: 'Ref', role: 'CUSTOMER' },
 };
 
 /** root → level 1 → level 2, with four leaves. */

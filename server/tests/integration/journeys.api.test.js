@@ -650,7 +650,9 @@ describe('O6 — affiliate commission follows a real order', () => {
    * walk the real admin review to produce an affiliate who can actually earn.
    */
   async function affiliateAccount() {
-    const account = await registerAndLogin({ role: ROLES.AFFILIATE });
+    // A plain customer: AFFILIATE is not claimable at signup, and the
+    // register call below is what grants it, with the profile.
+    const account = await registerAndLogin();
     const registered = await authed(account.token)
       .post(`${AFFILIATE}/register`)
       .send({ displayName: 'A Publisher' });
@@ -675,7 +677,7 @@ describe('O6 — affiliate commission follows a real order', () => {
   it('refuses a PENDING affiliate’s code until an admin activates it', async () => {
     // The guard that made the fixture above necessary. An unreviewed account
     // must not be able to start attributing customers to itself.
-    const account = await registerAndLogin({ role: ROLES.AFFILIATE });
+    const account = await registerAndLogin();
     const registered = await authed(account.token)
       .post(`${AFFILIATE}/register`)
       .send({ displayName: 'Not Yet Reviewed' });

@@ -9,6 +9,8 @@ import { Alert } from '@/components/ui/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 import {
   useAffiliateProfile,
@@ -45,6 +47,7 @@ export function AffiliateDashboard() {
   useDocumentTitle('Affiliate');
 
   const profileQuery = useAffiliateProfile();
+  const { hasPermission } = useAuth();
   const isRegistered = profileQuery.data?.isRegistered ?? false;
   const isActive = profileQuery.data?.affiliate?.status === 'ACTIVE';
 
@@ -81,9 +84,31 @@ export function AffiliateDashboard() {
           </div>
           <p className="mt-1 text-sm text-muted">{profile.displayName}</p>
         </div>
-        <Link to="/affiliate/commissions">
-          <Button variant="secondary">All commissions</Button>
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to="/affiliate/commissions">
+            <Button variant="secondary">All commissions</Button>
+          </Link>
+          {/*
+            THE PAYOUTS PAGE HAD NO WAY IN.
+            ------------------------------
+            The route existed and the API behind it existed, so the only thing
+            missing was this link - an affiliate could see what they had earned
+            and had nowhere to go to be paid it.
+
+            Gated on PAYOUT_READ_OWN, the permission `GET /affiliate/payouts`
+            itself requires, rather than on the affiliate's status. Whether a
+            payout may actually be REQUESTED is the server's rule (an ACTIVE
+            profile and a payable destination, in payout.service.js
+            `assertPayable`), and restating it here would be the same business
+            rule kept in two places, free to drift. A suspended affiliate can
+            still read the history of what they were already paid.
+          */}
+          {hasPermission(PERMISSIONS.PAYOUT_READ_OWN) && (
+            <Link to="/affiliate/payouts">
+              <Button variant="secondary">Payouts</Button>
+            </Link>
+          )}
+        </div>
       </header>
 
       {profile.status === 'PENDING' && (

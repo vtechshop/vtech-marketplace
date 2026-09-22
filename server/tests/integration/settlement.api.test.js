@@ -929,7 +929,9 @@ describe('affiliate payout', () => {
    */
   async function payableAffiliate() {
     const admin = await adminAccount();
-    const account = await registerAndLogin({ role: ROLES.AFFILIATE });
+    // A plain customer: AFFILIATE is not claimable at signup, and the
+    // register call below is what grants it, with the profile.
+    const account = await registerAndLogin();
 
     const registered = await authed(account.token)
       .post(`${AFFILIATE}/register`)
@@ -1267,10 +1269,10 @@ describe('financial authorization', () => {
 
   it('answers 404 for another affiliate payout', async () => {
     const admin = await adminAccount();
-    const owner = await registerAndLogin({ role: ROLES.AFFILIATE });
+    const owner = await registerAndLogin();
     await authed(owner.token).post(`${AFFILIATE}/register`).send({ displayName: 'Owner' });
 
-    const stranger = await registerAndLogin({ role: ROLES.AFFILIATE });
+    const stranger = await registerAndLogin();
     await authed(stranger.token).post(`${AFFILIATE}/register`).send({ displayName: 'Stranger' });
 
     // A payout id that does not belong to the stranger — a well-formed guess.
