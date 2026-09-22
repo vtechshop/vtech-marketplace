@@ -211,19 +211,80 @@ function shipmentPathToDelivered(status) {
  * found-and-refused. 404, never 403 — a 403 confirms the id exists, and order
  * volume is exactly what a competitor would like to establish.
  */
+/**
+ * CONTAINMENT: a seller may only fulfil an order that is theirs ALONE.
+ *
+ * `sellers` is an ARRAY. A retail basket spanning two vendors produces ONE
+ * order carrying both of them - `order.service.js` builds the field from every
+ * cart line. The scoping query above matches on MEMBERSHIP, so on such an order
+ * it matches the whole document for either seller, and every consequence
+ * follows from that one fact:
+ *
+ *   - `toCustomerJSON()` serialises EVERY line, so a vendor reads a
+ *     competitor's unit prices, MRP and line totals on the shared order
+ *   - `createShipment` defaults to every `order.items` entry, so a vendor can
+ *     dispatch another vendor's goods on paper
+ *   - `cancelB2BOrder` refunds the WHOLE payment and restocks the whole
+ *     order-level reservation
+ *   - `confirmDelivery` moves the whole order to DELIVERED, which starts the
+ *     other seller's settlement clock without them shipping anything
+ *
+ * The real fix is a per-seller VIEW of an order: lines filtered to the caller,
+ * a note and timestamps per seller, a cancellation scoped to that seller's own
+ * subtotal. That is a much larger change. Until it exists, the safe answer is
+ * to refuse rather than to serve a view that cannot be made correct.
+ *
+ * 409 rather than 404, deliberately. The 404-not-403 convention elsewhere in
+ * this file exists to stop a COMPETITOR confirming an order id. That reasoning
+ * does not apply here: the membership filter has already run, so only a seller
+ * who genuinely has lines on this order reaches this check. Telling them it
+ * does not exist would be a lie to a legitimate seller about their own sale,
+ * and it discloses nothing they could not already see.
+ */
+function assertSingleSellerOrder(order) {
+  if ((order.sellers?.length ?? 0) > 1) {
+    throw ApiError.conflict(
+      'This order contains items from more than one seller, and cannot be managed '
+        + 'from the seller console yet. Please contact support to have it fulfilled.',
+      { errors: [{ field: 'sellers', message: 'MULTI_SELLER_ORDER' }] },
+    );
+  }
+  return order;
+}
+
 export async function getForSeller(orderId, sellerId) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
   const order = await Order.findOne({ _id: orderId, sellers: sellerId });
   if (!order) throw ApiError.notFound('Order not found');
-  return order;
+
+  // Every seller-side mutation reaches the order through this function -
+  // process, ready-to-ship, create shipment, mark shipped, cancel, confirm
+  // delivery - so the containment belongs here rather than in six handlers.
+  // The BUYER paths load the order through `getForBuyerOrThrow` instead and
+  // are deliberately untouched: a customer's own multi-seller order is theirs
+  // to see and to cancel exactly as before.
+  return assertSingleSellerOrder(order);
 }
 
 export async function listForSeller(
   sellerId,
   { page = 1, limit = 20, status, channel = CHANNELS.B2B, search } = {},
 ) {
-  const filter = { sellers: sellerId };
+  const filter = {
+    sellers: sellerId,
+    /**
+     * The same containment as `getForSeller`, and it is needed here too.
+     *
+     * This listing serialises each order with `toCustomerJSON()`, which carries
+     * every line's unit price and total. Refusing only the DETAIL route would
+     * still hand a vendor their competitor's prices through the list.
+     *
+     * `sellers.1` absent means the array holds at most one entry - the
+     * index-friendly way to ask for it, rather than an unindexable $size.
+     */
+    'sellers.1': { $exists: false },
+  };
   if (channel) filter.channel = channel;
   if (status) filter.status = status;
 
