@@ -12,6 +12,7 @@ import sponsorshipService from './sponsorship.service.js';
 import {
   AD_EVENT_TYPE,
   AD_PRICING_MODEL,
+  isChargeablePricingModel,
   CAMPAIGN_END_REASON,
   CAMPAIGN_STATUS,
   CAMPAIGN_TARGET,
@@ -300,6 +301,18 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
     if (!campaign.isServable(now) && campaign.status !== CAMPAIGN_STATUS.APPROVED) continue;
     if (campaign.remainingBudget < campaign.bidAmount) continue;
 
+    /**
+     * And that we can bill for it at all.
+     *
+     * Creation refuses an unchargeable pricing model now, but a campaign stored
+     * before that guard existed would otherwise keep serving for nothing —
+     * `chargeFor` returns 0, the budget never falls, and the exhaustion check
+     * that ends a campaign never fires. Declining to serve is the same
+     * judgement the budget check above makes: never run an ad that can never be
+     * charged for.
+     */
+    if (!isChargeablePricingModel(campaign.pricingModel)) continue;
+
     let product = null;
 
     if (campaign.targetType === CAMPAIGN_TARGET.PRODUCT) {
@@ -348,6 +361,10 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
 
 /** What this event costs under the campaign's pricing model. */
 function chargeFor(campaign, type) {
+  // Anything we cannot price is worth nothing here, and `selectForListing`
+  // declines to serve it so this branch is never the reason an ad runs free.
+  if (!isChargeablePricingModel(campaign.pricingModel)) return 0;
+
   if (campaign.pricingModel === AD_PRICING_MODEL.CPC) {
     return type === AD_EVENT_TYPE.CLICK ? campaign.bidAmount : 0;
   }

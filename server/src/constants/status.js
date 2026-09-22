@@ -330,6 +330,26 @@ export const AD_PRICING_MODEL = Object.freeze({
   CPM: 'CPM',
 });
 
+/**
+ * The models the service can actually take money for.
+ *
+ * The refusal promised just above was never written down anywhere, so a CPM
+ * campaign was accepted, approved, served and clicked — and charged nothing,
+ * because `chargeFor` has no CPM branch to charge with. Its budget never fell,
+ * so it never exhausted, so it never ended: advertising delivered free, for
+ * ever, with the spend counter reading zero the whole time.
+ *
+ * Declared here, beside the vocabulary it constrains, so the serving side and
+ * the campaign side cannot disagree about what is billable. Adding a real CPM
+ * accumulator later means adding CPM here, in one place, next to the branch
+ * that charges it.
+ */
+export const CHARGEABLE_AD_PRICING_MODELS = Object.freeze([AD_PRICING_MODEL.CPC]);
+
+/** Can this campaign be charged for what it delivers? */
+export const isChargeablePricingModel = (pricingModel) =>
+  CHARGEABLE_AD_PRICING_MODELS.includes(pricingModel);
+
 /** What was recorded against a placement. */
 export const AD_EVENT_TYPE = Object.freeze({
   IMPRESSION: 'IMPRESSION',
