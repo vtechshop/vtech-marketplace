@@ -232,12 +232,28 @@ const mockProvider = {
 
   parseWebhookEvent({ body }) {
     const event = body ?? {};
+    const status = Object.values(PROVIDER_OUTCOME).includes(event.status) ? event.status : null;
+
+    /**
+     * A refund callback carries the gateway's own refund id and the amount it
+     * sent back — the shape `PROVIDER_OUTCOME.REFUNDED` promises. Mirrored here
+     * so the mock can exercise the same path the real gateway drives.
+     */
+    const refund =
+      status === PROVIDER_OUTCOME.REFUNDED && event.refund
+        ? {
+            providerRefundId: event.refund.providerRefundId ?? null,
+            amount: Number.isInteger(event.refund.amount) ? event.refund.amount : undefined,
+          }
+        : null;
+
     return {
       eventId: event.id ?? null,
       eventType: event.type ?? null,
       providerPaymentId: event.paymentId ?? null,
-      status: Object.values(PROVIDER_OUTCOME).includes(event.status) ? event.status : null,
+      status,
       reference: event.reference ?? null,
+      refund,
       amount: Number.isInteger(event.amount) ? event.amount : null,
       currency: event.currency ?? null,
       failure: event.failure ?? null,
