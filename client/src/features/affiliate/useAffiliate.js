@@ -28,6 +28,9 @@ export const affiliateKeys = {
   referrals: (params) => ['affiliate', 'referrals', params],
   commissions: (params) => ['affiliate', 'commissions', params],
   commission: (id) => ['affiliate', 'commission', id],
+  adminQueue: (params) => ['affiliate', 'admin', 'queue', params],
+  adminAffiliate: (id) => ['affiliate', 'admin', 'detail', id],
+  adminCommissions: (id, params) => ['affiliate', 'admin', 'commissions', id, params],
 };
 
 /** The caller's affiliate profile, or `null` when they have not joined. */
@@ -144,4 +147,87 @@ export const useUpdateAffiliateProfile = () =>
 export const useClaimReferral = () =>
   useAffiliateMutation(({ code, source }) =>
     api.post(ENDPOINTS.affiliate.attribute, { code, ...(source && { source }) }),
+  );
+
+/* -------------------------------------------------------------------------- *
+ * Admin review
+ * -------------------------------------------------------------------------- */
+
+/**
+ * The console's affiliate list.
+ *
+ * These live here rather than in a `features/admin` folder for the same reason
+ * the seller verification hooks live in `features/vendor/useVendor.js`: the
+ * SCREEN belongs to the console, but the DOMAIN is the affiliate programme, and
+ * one feature folder owning one domain is what stops a status label or a rate
+ * format being defined twice and drifting.
+ */
+export function useAffiliateQueue(params = { page: 1, limit: 20 }) {
+  return useQuery({
+    queryKey: affiliateKeys.adminQueue(params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.admin.affiliates, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+      };
+    },
+  });
+}
+
+/** One account, with stats recomputed server-side from the commission rows. */
+export function useAdminAffiliate(affiliateId) {
+  return useQuery({
+    queryKey: affiliateKeys.adminAffiliate(affiliateId),
+    queryFn: () => api.get(ENDPOINTS.admin.affiliateById(affiliateId)),
+    enabled: Boolean(affiliateId),
+  });
+}
+
+export function useAdminAffiliateCommissions(affiliateId, params = { page: 1, limit: 10 }) {
+  return useQuery({
+    queryKey: affiliateKeys.adminCommissions(affiliateId, params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.admin.affiliateCommissions(affiliateId), {
+        params,
+      });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+      };
+    },
+    enabled: Boolean(affiliateId),
+  });
+}
+
+function useAdminAffiliateMutation(mutationFn) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn,
+    /**
+     * The whole affiliate namespace, not just the one row. A decision changes
+     * the queue, the detail pane and the affiliate's own dashboard at once, and
+     * a stale queue still listing an account that was just activated is how the
+     * same decision gets taken twice.
+     */
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: affiliateKeys.all }),
+  });
+}
+
+/**
+ * The one decision endpoint, mirroring the server: a single call carrying a
+ * decision rather than four verbs, so every outcome is audited identically.
+ * The service asserts the transition, so an invalid decision for the current
+ * status comes back as a refusal rather than being filtered out here.
+ */
+export const useReviewAffiliate = () =>
+  useAdminAffiliateMutation(({ affiliateId, decision, reason }) =>
+    api.post(ENDPOINTS.admin.reviewAffiliate(affiliateId), { decision, reason }),
+  );
+
+/** Commission rate, eligible channels and attribution window. Audited. */
+export const useConfigureAffiliate = () =>
+  useAdminAffiliateMutation(({ affiliateId, patch }) =>
+    api.patch(ENDPOINTS.admin.affiliateConfiguration(affiliateId), patch),
   );

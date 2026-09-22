@@ -28,6 +28,11 @@ const SECTIONS = [
   { to: '/admin/b2b', label: 'B2B', permission: PERMISSIONS.B2B_READ_ANY },
   { to: '/admin/disputes', label: 'Disputes', permission: PERMISSIONS.DISPUTE_MANAGE },
   { to: '/admin/ads', label: 'Ads', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
+  {
+    to: '/admin/affiliates',
+    label: 'Affiliates',
+    permission: PERMISSIONS.AFFILIATE_READ_ANY,
+  },
   { to: '/admin/settlements', label: 'Settlement', permission: PERMISSIONS.SETTLEMENT_READ_ANY },
   { to: '/admin/payouts', label: 'Payouts', permission: PERMISSIONS.PAYOUT_READ_ANY },
   {

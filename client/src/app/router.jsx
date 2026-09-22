@@ -101,6 +101,7 @@ const VendorDisputeDetail = lazy(() =>
 );
 const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
 const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
+const AdminAffiliateReview = lazy(() => import('@/pages/admin/AdminAffiliateReview'));
 const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const AdminOrders = lazy(() =>
@@ -346,6 +347,24 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.USER_READ_ANY]} />,
             children: [{ path: 'admin/users', element: withSuspense(AdminUsers) }],
+          },
+
+          /**
+           * The affiliate console.
+           *
+           * Gated on AFFILIATE_READ_ANY - the permission `GET /admin/affiliates`
+           * actually requires - rather than on ADMIN_PANEL_ACCESS, so the client
+           * gate says exactly what the API enforces. The decision and
+           * configuration calls additionally require AFFILIATE_MANAGE and
+           * COMMISSION_MANAGE; the server checks those, so a narrower console
+           * role would reach the page and be refused the action rather than
+           * being shown a screen that cannot load at all.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.AFFILIATE_READ_ANY]} />,
+            children: [
+              { path: 'admin/affiliates', element: withSuspense(AdminAffiliateReview) },
+            ],
           },
           {
             element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_ANY]} />,
