@@ -1,4 +1,4 @@
-import { test, expect, settled } from '../fixtures.mjs';
+import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
 
 /**
  * ==========================================================================
@@ -15,8 +15,9 @@ import { test, expect, settled } from '../fixtures.mjs';
  *     existing routes
  *   - switching is navigation only: the same account, the same session, the
  *     same cart, and nothing written to the server
- *   - an account without B2B_QUOTE_REQUEST is offered no switch, and the
- *     router's existing guard still refuses it `/b2b` when typed directly
+ *   - every signed-in account is offered the switch, whatever its roles — and
+ *     an account without B2B_QUOTE_REQUEST is still refused `/b2b` by the
+ *     router's existing guard and by the API, which the switch does not touch
  *   - a desktop segmented control, a phone disclosure, both usable from the
  *     keyboard, and no page wider than the screen
  */
@@ -315,27 +316,97 @@ test.describe('a buyer who can shop both ways', () => {
   }
 });
 
+/**
+ * ==========================================================================
+ *  THE SWITCH IS OFFERED TO EVERY SIGNED-IN ACCOUNT
+ * ==========================================================================
+ *
+ * It used to be drawn only for accounts holding `B2B_QUOTE_REQUEST`, so only
+ * B2B_BUYER and ADMIN were ever shown that the marketplace has two sides. That
+ * conflated "may use the wholesale side" with "may see it exists".
+ *
+ * The tests below hold BOTH halves of the correction together, because either
+ * half alone is a bug: every signed-in account is offered the switch, AND an
+ * account without the permission is still refused the wholesale side — by the
+ * router, and by the API independently of any browser.
+ */
+test.describe('every signed-in account is offered both modes', () => {
+  for (const role of ['admin', 'customer', 'b2bBuyer', 'vendor', 'affiliate']) {
+    test(`${role} sees Retail and B2B in the header`, async ({ page, signIn }) => {
+      await signIn(role);
+      await page.setViewportSize({ width: 1366, height: 900 });
+      await open(page, '/');
+
+      await expect(modeGroup(page)).toBeVisible();
+      await expect(segment(page, 'Retail')).toBeVisible();
+      await expect(segment(page, 'B2B')).toBeVisible();
+
+      // Each mode's home, and the URL is what says which mode this is.
+      await expect(segment(page, 'Retail')).toHaveAttribute('href', '/');
+      await expect(segment(page, 'B2B')).toHaveAttribute('href', '/b2b');
+      expect(await currentSegment(page)).toEqual(['Retail']);
+
+      // The phone form of the same control, for the same account.
+      await page.setViewportSize({ width: 390, height: 900 });
+      await open(page, '/');
+      await expect(modeButton(page)).toBeVisible();
+    });
+  }
+});
+
 test.describe('an account that cannot buy wholesale', () => {
-  test('is offered no switch, and the router still refuses /b2b', async ({ page, signIn }) => {
+  test('is offered the switch, and the router still refuses /b2b', async ({ page, signIn }) => {
     await signIn('customer');
 
+    // THE REGRESSION: a retail shopper was shown no switch at all.
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await open(page, '/products');
-      await expect(modeGroup(page)).toHaveCount(0);
-      await expect(modeButton(page)).toHaveCount(0);
+      await expect(width >= 1280 ? modeGroup(page) : modeButton(page)).toBeVisible();
     }
 
-    // Typed directly, the existing permission guard answers, not this UI.
+    // Following it changes nothing about access: the existing permission guard
+    // answers, exactly as it did when the link was hidden.
     await page.setViewportSize({ width: 1366, height: 900 });
+    await segment(page, 'B2B').click();
+    await expect(page).toHaveURL(/\/forbidden$/);
+
+    // And typed directly, the same.
     await page.goto('/b2b/products');
     await expect(page).toHaveURL(/\/forbidden$/);
-    await expect(modeGroup(page)).toHaveCount(0);
+  });
+
+  test('is still refused by the API, whatever the browser draws', async ({ request, signIn, page }) => {
+    await signIn('customer');
+
+    const login = await request.post(`${API_URL}/api/v1/auth/login`, {
+      data: { email: ACCOUNTS.customer, password: PASSWORD },
+    });
+    const token = (await login.json()).data.accessToken;
+
+    // The switch being visible grants no B2B permission. The server is asked
+    // directly, with no browser in the way.
+    for (const path of ['/api/v1/customer/b2b/rfqs', '/api/v1/customer/b2b/quotations']) {
+      const refused = await request.get(`${API_URL}${path}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      expect(refused.status(), `${path} should stay refused`).toBe(403);
+    }
+
+    // A write, too — not only the reads.
+    const created = await request.post(`${API_URL}/api/v1/customer/b2b/rfqs`, {
+      headers: { Authorization: `Bearer ${token}` },
+      data: { lines: [], requirements: 'should never be accepted' },
+    });
+    expect(created.status()).toBe(403);
+
+    await page.close();
   });
 
   test('a visitor is sent to sign in by the existing guard', async ({ page }) => {
     await page.goto('/b2b/products');
     await expect(page).toHaveURL(/\/login$/);
+    // Signed out is unchanged: no switch, because there is no account yet.
     await expect(modeGroup(page)).toHaveCount(0);
     await expect(modeButton(page)).toHaveCount(0);
   });

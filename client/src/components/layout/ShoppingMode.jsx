@@ -21,16 +21,17 @@ import { useShoppingMode, SHOPPING_DESTINATION as DESTINATION } from './useShopp
  *
  * WHO SEES IT
  * -----------
- * Only a signed-in account holding `B2B_QUOTE_REQUEST` — the permission every
- * `/b2b` route already requires (app/router.jsx). Anyone else has one mode, so
- * there is nothing to switch, and the router's guard, not this component,
- * remains what keeps them out of `/b2b`. It stays out of the seller, affiliate
+ * Every signed-in account, whatever its roles — see `useShoppingMode`, which
+ * owns that decision. Showing the switch grants nothing: `/b2b` is guarded by
+ * the router on `B2B_QUOTE_REQUEST` and every B2B endpoint authorises on the
+ * server, so an account without it that follows this link is sent to
+ * `/forbidden` exactly as it was before. It stays out of the seller, affiliate
  * and admin workspaces, which are not shopping.
  *
  * WHERE IT GOES
  * -------------
- * Retail opens the retail catalogue (`/products`); B2B opens the wholesale
- * catalogue (`/b2b/products`). Both routes already exist.
+ * Each mode's HOME: Retail `/`, B2B `/b2b` (`SHOPPING_DESTINATION`). Both
+ * routes already exist.
  */
 
 function RetailIcon({ className }) {
