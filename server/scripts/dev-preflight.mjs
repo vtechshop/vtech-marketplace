@@ -41,42 +41,61 @@
  */
 
 import net from 'node:net';
-import dns from 'node:dns/promises';
 import { execFileSync } from 'node:child_process';
+import mongoose from 'mongoose';
 import env from '../src/config/env.js';
 
 const OK = '  ok   ';
 const BAD = '  FAIL ';
 
-/** Host and port from a Mongo URI, with the credentials discarded. */
-function mongoAddress(uri) {
+/** The host a Mongo URI points at, with the credentials discarded. */
+function mongoHost(uri) {
   try {
-    const { hostname, port } = new URL(uri.replace(/^mongodb\+srv:/, 'mongodb:'));
-    return {
-      host: hostname || '127.0.0.1',
-      port: Number(port) || 27017,
-      srv: uri.startsWith('mongodb+srv:'),
-    };
+    const { hostname } = new URL(uri.replace(/^mongodb\+srv:/, 'mongodb:'));
+    return hostname || '(unnamed host)';
   } catch {
-    return { host: '127.0.0.1', port: 27017, srv: false };
+    return '(unparseable MONGODB_URI)';
   }
 }
 
 /**
- * The real hosts behind a `mongodb+srv://` name.
+ * Ask the DRIVER whether the database is usable, rather than opening a socket.
  *
- * An SRV connection string does not name a server — it names a DNS record that
- * lists them. An Atlas SRV hostname has no A record at all (`ENODATA`), so
- * probing it directly answers "MongoDB is not reachable" for a cluster that is
- * perfectly healthy, and then advises `docker start mp-mongo` to somebody who
- * is deliberately not using Docker.
+ * A raw TCP probe was the wrong question for the deployment this project
+ * actually uses. A `mongodb+srv://` URI names a SEEDLIST, not a server: that
+ * hostname answers a DNS SRV lookup and listens on nothing itself, so
+ * connecting to it on 27017 fails however healthy the cluster is. This check
+ * therefore reported "MongoDB is NOT reachable" for a working Atlas cluster and
+ * sent the developer off to start a Docker container that is no part of this
+ * setup — a preflight that fails only for the supported configuration.
  *
- * So the lookup the driver does is the lookup this check does: resolve
- * `_mongodb._tcp.<host>` and probe what it points at.
+ * The driver resolves the seedlist, authenticates and selects a server. That is
+ * the question that matters, and it is the same code path the API takes a second
+ * later, so a pass here means the API will connect too.
  */
-async function srvTargets(host) {
-  const records = await dns.resolveSrv(`_mongodb._tcp.${host}`);
-  return records.map((record) => ({ host: record.name, port: record.port }));
+async function probeMongo(uri) {
+  try {
+    await mongoose.connect(uri, {
+      dbName: env.MONGODB_DB_NAME,
+      serverSelectionTimeoutMS: 8000,
+    });
+
+    // Registration, verification, checkout and settlement all write inside a
+    // transaction, which MongoDB offers only on a replica set or a sharded
+    // cluster. A standalone would fail those writes at runtime instead of here.
+    const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+    const replicated = Boolean(hello.setName || hello.msg === 'isdbgrid');
+
+    await mongoose.disconnect();
+    return { ok: true, replicated, topology: hello.setName ?? hello.msg ?? 'standalone' };
+  } catch (error) {
+    try {
+      await mongoose.disconnect();
+    } catch {
+      /* there was nothing to close */
+    }
+    return { ok: false, message: error?.message ?? String(error) };
+  }
 }
 
 /**
@@ -150,76 +169,39 @@ const problems = [];
 
 /* -------------------------------------------------------------- 1. MongoDB */
 
-const mongo = mongoAddress(env.MONGODB_URI);
+const mongo = await probeMongo(env.MONGODB_URI);
 
-if (mongo.srv) {
-  /**
-   * A hosted cluster. Two things can be wrong and they have nothing to do with
-   * each other: the SRV name may not resolve (wrong cluster, no DNS), or it may
-   * resolve to hosts this machine cannot open a socket to (almost always an IP
-   * that is not on the Atlas access list). They get different advice.
-   */
-  let targets = [];
-  let lookupError = null;
+if (mongo.ok) {
+  console.log(`${OK} MongoDB reachable at ${mongoHost(env.MONGODB_URI)} (${mongo.topology})`);
 
-  try {
-    targets = await srvTargets(mongo.host);
-  } catch (error) {
-    lookupError = error.code ?? error.message;
-  }
-
-  if (lookupError) {
-    console.log(`${BAD} MongoDB cluster ${mongo.host} did not resolve (${lookupError})`);
+  if (!mongo.replicated) {
+    console.log(`${BAD} That server is a standalone, so transactions are unavailable`);
     problems.push(
       [
-        '  MONGODB_URI names a mongodb+srv cluster whose DNS record could not be',
-        '  found. Check the host in server/.env against the connection string in',
-        '  Atlas (Connect -> Drivers), and check this machine has DNS.',
+        '  Seller registration, verification submission, checkout and settlement',
+        '  all write inside a transaction, which MongoDB offers only on a replica',
+        '  set or a sharded cluster. Point MONGODB_URI at one; an Atlas cluster',
+        '  already is one.',
       ].join('\n'),
     );
-  } else {
-    const reachable = await Promise.all(
-      targets.map((target) => isListening(target.host, target.port)),
-    );
-    const up = reachable.filter(Boolean).length;
-
-    if (up > 0) {
-      console.log(`${OK} MongoDB cluster ${mongo.host} reachable (${up}/${targets.length} nodes)`);
-    } else {
-      console.log(`${BAD} MongoDB cluster ${mongo.host} resolved, but no node accepted a connection`);
-      problems.push(
-        [
-          `  ${targets.length} node(s) were found by DNS and none of them answered.`,
-          '',
-          '  This is almost always the Atlas access list: add this machine\'s current',
-          '  IP under Network Access in Atlas. A VPN or a changed home IP has the',
-          '  same effect. Credentials are NOT the issue here — this check never',
-          '  authenticates, it only opens a socket.',
-        ].join('\n'),
-      );
-    }
   }
 } else {
-  const mongoUp = await isListening(mongo.host, mongo.port);
-
-  if (mongoUp) {
-    console.log(`${OK} MongoDB reachable at ${mongo.host}:${mongo.port}`);
-  } else {
-    console.log(`${BAD} MongoDB is NOT reachable at ${mongo.host}:${mongo.port}`);
-    problems.push(
-      [
-        '  The API cannot start without it, and the browser will show 502 /',
-        '  "Could not load the storefront" rather than anything about a database.',
-        '',
-        '  Start the existing container (it keeps its data):',
-        '      docker start mp-mongo',
-        '',
-        '  If Docker Desktop itself is not running, start that first. If the',
-        '  container does not exist, docs/GETTING_STARTED.md has the create command —',
-        '  transactions need a replica set, so it must be --replSet rs0.',
-      ].join('\n'),
-    );
-  }
+  console.log(`${BAD} MongoDB is NOT reachable at ${mongoHost(env.MONGODB_URI)}`);
+  problems.push(
+    [
+      `  The driver reported: ${mongo.message}`,
+      '',
+      '  The API cannot start without it, and the browser will show 502 /',
+      '  "Could not load the storefront" rather than anything about a database.',
+      '',
+      '  Check, in this order:',
+      '    1. MONGODB_URI in server/.env — username, password and cluster host.',
+      '    2. Whether this machine\'s current IP is on the cluster\'s access list',
+      '       (Atlas: Network Access). A changed IP is the usual cause of a',
+      '       timeout here, and it is silent from the application\'s side.',
+      '    3. That the cluster is running rather than paused.',
+    ].join('\n'),
+  );
 }
 
 /* ------------------------------------------------------------ 2. API port */
