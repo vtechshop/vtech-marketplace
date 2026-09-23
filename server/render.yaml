@@ -15,7 +15,7 @@
 #    every deploy including a rollback, and a rollback must not be the thing
 #    that changes the database.
 #
-# 2. IT DECLARES EXACTLY ONE CRON SERVICE, and no others.
+# 2. IT DECLARES EXACTLY TWO CRON SERVICES, and no others.
 #
 #    `marketplace-affiliate-housekeeping` runs the affiliate commission
 #    sweep. That one is declared here rather than left to an operator
@@ -25,18 +25,28 @@
 #    them. A missing cron there is not degraded reporting, it is money
 #    that never moves.
 #
-#    The OTHER sweeps remain an operator decision, unchanged — the
-#    notification delivery sweep
-#    (`POST /api/v1/admin/notification-deliveries/process`) and the
-#    sponsored-ads housekeeping script still need a periodic caller; see
-#    §4 of docs/RELEASE_READINESS.md. Any scheduler works for those: a
-#    Render cron, a GitHub Actions schedule, or an external uptime pinger.
+#    `marketplace-auction-housekeeping` runs the sponsored-placement
+#    sweep, and is declared for the same kind of reason: the monthly
+#    auction has no fallback path. Nothing generates, opens, closes,
+#    awards, expires or goes live unless something advances the clock, so
+#    without it vendors bid on auctions that never close and no placement
+#    ever runs. The pay-per-click system it replaced did have a fallback —
+#    it served approved campaigns whether or not its sweep had run — which
+#    is why an earlier version of this note left the ads sweep to an
+#    operator. That is no longer true.
+#
+#    The notification delivery sweep
+#    (`POST /api/v1/admin/notification-deliveries/process`) remains an
+#    operator decision, unchanged; see §4 of docs/RELEASE_READINESS.md.
+#    Any scheduler works for it: a Render cron, a GitHub Actions schedule,
+#    or an external uptime pinger.
 #
 #    NOTE ON COST: a Render cron is a separate billable service and is not
 #    available on the free plan, which is why the web service above is
-#    `free` and this one is `starter`. If that is not wanted, delete the
-#    cron service and drive `npm run housekeeping:affiliate` from any other
-#    scheduler instead — the script is the contract, not the cron.
+#    `free` and these two are `starter`. If that is not wanted, delete a
+#    cron service and drive `npm run housekeeping:affiliate` or
+#    `npm run housekeeping:auctions` from any other scheduler instead —
+#    the script is the contract, not the cron.
 #
 # 3. IT CANNOT ATTEST THAT A PROVIDER WORKS. `PROVIDER_SANDBOX_VERIFIED` is
 #    declared below but left empty: it records that a HUMAN ran an adapter

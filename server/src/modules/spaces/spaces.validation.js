@@ -238,10 +238,6 @@ export const payBookingSchema = z.object({
 
 export const paymentIdSchema = z.object({ paymentId: objectId });
 
-export const refundPaymentSchema = z.object({
-  reason: z.string().trim().max(300).optional(),
-});
-
 /* -------------------------------------------------------------------------- *
  * Content
  *
