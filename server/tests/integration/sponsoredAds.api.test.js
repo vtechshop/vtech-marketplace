@@ -1735,3 +1735,230 @@ describe('a moderation pause is not the seller’s to undo', () => {
     );
   });
 });
+
+
+/* ========================================================================== *
+ * B2 — a PRODUCT campaign is scoped to its product's category
+ * ========================================================================== */
+
+/** A child of `parent`, following the path convention the catalogue specs use. */
+async function makeChildCategory(parent, prefix) {
+  const slug = `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10_000)}`;
+  return Category.create({
+    name: slug,
+    slug,
+    path: `${parent.path}/${slug}`,
+    depth: (parent.depth ?? 0) + 1,
+    parent: parent._id,
+    ancestors: [{ category: parent._id, name: parent.name, slug: parent.slug }],
+  });
+}
+
+/**
+ * Live, targeting ONE product, in a category of the caller's choosing.
+ *
+ * `liveCampaign` builds its own uncategorised product, which is exactly the
+ * case these specs cannot use.
+ */
+async function liveProductCampaign({ category, ...overrides } = {}) {
+  const supplier = await approvedSellerAccount();
+  const product = await publishedProduct(supplier.seller, { category: category?._id });
+  const campaign = await draftCampaign(supplier, product, overrides);
+
+  await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+  const token = await adminToken();
+  const approved = await authed(token)
+    .post(`${ADMIN}/campaigns/${campaign.id}/approve`)
+    .send({});
+
+  if (approved.status !== 200) {
+    throw new Error(`approval fixture failed: ${approved.status} ${JSON.stringify(approved.body)}`);
+  }
+
+  return { supplier, product, campaignId: campaign.id, adminToken: token };
+}
+
+const servedIds = (res) => res.body.data.sponsored.map((entry) => entry.product.id);
+
+describe('a PRODUCT campaign belongs to its product’s category', () => {
+  /**
+   * THE DEFECT, STATED AS A TEST.
+   *
+   * The campaign query admitted EVERY product campaign on a category page —
+   * `{ targetType: PRODUCT }` with no category clause — and nothing downstream
+   * ever compared the product's category to the page being browsed. So an ad
+   * for a listing in one category served on another's page, and the advertiser
+   * paid per click for traffic from a page their product has nothing to do
+   * with.
+   */
+
+  it('does NOT serve on an unrelated category page', async () => {
+    const tools = await makeCategory('tools');
+    const toys = await makeCategory('toys');
+
+    const live = await liveProductCampaign({ category: tools });
+
+    const served = await api().get(`${ADS}/sponsored?categoryId=${toys._id.toString()}`);
+
+    expect(served.status).toBe(200);
+    expect(servedIds(served)).not.toContain(live.product.id);
+    expect(served.body.data.sponsored).toHaveLength(0);
+  });
+
+  it('DOES serve on its own category page', async () => {
+    const tools = await makeCategory('tools');
+
+    const live = await liveProductCampaign({ category: tools });
+
+    const served = await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`);
+
+    expect(served.body.data.sponsored).toHaveLength(1);
+    expect(served.body.data.sponsored[0].product.id).toBe(live.product.id);
+    // Still a real, signed placement — the scoping changed nothing else.
+    expect(served.body.data.sponsored[0].isSponsored).toBe(true);
+    expect(served.body.data.sponsored[0].placement.signature).toHaveLength(64);
+  });
+
+  it('still serves where the page has no category at all', async () => {
+    const tools = await makeCategory('tools');
+
+    const live = await liveProductCampaign({ category: tools });
+
+    // The unfiltered sponsored surface...
+    expect(servedIds(await api().get(`${ADS}/sponsored`))).toContain(live.product.id);
+
+    // ...and discover, which passes no category either.
+    const discover = await api().get(`${CATALOG}/discover`);
+    expect(
+      discover.body.data.sponsored.map((entry) => entry.product.id),
+    ).toContain(live.product.id);
+  });
+
+  it('is in scope on exactly the pages the ORGANIC catalogue lists it on', async () => {
+    /**
+     * The invariant, rather than a hierarchy rule restated here.
+     *
+     * `/catalog/search` returns the organic page in `data` and the sponsored
+     * strip in `meta.sponsored`, both for the same category — so one request
+     * answers both halves. Whatever the catalogue's ancestor behaviour is, the
+     * sponsored side has to agree with it; that is the whole point of reusing
+     * `resolveCategoryScope` instead of writing a second rule.
+     */
+    const parent = await makeCategory('power-tools');
+    const child = await makeChildCategory(parent, 'drills');
+
+    const live = await liveProductCampaign({ category: child });
+
+    const page = await api().get(`${CATALOG}/search?category=${parent._id.toString()}`);
+    expect(page.status).toBe(200);
+
+    const organicHasIt = page.body.data.some((item) => item.id === live.product.id);
+    const sponsoredHasIt = page.body.meta.sponsored.some(
+      (entry) => entry.product.id === live.product.id,
+    );
+
+    // Pinned explicitly, so the agreement below cannot pass by both sides
+    // being false — which would make this spec vacuous and hide a regression
+    // that stopped ancestor pages listing descendants at all.
+    expect(organicHasIt, 'the catalogue lists descendants on an ancestor page').toBe(true);
+    expect(sponsoredHasIt, 'the ad and the listing must agree about scope').toBe(organicHasIt);
+
+    // And on the child's own page both sides certainly do include it.
+    const own = await api().get(`${CATALOG}/search?category=${child._id.toString()}`);
+    expect(own.body.data.some((item) => item.id === live.product.id)).toBe(true);
+    expect(
+      own.body.meta.sponsored.some((entry) => entry.product.id === live.product.id),
+    ).toBe(true);
+  });
+
+  it('leaves a CATEGORY campaign serving its own category as before', async () => {
+    const supplier = await approvedSellerAccount();
+    const category = await makeCategory('safety');
+    const product = await publishedProduct(supplier.seller, { category: category._id });
+
+    const created = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Category push',
+        targetType: CAMPAIGN_TARGET.CATEGORY,
+        categoryId: category._id.toString(),
+        budget: toMinor('500.00'),
+        bidAmount: toMinor('5.00'),
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+    expect(created.status).toBe(201);
+
+    await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${created.body.data.campaign.id}/submit`)
+      .send({});
+    const token = await adminToken();
+    await authed(token)
+      .post(`${ADMIN}/campaigns/${created.body.data.campaign.id}/approve`)
+      .send({});
+
+    const served = await api().get(`${ADS}/sponsored?categoryId=${category._id.toString()}`);
+    expect(served.body.data.sponsored).toHaveLength(1);
+    expect(served.body.data.sponsored[0].product.id).toBe(product.id);
+  });
+
+  it('charges a click from a category page exactly as before', async () => {
+    const tools = await makeCategory('tools');
+    const live = await liveProductCampaign({ category: tools });
+
+    const served = await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`);
+    const { placement } = served.body.data.sponsored[0];
+
+    await api().post(`${ADS}/events`).send({ type: AD_EVENT_TYPE.CLICK, placement });
+
+    const campaign = await SponsoredCampaign.findById(live.campaignId);
+    expect(campaign.stats.clicks).toBe(1);
+    expect(campaign.spend).toBe(toMinor('10.00'));
+    expect(campaign.remainingBudget).toBe(toMinor('990.00'));
+    expect(campaign.spend + campaign.remainingBudget).toBe(campaign.budget);
+  });
+
+  it('does not weaken visibility: an unsellable product stays off its own category page', async () => {
+    const tools = await makeCategory('tools');
+    const live = await liveProductCampaign({ category: tools });
+
+    expect(
+      servedIds(await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`)),
+    ).toContain(live.product.id);
+
+    await Product.updateOne(
+      { _id: live.product._id },
+      { $set: { status: PRODUCT_STATUS.SUSPENDED } },
+    );
+
+    expect(
+      (await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`)).body.data.sponsored,
+    ).toHaveLength(0);
+  });
+
+  it('does not weaken seller approval on a category page either', async () => {
+    const tools = await makeCategory('tools');
+    const live = await liveProductCampaign({ category: tools });
+
+    await SellerProfile.updateOne(
+      { _id: live.supplier.seller._id },
+      { $set: { status: SELLER_STATUS.SUSPENDED } },
+    );
+
+    expect(
+      (await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`)).body.data.sponsored,
+    ).toHaveLength(0);
+  });
+
+  it('stays DETERMINISTIC on a category page: the higher bid comes first', async () => {
+    const tools = await makeCategory('tools');
+
+    const low = await liveProductCampaign({ category: tools, bidAmount: toMinor('4.00') });
+    const high = await liveProductCampaign({ category: tools, bidAmount: toMinor('9.00') });
+
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const served = await api().get(`${ADS}/sponsored?categoryId=${tools._id.toString()}`);
+      expect(servedIds(served)).toEqual([high.product.id, low.product.id]);
+    }
+  });
+});
