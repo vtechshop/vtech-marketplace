@@ -598,6 +598,26 @@ export async function transition(order, nextStatus, { actorId = null, note = nul
 export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
   const order = await getForCustomer(orderId, userId);
 
+  /**
+   * THIS CANCELS RETAIL ORDERS. A WHOLESALE ONE HAS ITS OWN ROUTE AND RULES.
+   *
+   * `/customer/orders/:id/cancel` sits behind `ORDER_READ_OWN` alone, while the
+   * wholesale route additionally requires `B2B_ORDER_PLACE`. Without this check
+   * a buyer WITHOUT that permission could cancel a wholesale order here — the
+   * permission the B2B desk exists to enforce, bypassed by using the other
+   * door. It also skipped `fulfillmentService.cancelB2BOrder`, which is what
+   * knows how a wholesale cancellation unwinds: the refund, the restock, and
+   * the cash-on-delivery branch.
+   *
+   * Scoped HERE and not in `getForCustomer`, which is deliberately
+   * channel-agnostic: the same lookup authorises paying for an order
+   * (`/customer/payments`), and a wholesale order is paid through it. Narrowing
+   * it would stop wholesale orders being paid for at all.
+   *
+   * `notFound`, like every other resource-isolation answer on this router.
+   */
+  if (order.channel !== CHANNELS.B2C) throw ApiError.notFound('Order not found');
+
   if (!CUSTOMER_CANCELLABLE.includes(order.status)) {
     throw ApiError.badRequest(
       `This order can no longer be cancelled here (it is ${order.status}). Contact support to request a return or refund.`,
