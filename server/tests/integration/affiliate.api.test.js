@@ -19,6 +19,7 @@ import Referral from '../../src/models/Referral.js';
 import Commission from '../../src/models/Commission.js';
 import inventoryService from '../../src/services/inventory.service.js';
 import commissionService from '../../src/services/commission.service.js';
+import fulfillmentService from '../../src/services/fulfillment.service.js';
 import { signResult } from '../../src/services/payment/providers/mock.provider.js';
 import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.js';
 
@@ -792,14 +793,29 @@ describe('reversal', () => {
     const customer = await registerAndLogin({ role: ROLES.B2B_BUYER });
     await authed(customer.token).post(`${AFFILIATE}/attribute`).send({ code: affiliate.code });
 
-    const { orderId } = await paidOrder(customer, { quantity: 2 });
+    const { product, seller } = await publishedProduct();
+    const { orderId } = await paidOrder(customer, { quantity: 2, product });
     const before = await Commission.findOne({ order: orderId });
     expect(before.amount).toBe(toMinor('50.00'));
 
-    const cancelled = await authed(customer.token)
-      .post(`/api/v1/customer/b2b/orders/${orderId}/cancel`)
-      .send({ reason: 'Changed my mind' });
-    expect(cancelled.status).toBe(200);
+    /**
+     * Cancelled by the SELLER.
+     *
+     * This used to POST to `/customer/b2b/orders/:id/cancel` as the buyer, and
+     * the order here is a RETAIL one — it worked only because that route did
+     * not check the order's channel, which is the cross-channel defect
+     * `b2bOrderBoundary.api.test.js` now covers. A paid retail order is past
+     * the buyer's own cancellation window by design, so the legitimate actor is
+     * the seller, whose window (`SELLER_CANCELLABLE`) includes CONFIRMED.
+     *
+     * The subject of this test is unchanged: one ORDER_EVENTS.CANCELLED, and
+     * what it does to the commission.
+     */
+    const cancelled = await fulfillmentService.cancelB2BOrder(orderId, {
+      sellerId: seller._id,
+      reason: 'Changed my mind',
+    });
+    expect(cancelled.changed).toBe(true);
 
     const after = await Commission.findOne({ order: orderId });
     expect(after.status).toBe(COMMISSION_STATUS.REVERSED);
