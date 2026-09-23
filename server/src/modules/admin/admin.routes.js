@@ -580,6 +580,17 @@ ads.post(
   adminAds.pauseCampaign,
 );
 
+/**
+ * Declared after `/pause` and before `/end`, mirroring the lifecycle rather
+ * than the alphabet. Same permission as every other moderation action.
+ */
+ads.post(
+  '/campaigns/:campaignId/resume',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema }),
+  adminAds.resumeCampaign,
+);
+
 ads.post(
   '/campaigns/:campaignId/end',
   authorize(PERMISSIONS.SPONSORSHIP_MODERATE),

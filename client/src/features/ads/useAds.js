@@ -207,5 +207,17 @@ export const useAdminPauseCampaign = () =>
     api.post(ENDPOINTS.admin.pauseCampaign(campaignId), { reason }),
   );
 
+/**
+ * Lift a moderation pause.
+ *
+ * Separate from `useResumeCampaign` because it posts to the ADMIN route, which
+ * is the only one that may resume a campaign an administrator paused. The rule
+ * itself lives in the service; this is the button that calls it.
+ */
+export const useAdminResumeCampaign = () =>
+  useAdMutation(({ campaignId }) =>
+    api.post(ENDPOINTS.admin.resumeCampaign(campaignId), {}),
+  );
+
 export const useAdminEndCampaign = () =>
   useAdMutation(({ campaignId }) => api.post(ENDPOINTS.admin.endCampaign(campaignId), {}));

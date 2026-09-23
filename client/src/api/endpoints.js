@@ -334,6 +334,7 @@ export const ENDPOINTS = Object.freeze({
     approveCampaign: (id) => `/admin/ads/campaigns/${id}/approve`,
     rejectCampaign: (id) => `/admin/ads/campaigns/${id}/reject`,
     pauseCampaign: (id) => `/admin/ads/campaigns/${id}/pause`,
+    resumeCampaign: (id) => `/admin/ads/campaigns/${id}/resume`,
     endCampaign: (id) => `/admin/ads/campaigns/${id}/end`,
   },
 

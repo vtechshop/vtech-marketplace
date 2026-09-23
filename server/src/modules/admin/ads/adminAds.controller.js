@@ -11,7 +11,7 @@ import { CAMPAIGN_END_REASON, CAMPAIGN_TARGET, CHANNELS } from '../../../constan
  *
  * WHAT A MODERATOR CAN DO
  * -----------------------
- * List, inspect, approve, reject, pause and end. All of it audited.
+ * List, inspect, approve, reject, pause, resume and end. All of it audited.
  *
  * WHAT THEY CANNOT DO
  * -------------------
@@ -126,6 +126,31 @@ export const pauseCampaign = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Campaign paused',
+    data: { campaign: campaign.toAdminJSON() },
+  });
+});
+
+/**
+ * Lift a moderation pause.
+ *
+ * The counterpart to `pauseCampaign`, and the reason the seller's own resume
+ * refuses an admin hold: without this, a moderator could stop a campaign and
+ * then had no way to start it again short of ending it outright.
+ *
+ * The same service call the seller's resume makes, so the dates, budget,
+ * product eligibility and seller-status re-checks apply identically — a
+ * moderator lifting a hold does not get to skip the checks that decide whether
+ * the campaign may serve at all.
+ */
+export const resumeCampaign = asyncHandler(async (req, res) => {
+  const campaign = await sponsorshipService.resumeCampaign(req.validated.params.campaignId, {
+    actorId: req.auth.userId,
+    byType: 'ADMIN',
+    req,
+  });
+
+  return sendSuccess(res, {
+    message: 'Campaign resumed',
     data: { campaign: campaign.toAdminJSON() },
   });
 });
