@@ -89,12 +89,21 @@ test.describe('B2B buyer product discovery', () => {
     page.expectClean();
   });
 
-  test('a retail customer cannot open the wholesale catalogue', async ({ page, signIn }) => {
+  /**
+   * REVERSED DELIBERATELY. The wholesale catalogue answers to
+   * `b2b:catalog:read`, which every authenticated account holds; it used to
+   * demand `b2b:quote:request` and bounced a retail shopper to /forbidden.
+   * What a customer still cannot do is transact — see
+   * `26-b2b-browse-access.spec.js` for the full matrix.
+   */
+  test('a retail customer can open the wholesale catalogue', async ({ page, signIn }) => {
     await signIn('customer');
 
     await page.goto('/b2b/products');
     await settled(page);
 
-    await expect(page).toHaveURL(/\/forbidden/);
+    await expect(page).toHaveURL(/\/b2b\/products/);
+    await expect(page).not.toHaveURL(/\/forbidden/);
+    page.expectClean();
   });
 });

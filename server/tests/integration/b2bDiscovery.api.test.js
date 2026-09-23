@@ -19,7 +19,7 @@ import RFQ from '../../src/models/RFQ.js';
  *   - a B2B buyer finds B2B-only and BOTH listings, projected with `b2c: null`
  *   - a B2C-only listing, a draft and a suspended supplier's listing are absent
  *   - the retail storefront still never shows a B2B-only listing
- *   - an account without B2B_QUOTE_REQUEST is refused; a signed-out one is 401
+ *   - any authenticated account may browse; a signed-out one is 401
  *   - a product found here goes into an RFQ by its own id — one product identity
  */
 
@@ -139,12 +139,28 @@ describe('a B2B buyer discovers wholesale listings', () => {
 });
 
 describe('who may use the wholesale catalogue', () => {
-  it('refuses a retail customer, who has no quote to request', async () => {
+  /**
+   * THIS ASSERTION WAS REVERSED, DELIBERATELY.
+   *
+   * It used to require 403 here, on the reasoning that an account with no
+   * quote to request has no business reading wholesale terms. That conflated
+   * looking with transacting and left the wholesale marketplace invisible to
+   * everyone who was not already a B2B buyer.
+   *
+   * The catalogue now answers to `b2b:catalog:read`, which every authenticated
+   * account holds. What a retail customer still cannot do is act — the RFQ,
+   * quotation, negotiation and order routes are untouched, and
+   * `b2bBrowseAccess.api.test.js` holds the full matrix proving it.
+   */
+  it('admits a retail customer to browse, without granting a quote', async () => {
     const { b2bOnly } = await catalogue();
     const customer = await registerAndLogin();
 
-    expect((await authed(customer.token).get(WHOLESALE)).status).toBe(403);
-    expect((await authed(customer.token).get(`${WHOLESALE}/${b2bOnly._id}`)).status).toBe(403);
+    expect((await authed(customer.token).get(WHOLESALE)).status).toBe(200);
+    expect((await authed(customer.token).get(`${WHOLESALE}/${b2bOnly._id}`)).status).toBe(200);
+
+    // The half that must not have moved.
+    expect((await authed(customer.token).get(RFQS)).status).toBe(403);
   });
 
   it('requires authentication', async () => {

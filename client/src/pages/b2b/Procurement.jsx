@@ -10,6 +10,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { useMyRfqs, useMyQuotations, useWholesaleProducts } from '@/features/b2b/useB2B';
@@ -62,7 +64,50 @@ export function Procurement() {
   const requested = searchParams.get('tab');
   const tab = TABS.some((entry) => entry.key === requested) ? requested : null;
 
-  return tab ? <Workspace tab={tab} /> : <B2BHome />;
+  /**
+   * The workspace tabs are procurement, not browsing: every one of them reads
+   * an endpoint behind `b2b:quote:request`. A browse-only visitor can still
+   * type `/b2b?tab=rfqs`, so the guard is here rather than only on the links —
+   * and it explains itself instead of bouncing them somewhere they did not ask
+   * to go, which would leave the URL disagreeing with the page.
+   */
+  const { hasPermission } = useAuth();
+  const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+
+  if (tab) return canTransact ? <Workspace tab={tab} /> : <WorkspaceUnavailable />;
+  return <B2BHome />;
+}
+
+/** Shown when a browse-only account asks for a procurement tab by URL. */
+function WorkspaceUnavailable() {
+  useDocumentTitle('Procurement');
+
+  return (
+    <Container className="flex flex-col gap-6">
+      <nav aria-label="Breadcrumb" className="text-sm text-muted">
+        <Link to="/b2b">B2B home</Link>
+        <span aria-hidden="true"> / </span>
+        <span className="text-ink">RFQs &amp; quotations</span>
+      </nav>
+
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Procurement"
+        description="Requests for quotation, quotations and negotiations live here."
+      />
+
+      <Alert tone="info" title="You need a business buyer account">
+        You can browse the wholesale catalogue with this account, but requesting quotes and
+        negotiating with suppliers are business buyer features.
+      </Alert>
+
+      <div>
+        <Link to="/b2b/products">
+          <Button variant="secondary">Browse the wholesale catalogue</Button>
+        </Link>
+      </div>
+    </Container>
+  );
 }
 
 /* ========================================================================== *
@@ -73,10 +118,32 @@ function B2BHome() {
   useDocumentTitle('B2B procurement');
   const navigate = useNavigate();
 
-  const rfqs = useMyRfqs({ page: 1, limit: 3 });
-  const quotations = useMyQuotations({ page: 1, limit: 1 });
-  const countered = useMyQuotations({ page: 1, limit: 1, status: 'NEGOTIATING' });
-  const accepted = useMyQuotations({ page: 1, limit: 1, status: 'ACCEPTED' });
+  /**
+   * WHO IS LOOKING, AND WHAT THEY MAY ASK FOR.
+   *
+   * `/b2b` is open to every signed-in account — the mode switch offers it to
+   * all of them — but the procurement endpoints below still belong to
+   * `b2b:quote:request`. So the privileged queries are switched OFF for a
+   * browse-only visitor rather than fired and allowed to 403: an unauthorised
+   * request they can do nothing about would render as four broken counters and
+   * log a failure on every visit.
+   *
+   * The server is unchanged and remains the authority. This only stops asking
+   * questions whose answer is already known to be "no".
+   */
+  const { hasPermission } = useAuth();
+  const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+
+  const rfqs = useMyRfqs({ page: 1, limit: 3 }, { enabled: canTransact });
+  const quotations = useMyQuotations({ page: 1, limit: 1 }, { enabled: canTransact });
+  const countered = useMyQuotations(
+    { page: 1, limit: 1, status: 'NEGOTIATING' },
+    { enabled: canTransact },
+  );
+  const accepted = useMyQuotations(
+    { page: 1, limit: 1, status: 'ACCEPTED' },
+    { enabled: canTransact },
+  );
 
   const products = useWholesaleProducts({ page: 1, limit: 60 });
   const { data: categories } = useCategories();
@@ -140,12 +207,20 @@ function B2BHome() {
             </form>
 
             <div className="flex flex-wrap gap-2">
-              <Link
-                to="/b2b/rfqs/new"
-                className="inline-flex h-12 items-center justify-center rounded-full bg-brand-600 px-6 text-[0.9375rem] font-semibold text-white no-underline shadow-soft ring-1 ring-white/20 transition-colors hover:bg-brand-700 hover:no-underline focus-visible:outline-white"
-              >
-                Request a quote
-              </Link>
+              {/*
+                Offered only to an account that can actually raise one. A
+                browse-only visitor following this link would reach a form
+                whose submit endpoint refuses them — the catalogue button
+                beside it is the action that is genuinely theirs.
+              */}
+              {canTransact && (
+                <Link
+                  to="/b2b/rfqs/new"
+                  className="inline-flex h-12 items-center justify-center rounded-full bg-brand-600 px-6 text-[0.9375rem] font-semibold text-white no-underline shadow-soft ring-1 ring-white/20 transition-colors hover:bg-brand-700 hover:no-underline focus-visible:outline-white"
+                >
+                  Request a quote
+                </Link>
+              )}
               <Link
                 to="/b2b/products"
                 className="inline-flex h-12 items-center justify-center rounded-full border border-white/30 px-6 text-[0.9375rem] font-semibold text-white no-underline transition-colors hover:bg-white/10 hover:no-underline focus-visible:outline-white"
@@ -155,6 +230,32 @@ function B2BHome() {
             </div>
           </div>
 
+          {!canTransact ? (
+            /*
+              The browse-only panel.
+              
+              A retail customer, a seller or an affiliate sees the wholesale
+              marketplace and is told plainly what the missing half is, rather
+              than being shown four counters reading "—" for data they have no
+              right to. It names the difference between looking and buying, and
+              points at the catalogue, which is the thing they CAN do.
+            */
+            <div className="rounded-[1.5rem] border border-white/15 bg-white/[0.06] p-5 backdrop-blur-sm">
+              <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-trade-300">
+                Buying wholesale
+              </h2>
+              <p className="mt-3 text-[0.9375rem] leading-relaxed text-trade-100">
+                You can browse every wholesale listing here. Requesting quotes, negotiating and
+                placing wholesale orders need a business buyer account.
+              </p>
+              <Link
+                to="/b2b/products"
+                className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"
+              >
+                Browse the catalogue <span aria-hidden="true">→</span>
+              </Link>
+            </div>
+          ) : (
           <div className="rounded-[1.5rem] border border-white/15 bg-white/[0.06] p-5 backdrop-blur-sm">
             <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-trade-300">Your procurement</h2>
             <ul className="mt-4 grid grid-cols-2 gap-2">
@@ -179,6 +280,7 @@ function B2BHome() {
               Track your B2B orders <span aria-hidden="true">→</span>
             </Link>
           </div>
+          )}
         </Container>
       </section>
 

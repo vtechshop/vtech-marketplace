@@ -230,24 +230,40 @@ export const router = createBrowserRouter([
           /**
            * Phase F — B2B procurement, buyer side.
            *
-           * One gate for the whole wing, and it is deliberately TIGHTER than the
-           * API in one place: the order and dispute endpoints under
-           * `/customer/b2b` require ORDER_READ_OWN, which every CUSTOMER holds,
-           * so gating on that permission would put wholesale screens in front of
-           * retail shoppers who can never use them. B2B_QUOTE_REQUEST belongs to
-           * B2B_BUYER and ADMIN only, and it is what these screens are for.
+           * TWO GATES, because browsing and transacting are two rights.
            *
-           * The server is still the authority — it scopes every one of these
-           * reads to the signed-in buyer regardless of what the browser renders.
+           * The wing used to sit behind one `B2B_QUOTE_REQUEST` gate, which
+           * meant a retail customer, a seller or an affiliate clicking "B2B"
+           * in the mode switch landed on /forbidden. The switch offers the
+           * wholesale area to every signed-in account, so the area has to open
+           * for them — and the marketplace has every reason to let someone see
+           * what they would be signing up for.
+           *
+           * Each gate names the permission the matching API enforces, so the
+           * UI and the server cannot drift: the catalogue answers to
+           * `b2b:catalog:read` and everything below it to `b2b:quote:request`.
+           * The server remains the authority either way.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_CATALOG_READ]} />,
+            children: [
+              // The wholesale landing page and catalogue — the shop window.
+              // Every authenticated account holds B2B_CATALOG_READ, so this is
+              // effectively "any signed-in visitor", including roles that do
+              // not exist yet.
+              { path: 'b2b', element: withSuspense(Procurement) },
+              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
+              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
+            ],
+          },
+          /**
+           * Doing business, not looking at it. Unchanged: B2B_QUOTE_REQUEST
+           * belongs to B2B_BUYER and ADMIN, and every endpoint behind these
+           * screens still demands it.
            */
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
-              { path: 'b2b', element: withSuspense(Procurement) },
-              // The wholesale catalogue — discovery and the way into an RFQ. Same
-              // gate as the RFQ routes it feeds, because it is what they need.
-              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
-              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
               { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },

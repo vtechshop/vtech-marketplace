@@ -53,6 +53,19 @@ export const PERMISSIONS = Object.freeze({
   INVENTORY_MANAGE: 'inventory:manage',
 
   // B2B buyer side
+  /**
+   * SEEING the wholesale marketplace, as distinct from doing business in it.
+   *
+   * Held by every authenticated account (BASE_PERMISSIONS). The wholesale
+   * catalogue is a shop window: a retail customer weighing up a bulk purchase,
+   * a seller checking how rivals price a line, an affiliate deciding what to
+   * promote all have a reason to look, and none of them can act on what they
+   * see without `B2B_QUOTE_REQUEST` below.
+   *
+   * It is deliberately NOT public. Wholesale tier pricing and payment terms
+   * are commercial information, and an anonymous scraper is not an audience.
+   */
+  B2B_CATALOG_READ: 'b2b:catalog:read',
   B2B_QUOTE_REQUEST: 'b2b:quote:request',
   B2B_ORDER_PLACE: 'b2b:order:place',
 
@@ -247,6 +260,15 @@ const BASE_PERMISSIONS = [
   PERMISSIONS.ADDRESS_MANAGE,
   PERMISSIONS.CART_MANAGE,
   PERMISSIONS.WISHLIST_MANAGE,
+  /**
+   * Browsing wholesale is a base right, not a role's privilege.
+   *
+   * Putting it here rather than naming roles one by one is what makes the
+   * requirement hold for a role that does not exist yet: any future
+   * authenticated audience inherits BASE_PERMISSIONS and can therefore open
+   * the B2B area, with no second place to remember to update.
+   */
+  PERMISSIONS.B2B_CATALOG_READ,
 ];
 
 export const ROLE_PERMISSIONS = Object.freeze({
