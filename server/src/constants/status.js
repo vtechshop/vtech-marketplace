@@ -330,6 +330,23 @@ export const AD_PRICING_MODEL = Object.freeze({
   CPM: 'CPM',
 });
 
+/**
+ * The models the billing path can ACTUALLY charge for.
+ *
+ * CPM stays in the vocabulary above — the field, the stored data and the
+ * pricing branch all keep their shape, and no existing record changes. What it
+ * is not is SELECTABLE: `chargeFor` in adServing.service.js returns zero for
+ * CPM, because charging per thousand impressions needs an accumulator that
+ * does not exist yet. Accepting a CPM campaign therefore meant serving it for
+ * nothing, for ever — its budget never fell, so it never even hit the
+ * budget-exhausted end condition.
+ *
+ * So this list, not the full vocabulary, is what request validation and the
+ * lifecycle gates check against. When CPM billing is built, CPM joins this
+ * array and nothing else has to move.
+ */
+export const SUPPORTED_AD_PRICING_MODELS = Object.freeze([AD_PRICING_MODEL.CPC]);
+
 /** What was recorded against a placement. */
 export const AD_EVENT_TYPE = Object.freeze({
   IMPRESSION: 'IMPRESSION',

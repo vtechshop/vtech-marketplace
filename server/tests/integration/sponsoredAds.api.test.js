@@ -9,6 +9,8 @@ import {
   CAMPAIGN_TARGET,
   CAMPAIGN_END_REASON,
   AD_EVENT_TYPE,
+  AD_PRICING_MODEL,
+  SUPPORTED_AD_PRICING_MODELS,
 } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
@@ -1324,5 +1326,218 @@ describe('the sponsored-ads housekeeping script', () => {
     expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
       CAMPAIGN_STATUS.PAUSED,
     );
+  });
+});
+
+
+/* ========================================================================== *
+ * B1 — CPM is refused until CPM charging exists
+ * ========================================================================== */
+
+describe('CPM is refused until it can actually be charged', () => {
+  /**
+   * WHY THIS IS A MONEY BUG AND NOT A MISSING FEATURE.
+   *
+   * `chargeFor` in adServing.service.js returns zero for CPM — charging per
+   * thousand impressions needs an accumulator this phase does not build. But
+   * creation accepted the value, so a CPM campaign was approved, served, and
+   * charged nothing, for ever: its `remainingBudget` never fell, so it never
+   * reached the budget-exhausted end condition either. One enum value bought
+   * unlimited free placement.
+   *
+   * CPM stays in the vocabulary. What these specs pin down is that it cannot be
+   * SELECTED, and cannot reach a servable state by any route.
+   */
+
+  it('the supported list is narrower than the vocabulary, and says which', () => {
+    expect(SUPPORTED_AD_PRICING_MODELS).toContain(AD_PRICING_MODEL.CPC);
+    expect(SUPPORTED_AD_PRICING_MODELS).not.toContain(AD_PRICING_MODEL.CPM);
+  });
+
+  it('refuses to CREATE a CPM campaign, and writes nothing', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Impressions please',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: toMinor('500.00'),
+        bidAmount: toMinor('5.00'),
+        pricingModel: AD_PRICING_MODEL.CPM,
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(res.status).toBe(422);
+    expect(
+      await SponsoredCampaign.countDocuments({ seller: supplier.seller._id }),
+      'a refused creation must not leave a campaign behind',
+    ).toBe(0);
+  });
+
+  it('still CREATES a CPC campaign — explicitly, and by default', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+
+    const explicit = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns`)
+      .send({
+        name: 'Explicit CPC',
+        targetType: CAMPAIGN_TARGET.PRODUCT,
+        productId: product.id,
+        budget: toMinor('500.00'),
+        bidAmount: toMinor('5.00'),
+        pricingModel: AD_PRICING_MODEL.CPC,
+        startAt: new Date(Date.now() - DAY),
+        endAt: new Date(Date.now() + DAY),
+      });
+
+    expect(explicit.status).toBe(201);
+    expect(
+      (await SponsoredCampaign.findById(explicit.body.data.campaign.id)).pricingModel,
+    ).toBe(AD_PRICING_MODEL.CPC);
+
+    // And the unspecified case is unchanged: CPC remains the default.
+    const implied = await draftCampaign(supplier, product, { name: 'Implied CPC' });
+    expect((await SponsoredCampaign.findById(implied.id)).pricingModel).toBe(
+      AD_PRICING_MODEL.CPC,
+    );
+  });
+
+  it('refuses to UPDATE a draft to CPM, rather than ignoring the field', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    /**
+     * THE PATCH CARRIES A VALID FIELD TOO, AND THAT IS THE WHOLE TEST.
+     *
+     * `pricingModel` alone used to come back 422 already — but for an
+     * unrelated reason: zod stripped the undeclared key, leaving an empty
+     * object, which the "provide at least one field to change" refine
+     * rejected. Accidentally the right status for the wrong reason, and it
+     * would have gone on passing however broken the pricing rule was.
+     *
+     * Paired with a name change the patch is no longer empty, so the ONLY
+     * thing that can refuse it is the pricing rule itself.
+     */
+    const res = await authed(supplier.token)
+      .patch(`${VENDOR}/campaigns/${campaign.id}`)
+      .send({ name: 'Renamed and repriced', pricingModel: AD_PRICING_MODEL.CPM });
+
+    // 422, not a 200 that quietly dropped the field — a client asking for CPM
+    // has to be able to tell a no from a yes.
+    expect(res.status).toBe(422);
+
+    const fresh = await SponsoredCampaign.findById(campaign.id);
+    expect(fresh.pricingModel).toBe(AD_PRICING_MODEL.CPC);
+    // The whole patch was refused, not partly applied.
+    expect(fresh.name, 'a rejected patch changes nothing at all').not.toBe(
+      'Renamed and repriced',
+    );
+  });
+
+  it('an existing CPM campaign cannot be SUBMITTED', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    // A row that predates the rule. Written directly, because the API is now
+    // exactly what refuses to produce one.
+    await SponsoredCampaign.updateOne(
+      { _id: campaign.id },
+      { $set: { pricingModel: AD_PRICING_MODEL.CPM } },
+    );
+
+    const res = await authed(supplier.token)
+      .post(`${VENDOR}/campaigns/${campaign.id}/submit`)
+      .send({});
+
+    expect(res.status).toBe(409);
+
+    const fresh = await SponsoredCampaign.findById(campaign.id);
+    expect(fresh.status, 'it stays where it was').toBe(CAMPAIGN_STATUS.DRAFT);
+    // NOT rewritten to CPC. The advertiser chose these terms; a refusal is not
+    // a licence to change them.
+    expect(fresh.pricingModel).toBe(AD_PRICING_MODEL.CPM);
+  });
+
+  it('an existing CPM campaign cannot be APPROVED into a servable state', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    // Submitted legitimately as CPC, then switched underneath — the moderation
+    // gate has to re-check rather than trust what it was at submission.
+    await authed(supplier.token).post(`${VENDOR}/campaigns/${campaign.id}/submit`).send({});
+    await SponsoredCampaign.updateOne(
+      { _id: campaign.id },
+      { $set: { pricingModel: AD_PRICING_MODEL.CPM } },
+    );
+
+    const token = await adminToken();
+    const res = await authed(token)
+      .post(`${ADMIN}/campaigns/${campaign.id}/approve`)
+      .send({});
+
+    expect(res.status).toBe(409);
+
+    const fresh = await SponsoredCampaign.findById(campaign.id);
+    expect(fresh.status).toBe(CAMPAIGN_STATUS.SUBMITTED);
+    expect(fresh.approvedAt).toBeNull();
+
+    // And it never reaches the storefront.
+    const served = await api().get(`${ADS}/sponsored`);
+    expect(
+      served.body.data.sponsored.some((entry) => entry.product.id === product.id.toString()),
+      'a campaign that was never approved must not serve',
+    ).toBe(false);
+  });
+
+  it('an existing CPM campaign cannot be RESUMED back into serving', async () => {
+    const live = await liveCampaign();
+
+    await authed(live.supplier.token)
+      .post(`${VENDOR}/campaigns/${live.campaignId}/pause`)
+      .send({ reason: 'Holding' });
+
+    await SponsoredCampaign.updateOne(
+      { _id: live.campaignId },
+      { $set: { pricingModel: AD_PRICING_MODEL.CPM } },
+    );
+
+    const res = await authed(live.supplier.token)
+      .post(`${VENDOR}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(409);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.PAUSED,
+    );
+  });
+
+  it('leaves an existing CPM record alone when the draft is edited otherwise', async () => {
+    const supplier = await approvedSellerAccount();
+    const product = await publishedProduct(supplier.seller);
+    const campaign = await draftCampaign(supplier, product);
+
+    await SponsoredCampaign.updateOne(
+      { _id: campaign.id },
+      { $set: { pricingModel: AD_PRICING_MODEL.CPM } },
+    );
+
+    const res = await authed(supplier.token)
+      .patch(`${VENDOR}/campaigns/${campaign.id}`)
+      .send({ name: 'Renamed, not repriced' });
+
+    expect(res.status).toBe(200);
+
+    const fresh = await SponsoredCampaign.findById(campaign.id);
+    expect(fresh.name).toBe('Renamed, not repriced');
+    // The whole point of requirement 6: this change migrates nothing.
+    expect(fresh.pricingModel).toBe(AD_PRICING_MODEL.CPM);
   });
 });
