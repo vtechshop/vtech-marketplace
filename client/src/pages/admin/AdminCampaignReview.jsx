@@ -16,8 +16,11 @@ import {
   useApproveCampaign,
   useRejectCampaign,
   useAdminPauseCampaign,
+  useAdminResumeCampaign,
   useAdminEndCampaign,
 } from '@/features/ads/useAds';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { campaignLabel, campaignTone } from '@/features/ads/campaignDisplay';
 
 /**
@@ -143,7 +146,9 @@ function ReviewPanel({ campaignId, onDone }) {
   const approve = useApproveCampaign();
   const reject = useRejectCampaign();
   const pause = useAdminPauseCampaign();
+  const resume = useAdminResumeCampaign();
   const end = useAdminEndCampaign();
+  const { hasPermission } = useAuth();
 
   const [reason, setReason] = useState('');
 
@@ -156,8 +161,13 @@ function ReviewPanel({ campaignId, onDone }) {
   }
 
   const { campaign, seller, product, eligibility, report } = data;
-  const busy = approve.isPending || reject.isPending || pause.isPending || end.isPending;
-  const failure = approve.error ?? reject.error ?? pause.error ?? end.error;
+  const busy =
+    approve.isPending || reject.isPending || pause.isPending || resume.isPending || end.isPending;
+  const failure = approve.error ?? reject.error ?? pause.error ?? resume.error ?? end.error;
+  // The permission the admin resume route itself requires, so the gate here
+  // says exactly what the API will enforce. It is a courtesy, not the control:
+  // the service refuses a seller lifting an admin hold whatever is rendered.
+  const canModerate = hasPermission(PERMISSIONS.SPONSORSHIP_MODERATE);
 
   return (
     <div className="flex flex-col gap-4">
@@ -244,6 +254,19 @@ function ReviewPanel({ campaignId, onDone }) {
               }}
             >
               Pause
+            </Button>
+          )}
+          {campaign.status === 'PAUSED' && canModerate && (
+            <Button
+              variant="secondary"
+              disabled={busy}
+              isLoading={resume.isPending}
+              onClick={async () => {
+                await resume.mutateAsync({ campaignId });
+                onDone();
+              }}
+            >
+              Resume
             </Button>
           )}
           {!['ENDED', 'REJECTED'].includes(campaign.status) && (

@@ -644,7 +644,40 @@ export async function pauseCampaign(campaignId, { sellerId, actorId, byType = 'S
 }
 
 /**
+ * WHO PAUSED IT — because that decides who may lift it.
+ *
+ * Read from the history rather than stored on the campaign: `statusHistory`
+ * already records `byType` for every transition, so the fact is there, and a
+ * second field holding the same truth is a second field that can disagree with
+ * it. The LAST pause is the current one — a campaign can only reach PAUSED
+ * again by going through ACTIVE or APPROVED first.
+ *
+ * A pause from before `byType` was recorded reads as SYSTEM, not ADMIN, so
+ * legacy rows keep their old behaviour rather than locking sellers out of
+ * campaigns nobody moderated.
+ */
+function pausedByAdmin(campaign) {
+  const lastPause = [...(campaign.statusHistory ?? [])]
+    .reverse()
+    .find((entry) => entry.status === CAMPAIGN_STATUS.PAUSED);
+
+  return lastPause?.byType === 'ADMIN';
+}
+
+/**
  * Resume.
+ *
+ * A MODERATION PAUSE IS NOT THE SELLER'S TO UNDO.
+ * -----------------------------------------------
+ * An administrator pausing a campaign and the seller pausing their own are the
+ * same transition and the same row, but they are not the same act. Until this
+ * guard existed, the seller could simply press Resume on a hold placed against
+ * them — which made the moderation pause advisory against precisely the party
+ * it is aimed at, and left `end` (terminal, irreversible) as a moderator's only
+ * effective remedy.
+ *
+ * Enforced HERE, in the service, not in the console that hides the button: a
+ * hidden button stops nobody holding a token.
  *
  * RE-CHECKS EVERYTHING (I16): dates, budget, product eligibility and seller
  * status. A campaign paused in March and resumed in June may be pointing at a
@@ -658,6 +691,16 @@ export async function resumeCampaign(campaignId, { sellerId, actorId, byType = '
   if (campaign.status === CAMPAIGN_STATUS.ACTIVE) return campaign;
   if (campaign.status !== CAMPAIGN_STATUS.PAUSED) {
     throw ApiError.conflict(`A campaign that is ${campaign.status} cannot be resumed.`);
+  }
+
+  // Checked before eligibility and the clock: a seller must be told they cannot
+  // lift this hold, not handed a different reason that implies they otherwise
+  // could.
+  if (byType !== 'ADMIN' && pausedByAdmin(campaign)) {
+    throw ApiError.conflict(
+      'This campaign was paused by the marketplace and can only be resumed by an administrator.',
+      { errors: [{ field: 'status', message: 'PAUSED_BY_ADMIN' }] },
+    );
   }
 
   assertChargeablePricingModel(campaign);

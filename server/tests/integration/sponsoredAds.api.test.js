@@ -1541,3 +1541,197 @@ describe('CPM is refused until it can actually be charged', () => {
     expect(fresh.pricingModel).toBe(AD_PRICING_MODEL.CPM);
   });
 });
+
+
+/* ========================================================================== *
+ * B3 — admin moderation pause and resume
+ * ========================================================================== */
+
+/** Live, then paused by whoever the caller says. Returns the live fixture. */
+async function pausedCampaign({ by }) {
+  const live = await liveCampaign();
+
+  const res =
+    by === 'ADMIN'
+      ? await authed(live.adminToken)
+          .post(`${ADMIN}/campaigns/${live.campaignId}/pause`)
+          .send({ reason: 'Under review' })
+      : await authed(live.supplier.token)
+          .post(`${VENDOR}/campaigns/${live.campaignId}/pause`)
+          .send({ reason: 'Taking a break' });
+
+  if (res.status !== 200) {
+    throw new Error(`pause fixture failed: ${res.status} ${JSON.stringify(res.body)}`);
+  }
+
+  const fresh = await SponsoredCampaign.findById(live.campaignId);
+  if (fresh.status !== CAMPAIGN_STATUS.PAUSED) {
+    throw new Error(`pause fixture left the campaign ${fresh.status}`);
+  }
+
+  return live;
+}
+
+describe('a moderation pause is not the seller’s to undo', () => {
+  /**
+   * THE BYPASS, STATED AS A TEST.
+   *
+   * An administrator could pause a campaign and the seller could simply press
+   * Resume — so a moderation hold was advisory against exactly the party it is
+   * aimed at, and `end` (terminal) was a moderator's only real remedy.
+   *
+   * Both pauses are the same transition on the same row. What separates them is
+   * `statusHistory[].byType`, which is why the rule reads the history rather
+   * than a second field that could disagree with it.
+   */
+
+  it('a VENDOR cannot resume a campaign an ADMIN paused', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+
+    const res = await authed(live.supplier.token)
+      .post(`${VENDOR}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(409);
+    expect(res.body.message).toMatch(/administrator/i);
+
+    const fresh = await SponsoredCampaign.findById(live.campaignId);
+    expect(fresh.status, 'the hold holds').toBe(CAMPAIGN_STATUS.PAUSED);
+
+    // ...and it is still not serving.
+    const served = await api().get(`${ADS}/sponsored`);
+    expect(
+      served.body.data.sponsored.some(
+        (entry) => entry.product.id === live.product.id.toString(),
+      ),
+    ).toBe(false);
+  });
+
+  it('an ADMIN can resume the campaign they paused', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+
+    const res = await authed(live.adminToken)
+      .post(`${ADMIN}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.campaign.status).toBe(CAMPAIGN_STATUS.ACTIVE);
+
+    const fresh = await SponsoredCampaign.findById(live.campaignId);
+    expect(fresh.status).toBe(CAMPAIGN_STATUS.ACTIVE);
+    expect(fresh.pausedAt, 'the pause is cleared').toBeNull();
+    expect(fresh.pauseReason).toBeNull();
+  });
+
+  it('a VENDOR can still resume a pause they placed themselves', async () => {
+    const live = await pausedCampaign({ by: 'SELLER' });
+
+    const res = await authed(live.supplier.token)
+      .post(`${VENDOR}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(200);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.ACTIVE,
+    );
+  });
+
+  it('records WHO resumed it, so the history can be read back', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+
+    await authed(live.adminToken).post(`${ADMIN}/campaigns/${live.campaignId}/resume`).send({});
+
+    const fresh = await SponsoredCampaign.findById(live.campaignId);
+    const last = fresh.statusHistory.at(-1);
+
+    expect(last.status).toBe(CAMPAIGN_STATUS.ACTIVE);
+    expect(last.byType).toBe('ADMIN');
+    expect(last.note).toBe('Resumed');
+
+    // The pause that preceded it is still on the record as an admin act.
+    const lastPause = [...fresh.statusHistory]
+      .reverse()
+      .find((entry) => entry.status === CAMPAIGN_STATUS.PAUSED);
+    expect(lastPause.byType).toBe('ADMIN');
+  });
+
+  it('an admin resume RE-CHECKS eligibility rather than trusting the approval', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+
+    // The product stopped being sellable while the campaign sat paused.
+    // SUSPENDED is the status the serving specs above use for this; there is no
+    // UNPUBLISHED in PRODUCT_STATUS, and naming one silently writes nothing.
+    await Product.updateOne(
+      { _id: live.product._id },
+      { $set: { status: PRODUCT_STATUS.SUSPENDED } },
+    );
+
+    const res = await authed(live.adminToken)
+      .post(`${ADMIN}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(400);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.PAUSED,
+    );
+  });
+
+  it('an ENDED campaign stays terminal, for an administrator too', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+
+    await authed(live.adminToken).post(`${ADMIN}/campaigns/${live.campaignId}/end`).send({});
+
+    const res = await authed(live.adminToken)
+      .post(`${ADMIN}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    expect(res.status).toBe(409);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.ENDED,
+    );
+  });
+
+  it('a non-moderator cannot call the admin resume route', async () => {
+    const live = await pausedCampaign({ by: 'ADMIN' });
+    const customer = await registerAndLogin();
+
+    // The campaign's own seller is not a moderator either — holding the
+    // campaign is not holding the permission.
+    expect(
+      (await authed(live.supplier.token)
+        .post(`${ADMIN}/campaigns/${live.campaignId}/resume`)
+        .send({})).status,
+    ).toBe(403);
+
+    expect(
+      (await authed(customer.token)
+        .post(`${ADMIN}/campaigns/${live.campaignId}/resume`)
+        .send({})).status,
+    ).toBe(403);
+
+    // And it is not open to the public.
+    expect(
+      (await api().post(`${ADMIN}/campaigns/${live.campaignId}/resume`).send({})).status,
+    ).toBe(401);
+
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.PAUSED,
+    );
+  });
+
+  it('another vendor cannot resume it either — 404, not 403', async () => {
+    const live = await pausedCampaign({ by: 'SELLER' });
+    const stranger = await approvedSellerAccount();
+
+    const res = await authed(stranger.token)
+      .post(`${VENDOR}/campaigns/${live.campaignId}/resume`)
+      .send({});
+
+    // Not found, because a campaign they do not own is not theirs to learn
+    // the existence of.
+    expect(res.status).toBe(404);
+    expect((await SponsoredCampaign.findById(live.campaignId)).status).toBe(
+      CAMPAIGN_STATUS.PAUSED,
+    );
+  });
+});
