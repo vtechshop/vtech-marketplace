@@ -365,6 +365,13 @@ orders.post(
   adminOps.collectCash,
 );
 
+orders.post(
+  '/:orderId/cod/refund/confirm',
+  authorize(PERMISSIONS.PAYMENT_COD_COLLECT),
+  validate({ params: orderIdSchema }),
+  adminOps.confirmCashRefund,
+);
+
 /**
  * THERE IS NO `PATCH /admin/orders/:id`.
  *

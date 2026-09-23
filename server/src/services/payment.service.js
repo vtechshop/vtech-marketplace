@@ -1113,6 +1113,242 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
 }
 
 /* ========================================================================== *
+ * E7b — cash refunds (cash on delivery)
+ * ========================================================================== */
+
+/**
+ * CASH CANNOT BE SENT BACK DOWN A WIRE.
+ *
+ * `refund()` above asks the gateway to reverse a transfer it made. A
+ * cash-on-delivery order has no such transfer: the buyer handed notes to a
+ * courier, and returning them is a physical act by whoever is holding them. The
+ * gateway has never heard of the order, so calling it would fail — which is
+ * exactly what `refuseCashOnDelivery` has always said, and why a collected COD
+ * order simply could not be refunded at all.
+ *
+ * So a COD refund is recorded in TWO steps, and the difference between them is
+ * the difference between owing money and having returned it:
+ *
+ *   recordCashRefundDue   the sale is undone and cash is OWED to the buyer.
+ *                         A refund entry is written with status PENDING.
+ *                         `refundedAmount` counts COMPLETED refunds only, so it
+ *                         stays where it was — the system does not claim the
+ *                         buyer has their money back, because they do not.
+ *
+ *   confirmCashRefund     somebody with the cash states they have returned it.
+ *                         NOW the entry completes, `refundedAmount` moves, and
+ *                         ORDER_EVENTS.REFUNDED is emitted — the one event the
+ *                         settlement and commission reversals listen for.
+ *
+ * The seller's ENTITLEMENT is unwound separately and earlier, by the existing
+ * ORDER_EVENTS.CANCELLED reversal: a cancelled sale earns nothing the moment it
+ * is cancelled, whatever date the notes change hands.
+ */
+export async function recordCashRefundDue({
+  paymentId,
+  amount,
+  reason,
+  idempotencyKey,
+  actorId,
+  req,
+} = {}) {
+  if (!idempotencyKey || String(idempotencyKey).trim().length < 8) {
+    throw ApiError.badRequest('A cash refund requires an idempotencyKey of at least 8 characters.');
+  }
+  const key = String(idempotencyKey).trim().slice(0, 128);
+
+  const result = await withTransaction(async (session) => {
+    const payment = await Payment.findById(paymentId).session(session);
+    if (!payment) throw ApiError.notFound('Payment not found');
+
+    if (payment.method !== PAYMENT_METHOD.COD) {
+      throw ApiError.conflict('This is not a cash-on-delivery payment.');
+    }
+
+    /**
+     * Cash that was never collected is not owed back — there is nothing to
+     * return. Cancelling such an order closes the payment instead, which
+     * `cancelB2BOrder` already does.
+     */
+    if (![PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(payment.status)) {
+      return { refunded: false, pending: false, reason: 'CASH_NOT_COLLECTED', status: payment.status };
+    }
+
+    // Idempotent replay: the same key names the refund already recorded.
+    const prior = payment.refunds.find((entry) => entry.idempotencyKey === key);
+    if (prior) {
+      return {
+        refunded: false,
+        pending: prior.status === 'PENDING',
+        duplicate: true,
+        reason: 'CASH_REFUND_ALREADY_RECORDED',
+        refundId: prior._id.toString(),
+        amount: prior.amount,
+        status: payment.status,
+      };
+    }
+
+    // Outstanding cash counts against the ceiling too: two pending refunds must
+    // not together promise back more than was collected.
+    const promised = payment.refunds.reduce(
+      (sum, entry) => (entry.status === 'FAILED' ? sum : sum + entry.amount),
+      0,
+    );
+    const refundable = payment.amount - promised;
+    if (refundable <= 0) {
+      return { refunded: false, pending: false, reason: 'NOTHING_REFUNDABLE', status: payment.status };
+    }
+
+    const requested = amount === undefined || amount === null ? refundable : amount;
+    assertMinor(requested, 'refund amount');
+    if (requested <= 0) throw ApiError.badRequest('A refund must be greater than zero.');
+    if (requested > refundable) {
+      throw ApiError.badRequest(
+        `A refund cannot exceed what remains refundable on this payment (${refundable}).`,
+      );
+    }
+
+    payment.refunds.push({
+      amount: requested,
+      reason: reason ?? null,
+      // PENDING is the whole point: the money is owed, not returned.
+      status: 'PENDING',
+      provider: payment.provider,
+      providerRefundId: null,
+      idempotencyKey: key,
+      requestedBy: actorId ?? null,
+      completedAt: null,
+    });
+
+    await payment.save({ session });
+
+    // The buyer-facing record that a refund is owed. `refundedAmount` is
+    // deliberately NOT touched — nothing has been handed back yet.
+    await Order.updateOne(
+      { _id: payment.order },
+      { $set: { refundRequestedAt: new Date(), refundReason: reason ?? null } },
+      { session },
+    );
+
+    const created = payment.refunds[payment.refunds.length - 1];
+    return {
+      refunded: false,
+      pending: true,
+      reason: 'COD_CASH_REFUND_PENDING',
+      refundId: created._id.toString(),
+      amount: requested,
+      status: payment.status,
+      orderId: payment.order,
+    };
+  }, { label: 'payment.recordCashRefundDue' });
+
+  if (result.pending && !result.duplicate) {
+    await recordAudit({
+      req,
+      actor: actorId ?? null,
+      action: AUDIT_ACTIONS.REFUND_ISSUED,
+      resourceType: 'Payment',
+      resourceId: paymentId,
+      message: `Cash refund of ${result.amount} recorded as owed to the buyer`,
+      after: { amount: result.amount, reason: reason ?? null, cash: true, status: 'PENDING' },
+    }).catch(() => {});
+  }
+
+  return result;
+}
+
+/**
+ * The cash actually went back to the buyer.
+ *
+ * Stated by whoever was holding it — the seller who collected it, or an
+ * administrator when the platform did. Completing the entry is what makes
+ * `refundedAmount` move and what emits ORDER_EVENTS.REFUNDED, so no reversal
+ * anywhere downstream can run on a promise that was never kept.
+ */
+export async function confirmCashRefund({ paymentId, refundId, actorId, source = 'ADMIN', req } = {}) {
+  const result = await withTransaction(async (session) => {
+    const payment = await Payment.findById(paymentId).session(session);
+    if (!payment) throw ApiError.notFound('Payment not found');
+
+    if (payment.method !== PAYMENT_METHOD.COD) {
+      throw ApiError.conflict('This is not a cash-on-delivery payment.');
+    }
+
+    const pending = payment.refunds.filter(
+      (entry) => entry.status === 'PENDING' && (!refundId || entry._id.toString() === refundId),
+    );
+
+    if (pending.length === 0) {
+      return {
+        confirmed: false,
+        reason: 'NO_PENDING_CASH_REFUND',
+        status: payment.status,
+        refundedAmount: payment.refundedAmount,
+      };
+    }
+
+    const completedAt = new Date();
+    for (const entry of pending) {
+      entry.status = 'COMPLETED';
+      entry.completedAt = completedAt;
+    }
+
+    payment.refundedAmount = completedRefundTotal(payment);
+
+    const fullyRefunded = payment.refundedAmount >= payment.amount;
+    if (fullyRefunded && payment.status === PAYMENT_TXN_STATUS.PAID) {
+      transition(payment, PAYMENT_TXN_STATUS.REFUNDED, {
+        note: 'Cash returned to the buyer',
+        source,
+      });
+    }
+
+    await payment.save({ session });
+
+    await Order.updateOne(
+      { _id: payment.order },
+      {
+        $set: {
+          refundedAmount: payment.refundedAmount,
+          ...(fullyRefunded && { paymentStatus: PAYMENT_STATUS.REFUNDED }),
+        },
+      },
+      { session },
+    );
+
+    return {
+      confirmed: true,
+      amount: pending.reduce((sum, entry) => sum + entry.amount, 0),
+      refundedAmount: payment.refundedAmount,
+      status: payment.status,
+      orderId: payment.order,
+    };
+  }, { label: 'payment.confirmCashRefund' });
+
+  if (result.confirmed) {
+    await recordAudit({
+      req,
+      actor: actorId ?? null,
+      action: AUDIT_ACTIONS.REFUND_ISSUED,
+      resourceType: 'Payment',
+      resourceId: paymentId,
+      message: `Cash refund of ${result.amount} confirmed returned to the buyer`,
+      after: { amount: result.amount, cash: true, status: 'COMPLETED', refundedTotal: result.refundedAmount },
+    }).catch(() => {});
+
+    // After the commit. Only now has money actually gone back.
+    await emit(ORDER_EVENTS.REFUNDED, {
+      orderId: result.orderId,
+      paymentId,
+      refundedAmount: result.refundedAmount,
+      reason: 'Cash returned to the buyer',
+    });
+  }
+
+  return result;
+}
+
+/* ========================================================================== *
  * Reads
  * ========================================================================== */
 
@@ -1201,6 +1437,8 @@ export const paymentService = Object.freeze({
   cancel,
   refund,
   recordGatewayRefund,
+  recordCashRefundDue,
+  confirmCashRefund,
   loadPayment,
   listForCustomer,
   getForOrder,

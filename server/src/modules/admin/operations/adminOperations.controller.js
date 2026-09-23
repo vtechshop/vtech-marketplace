@@ -72,6 +72,18 @@ export const collectCash = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: 'Cash collected recorded', data: { order: order.toAdminJSON() } });
 });
 
+/** The platform states it has returned the buyer's cash. */
+export const confirmCashRefund = asyncHandler(async (req, res) => {
+  const { order, refund } = await cashOnDeliveryService.confirmRefund(
+    req.validated.params.orderId,
+    { actorId: req.auth.userId, req },
+  );
+  return sendSuccess(res, {
+    message: 'Cash refund confirmed returned',
+    data: { order: order.toAdminJSON(), refundedAmount: refund.refundedAmount },
+  });
+});
+
 /* -------------------------------------------------------------------------- *
  * Inventory
  * -------------------------------------------------------------------------- */

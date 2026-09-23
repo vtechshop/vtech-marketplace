@@ -616,12 +616,41 @@ export async function reverseForOrder(
 
   // What did this order originally settle to? Read from the ledger, not
   // recomputed — recomputing could use a fee rate that has since changed.
-  const originals = await SettlementLedgerEntry.find({
-    order: order._id,
-    type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
-  });
+  const [earnings, fees] = await Promise.all([
+    SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.SELLER_EARNING }),
+    SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.PLATFORM_FEE }),
+  ]);
 
-  if (originals.length === 0) return { changed: false, reason: 'NOT_SETTLED' };
+  /**
+   * ONE POSITION PER SELLER, WHICH MAY BE A FEE WITH NO EARNING BESIDE IT.
+   *
+   * `recordEarningsForOrder` writes both rows for an ordinary sale, but for a
+   * COD order whose cash the SELLER collected it deliberately writes only the
+   * PLATFORM_FEE debit — the seller already holds the proceeds, so crediting
+   * them an earning would pay them twice.
+   *
+   * Reversal used to look for SELLER_EARNING rows alone and answer
+   * `NOT_SETTLED` when it found none, which is exactly the shape of every
+   * seller-held COD order. The commission debit then survived the sale being
+   * undone: the platform kept its fee on a cancelled order and the seller went
+   * on owing it, permanently, with the caller seeing a reason indistinguishable
+   * from "this order never settled".
+   *
+   * Keyed by seller so each side is found whether or not the other exists.
+   */
+  const positions = new Map();
+
+  for (const earning of earnings) {
+    positions.set(String(earning.seller), { seller: earning.seller, earning, fee: null });
+  }
+  for (const fee of fees) {
+    const key = String(fee.seller);
+    const existing = positions.get(key);
+    if (existing) existing.fee = fee;
+    else positions.set(key, { seller: fee.seller, earning: null, fee });
+  }
+
+  if (positions.size === 0) return { changed: false, reason: 'NOT_SETTLED' };
 
   /**
    * How much of the order came back.
@@ -652,8 +681,9 @@ export async function reverseForOrder(
 
   const reversed = [];
 
-  for (const original of originals) {
-    const sellerId = original.seller;
+  for (const position of positions.values()) {
+    const sellerId = position.seller;
+    const { earning, fee: feeEntry } = position;
 
     // Already-reversed total for this seller on this order.
     // eslint-disable-next-line no-await-in-loop
@@ -670,34 +700,69 @@ export async function reverseForOrder(
 
     const alreadyReversed = priorReversals[0]?.total ?? 0;
 
-    // Net = the seller's credit; the fee entry is the platform's.
-    const originalNet = original.amount;
+    // Net = the seller's credit; the fee entry is the platform's. A seller-held
+    // COD position has no earning, so there is nothing to take back from them —
+    // only a commission to give up.
+    const originalNet = earning?.amount ?? 0;
     const target = full ? originalNet : applyRate(originalNet, fractionBp);
 
     // CUMULATIVE, and capped so cumulative reversal can never exceed the
     // original. Both bounds matter: the first makes partials accumulate, the
     // second makes over-refund attempts impossible.
-    const delta = Math.min(target - alreadyReversed, originalNet - alreadyReversed);
-    if (delta <= 0) continue;
+    const delta = earning ? Math.min(target - alreadyReversed, originalNet - alreadyReversed) : 0;
+    const sellerDelta = delta > 0 ? delta : 0;
 
-    assertMinor(delta, 'reversal amount');
+    if (sellerDelta > 0) assertMinor(sellerDelta, 'reversal amount');
 
-    // The platform gives back its fee in the same proportion. Keeping a
-    // commission on goods that came back would be charging for a sale that
-    // did not happen.
-    const feeEntry = await SettlementLedgerEntry.findOne({
-      order: order._id,
-      seller: sellerId,
-      type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
-    });
+    /**
+     * The platform gives back its fee in the same proportion. Keeping a
+     * commission on goods that came back would be charging for a sale that did
+     * not happen.
+     *
+     * With an earning present the proportion is taken from THIS reversal's
+     * share of it, exactly as before. With no earning — seller-held COD — there
+     * is no share to take it from, so the refunded fraction of the order is
+     * used directly, which for a cancellation is all of it.
+     */
+    let feeDelta = 0;
+    if (feeEntry) {
+      /**
+       * How much of the fee has already gone back, on any earlier reversal of
+       * this order.
+       *
+       * The seller side gets its cumulative safety from `alreadyReversed`
+       * capping `delta`. A fee with no earning beside it has no such anchor, so
+       * without this a cancellation (`full`, key `…:full`) followed by a
+       * refund (key `…:<refundedTotal>`) would write two fee reversals under
+       * two different reference keys and hand the commission back twice.
+       */
+      // eslint-disable-next-line no-await-in-loop
+      const priorFeeReversals = await SettlementLedgerEntry.aggregate([
+        {
+          $match: {
+            order: order._id,
+            seller: sellerId,
+            type: LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]);
+      const alreadyFeeReversed = priorFeeReversals[0]?.total ?? 0;
 
-    const feeDelta =
-      feeEntry && original.amount > 0
-        ? Math.min(
-            applyRate(feeEntry.amount, Math.round((delta * 10_000) / originalNet)),
-            feeEntry.amount,
-          )
-        : 0;
+      const feeTarget =
+        earning && originalNet > 0
+          ? alreadyFeeReversed +
+            applyRate(feeEntry.amount, Math.round((sellerDelta * 10_000) / originalNet))
+          : applyRate(feeEntry.amount, fractionBp);
+
+      feeDelta = Math.max(
+        0,
+        Math.min(feeTarget - alreadyFeeReversed, feeEntry.amount - alreadyFeeReversed),
+      );
+    }
+
+    // Nothing left to write for this seller: both sides are already reversed.
+    if (sellerDelta <= 0 && feeDelta <= 0) continue;
 
     const keySuffix = full ? 'full' : refundedTotal;
 
@@ -710,7 +775,7 @@ export async function reverseForOrder(
             seller: sellerId,
             order: order._id,
             orderNumber: order.orderNumber,
-            currency: original.currency,
+            currency: (earning ?? feeEntry).currency,
             /**
              * A reversal is IMMEDIATELY PAYABLE, whatever state the original is
              * in -- and writing it is the ONLY thing that happens. The original
@@ -728,20 +793,22 @@ export async function reverseForOrder(
              */
             state: LEDGER_STATE.PAYABLE,
             payableAt: new Date(),
-            reverses: original._id,
             sourceEvent,
           };
 
-          const documents = [
-            {
+          const documents = [];
+
+          if (sellerDelta > 0) {
+            documents.push({
               ...common,
               referenceKey: referenceKeys.reversal(order._id, sellerId, keySuffix),
               type: LEDGER_ENTRY_TYPE.SELLER_REVERSAL,
               direction: LEDGER_DIRECTION.DEBIT,
-              amount: delta,
+              amount: sellerDelta,
+              reverses: earning._id,
               metadata: { reason, fractionBasisPoints: fractionBp, originalNet },
-            },
-          ];
+            });
+          }
 
           if (feeDelta > 0) {
             documents.push({
@@ -770,8 +837,8 @@ export async function reverseForOrder(
           await applyBalanceDelta(
             sellerId,
             {
-              payable: -(delta - feeDelta),
-              lifetimeReversed: delta,
+              payable: -(sellerDelta - feeDelta),
+              lifetimeReversed: sellerDelta,
               lifetimeFees: -feeDelta,
             },
             session,
@@ -781,7 +848,7 @@ export async function reverseForOrder(
         { label: 'settlement.reverse' },
       );
 
-      reversed.push({ sellerId: sellerId.toString(), amount: delta, feeReturned: feeDelta });
+      reversed.push({ sellerId: sellerId.toString(), amount: sellerDelta, feeReturned: feeDelta });
     } catch (error) {
       if (isDuplicateKey(error)) continue;
       throw error;
@@ -804,8 +871,12 @@ export async function reverseForOrder(
     },
   }).catch(() => {});
 
-  // After the commit. Tells each affected seller what was deducted and why.
-  for (const entry of reversed) {
+  /**
+   * After the commit. Tells each affected seller what was DEDUCTED and why —
+   * so a position where only the platform gave a fee back, and nothing was
+   * taken from the seller, is not announced as a deduction of zero.
+   */
+  for (const entry of reversed.filter((row) => row.amount > 0)) {
     // eslint-disable-next-line no-await-in-loop
     await emit(DOMAIN_EVENTS.SETTLEMENT_REVERSED, {
       sellerId: entry.sellerId,
