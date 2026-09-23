@@ -354,25 +354,34 @@ test.describe('every signed-in account is offered both modes', () => {
 });
 
 test.describe('an account that cannot buy wholesale', () => {
-  test('is offered the switch, and the router still refuses /b2b', async ({ page, signIn }) => {
+  /**
+   * THE SECOND HALF OF THIS WAS REVERSED, DELIBERATELY.
+   *
+   * The switch has always been offered to every signed-in account. It used to
+   * lead a retail shopper straight to /forbidden, which is the defect this
+   * change fixes: the wholesale area is now open to browse for any
+   * authenticated account, and only the TRANSACTIONAL routes are still gated.
+   * The test below this one — the API refusals — is unchanged and is what
+   * proves the distinction held.
+   */
+  test('is offered the switch, and following it opens the B2B area', async ({ page, signIn }) => {
     await signIn('customer');
 
-    // THE REGRESSION: a retail shopper was shown no switch at all.
+    // THE ORIGINAL REGRESSION: a retail shopper was shown no switch at all.
     for (const width of [1366, 390]) {
       await page.setViewportSize({ width, height: 900 });
       await open(page, '/products');
       await expect(width >= 1280 ? modeGroup(page) : modeButton(page)).toBeVisible();
     }
 
-    // Following it changes nothing about access: the existing permission guard
-    // answers, exactly as it did when the link was hidden.
     await page.setViewportSize({ width: 1366, height: 900 });
     await segment(page, 'B2B').click();
-    await expect(page).toHaveURL(/\/forbidden$/);
+    await expect(page).toHaveURL(/\/b2b$/);
+    await expect(page).not.toHaveURL(/\/forbidden/);
 
     // And typed directly, the same.
-    await page.goto('/b2b/products');
-    await expect(page).toHaveURL(/\/forbidden$/);
+    await open(page, '/b2b/products');
+    await expect(page).toHaveURL(/\/b2b\/products$/);
   });
 
   test('is still refused by the API, whatever the browser draws', async ({ request, signIn, page }) => {

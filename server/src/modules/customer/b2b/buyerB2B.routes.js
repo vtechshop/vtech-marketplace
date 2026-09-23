@@ -67,16 +67,31 @@ router.use(authenticate);
 
 /**
  * What a buyer can find and ask a quote for — the "RFQ product picker" of
- * PRODUCT_SERVICE_CONTRACT.md §9. Same permission as the RFQ routes it feeds: a
- * retail-only account has no quote to request, and wholesale tier pricing and
- * payment terms are not a retail shopper's to read.
+ * PRODUCT_SERVICE_CONTRACT.md §9.
+ *
+ * B2B_CATALOG_READ, NOT B2B_QUOTE_REQUEST.
+ * ----------------------------------------
+ * These two routes used to carry the same permission as the RFQ routes they
+ * feed, on the reasoning that a retail-only account has no quote to request.
+ * The reasoning held for the ACTIONS and not for the LOOKING: it made the
+ * wholesale marketplace unreachable for everybody who was not already a B2B
+ * buyer, including the one audience most likely to want to become one. A
+ * customer, a seller and an affiliate all have honest reasons to see what is
+ * offered wholesale.
+ *
+ * So browsing is its own right, held by every authenticated account, and every
+ * route below this block still requires B2B_QUOTE_REQUEST. Looking costs
+ * nothing; asking for a quote, negotiating and ordering are unchanged.
+ *
+ * Still authenticated, deliberately. Wholesale tier pricing and payment terms
+ * are commercial information — open to the signed-in, not to the world.
  *
  * `searchLimiter` on the listing, as on the storefront's: it turns a free-text
  * term into a regex query.
  */
 router.get(
   '/products',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_CATALOG_READ),
   searchLimiter,
   validate({ query: listWholesaleProductsSchema }),
   catalog.listProducts,
@@ -84,7 +99,7 @@ router.get(
 
 router.get(
   '/products/:productId',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_CATALOG_READ),
   validate({ params: wholesaleProductIdSchema }),
   catalog.getProduct,
 );
