@@ -27,6 +27,8 @@ import Home from '@/pages/Home';
 
 const Login = lazy(() => import('@/pages/Login'));
 const Register = lazy(() => import('@/pages/Register'));
+const ForgotPassword = lazy(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Forbidden = lazy(() => import('@/pages/Forbidden'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
@@ -142,6 +144,16 @@ export const router = createBrowserRouter([
         children: [
           { path: 'login', element: withSuspense(Login) },
           { path: 'register', element: withSuspense(Register) },
+          /**
+           * Password recovery sits behind GuestRoute with the other two: a
+           * signed-in person who wants a new password has `/change-password`,
+           * which asks for the current one. Someone who reaches these pages
+           * with a live session is a signed-in browser following a link from
+           * an inbox, and sending them to the authenticated flow is both more
+           * useful and one fewer way to spend a reset token by accident.
+           */
+          { path: 'forgot-password', element: withSuspense(ForgotPassword) },
+          { path: 'reset-password', element: withSuspense(ResetPassword) },
         ],
       },
 

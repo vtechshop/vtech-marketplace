@@ -57,3 +57,19 @@ export function getCurrentUser() {
 export function changePassword(payload) {
   return api.patch(ENDPOINTS.auth.changePassword, payload);
 }
+
+/**
+ * Ask for a reset link.
+ *
+ * Resolves the same way whether or not the address has an account — that is
+ * the server's enumeration protection, and the UI must not try to be more
+ * informative than it. There is nothing useful in the response to read.
+ */
+export function forgotPassword(payload) {
+  return api.post(ENDPOINTS.auth.forgotPassword, payload);
+}
+
+/** Redeem a reset link. No session is returned; the user signs in afterwards. */
+export function resetPassword(payload) {
+  return api.post(ENDPOINTS.auth.resetPassword, payload);
+}

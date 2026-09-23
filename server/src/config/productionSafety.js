@@ -65,6 +65,9 @@ const LOCAL_HOST_PATTERN = /^(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.do
  */
 const PRODUCTION_RATE_LIMIT_CEILING = 5_000;
 const PRODUCTION_AUTH_RATE_LIMIT_CEILING = 200;
+// Every request counts against this one, successful or not, so it is sized for
+// real humans asking for a reset link rather than for a busy login page.
+const PRODUCTION_PASSWORD_RESET_CEILING = 50;
 
 /**
  * Evaluate a configuration against the rules for its environment.
@@ -197,6 +200,22 @@ export function inspectConfiguration(config) {
     fatal.push(
       `AUTH_RATE_LIMIT_MAX exceeds the production ceiling of ${PRODUCTION_AUTH_RATE_LIMIT_CEILING}. ` +
         'The credential endpoints would no longer resist password spraying.',
+    );
+  }
+
+  /**
+   * The password reset ceiling is far lower than the auth one because the
+   * endpoint it guards answers 200 to everything and counts every request.
+   * A test-scale value here is an open relay pointed at other people's inboxes.
+   *
+   * `undefined` passes, as it does for every optional value above: a deployment
+   * that never sets it gets the schema default of 5, which is already under
+   * this ceiling.
+   */
+  if (config.PASSWORD_RESET_RATE_LIMIT_MAX > PRODUCTION_PASSWORD_RESET_CEILING) {
+    fatal.push(
+      `PASSWORD_RESET_RATE_LIMIT_MAX exceeds the production ceiling of ${PRODUCTION_PASSWORD_RESET_CEILING}. ` +
+        'Password reset would be an unmetered way to send mail to any address.',
     );
   }
 
@@ -466,6 +485,7 @@ export function enforceProductionSafety(config, hooks = {}) {
 export const PRODUCTION_CEILINGS = Object.freeze({
   RATE_LIMIT_MAX: PRODUCTION_RATE_LIMIT_CEILING,
   AUTH_RATE_LIMIT_MAX: PRODUCTION_AUTH_RATE_LIMIT_CEILING,
+  PASSWORD_RESET_RATE_LIMIT_MAX: PRODUCTION_PASSWORD_RESET_CEILING,
 });
 
 export default inspectConfiguration;

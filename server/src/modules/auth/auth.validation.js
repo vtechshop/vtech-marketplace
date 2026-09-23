@@ -42,6 +42,24 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const forgotPasswordSchema = z.object({ email });
+
+export const resetPasswordSchema = z.object({
+  /**
+   * 96 hex characters — 48 random bytes, as `generatePasswordResetToken`
+   * produces. Bounded and character-constrained so a megabyte of junk is
+   * rejected by the validator rather than by an HMAC computed over it.
+   *
+   * The length is NOT a secrecy boundary and nothing here reveals whether a
+   * well-formed token exists; a malformed one simply fails earlier.
+   */
+  token: z
+    .string()
+    .trim()
+    .regex(/^[a-f0-9]{96}$/i, 'This reset link is invalid or has expired'),
+  newPassword: password,
+});
+
 export const changePasswordSchema = z
   .object({
     currentPassword: z.string().min(1, 'Current password is required'),

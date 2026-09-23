@@ -91,16 +91,21 @@ export function Register() {
             <Alert tone="danger">
               {formError}
               {/*
-                Sign in, and nothing else. Not "or reset your password":
-                there is no self-service reset in this platform, and offering
-                a recovery route that does not exist is worse than saying
-                nothing at all.
+                Both routes out of "that address is taken" — sign in, or
+                recover the password. Naming the reset here reveals nothing
+                that is not already on the screen: registration answers 409
+                for a taken address, so this branch only renders for someone
+                who has already been told the account exists.
               */}
               {emailTaken && (
                 <>
                   {'. '}
                   <Link to="/login" state={{ email: form.email }} className="font-medium underline">
                     Sign in instead
+                  </Link>
+                  {' or '}
+                  <Link to="/forgot-password" className="font-medium underline">
+                    reset your password
                   </Link>
                   .
                 </>

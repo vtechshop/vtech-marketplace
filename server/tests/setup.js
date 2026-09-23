@@ -51,6 +51,22 @@ process.env.RATE_LIMIT_MAX = process.env.RATE_LIMIT_MAX ?? '100000';
 // that drives dozens of search assertions through one process would otherwise
 // throttle itself and fail on a 429 that says nothing about the code.
 process.env.SEARCH_RATE_LIMIT_MAX = process.env.SEARCH_RATE_LIMIT_MAX ?? '100000';
+/**
+ * The password reset limiter needs the same lift, and for a sharper reason
+ * than the two above.
+ *
+ * Unlike `authLimiter` it counts EVERY request, not just the failed ones —
+ * that is the whole point of it, because the reset endpoint always answers 200.
+ * The redeem endpoint also has no email in its body, so every spec in the suite
+ * shares one bucket keyed on the loopback address, and the production ceiling
+ * of five would be spent by the third test of the first file.
+ *
+ * Loosening it here does NOT leave the control untested. It is deliberately
+ * asserted against a low ceiling in `tests/unit/passwordResetLimiter.test.js`,
+ * which re-imports the middleware with its own value — so the property that
+ * matters (a SUCCESSFUL request still counts) is proven rather than assumed.
+ */
+process.env.PASSWORD_RESET_RATE_LIMIT_MAX = process.env.PASSWORD_RESET_RATE_LIMIT_MAX ?? '100000';
 
 /**
  * Phase L. Email delivery is DISABLED without a sender identity, which is the

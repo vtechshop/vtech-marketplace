@@ -29,6 +29,8 @@ export const ENDPOINTS = Object.freeze({
     logout: '/auth/logout',
     logoutAll: '/auth/logout-all',
     changePassword: '/auth/change-password',
+    forgotPassword: '/auth/forgot-password',
+    resetPassword: '/auth/reset-password',
     me: '/auth/me',
   },
 

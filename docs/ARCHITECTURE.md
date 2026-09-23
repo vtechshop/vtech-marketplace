@@ -243,7 +243,7 @@ Not built yet, and where each will go when it is:
 
 | Concern | Where |
 |---|---|
-| Email verification / password reset | `modules/auth/` + a mail provider in `config/` |
+| Email verification | `modules/auth/` + the email provider in `services/notification/providers/` |
 | Vendor KYC, B2B company data, affiliate payouts | Separate profile collections referencing `User` — `SellerProfile` is the first and sets the pattern |
 | Client-side tests | `client/src/**/*.test.jsx` — the server suite already runs from `server/tests/` |
 | Background jobs (payouts, digests) | A separate worker process, same models |
