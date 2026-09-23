@@ -17,6 +17,7 @@ import {
   CAMPAIGN_TARGET,
   CHANNELS,
   SELLER_STATUS,
+  CHARGEABLE_AD_PRICING_MODELS,
 } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -186,6 +187,30 @@ function assertEligible(result) {
     throw ApiError.badRequest(ELIGIBILITY_MESSAGES[result.reason] ?? 'This campaign is not eligible.');
   }
   return result;
+}
+
+/**
+ * A campaign may only move toward serving if its pricing can be charged for.
+ *
+ * Request validation stops a CPM campaign being CREATED, but validation only
+ * guards the boundary it sits on. A row that predates that rule — or one
+ * written by a script, a seed or a migration — still has to be stopped, and the
+ * place to stop it is every gate into a servable state: submit, approve,
+ * resume. Serving is what costs money, so that is what this refuses.
+ *
+ * It does not alter the campaign. A CPM draft stays a CPM draft, readable and
+ * endable by its owner; it simply cannot be approved. Rewriting it to CPC would
+ * be changing the terms an advertiser chose, silently, on their behalf.
+ */
+function assertChargeablePricingModel(campaign) {
+  if (!CHARGEABLE_AD_PRICING_MODELS.includes(campaign.pricingModel)) {
+    throw ApiError.conflict(
+      `${campaign.pricingModel} pricing is not available yet, so this campaign cannot be served. `
+        + 'Create a CPC campaign instead.',
+      { errors: [{ field: 'pricingModel', message: 'PRICING_MODEL_NOT_SUPPORTED' }] },
+    );
+  }
+  return campaign;
 }
 
 /* ========================================================================== *
@@ -388,6 +413,7 @@ export async function submitCampaign(campaignId, sellerId, { actorId, req } = {}
     throw ApiError.conflict(`A campaign that is ${campaign.status} cannot be submitted.`);
   }
 
+  assertChargeablePricingModel(campaign);
   assertSchedule({ startAt: campaign.startAt, endAt: campaign.endAt });
   assertEligible(
     await checkEligibility({
@@ -455,6 +481,8 @@ export async function approveCampaign(campaignId, { actorId, note, req } = {}) {
   if (campaign.status !== CAMPAIGN_STATUS.SUBMITTED) {
     throw ApiError.conflict(`A campaign that is ${campaign.status} cannot be approved.`);
   }
+
+  assertChargeablePricingModel(campaign);
 
   const eligibility = await checkEligibility({
     sellerId: campaign.seller,
@@ -631,6 +659,8 @@ export async function resumeCampaign(campaignId, { sellerId, actorId, byType = '
   if (campaign.status !== CAMPAIGN_STATUS.PAUSED) {
     throw ApiError.conflict(`A campaign that is ${campaign.status} cannot be resumed.`);
   }
+
+  assertChargeablePricingModel(campaign);
 
   const now = new Date();
   if (campaign.endAt <= now) {

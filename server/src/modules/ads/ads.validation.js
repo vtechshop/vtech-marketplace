@@ -2,10 +2,10 @@ import { z } from 'zod';
 import { pageParam } from '../shared/pagination.validation.js';
 import {
   AD_EVENT_TYPE_VALUES,
-  AD_PRICING_MODEL_VALUES,
   CAMPAIGN_STATUS_VALUES,
   CAMPAIGN_TARGET,
   CAMPAIGN_TARGET_VALUES,
+  CHARGEABLE_AD_PRICING_MODELS,
 } from '../../constants/status.js';
 
 /**
@@ -51,7 +51,12 @@ const campaignBody = {
   categoryId: objectId.optional(),
   budget: minor,
   bidAmount: minor,
-  pricingModel: z.enum(AD_PRICING_MODEL_VALUES).optional(),
+  /**
+   * SUPPORTED models, not the whole vocabulary. CPM is declared in
+   * `constants/status.js` and cannot be charged for yet, so it is refused here
+   * rather than accepted and served free. See CHARGEABLE_AD_PRICING_MODELS.
+   */
+  pricingModel: z.enum(CHARGEABLE_AD_PRICING_MODELS).optional(),
   startAt: z.coerce.date(),
   endAt: z.coerce.date(),
 };
@@ -85,6 +90,17 @@ export const updateCampaignSchema = z
     categoryId: objectId.optional(),
     budget: minor.optional(),
     bidAmount: minor.optional(),
+    /**
+     * Declared so that asking for an unsupported model is REFUSED rather than
+     * dropped in silence. The field was absent before, which meant a request
+     * asking to switch to CPM was answered 200 and simply ignored — the client
+     * could not tell a no from a yes.
+     *
+     * `updateCampaign` does not apply it: with one supported model there is
+     * nothing to switch between, and it must never quietly rewrite the pricing
+     * of a campaign that is already CPM.
+     */
+    pricingModel: z.enum(CHARGEABLE_AD_PRICING_MODELS).optional(),
     startAt: z.coerce.date().optional(),
     endAt: z.coerce.date().optional(),
   })
