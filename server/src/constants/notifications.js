@@ -520,6 +520,79 @@ export const NOTIFICATION_TYPES = Object.freeze({
     link: (data) => `/vendor/ads/${data.campaignId}`,
   },
 
+  /* --- Sponsored placements (fixed-placement monthly auction) ------------ *
+   *
+   * VENDOR-ONLY, every one of them, and each concerns a single seller's own
+   * auction, booking or payment. The variables carry the space, the month, the
+   * seller's OWN winning amount and a deadline — never a rival's name, never a
+   * rival's bid, never how many others bid. An advertiser learning what the
+   * competition paid is a commercial leak, and a notification is the easiest
+   * place to spill one.
+   *
+   * Links point at the surviving vendor routes. The pay-per-click screens these
+   * replaced are gone, so a link to `/vendor/ads` would be a dead end.
+   *
+   * `winning`, `deadline` and `reason` are plain strings prepared by the
+   * subscriber — the notification domain formats no money and does no
+   * timezone arithmetic of its own.
+   */
+  SPACE_AUCTION_WON: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'winning', 'deadline', 'hours'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_PAYMENT_DUE: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'winning', 'deadline'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_PAYMENT_FAILED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'winning', 'deadline', 'reason'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_AWARD_EXPIRED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'winning'],
+    link: () => '/vendor/ad-auctions',
+  },
+  SPACE_CONTENT_APPROVED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_CONTENT_REJECTED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'reason'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_PLACEMENT_LIVE: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['spaceName', 'period'],
+    link: () => '/vendor/ad-bookings',
+  },
+  SPACE_PLACEMENT_ENDED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['spaceName', 'period'],
+    link: () => '/vendor/ad-bookings',
+  },
+
   /* --- Administrative operations ---------------------------------------- *
    *
    * IN_APP ONLY, all of them, and that is a deliberate choice rather than an

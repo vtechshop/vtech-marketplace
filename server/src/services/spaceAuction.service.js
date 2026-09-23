@@ -12,6 +12,7 @@ import spaceBookingService from './spaceBooking.service.js';
 import withTransaction from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 
 /**
  * ==========================================================================
@@ -384,6 +385,17 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
     after: { winner: candidate.seller.toString(), amount: candidate.amount },
   }).catch(() => {});
 
+  /**
+   * AFTER the commit, and after the audit row.
+   *
+   * The winner has a payment window measured in hours and a sweep that hands
+   * the slot to the next bidder when it elapses, so being told is not a
+   * courtesy — it is the difference between losing a placement and choosing
+   * not to pay for one. The bus swallows handler failures, so a notification
+   * that cannot be built never turns a completed award into a failed one.
+   */
+  await emit(DOMAIN_EVENTS.SPACE_AUCTION_WON, { auctionId: auction._id });
+
   return 'AWARDED';
 }
 
@@ -459,10 +471,17 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
 
     expired += 1;
 
+    /**
+     * Held BEFORE the re-award below, which will overwrite `winner` and
+     * `winningAmount` on this same auction. The bid is the only remaining
+     * record of what the lapsed winner offered.
+     */
+    const lapsedBidId = auction.winningBid;
+
     // The lapsed bid is out of the running for good.
     // eslint-disable-next-line no-await-in-loop
     await SpaceBid.updateOne(
-      { _id: auction.winningBid },
+      { _id: lapsedBidId },
       { $set: { status: SPACE_BID_STATUS.EXPIRED_UNPAID } },
     );
 
@@ -488,6 +507,18 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
       { $set: { status: SPACE_BID_STATUS.PLACED } },
     );
 
+    /**
+     * Told before the slot is offered to anyone else, so the sequence a vendor
+     * sees matches the sequence that happened. Only this seller is addressed;
+     * whoever wins the re-award is not named to them, and they are not named to
+     * whoever wins it.
+     */
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.SPACE_AWARD_EXPIRED, {
+      auctionId: auction._id,
+      bidId: lapsedBidId,
+    });
+
     // eslint-disable-next-line no-await-in-loop
     const outcome = await awardAuction(auction._id);
     if (outcome === 'AWARDED') reAwarded += 1;
@@ -495,6 +526,55 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
   }
 
   return { expired, reAwarded, unsold, examined: due.length };
+}
+
+/**
+ * Remind winners whose payment window is running out.
+ *
+ * WHY THIS IS A SWEEP AND NOT A SCHEDULED JOB PER WINNER
+ * ------------------------------------------------------
+ * The housekeeping cron already runs every fifteen minutes and already reads
+ * exactly this set of auctions to expire them. A reminder is the same query one
+ * threshold earlier, so it costs one more pass over a bounded set rather than a
+ * second scheduling mechanism with its own failure modes.
+ *
+ * THE THRESHOLD IS DERIVED, NOT CONFIGURED
+ * ----------------------------------------
+ * Halfway through the window the auction itself granted — 24 hours into a
+ * 48-hour deadline. That needs no new setting to keep in step with
+ * `winnerPaymentHours`, and it moves automatically if an operator changes it.
+ *
+ * SENT ONCE, AND THE NOTIFICATION DOMAIN IS WHAT GUARANTEES IT
+ * -----------------------------------------------------------
+ * This emits on every run while an auction sits in the window. The subscriber's
+ * idempotency key — auction, recipient, type — means the first one is written
+ * and every later one is refused by a unique index. No `remindedAt` column was
+ * added: a second record of "have we said this" is a second thing that can
+ * disagree with the first.
+ */
+export async function remindUnpaidWinners({ limit = 200, now = new Date() } = {}) {
+  const due = await SpaceAuction.find({
+    status: AUCTION_STATUS.AWARDED,
+    winnerSettledAt: null,
+    paymentDeadlineAt: { $gt: now },
+    awardedAt: { $ne: null },
+  }).limit(limit);
+
+  let reminded = 0;
+
+  for (const auction of due) {
+    const granted = auction.paymentDeadlineAt - auction.awardedAt;
+    const remaining = auction.paymentDeadlineAt - now;
+
+    // Not yet halfway through the window this winner was given.
+    if (granted <= 0 || remaining > granted / 2) continue;
+
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.SPACE_PAYMENT_DUE, { auctionId: auction._id });
+    reminded += 1;
+  }
+
+  return { reminded, examined: due.length };
 }
 
 /* ========================================================================== *
@@ -859,6 +939,16 @@ export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
   const opened = await openDue({ limit, now });
   const closed = await closeDue({ limit, now });
   const awarded = await awardClosed({ limit });
+
+  /**
+   * Remind BEFORE expiring, in the same pass.
+   *
+   * A winner whose deadline passes during this run is expired below; one whose
+   * deadline is merely close is reminded here. Running the reminder second
+   * would mean the run that takes the slot away is also the run that asks for
+   * the money.
+   */
+  const reminded = await remindUnpaidWinners({ limit, now });
   const expired = await expireUnpaidAwards({ limit, now });
 
   /**
@@ -877,11 +967,12 @@ export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
     opened,
     closed,
     awarded,
+    reminded,
     expired,
     display,
   });
 
-  return { generated, opened, closed, awarded, expired, display };
+  return { generated, opened, closed, awarded, reminded, expired, display };
 }
 
 export const spaceAuctionService = Object.freeze({
@@ -895,6 +986,7 @@ export const spaceAuctionService = Object.freeze({
   closeDue,
   awardAuction,
   awardClosed,
+  remindUnpaidWinners,
   expireUnpaidAwards,
   placeBid,
   listForVendor,

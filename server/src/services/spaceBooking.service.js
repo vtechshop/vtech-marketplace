@@ -12,6 +12,7 @@ import Product from '../models/Product.js';
 import productService from './product.service.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 
 /**
  * ==========================================================================
@@ -630,6 +631,8 @@ export async function approveContent(bookingId, { actorId, req } = {}) {
     message: `Creative approved for ${booking.period}`,
   }).catch(() => {});
 
+  await emit(DOMAIN_EVENTS.SPACE_CONTENT_APPROVED, { bookingId: booking._id });
+
   return booking;
 }
 
@@ -667,6 +670,13 @@ export async function rejectContent(bookingId, { actorId, reason, req } = {}) {
     resourceId: booking._id,
     message: `Creative rejected for ${booking.period}`,
   }).catch(() => {});
+
+  /**
+   * The reason is already saved on the booking, so the subscriber reads it from
+   * there rather than being handed it. A lost event can therefore be replayed
+   * from domain state alone — the message it would build is identical.
+   */
+  await emit(DOMAIN_EVENTS.SPACE_CONTENT_REJECTED, { bookingId: booking._id });
 
   return booking;
 }
@@ -720,7 +730,17 @@ export async function goLive({ limit = 500, now = new Date() } = {}) {
       },
     );
 
-    if (claim.modifiedCount > 0) started += 1;
+    /**
+     * Only the sweep that actually made the transition announces it. A second
+     * concurrent sweep matches nothing here, so it emits nothing — the
+     * conditional update is the deduplication, and the notification key is the
+     * backstop behind it.
+     */
+    if (claim.modifiedCount > 0) {
+      started += 1;
+      // eslint-disable-next-line no-await-in-loop
+      await emit(DOMAIN_EVENTS.SPACE_PLACEMENT_LIVE, { bookingId: booking._id });
+    }
   }
 
   return { started, examined: due.length };
@@ -768,7 +788,11 @@ export async function endElapsed({ limit = 500, now = new Date() } = {}) {
       },
     );
 
-    if (claim.modifiedCount > 0) ended += 1;
+    if (claim.modifiedCount > 0) {
+      ended += 1;
+      // eslint-disable-next-line no-await-in-loop
+      await emit(DOMAIN_EVENTS.SPACE_PLACEMENT_ENDED, { bookingId: booking._id });
+    }
   }
 
   return { ended, examined: due.length };

@@ -19,6 +19,7 @@ import { getProvider } from './payment/providers/index.js';
 import spaceBookingService from './spaceBooking.service.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 
 /**
  * ==========================================================================
@@ -343,6 +344,19 @@ export async function applyOutcome({ paymentId, outcome, reference = null, failu
    * retry look like a second chance at something already lost. The attempt
    * carries the failure; the booking carries the obligation.
    */
+
+  /**
+   * FAILED is announced. CANCELLED is not.
+   *
+   * A vendor who abandoned their own checkout does not need to be told what
+   * they just did, and saying so is the spam the notification catalogue warns
+   * against. A failure they did not choose is different: the deadline is still
+   * running and they have to act.
+   */
+  if (next === PAYMENT_TXN_STATUS.FAILED) {
+    await emit(DOMAIN_EVENTS.SPACE_PAYMENT_FAILED, { paymentId: payment._id });
+  }
+
   return { processed: true, status: next };
 }
 

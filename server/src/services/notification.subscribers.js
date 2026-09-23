@@ -9,6 +9,11 @@ import Dispute from '../models/Dispute.js';
 import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import Product from '../models/Product.js';
+import SpaceAuction from '../models/SpaceAuction.js';
+import SpaceBid from '../models/SpaceBid.js';
+import SpaceBooking from '../models/SpaceBooking.js';
+import SpacePayment from '../models/SpacePayment.js';
+import SponsoredSpace from '../models/SponsoredSpace.js';
 import logger from '../config/logger.js';
 import notificationService from './notification.service.js';
 import { formatMoney } from '../utils/money.js';
@@ -84,6 +89,86 @@ async function sellerUser(sellerId) {
 async function affiliateUser(affiliateId) {
   if (!affiliateId) return null;
   return AffiliateProfile.findById(affiliateId).select('user displayName').catch(() => null);
+}
+
+/* ========================================================================== *
+ * Sponsored placement helpers
+ * ========================================================================== */
+
+/**
+ * The advertising inventory a booking or auction refers to.
+ *
+ * Only the display name is read. A space also carries a reserve price, and a
+ * reserve price is commercial information no vendor notification has any
+ * business repeating.
+ */
+async function spaceName(spaceId) {
+  if (!spaceId) return null;
+  const space = await SponsoredSpace.findById(spaceId).select('name').catch(() => null);
+  return space?.name ?? null;
+}
+
+/**
+ * "October 2026" from the month's first instant.
+ *
+ * Asia/Kolkata, because that is the timezone the month boundaries were computed
+ * in. Rendering a period in UTC would name the wrong month for anything falling
+ * in the first five and a half hours of it.
+ */
+function monthLabel(periodStart, fallback) {
+  if (!periodStart) return fallback ?? null;
+  try {
+    return periodStart.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      month: 'long',
+      year: 'numeric',
+    });
+  } catch {
+    return fallback ?? null;
+  }
+}
+
+/** A deadline a person can act on, in the timezone the auction runs in. */
+function deadlineLabel(date) {
+  if (!date) return null;
+  try {
+    return date.toLocaleString('en-IN', {
+      timeZone: 'Asia/Kolkata',
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The payment window that was actually granted, in hours.
+ *
+ * Derived from the auction rather than re-read from configuration: a winner is
+ * told the window THEY were given, not whatever the setting happens to say when
+ * the message is built.
+ */
+function windowHours(auction) {
+  if (!auction?.awardedAt || !auction?.paymentDeadlineAt) return null;
+  const hours = Math.round((auction.paymentDeadlineAt - auction.awardedAt) / 3_600_000);
+  return hours > 0 ? hours : null;
+}
+
+/**
+ * The instant of the most recent decision on one axis.
+ *
+ * This is what makes a SECOND approval or rejection its own notification. The
+ * idempotency key is built from it, so replaying one decision is refused while a
+ * genuinely new decision on a revised creative gets through — a vendor who
+ * resubmits and is rejected again must be told again.
+ */
+function lastDecisionAt(booking, axis, to) {
+  const entries = (booking?.statusHistory ?? []).filter(
+    (entry) => entry.axis === axis && entry.to === to,
+  );
+  const last = entries[entries.length - 1];
+  return last?.at ? new Date(last.at).getTime() : null;
 }
 
 /** Fire-and-log. A notification that fails must never reach the emitter. */
@@ -757,6 +842,270 @@ export function registerNotificationSubscribers() {
         data: {
           payoutNumber: payout.payoutNumber,
           amount: formatMoney(payout.amount),
+        },
+      });
+    }),
+
+
+    /* ==================================================================== *
+     * Sponsored placements — the fixed-placement monthly auction
+     * ====================================================================
+     *
+     * WHAT A VENDOR IS TOLD, AND WHAT THEY ARE NEVER TOLD
+     * ---------------------------------------------------
+     * Told: their own space, their own month, their own winning amount, their
+     * own deadline, their own rejection reason. Never: who else bid, how many
+     * others bid, what the next highest offer was, or who took a slot they
+     * lost. Every handler resolves exactly ONE recipient — the seller on the
+     * auction, bid or booking — so there is no loop here that could widen the
+     * audience by accident.
+     *
+     * The award notification is the one that matters most. A winner has a
+     * payment window measured in hours, and `expireUnpaidAwards` hands the slot
+     * to the next bidder when it elapses. Before this existed that clock ran in
+     * silence, and a vendor could lose a placement they never knew they had won.
+     */
+
+    /**
+     * Won — and the clock is running.
+     *
+     * Fires on the first award AND on every re-award, which is what tells a
+     * runner-up they are now the winner. The recipient is part of the
+     * idempotency key, so a re-award to a different seller is a new message
+     * while a replayed event for the same seller is refused by the database.
+     */
+    on(DOMAIN_EVENTS.SPACE_AUCTION_WON, async ({ auctionId }) => {
+      const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+      if (!auction?.winner) return;
+
+      const seller = await sellerUser(auction.winner);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_AUCTION_WON',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceAuction',
+        scopeId: auction._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_AUCTION_WON,
+        data: {
+          spaceName: await spaceName(auction.space),
+          period: monthLabel(auction.periodStart, auction.period),
+          winning: auction.winningAmount === null ? null : formatMoney(auction.winningAmount),
+          deadline: deadlineLabel(auction.paymentDeadlineAt),
+          hours: windowHours(auction),
+        },
+      });
+    }),
+
+    /**
+     * The deadline is close and the money has not arrived.
+     *
+     * ONE reminder per winner per auction, and the idempotency key is what
+     * guarantees it: the sweep runs every fifteen minutes, so without that a
+     * vendor would be told some ninety times. No `remindedAt` column was added —
+     * the notification's own uniqueness already answers "have we said this", and
+     * a second source of that truth is a second thing to keep in step.
+     */
+    on(DOMAIN_EVENTS.SPACE_PAYMENT_DUE, async ({ auctionId }) => {
+      const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+      if (!auction?.winner || auction.winnerSettledAt) return;
+
+      const seller = await sellerUser(auction.winner);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_PAYMENT_DUE',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceAuction',
+        scopeId: auction._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_PAYMENT_DUE,
+        data: {
+          spaceName: await spaceName(auction.space),
+          period: monthLabel(auction.periodStart, auction.period),
+          winning: auction.winningAmount === null ? null : formatMoney(auction.winningAmount),
+          deadline: deadlineLabel(auction.paymentDeadlineAt),
+        },
+      });
+    }),
+
+    /**
+     * An attempt failed. The booking is still theirs.
+     *
+     * Keyed on the PAYMENT rather than the booking, so each failed attempt is
+     * its own message — a vendor who tries twice and fails twice has had two
+     * things happen to them, and being told once would hide the second.
+     */
+    on(DOMAIN_EVENTS.SPACE_PAYMENT_FAILED, async ({ paymentId }) => {
+      const payment = await SpacePayment.findById(paymentId).catch(() => null);
+      if (!payment) return;
+
+      const booking = await SpaceBooking.findById(payment.booking).catch(() => null);
+      if (!booking) return;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      const auction = await SpaceAuction.findById(booking.auction)
+        .select('paymentDeadlineAt')
+        .catch(() => null);
+
+      await notify({
+        type: 'SPACE_PAYMENT_FAILED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spacePayment',
+        scopeId: payment._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_PAYMENT_FAILED,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
+          winning: formatMoney(payment.amount),
+          deadline: deadlineLabel(auction?.paymentDeadlineAt),
+          /**
+           * A stable sentence, not the provider's own words. A gateway message
+           * can name an internal code, a bank, or the cardholder, and none of
+           * those belong in a stored notification body.
+           */
+          reason: 'The payment was not completed.',
+        },
+      });
+    }),
+
+    /**
+     * The window closed unpaid and the slot went back.
+     *
+     * By the time this runs the auction has already been reset — winner, amount
+     * and deadline are null again — so everything is read from the BID that
+     * lapsed. That row is the record of what this seller actually offered.
+     */
+    on(DOMAIN_EVENTS.SPACE_AWARD_EXPIRED, async ({ auctionId, bidId }) => {
+      const bid = await SpaceBid.findById(bidId).catch(() => null);
+      if (!bid) return;
+
+      const seller = await sellerUser(bid.seller);
+      if (!seller?.user) return;
+
+      const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+      if (!auction) return;
+
+      await notify({
+        type: 'SPACE_AWARD_EXPIRED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBid',
+        scopeId: bid._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_AWARD_EXPIRED,
+        data: {
+          spaceName: await spaceName(auction.space),
+          period: monthLabel(auction.periodStart, auction.period),
+          winning: formatMoney(bid.amount),
+        },
+      });
+    }),
+
+    /**
+     * Moderation decided. Both outcomes reach the same vendor.
+     *
+     * The scope id carries the DECISION instant, so a revised creative judged a
+     * second time produces a second notification rather than being swallowed as
+     * a duplicate of the first.
+     */
+    on(DOMAIN_EVENTS.SPACE_CONTENT_APPROVED, async ({ bookingId }) => {
+      const booking = await SpaceBooking.findById(bookingId).catch(() => null);
+      if (!booking) return;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      const at = lastDecisionAt(booking, 'APPROVAL', 'APPROVED') ?? booking.approvedAt?.getTime();
+
+      await notify({
+        type: 'SPACE_CONTENT_APPROVED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBooking',
+        scopeId: `${booking._id}:approved:${at ?? 'once'}`,
+        sourceEvent: DOMAIN_EVENTS.SPACE_CONTENT_APPROVED,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
+        },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.SPACE_CONTENT_REJECTED, async ({ bookingId }) => {
+      const booking = await SpaceBooking.findById(bookingId).catch(() => null);
+      if (!booking) return;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      const at = lastDecisionAt(booking, 'APPROVAL', 'REJECTED');
+
+      await notify({
+        type: 'SPACE_CONTENT_REJECTED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBooking',
+        scopeId: `${booking._id}:rejected:${at ?? 'once'}`,
+        sourceEvent: DOMAIN_EVENTS.SPACE_CONTENT_REJECTED,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
+          // The moderator wrote this for the vendor to read.
+          reason: booking.rejectionReason ?? 'No reason was recorded.',
+        },
+      });
+    }),
+
+    /**
+     * The month started, and the month finished.
+     *
+     * IN_APP only. A placement beginning or ending on schedule is exactly what
+     * the vendor paid for and already expects; an email for each would be the
+     * spam the catalogue header warns against. Both transitions happen once per
+     * booking, so the booking id alone is a sufficient key.
+     */
+    on(DOMAIN_EVENTS.SPACE_PLACEMENT_LIVE, async ({ bookingId }) => {
+      const booking = await SpaceBooking.findById(bookingId).catch(() => null);
+      if (!booking) return;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_PLACEMENT_LIVE',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBooking',
+        scopeId: booking._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_PLACEMENT_LIVE,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
+        },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.SPACE_PLACEMENT_ENDED, async ({ bookingId }) => {
+      const booking = await SpaceBooking.findById(bookingId).catch(() => null);
+      if (!booking) return;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_PLACEMENT_ENDED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBooking',
+        scopeId: booking._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_PLACEMENT_ENDED,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
         },
       });
     }),
