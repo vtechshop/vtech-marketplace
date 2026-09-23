@@ -288,77 +288,92 @@ export const REFERRAL_STATUS = Object.freeze({
   SUPERSEDED: 'SUPERSEDED',
 });
 
-/**
- * Phase I — sponsored campaign lifecycle.
+/* -------------------------------------------------------------------------- *
+ * FIXED-PLACEMENT SPONSORED SPACES — the monthly auction system.
  *
- * APPROVED and ACTIVE are deliberately different states. APPROVED means an
- * administrator said yes; ACTIVE means the campaign is actually serving. A
- * campaign approved on Monday for a Friday start is APPROVED all week, and
- * collapsing the two would mean either serving it early or having no way to
- * say "yes, but not yet".
- *
- * There is no separate BUDGET_EXHAUSTED state. A campaign that runs out of
- * money is ENDED with `endReason: 'BUDGET_EXHAUSTED'` — the outcome is the
- * same (it stops serving, it stays readable for reporting) and a second
- * terminal state would double every "is this finished?" check in the codebase.
- */
-export const CAMPAIGN_STATUS = Object.freeze({
-  DRAFT: 'DRAFT',
-  SUBMITTED: 'SUBMITTED',
-  APPROVED: 'APPROVED',
-  ACTIVE: 'ACTIVE',
-  PAUSED: 'PAUSED',
-  ENDED: 'ENDED',
-  REJECTED: 'REJECTED',
-});
+ * Deliberately separate from the CPC vocabulary above. A SPACE is a location
+ * the platform sells for a month at a fixed price decided by auction; a
+ * CAMPAIGN is the older pay-per-click product. They share the word "sponsored"
+ * and nothing else, and folding them into one set of statuses would mean every
+ * reader having to work out which system a value belongs to.
+ * -------------------------------------------------------------------------- */
 
-/** What a campaign points at. Deliberately two options, not a targeting engine. */
-export const CAMPAIGN_TARGET = Object.freeze({
-  PRODUCT: 'PRODUCT',
+/**
+ * Which page a sponsored space sits on.
+ *
+ * Two values, not a page-builder. HOME is the storefront landing page; CATEGORY
+ * is one category's listing page, and such a space names the category it
+ * belongs to. A space is one or the other, never both — `SponsoredSpace`
+ * refuses an incoherent pairing on the document itself.
+ */
+export const SPACE_PLACEMENT = Object.freeze({
+  HOME: 'HOME',
   CATEGORY: 'CATEGORY',
 });
 
 /**
- * How a campaign is charged.
+ * The monthly auction for one sponsored space.
  *
- * CPC only in this phase. CPM is declared so the field is not a boolean that
- * has to be widened later, and so the pricing branch exists in one place; the
- * service refuses anything it cannot actually charge.
+ *   SCHEDULED -> OPEN -> CLOSED -> AWARDED | UNSOLD
+ *
+ * AWARDED can fall back to CLOSED when a winner does not settle in time, so the
+ * next highest bidder can be awarded instead; CANCELLED is reachable from any
+ * live state and is terminal. UNSOLD means no bid reached the reserve, and the
+ * slot simply stays empty.
  */
-export const AD_PRICING_MODEL = Object.freeze({
-  CPC: 'CPC',
-  CPM: 'CPM',
+export const AUCTION_STATUS = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+  AWARDED: 'AWARDED',
+  UNSOLD: 'UNSOLD',
+  CANCELLED: 'CANCELLED',
 });
 
 /**
- * The models the billing path can ACTUALLY charge for.
+ * What the auction decided about one bid.
  *
- * CPM stays in the vocabulary above — the field, the stored data and the
- * pricing branch all keep their shape, and no existing record changes. What it
- * is not is SELECTABLE: `chargeFor` in adServing.service.js returns zero for
- * CPM, because charging per thousand impressions needs an accumulator that
- * does not exist yet. Accepting a CPM campaign therefore meant serving it for
- * nothing, for ever — its budget never fell, so it never even hit the
- * budget-exhausted end condition.
- *
- * So this list, not the full vocabulary, is what request validation and the
- * lifecycle gates check against. When CPM billing is built, CPM joins this
- * array and nothing else has to move.
+ * EXPIRED_UNPAID is not the same as LOST: it marks a bid that WON and then
+ * lapsed because the vendor did not settle inside the payment window. Keeping
+ * them apart is what lets the award sweep skip a lapsed bidder without
+ * re-offering them the slot they already let go.
  */
-export const SUPPORTED_AD_PRICING_MODELS = Object.freeze([AD_PRICING_MODEL.CPC]);
-
-/** What was recorded against a placement. */
-export const AD_EVENT_TYPE = Object.freeze({
-  IMPRESSION: 'IMPRESSION',
-  CLICK: 'CLICK',
+export const SPACE_BID_STATUS = Object.freeze({
+  PLACED: 'PLACED',
+  OUTBID: 'OUTBID',
+  WON: 'WON',
+  LOST: 'LOST',
+  EXPIRED_UNPAID: 'EXPIRED_UNPAID',
 });
 
-/** Why a campaign stopped. Kept separately from the status, which is just ENDED. */
-export const CAMPAIGN_END_REASON = Object.freeze({
-  BUDGET_EXHAUSTED: 'BUDGET_EXHAUSTED',
-  SCHEDULE_ELAPSED: 'SCHEDULE_ELAPSED',
-  SELLER_ENDED: 'SELLER_ENDED',
-  ADMIN_ENDED: 'ADMIN_ENDED',
+/**
+ * A won space-month, and the three independent things that can be true of it.
+ *
+ * THREE AXES RATHER THAN ONE FUSED STATUS, because payment, approval and
+ * display genuinely move independently: a booking can be PAID, SUBMITTED and
+ * SCHEDULED at the same time. Folding them into one enum would produce a
+ * combinatorial list nobody can reason about, and every reader would have to
+ * remember which combinations are legal.
+ */
+export const BOOKING_PAYMENT_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  FAILED: 'FAILED',
+  REFUNDED: 'REFUNDED',
+});
+
+export const BOOKING_APPROVAL_STATUS = Object.freeze({
+  DRAFT: 'DRAFT',
+  SUBMITTED: 'SUBMITTED',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+});
+
+export const BOOKING_DISPLAY_STATUS = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  LIVE: 'LIVE',
+  ENDED: 'ENDED',
+  CANCELLED: 'CANCELLED',
 });
 
 export const CONVERSATION_STATUS = Object.freeze({
@@ -527,11 +542,12 @@ export const DISPUTE_STATUS_VALUES = values(DISPUTE_STATUS);
 export const DISPUTE_REASON_VALUES = values(DISPUTE_REASON);
 export const DISPUTE_OUTCOME_VALUES = values(DISPUTE_OUTCOME);
 export const SHIPMENT_STATUS_VALUES = values(SHIPMENT_STATUS);
-export const CAMPAIGN_STATUS_VALUES = values(CAMPAIGN_STATUS);
-export const CAMPAIGN_TARGET_VALUES = values(CAMPAIGN_TARGET);
-export const AD_PRICING_MODEL_VALUES = values(AD_PRICING_MODEL);
-export const AD_EVENT_TYPE_VALUES = values(AD_EVENT_TYPE);
-export const CAMPAIGN_END_REASON_VALUES = values(CAMPAIGN_END_REASON);
+export const SPACE_PLACEMENT_VALUES = values(SPACE_PLACEMENT);
+export const AUCTION_STATUS_VALUES = values(AUCTION_STATUS);
+export const SPACE_BID_STATUS_VALUES = values(SPACE_BID_STATUS);
+export const BOOKING_PAYMENT_STATUS_VALUES = values(BOOKING_PAYMENT_STATUS);
+export const BOOKING_APPROVAL_STATUS_VALUES = values(BOOKING_APPROVAL_STATUS);
+export const BOOKING_DISPLAY_STATUS_VALUES = values(BOOKING_DISPLAY_STATUS);
 export const AFFILIATE_STATUS_VALUES = values(AFFILIATE_STATUS);
 export const COMMISSION_STATUS_VALUES = values(COMMISSION_STATUS);
 export const REFERRAL_STATUS_VALUES = values(REFERRAL_STATUS);

@@ -1,0 +1,537 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import SpacePayment from '../models/SpacePayment.js';
+import SpaceBooking from '../models/SpaceBooking.js';
+import SpaceAuction from '../models/SpaceAuction.js';
+import ApiError from '../utils/ApiError.js';
+import logger from '../config/logger.js';
+import withTransaction from '../utils/withTransaction.js';
+import { assertMinor } from '../utils/money.js';
+import {
+  AUCTION_STATUS,
+  BOOKING_DISPLAY_STATUS,
+  BOOKING_PAYMENT_STATUS,
+  PAYMENT_METHOD,
+  PAYMENT_TXN_STATUS,
+} from '../constants/status.js';
+import { PROVIDER_OUTCOME } from './payment/provider.contract.js';
+import { getProvider } from './payment/providers/index.js';
+import spaceBookingService from './spaceBooking.service.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+
+/**
+ * ==========================================================================
+ *  AD PAYMENT SERVICE — a vendor pays for the placement they won. Person 2.
+ * ==========================================================================
+ *
+ * Step 4 of the fixed-placement system, and the first step in it where money
+ * moves. It does not accept content and does not serve anything; those come
+ * next, and this file exists to make the gate they sit behind real.
+ *
+ * THE AMOUNT IS NEVER TAKEN FROM A REQUEST
+ * ----------------------------------------
+ * It is copied from `SpaceBooking.winningAmount`, which was itself copied from
+ * the auction's winning bid. No schema in this module accepts an amount, and
+ * the webhook re-checks what the gateway reports against the stored figure — so
+ * a callback claiming ₹1 for a ₹2,500 placement fails verification rather than
+ * settling it. The same defence `payment.service.js` applies to an order total.
+ *
+ * ONLY A VERIFIED WEBHOOK CAN MARK A PAYMENT PAID
+ * -----------------------------------------------
+ * There is no route, and no function reachable from one, that sets PAID from a
+ * client's say-so. A browser returning from a gateway can poll; it cannot
+ * assert. The signature is checked over the RAW bytes before a single field is
+ * read for meaning.
+ *
+ * THREE DOCUMENTS MOVE TOGETHER OR NOT AT ALL
+ * -------------------------------------------
+ * A successful payment updates the SpacePayment, the SpaceBooking and the
+ * SpaceAuction in ONE transaction. Those three answer different questions —
+ * "was this attempt settled", "may content be added", "should the unpaid-winner
+ * sweep take this slot away" — and a system where they can disagree is one
+ * where a vendor pays and then loses the placement to housekeeping.
+ *
+ * THE PROVIDER IS REUSED, NOT REIMPLEMENTED
+ * -----------------------------------------
+ * The same six-function contract, registry, signature check and normalised
+ * outcomes as the order path. This module adapts its own subject into the shape
+ * the contract expects rather than editing any provider — see `providerSubject`.
+ */
+
+/* ========================================================================== *
+ * Provider adaptation
+ * ========================================================================== */
+
+/**
+ * What a provider is handed for an ad payment.
+ *
+ * The contract's `payment` carries the thing being paid for; for an order that
+ * is `order`, and for a placement it is the booking. Shaping it here keeps
+ * every provider implementation — including third-party ones written later —
+ * unchanged and unaware that two different products use them.
+ */
+function providerSubject(payment) {
+  return {
+    _id: payment._id,
+    order: payment.booking,
+    providerPaymentId: payment.providerPaymentId,
+    amount: payment.amount,
+    currency: payment.currency,
+  };
+}
+
+/** Deterministic, so a retried request resolves to the same attempt. */
+function idempotencyKeyFor(bookingId, attempt) {
+  return `adpay:booking:${bookingId}:attempt:${attempt}`;
+}
+
+function appendStatus(status, { source = 'SYSTEM', note = null } = {}) {
+  return { status, at: new Date(), source, note };
+}
+
+/* ========================================================================== *
+ * Initiation
+ * ========================================================================== */
+
+/**
+ * Open a payment attempt for a booking this seller holds.
+ *
+ * GUARDS, IN THIS ORDER, AND ALL OF THEM SERVER-SIDE:
+ *   - the booking is this seller's (404 otherwise — not 403)
+ *   - it is not cancelled or ended
+ *   - it is not already paid
+ *   - its auction still stands behind it
+ *
+ * A LIVE ATTEMPT IS REUSED rather than duplicated. Two tabs, or an impatient
+ * second click, must not open two gateway sessions against one booking — the
+ * vendor would be shown two ways to pay the same bill.
+ */
+export async function initiate(bookingId, sellerId, { method = PAYMENT_METHOD.UPI, actorId, req } = {}) {
+  const booking = await spaceBookingService.getForSeller(bookingId, sellerId);
+
+  if (
+    [BOOKING_DISPLAY_STATUS.CANCELLED, BOOKING_DISPLAY_STATUS.ENDED].includes(
+      booking.displayStatus,
+    )
+  ) {
+    throw ApiError.conflict('This placement is no longer available to pay for.');
+  }
+
+  if (booking.paymentStatus === BOOKING_PAYMENT_STATUS.PAID) {
+    throw ApiError.conflict('This placement has already been paid for.');
+  }
+  if (booking.paymentStatus === BOOKING_PAYMENT_STATUS.REFUNDED) {
+    throw ApiError.conflict('This placement was refunded and cannot be paid again.');
+  }
+
+  // The auction is what gives the booking its standing. If the slot was
+  // released — the window lapsed, an administrator cancelled it — there is
+  // nothing left to buy.
+  const auction = await SpaceAuction.findById(booking.auction).select('status winner');
+  if (!auction || auction.status !== AUCTION_STATUS.AWARDED) {
+    throw ApiError.conflict('This placement is no longer awarded to you.');
+  }
+  if (String(auction.winner) !== String(sellerId)) {
+    throw ApiError.conflict('This placement is no longer awarded to you.');
+  }
+
+  const provider = getProvider();
+  if (!provider.supportsMethod(method)) {
+    throw ApiError.badRequest(`${method} is not supported by the configured payment provider.`);
+  }
+
+  // --- Reuse a live attempt rather than opening a second -------------------
+  const existing = await SpacePayment.findOne({
+    booking: booking._id,
+    status: { $in: SpacePayment.LIVE_STATUSES },
+  }).sort({ createdAt: -1 });
+
+  if (existing) {
+    return { payment: existing, reused: true };
+  }
+
+  // THE AMOUNT. From the booking, and from nowhere else.
+  const amount = booking.winningAmount;
+  assertMinor(amount, 'placement amount');
+  if (amount <= 0) throw ApiError.badRequest('This placement has nothing to pay.');
+
+  const attempt = (await SpacePayment.countDocuments({ booking: booking._id })) + 1;
+
+  const payment = await SpacePayment.create({
+    booking: booking._id,
+    seller: booking.seller,
+    requestedBy: actorId,
+    amount,
+    currency: 'INR',
+    provider: provider.name,
+    method,
+    status: PAYMENT_TXN_STATUS.INITIATED,
+    idempotencyKey: idempotencyKeyFor(booking._id, attempt),
+    statusHistory: [appendStatus(PAYMENT_TXN_STATUS.INITIATED, { source: 'VENDOR' })],
+  });
+
+  /**
+   * The gateway call sits OUTSIDE any transaction, deliberately. It is a
+   * network round trip to a third party and holding a database transaction
+   * open across it is how a slow provider becomes a database problem.
+   */
+  let opened;
+  try {
+    opened = await provider.createPayment({ payment: providerSubject(payment) });
+  } catch (error) {
+    payment.status = PAYMENT_TXN_STATUS.FAILED;
+    payment.failure = { code: 'PROVIDER_ERROR', message: 'The payment provider could not be reached.' };
+    payment.statusHistory.push(
+      appendStatus(PAYMENT_TXN_STATUS.FAILED, { source: 'SYSTEM', note: 'Provider unreachable' }),
+    );
+    await payment.save();
+
+    logger.error('Ad payment could not be opened', {
+      paymentId: payment._id.toString(),
+      message: error.message,
+    });
+
+    throw ApiError.serviceUnavailable(
+      'The payment provider could not be reached. Please try again.',
+    );
+  }
+
+  payment.providerPaymentId = opened.providerPaymentId ?? null;
+  payment.providerOrderId = opened.providerOrderId ?? null;
+  payment.redirectUrl = opened.redirectUrl ?? null;
+  payment.expiresAt = opened.expiresAt ?? null;
+  payment.status = PAYMENT_TXN_STATUS.PENDING;
+  payment.statusHistory.push(appendStatus(PAYMENT_TXN_STATUS.PENDING, { source: 'VENDOR' }));
+  await payment.save();
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: booking.seller,
+    action: AUDIT_ACTIONS.SPACE_PAYMENT_INITIATED,
+    resourceType: 'SpacePayment',
+    resourceId: payment._id,
+    message: `Payment opened for ${booking.period} at ${amount} paise`,
+  }).catch(() => {});
+
+  return { payment, reused: false };
+}
+
+/* ========================================================================== *
+ * Settlement
+ * ========================================================================== */
+
+/**
+ * Apply a decided outcome to an attempt.
+ *
+ * IDEMPOTENT BY CONDITION. The status change is claimed with a filter naming
+ * the statuses it is allowed to move from, so a webhook delivered twice — which
+ * every gateway does — settles once and reports the second as a duplicate
+ * rather than paying the booking twice or throwing.
+ *
+ * On PAID, the booking and the auction move in the SAME transaction. See the
+ * header: those three documents disagreeing is a vendor who paid and then lost
+ * the slot to the unpaid-winner sweep.
+ */
+export async function applyOutcome({ paymentId, outcome, reference = null, failure = null, source = 'WEBHOOK', req } = {}) {
+  const payment = await SpacePayment.findById(paymentId);
+  if (!payment) return { processed: false, reason: 'PAYMENT_NOT_FOUND' };
+
+  if (!payment.isLive()) {
+    // Already settled. A repeated delivery is ordinary, not a fault.
+    return { processed: false, reason: 'DUPLICATE', status: payment.status };
+  }
+
+  if (outcome === PROVIDER_OUTCOME.PAID) {
+    let settled = false;
+
+    await withTransaction(
+      async (session) => {
+        const claim = await SpacePayment.updateOne(
+          { _id: payment._id, status: { $in: SpacePayment.LIVE_STATUSES } },
+          {
+            $set: {
+              status: PAYMENT_TXN_STATUS.PAID,
+              paidAt: new Date(),
+              reference,
+              failure: null,
+            },
+            $push: { statusHistory: appendStatus(PAYMENT_TXN_STATUS.PAID, { source }) },
+          },
+          { session },
+        );
+
+        // Somebody else settled it between the read and the write.
+        if (claim.modifiedCount === 0) return;
+
+        const booking = await SpaceBooking.findById(payment.booking).session(session);
+        if (!booking) throw ApiError.internal('The booking behind this payment has gone');
+
+        // Through the state machine, so an illegal move is refused rather than
+        // written, and the history records it.
+        spaceBookingService.moveBooking(booking, 'PAYMENT', BOOKING_PAYMENT_STATUS.PAID, {
+          byType: 'SYSTEM',
+          note: 'Payment settled by the provider',
+        });
+        booking.payment = payment._id;
+        booking.paidAt = new Date();
+        await booking.save({ session });
+
+        /**
+         * The seam the auction sweep reads. Setting it here, in this
+         * transaction, is what stops a paid winner being expired 48 hours
+         * later — the two fields cannot disagree because they cannot be
+         * written apart.
+         */
+        await SpaceAuction.updateOne(
+          { _id: booking.auction },
+          { $set: { winnerSettledAt: new Date() } },
+          { session },
+        );
+
+        settled = true;
+      },
+      { label: 'adPayment.settle' },
+    );
+
+    if (!settled) {
+      const fresh = await SpacePayment.findById(payment._id).select('status');
+      return { processed: false, reason: 'DUPLICATE', status: fresh?.status ?? null };
+    }
+
+    await recordAudit({
+      req,
+      actor: null,
+      seller: payment.seller,
+      action: AUDIT_ACTIONS.SPACE_PAYMENT_SETTLED,
+      resourceType: 'SpacePayment',
+      resourceId: payment._id,
+      message: `Payment of ${payment.amount} paise settled`,
+    }).catch(() => {});
+
+    return { processed: true, status: PAYMENT_TXN_STATUS.PAID };
+  }
+
+  /* --- Not paid. Failed or cancelled. ------------------------------------ */
+
+  const next =
+    outcome === PROVIDER_OUTCOME.CANCELLED ? PAYMENT_TXN_STATUS.CANCELLED : PAYMENT_TXN_STATUS.FAILED;
+
+  const claim = await SpacePayment.updateOne(
+    { _id: payment._id, status: { $in: SpacePayment.LIVE_STATUSES } },
+    {
+      $set: {
+        status: next,
+        failure: failure
+          ? { code: failure.code ?? null, message: failure.message ?? null, at: new Date() }
+          : { code: 'PAYMENT_NOT_COMPLETED', message: 'The payment was not completed.', at: new Date() },
+      },
+      $push: { statusHistory: appendStatus(next, { source }) },
+    },
+  );
+
+  if (claim.modifiedCount === 0) {
+    return { processed: false, reason: 'DUPLICATE' };
+  }
+
+  /**
+   * THE BOOKING STAYS PENDING, NOT FAILED.
+   *
+   * A failed attempt is not a failed booking: the vendor may try again until
+   * the payment window closes, and marking the booking FAILED would make the
+   * retry look like a second chance at something already lost. The attempt
+   * carries the failure; the booking carries the obligation.
+   */
+  return { processed: true, status: next };
+}
+
+/* ========================================================================== *
+ * Webhook
+ * ========================================================================== */
+
+/**
+ * Handle a gateway callback.
+ *
+ * THE SIGNATURE IS CHECKED FIRST, over the RAW bytes, before a single field is
+ * read for meaning. A forged or unsigned callback is a 401 with no detail about
+ * which half was wrong.
+ *
+ * THE AMOUNT IS RE-CHECKED. A verified signature proves the gateway sent the
+ * message; it does not prove the message is about the sum this booking owes. A
+ * mismatch fails the attempt rather than settling it, and says so loudly — it
+ * is either a configuration error or an attack, and neither should quietly
+ * mark a placement paid.
+ */
+export async function handleWebhook({ providerName, rawBody, headers, body } = {}) {
+  const provider = getProvider(providerName);
+
+  if (!provider.verifyWebhookSignature({ rawBody, headers })) {
+    throw ApiError.unauthorized('Invalid webhook signature');
+  }
+
+  const event = provider.parseWebhookEvent({ body, headers });
+
+  if (!event?.providerPaymentId) {
+    return { processed: false, reason: 'UNPARSEABLE_EVENT' };
+  }
+
+  const payment = await SpacePayment.findOne({ providerPaymentId: event.providerPaymentId });
+
+  // Not ours. Very likely an ORDER payment arriving on the wrong path, and in
+  // any case "we have dealt with this, stop retrying" rather than an error.
+  if (!payment) return { processed: false, reason: 'UNKNOWN_PAYMENT' };
+
+  if (event.amount !== null && event.amount !== undefined && event.amount !== payment.amount) {
+    logger.error('Ad payment webhook amount mismatch', {
+      paymentId: payment._id.toString(),
+      expected: payment.amount,
+      reported: event.amount,
+    });
+
+    return applyOutcome({
+      paymentId: payment._id,
+      outcome: PROVIDER_OUTCOME.FAILED,
+      failure: {
+        code: 'AMOUNT_MISMATCH',
+        message: 'The amount reported by the provider did not match this placement.',
+      },
+      source: 'WEBHOOK',
+    });
+  }
+
+  if (!event.status) return { processed: false, reason: 'UNKNOWN_STATUS' };
+
+  return applyOutcome({
+    paymentId: payment._id,
+    outcome: event.status,
+    reference: event.reference ?? null,
+    failure: event.failure ?? null,
+    source: 'WEBHOOK',
+  });
+}
+
+/* ========================================================================== *
+ * Reads
+ * ========================================================================== */
+
+export async function getForSeller(paymentId, sellerId) {
+  if (!mongoose.isValidObjectId(paymentId)) throw ApiError.notFound('Payment not found');
+
+  const payment = await SpacePayment.findOne({ _id: paymentId, seller: sellerId });
+  if (!payment) throw ApiError.notFound('Payment not found');
+
+  return payment;
+}
+
+export async function listForBooking(bookingId, sellerId) {
+  // Scoped through the booking, so a foreign booking id yields 404 rather than
+  // an empty list that implies it exists.
+  await spaceBookingService.getForSeller(bookingId, sellerId);
+
+  return SpacePayment.find({ booking: bookingId, seller: sellerId }).sort({ createdAt: -1 });
+}
+
+/* ========================================================================== *
+ * Refund — the foundation, not the policy
+ * ========================================================================== */
+
+/**
+ * Send money back for a settled placement.
+ *
+ * THE FOUNDATION ONLY. It reverses one payment through the provider and records
+ * the result; it does not decide WHEN a refund is owed. Whether a rejected
+ * creative earns its money back, and whether a cancelled month is refunded pro
+ * rata, are commercial policies that belong to the step that can actually
+ * observe those events.
+ *
+ * Full refunds only for now: a partial refund of a fixed monthly placement has
+ * no obvious meaning until pro-rata cancellation exists, and guessing at one
+ * would bake a policy into plumbing.
+ */
+export async function refund(paymentId, { reason, actorId, req } = {}) {
+  const payment = await SpacePayment.findById(paymentId);
+  if (!payment) throw ApiError.notFound('Payment not found');
+
+  if (payment.status !== PAYMENT_TXN_STATUS.PAID) {
+    throw ApiError.conflict(`A payment that is ${payment.status} cannot be refunded.`);
+  }
+
+  const provider = getProvider(payment.provider);
+  const idempotencyKey = `adrefund:${payment._id}`;
+
+  const result = await provider.refund({
+    payment: providerSubject(payment),
+    amount: payment.amount,
+    reason,
+    idempotencyKey,
+  });
+
+  await withTransaction(
+    async (session) => {
+      const claim = await SpacePayment.updateOne(
+        { _id: payment._id, status: PAYMENT_TXN_STATUS.PAID },
+        {
+          $set: {
+            status: PAYMENT_TXN_STATUS.REFUNDED,
+            refundedAmount: payment.amount,
+            providerRefundId: result.providerRefundId ?? null,
+            refundedAt: new Date(),
+            refundReason: reason ?? null,
+          },
+          $push: {
+            statusHistory: appendStatus(PAYMENT_TXN_STATUS.REFUNDED, { source: 'ADMIN' }),
+          },
+        },
+        { session },
+      );
+
+      if (claim.modifiedCount === 0) return;
+
+      const booking = await SpaceBooking.findById(payment.booking).session(session);
+      if (booking && booking.paymentStatus === BOOKING_PAYMENT_STATUS.PAID) {
+        spaceBookingService.moveBooking(booking, 'PAYMENT', BOOKING_PAYMENT_STATUS.REFUNDED, {
+          by: actorId,
+          byType: 'ADMIN',
+          note: reason ?? 'Refunded',
+        });
+        await booking.save({ session });
+
+        /**
+         * The slot is no longer settled, so the auction's seam is cleared too.
+         * Leaving it set would mean a refunded placement that housekeeping
+         * still believes is paid for.
+         */
+        await SpaceAuction.updateOne(
+          { _id: booking.auction },
+          { $set: { winnerSettledAt: null } },
+          { session },
+        );
+      }
+    },
+    { label: 'adPayment.refund' },
+  );
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: payment.seller,
+    action: AUDIT_ACTIONS.SPACE_PAYMENT_REFUNDED,
+    resourceType: 'SpacePayment',
+    resourceId: payment._id,
+    message: `Payment of ${payment.amount} paise refunded`,
+  }).catch(() => {});
+
+  return SpacePayment.findById(payment._id);
+}
+
+export const adPaymentService = Object.freeze({
+  initiate,
+  applyOutcome,
+  handleWebhook,
+  getForSeller,
+  listForBooking,
+  refund,
+});
+
+export default adPaymentService;

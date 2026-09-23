@@ -27,7 +27,21 @@ const SECTIONS = [
   { to: '/admin/orders', label: 'Orders', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', permission: PERMISSIONS.B2B_READ_ANY },
   { to: '/admin/disputes', label: 'Disputes', permission: PERMISSIONS.DISPUTE_MANAGE },
-  { to: '/admin/ads', label: 'Ads', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
+  {
+    to: '/admin/sponsored-spaces',
+    label: 'Ad spaces',
+    permission: PERMISSIONS.SPONSORSHIP_MODERATE,
+  },
+  {
+    to: '/admin/ad-auctions',
+    label: 'Auctions',
+    permission: PERMISSIONS.SPONSORSHIP_MODERATE,
+  },
+  {
+    to: '/admin/ad-content',
+    label: 'Ad creative',
+    permission: PERMISSIONS.SPONSORSHIP_MODERATE,
+  },
   {
     to: '/admin/affiliates',
     label: 'Affiliates',

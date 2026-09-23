@@ -174,7 +174,10 @@ export function VendorDashboard() {
           description="Pay for placement on the storefront for products you already list."
         />
         <Card.Body className="flex flex-wrap gap-2">
-          <Link to="/vendor/ads">
+          <Link to="/vendor/ad-bookings">
+            <Button variant="secondary">Sponsored placements</Button>
+          </Link>
+          <Link to="/vendor/ad-auctions">
             <Button variant="secondary">Sponsored ads</Button>
           </Link>
         </Card.Body>

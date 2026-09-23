@@ -137,12 +137,6 @@ export const ENDPOINTS = Object.freeze({
 
   // --- SUPPLY and PLATFORM side, Person 2 ---
   // Phase H — the affiliate programme. Person 2.
-  // Phase I — sponsored placement. Public serving and event reporting; campaign
-  // management lives under vendor.ads and admin.ads and is never public.
-  ads: {
-    sponsored: '/ads/sponsored',
-    events: '/ads/events',
-  },
 
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
@@ -167,16 +161,15 @@ export const ENDPOINTS = Object.freeze({
     notifications: notificationPaths('/vendor/notifications'),
 
     // Phase I — the supplier's advertising desk.
-    ads: {
-      campaigns: '/vendor/ads/campaigns',
-      campaignById: (id) => `/vendor/ads/campaigns/${id}`,
-      submit: (id) => `/vendor/ads/campaigns/${id}/submit`,
-      pause: (id) => `/vendor/ads/campaigns/${id}/pause`,
-      resume: (id) => `/vendor/ads/campaigns/${id}/resume`,
-      end: (id) => `/vendor/ads/campaigns/${id}/end`,
-      reopen: (id) => `/vendor/ads/campaigns/${id}/reopen`,
-      report: (id) => `/vendor/ads/campaigns/${id}/report`,
-    },
+    // Fixed-placement monthly auction: what this vendor won, and paying for it.
+    adBookings: '/vendor/ad-bookings',
+    adBookingById: (id) => `/vendor/ad-bookings/${id}`,
+    payAdBooking: (id) => `/vendor/ad-bookings/${id}/payments`,
+    adBookingPayments: (id) => `/vendor/ad-bookings/${id}/payments`,
+    adPaymentById: (id) => `/vendor/ad-bookings/payments/${id}`,
+    adBookingContent: (id) => `/vendor/ad-bookings/${id}/content`,
+    submitAdContent: (id) => `/vendor/ad-bookings/${id}/content/submit`,
+
 
     // Phase F — the supplier's procurement desk.
     b2b: {
@@ -328,14 +321,27 @@ export const ENDPOINTS = Object.freeze({
     previewTemplate: '/admin/notification-templates/preview',
     userPreferences: (userId) => `/admin/notification-preferences/${userId}`,
 
-    // Phase I — sponsored campaign moderation.
-    adCampaigns: '/admin/ads/campaigns',
-    adCampaignById: (id) => `/admin/ads/campaigns/${id}`,
-    approveCampaign: (id) => `/admin/ads/campaigns/${id}/approve`,
-    rejectCampaign: (id) => `/admin/ads/campaigns/${id}/reject`,
-    pauseCampaign: (id) => `/admin/ads/campaigns/${id}/pause`,
-    resumeCampaign: (id) => `/admin/ads/campaigns/${id}/resume`,
-    endCampaign: (id) => `/admin/ads/campaigns/${id}/end`,
+    // Fixed-placement sponsored SPACES — the advertising inventory.
+    // A separate system from the campaign routes above; see useSpaces.js.
+    sponsoredSpaces: '/admin/sponsored-spaces',
+    sponsoredSpaceById: (id) => `/admin/sponsored-spaces/${id}`,
+    sponsoredSpaceActive: (id) => `/admin/sponsored-spaces/${id}/active`,
+
+    // Monthly placement auctions. The bid history here carries bidder
+    // identity, which the vendor surface deliberately never does.
+    adAuctions: '/admin/ad-auctions',
+    adAuctionById: (id) => `/admin/ad-auctions/${id}`,
+    adAuctionBids: (id) => `/admin/ad-auctions/${id}/bids`,
+    closeAdAuction: (id) => `/admin/ad-auctions/${id}/close`,
+    awardAdAuction: (id) => `/admin/ad-auctions/${id}/award`,
+    cancelAdAuction: (id) => `/admin/ad-auctions/${id}/cancel`,
+    adAuctionHousekeeping: '/admin/ad-auctions/housekeeping',
+
+    // Placement bookings, and moderating the creative a paid winner submits.
+    adContentQueue: '/admin/ad-bookings/content',
+    adBookingContent: (id) => `/admin/ad-bookings/${id}/content`,
+    approveAdContent: (id) => `/admin/ad-bookings/${id}/content/approve`,
+    rejectAdContent: (id) => `/admin/ad-bookings/${id}/content/reject`,
   },
 
   // Business modules are added here as their routers land on the backend:

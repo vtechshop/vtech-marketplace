@@ -14,7 +14,8 @@ import * as vendorController from './vendor.controller.js';
 import productRoutes from './products/vendorProducts.routes.js';
 import inventoryRoutes from './inventory/vendorInventory.routes.js';
 import b2bRoutes from './b2b/vendorB2B.routes.js';
-import adsRoutes from './ads/vendorAds.routes.js';
+import auctionRoutes from './spaces/vendorAuctions.routes.js';
+import bookingRoutes from './spaces/vendorBookings.routes.js';
 import settlementRoutes from './settlements/vendorSettlements.routes.js';
 import {
   registerSellerSchema,
@@ -152,7 +153,17 @@ router.use('/b2b', b2bRoutes);
 // Phase I. Sponsored placement for products the seller already lists. There is
 // no sponsor role: a campaign belongs to this SellerProfile and is managed by
 // an authorised vendor user holding SPONSORSHIP_MANAGE.
-router.use('/ads', adsRoutes);
+
+/**
+ * Monthly placement auctions — the fixed-placement sponsored system.
+ *
+ * The pay-per-click product that used to sit at `/ads` has been retired; this
+ * is now the only sponsored surface a vendor has.
+ */
+router.use('/ad-auctions', auctionRoutes);
+
+/** What this vendor won. Read only until payment exists. */
+router.use('/ad-bookings', bookingRoutes);
 
 /**
  * Phase L. Gated on seller IDENTITY, not on seller capability: a PENDING or

@@ -8,7 +8,7 @@ import platformSettingsService from '../../../services/platformSettings.service.
  * WHAT IS NOT HERE, AND WHY
  * -------------------------
  * There is no MongoDB URI, no JWT secret, no payment webhook secret, no
- * Cloudinary secret, no `ADS_PLACEMENT_SECRET` and no API key — none of them is
+ * Cloudinary secret, no payout signing key and no API key — none of them is
  * in the schema, so none of them is reachable through this endpoint however the
  * request is shaped.
  *

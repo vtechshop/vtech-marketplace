@@ -95,20 +95,3 @@ export const searchLimiter = rateLimit({
   limit: env.SEARCH_RATE_LIMIT_MAX,
   keyGenerator: (req) => ipKeyGenerator(req.ip),
 });
-
-/**
- * Sponsored ad event reports (Phase I).
- *
- * Higher than the webhook limiter because a browsing session legitimately
- * reports several impressions per page, and far below the global limit because
- * a flood of reports is the obvious way to brute-force a placement signature.
- * The signature is the real guard; this makes the attempt expensive.
- */
-export const adEventLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 240,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => ipKeyGenerator(req.ip),
-  handler: limitReachedResponse,
-});

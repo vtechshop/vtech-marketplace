@@ -33,7 +33,6 @@ const safeProduction = () => ({
   PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-value',
   PAYOUT_PROVIDER: 'razorpayx',
   PAYOUT_FINGERPRINT_SECRET: 'a-fingerprint-secret',
-  ADS_PLACEMENT_SECRET: 'an-ads-placement-secret',
   EMAIL_PROVIDER: 'ses',
   EMAIL_FROM: 'no-reply@example.com',
   // Phase P. A fully configured deployment now includes a push transport.
@@ -441,12 +440,10 @@ describe('production configuration safety', () => {
         PAYMENT_WEBHOOK_SECRET: undefined,
         EMAIL_PROVIDER: 'mock',
         PAYOUT_FINGERPRINT_SECRET: undefined,
-        ADS_PLACEMENT_SECRET: undefined,
       });
       expect(fatal).toEqual([]);
       expect(warnings.join(' ')).toMatch(/PAYMENT_PROVIDER/);
       expect(warnings.join(' ')).toMatch(/PAYOUT_FINGERPRINT_SECRET/);
-      expect(warnings.join(' ')).toMatch(/ADS_PLACEMENT_SECRET/);
       expect(warnings.join(' ')).toMatch(/Email is not configured/);
     });
   });

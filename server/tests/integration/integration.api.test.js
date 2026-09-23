@@ -254,85 +254,6 @@ describe('O3 — B2B negotiation produces an immutable order', () => {
 });
 
 /* ========================================================================== *
- * O7 — SPONSORSHIP CANNOT OUTLIVE THE SELLER'S STANDING
- * ========================================================================== */
-
-describe('O7 — sponsored ads respect every other domain’s rules', () => {
-  async function liveCampaign() {
-    const vendor = await vendorAccount();
-    const product = await retailProduct(vendor.seller);
-    const admin = await adminAccount();
-
-    const created = await authed(vendor.token)
-      .post(`${VENDOR_ADS}/campaigns`)
-      .send({
-        name: 'Launch push',
-        targetType: 'PRODUCT',
-        productId: product.id,
-        channel: CHANNELS.B2C,
-        bidAmount: 500,
-        budget: 100000,
-        startAt: new Date(Date.now() - 60000).toISOString(),
-        endAt: new Date(Date.now() + 86400000).toISOString(),
-      });
-
-    if (created.status !== 201) {
-      throw new Error(`campaign fixture: ${created.status} ${JSON.stringify(created.body)}`);
-    }
-
-    const campaignId = created.body.data.campaign.id;
-    await authed(vendor.token).post(`${VENDOR_ADS}/campaigns/${campaignId}/submit`).send({});
-    await authed(admin.token).post(`${ADMIN}/campaigns/${campaignId}/approve`).send({});
-
-    return { vendor, admin, product, campaignId };
-  }
-
-  it('keeps sponsored placements out of the organic result array', async () => {
-    const { product } = await liveCampaign();
-
-    const search = await api().get(`${CATALOG}/search`).query({ q: product.name });
-    expect(search.status).toBe(200);
-    expect(Array.isArray(search.body.data)).toBe(true);
-
-    // Organic results are ProductDTOs. A placement token appearing among them
-    // would mean sponsorship had been merged into relevance.
-    expect(JSON.stringify(search.body.data)).not.toContain('placementToken');
-  });
-
-  it('stops serving the moment the seller is suspended', async () => {
-    const { vendor, admin, product } = await liveCampaign();
-
-    await authed(admin.token)
-      .post(`${ADMIN}/sellers/${vendor.seller._id}/suspension`)
-      .send({ suspended: true, reason: 'Fraud investigation' });
-
-    const after = await api().get('/api/v1/ads/sponsored');
-    expect(after.status).toBe(200);
-    expect(JSON.stringify(after.body.data ?? {})).not.toContain(product.id);
-  });
-
-  it('stops serving a product the seller unpublishes', async () => {
-    const { product } = await liveCampaign();
-
-    product.status = PRODUCT_STATUS.DRAFT;
-    await product.save();
-
-    const after = await api().get('/api/v1/ads/sponsored');
-    expect(JSON.stringify(after.body.data ?? {})).not.toContain(product.id);
-  });
-
-  it('holds the budget identity: budget = spend + remaining, in integers', async () => {
-    const { campaignId } = await liveCampaign();
-    const SponsoredCampaign = mongoose.model('SponsoredCampaign');
-
-    const campaign = await SponsoredCampaign.findById(campaignId);
-    expect(campaign.budget).toBe(campaign.spend + campaign.remainingBudget);
-    expect(Number.isInteger(campaign.spend)).toBe(true);
-    expect(Number.isInteger(campaign.remainingBudget)).toBe(true);
-  });
-});
-
-/* ========================================================================== *
  * O8 — ONE EVENT, ONE NOTIFICATION
  * ========================================================================== */
 
@@ -395,7 +316,7 @@ describe('O8 — the event chain does not amplify or leak', () => {
 
 describe('O14 — every sweep is bounded and safe to repeat', () => {
   it('runs each sweep twice on a quiet system without throwing', async () => {
-    const [inventory, settlement, delivery, payment, quotation, rfq, sponsorship] =
+    const [inventory, settlement, delivery, payment, quotation, rfq, auctions] =
       await Promise.all([
         import('../../src/services/inventory.service.js'),
         import('../../src/services/settlement.service.js'),
@@ -403,7 +324,7 @@ describe('O14 — every sweep is bounded and safe to repeat', () => {
         import('../../src/services/payment.service.js'),
         import('../../src/services/quotation.service.js'),
         import('../../src/services/rfq.service.js'),
-        import('../../src/services/sponsorship.service.js'),
+        import('../../src/services/spaceAuction.service.js'),
       ]);
 
     const sweeps = [
@@ -414,7 +335,12 @@ describe('O14 — every sweep is bounded and safe to repeat', () => {
       ['payment.expireStaleAttempts', () => payment.expireStaleAttempts({ limit: 10 })],
       ['quotation.expireLapsed', () => quotation.expireLapsed({ limit: 10 })],
       ['rfq.expireOverdue', () => rfq.expireOverdue({ limit: 10 })],
-      ['sponsorship.expireElapsed', () => sponsorship.expireElapsed({ limit: 10 })],
+      // The pay-per-click sweeps were retired with that system; these are the
+      // fixed-placement ones that replaced them, and they have the same
+      // property — bounded, and safe to run twice.
+      ['spaceAuction.openDue', () => auctions.openDue({ limit: 10 })],
+      ['spaceAuction.closeDue', () => auctions.closeDue({ limit: 10 })],
+      ['spaceAuction.expireUnpaidAwards', () => auctions.expireUnpaidAwards({ limit: 10 })],
     ];
 
     for (const [name, run] of sweeps) {

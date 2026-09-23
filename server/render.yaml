@@ -209,11 +209,6 @@ services:
       # notification payload.
       - key: EMAIL_API_KEY
         sync: false
-      # Signs the placement token that makes a click attributable. Must be
-      # STABLE across instances — a per-process value would mean a token minted
-      # by one instance is rejected by another.
-      - key: ADS_PLACEMENT_SECRET
-        sync: false
 
       # --- Push notifications --------------------------------------------
       # `mock` is refused in production with no override, so this must name a
@@ -285,6 +280,49 @@ services:
       # `sync: false` removes the dashboard prompt that made that possible.
       - key: AFFILIATE_HOLD_DAYS
         value: "15"
+      # The only thing the job actually uses. Same cluster as the API.
+      - key: MONGODB_URI
+        sync: false
+      # Required by the env schema, unused by this job.
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+  # ---------------------------------------------------------------------------
+  # Placement auction housekeeping.
+  #
+  # UNLIKE THE OTHER SWEEPS, THIS ONE IS NOT OPTIONAL. The pay-per-click system
+  # served approved campaigns whether or not its sweep had run, so a missed cron
+  # only delayed a status. The monthly auction has no such fallback: nothing
+  # opens, closes, awards or expires unless something advances the clock, so
+  # without this the whole system is inert - vendors bid on auctions that never
+  # close, and no winner is ever chosen.
+  #
+  # Every fifteen minutes, because an award and its 48-hour payment deadline are
+  # time-sensitive in a way a nightly pass would blunt.
+  # ---------------------------------------------------------------------------
+  - type: cron
+    name: marketplace-auction-housekeeping
+    runtime: node
+    rootDir: server
+    plan: starter
+    schedule: "*/15 * * * *"
+    buildCommand: npm ci
+    startCommand: npm run housekeeping:auctions
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TELEMETRY_PROVIDER
+        value: console
+      # Production refuses to boot with COOKIE_SECURE=false. This process sets
+      # no cookies; it has to satisfy the same schema regardless.
+      - key: COOKIE_SECURE
+        value: "true"
       # The only thing the job actually uses. Same cluster as the API.
       - key: MONGODB_URI
         sync: false

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
-import { SponsoredStrip } from '@/features/ads/SponsoredStrip';
+import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -92,7 +92,6 @@ export function ProductList() {
 
   const products = data?.items ?? [];
   const pagination = data?.pagination;
-  const sponsored = data?.sponsored ?? [];
   const suggestions = data?.suggestions;
   const categoryMeta = data?.category;
 
@@ -118,15 +117,23 @@ export function ProductList() {
   return (
     <Container className="flex flex-col gap-6">
       {/*
-        Phase I. Its own labelled row, ABOVE the organic listing and separate
-        from it. Nothing here filters or reorders the results below — a
-        sponsored placement is a payment, not a ranking, and mixing the two
-        would be a dark pattern rather than a feature.
+        THE RESERVED SPONSORED AREA for this category, above the listing.
+
+        Only on a category page: a space is bought for one category, and the
+        unfiltered "All products" view is nobody's category. It renders nothing
+        when the month did not sell, and it does not filter, reorder or reduce
+        the results below — those are the ordinary catalogue.
+
+        It is the only sponsored surface here: the pay-per-click strip that used
+        to sit below it has been retired with that system.
       */}
-      <SponsoredStrip
-        categoryId={params.category || undefined}
-        placements={sponsored}
-      />
+      {params.category && (
+        <SponsoredSpaceArea
+          placement="CATEGORY"
+          categoryId={params.category}
+          className="flex flex-col gap-3"
+        />
+      )}
 
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>

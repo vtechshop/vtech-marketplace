@@ -136,12 +136,6 @@ export const DOMAIN_EVENTS = Object.freeze({
   PAYOUT_UNKNOWN: 'payout.unknown',
 
   // --- Sponsored ads --------------------------------------------------------
-  CAMPAIGN_SUBMITTED: 'campaign.submitted',
-  CAMPAIGN_APPROVED: 'campaign.approved',
-  CAMPAIGN_REJECTED: 'campaign.rejected',
-  CAMPAIGN_PAUSED: 'campaign.paused',
-  CAMPAIGN_ENDED: 'campaign.ended',
-  CAMPAIGN_BUDGET_EXHAUSTED: 'campaign.budget_exhausted',
 });
 
 export const DOMAIN_EVENT_VALUES = Object.freeze(Object.values(DOMAIN_EVENTS));

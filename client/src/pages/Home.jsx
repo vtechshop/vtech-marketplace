@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
+import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { useHome } from '@/features/catalog/useCatalog';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
@@ -63,6 +64,16 @@ export function Home() {
       </section>
 
       <Container className="flex flex-col gap-10 pb-4">
+        {/*
+          THE RESERVED SPONSORED AREA: hero above, catalogue below.
+
+          A vendor won this exact space for this exact month at auction. It
+          renders nothing at all when the month did not sell, and it never
+          touches the sections beneath it — deals and new arrivals are the
+          ordinary catalogue and stay exactly as they were.
+        */}
+        <SponsoredSpaceArea placement="HOME" className="flex flex-col gap-3" />
+
         {isPending && (
           <div className="flex items-center gap-2 py-8 text-sm text-muted">
             <Spinner size="sm" /> Loading the storefront…

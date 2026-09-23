@@ -72,8 +72,54 @@ const platformSettingSchema = new Schema(
       sellerRegistrationOpen: { type: Boolean, default: true },
       /** Whether the affiliate programme accepts applications. */
       affiliateRegistrationOpen: { type: Boolean, default: true },
-      /** Sponsored slots on a listing page. Capped by ADS_MAX_SLOTS in env. */
-      maxSponsoredSlots: { type: Number, min: 0, max: 10, default: 3 },
+    },
+
+    /* --- Sponsored space auctions ----------------------------------------- */
+
+    /**
+     * The monthly placement auction's own terms.
+     *
+     * HERE RATHER THAN IN CODE for the same reason the settlement rates are:
+     * these decide what a vendor may bid and how long they have to pay, and a
+     * number buried in a service is one nobody can change without a deploy or
+     * explain the history of. HERE RATHER THAN IN `.env` because none of it is
+     * a secret — the environment holds credentials, this holds policy.
+     *
+     * CHANGING THESE IS NOT RETROACTIVE. Each auction snapshots its own reserve
+     * price when it is generated, so raising a floor tomorrow does not move the
+     * floor under vendors already bidding.
+     */
+    spaceAuctions: {
+      /**
+       * How far a new bid must clear the standing one, in INTEGER PAISE.
+       *
+       * Default ₹100. An auction with no increment can be won by one paise and
+       * degenerates into a race of tiny raises, which costs the platform
+       * revenue and costs every bidder their attention.
+       */
+      minimumBidIncrement: {
+        type: Number,
+        default: 10_000,
+        min: 0,
+        validate: {
+          validator: Number.isInteger,
+          message: '{PATH} must be an integer number of paise, not a decimal',
+        },
+      },
+
+      /**
+       * Days before the month starts that bidding closes.
+       *
+       * Has to exceed the payment window below, or a winner could be awarded
+       * with less time to pay than the policy promises them.
+       */
+      bidCloseLeadDays: { type: Number, default: 7, min: 1, max: 60 },
+
+      /** Hours a winner has to settle before the slot passes to the next bidder. */
+      winnerPaymentHours: { type: Number, default: 48, min: 1, max: 720 },
+
+      /** How many future months of auctions the generator keeps open. */
+      monthsAhead: { type: Number, default: 3, min: 1, max: 12 },
     },
 
     /* --- Settlement and payout (Phase K) ---------------------------------- */
@@ -260,7 +306,6 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
     limits: {
       sellerRegistrationOpen: this.limits?.sellerRegistrationOpen ?? true,
       affiliateRegistrationOpen: this.limits?.affiliateRegistrationOpen ?? true,
-      maxSponsoredSlots: this.limits?.maxSponsoredSlots ?? 3,
     },
     /**
      * Phase K. Commercial policy, not a secret — see the schema note. An

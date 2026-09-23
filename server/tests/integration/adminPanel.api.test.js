@@ -231,7 +231,6 @@ describe('admin surface is closed', () => {
     '/b2b/quotations',
     '/disputes',
     '/affiliates',
-    '/ads/campaigns',
     '/audit',
     '/settings',
   ];
@@ -1006,7 +1005,6 @@ describe('platform settings', () => {
       'jwtSecret',
       'WEBHOOK_SECRET',
       'CLOUDINARY',
-      'ADS_PLACEMENT_SECRET',
       'apiKey',
     ]) {
       expect(serialised).not.toContain(forbidden);

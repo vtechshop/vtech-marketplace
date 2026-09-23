@@ -342,25 +342,6 @@ describe('hot list queries never fall back to a blocking sort (N3)', () => {
     expect(stages).toContain('IXSCAN');
   });
 
-  it('serves sponsored campaigns without sorting the whole eligible set', async () => {
-    // SORT_MERGE is a streaming merge of the two $in branches, each already in
-    // index order — an "explode for sort" plan. It is not a blocking sort.
-    const stages = await planFor(
-      'SponsoredCampaign',
-      {
-        status: { $in: ['ACTIVE', 'APPROVED'] },
-        channel: 'B2C',
-        startAt: { $lte: new Date() },
-        endAt: { $gt: new Date() },
-        remainingBudget: { $gt: 0 },
-      },
-      { bidAmount: -1, createdAt: 1 },
-    );
-
-    expect(stages, `plan was ${stages.join(' -> ')}`).not.toContain('SORT');
-    expect(stages).toContain('SORT_MERGE');
-  });
-
   it('the filtered views the original indexes served still use them', async () => {
     // The new indexes must not have displaced the ones that were already right.
     const stages = await planFor('Order', { sellers: oid(), status: 'CONFIRMED' }, { createdAt: -1 });

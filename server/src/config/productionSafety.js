@@ -28,7 +28,7 @@
  * WARNING means the deployment is incomplete but the failure is already
  * fail-closed somewhere it matters. A mock payout provider refuses at the
  * moment money would move (payout/providers/index.js); a missing
- * ADS_PLACEMENT_SECRET throws when a placement is signed. Making those fatal
+ * a missing payout key throws when a payout is sent. Making those fatal
  * would take the ENTIRE platform offline — browsing, vendor console, admin —
  * because one peripheral rail is unconfigured. A storefront that cannot pay
  * affiliates is a degraded platform; a storefront that will not boot is an
@@ -358,13 +358,6 @@ export function inspectConfiguration(config) {
     warnings.push(
       'PAYOUT_FINGERPRINT_SECRET is not set. Registering a payout destination will be refused, ' +
         'because a destination fingerprint that does not survive a restart cannot detect a shared bank account.',
-    );
-  }
-
-  if (!config.ADS_PLACEMENT_SECRET) {
-    warnings.push(
-      'ADS_PLACEMENT_SECRET is not set. Sponsored placements will fail to sign, ' +
-        'because an unsigned placement token lets anyone report clicks against a competitor budget.',
     );
   }
 

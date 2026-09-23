@@ -6,8 +6,9 @@ import catalogRoutes from '../../modules/catalog/catalog.routes.js';
 import vendorRoutes from '../../modules/vendor/vendor.routes.js';
 import adminRoutes from '../../modules/admin/admin.routes.js';
 import paymentWebhookRoutes from '../../modules/payments/webhook.routes.js';
+import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymentWebhook.routes.js';
+import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import affiliateRoutes from '../../modules/affiliate/affiliate.routes.js';
-import publicAdsRoutes from '../../modules/ads/publicAds.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -71,6 +72,21 @@ router.use('/admin', adminRoutes);
 // authenticated by signature instead. See modules/payments/webhook.routes.js.
 router.use('/payments', paymentWebhookRoutes);
 
+/**
+ * The placement payment webhook, for the monthly auction system.
+ *
+ * The path keeps `/payments/webhook/` in it on purpose: `app.js` captures the
+ * raw body only for URLs matching that, and mounting inside the existing rule
+ * is better than widening it for a second product.
+ */
+router.use('/ad-space/payments', spacePaymentWebhookRoutes);
+
+/**
+ * The public sponsored placements. Read only, and charged for months ago —
+ * there is no event surface beside it because nothing is billed per view.
+ */
+router.use('/spaces', publicSpacesRoutes);
+
 // --- Affiliate programme (Phase H, Person 2) ---
 router.use('/affiliate', affiliateRoutes);
 
@@ -81,7 +97,6 @@ router.use('/affiliate', affiliateRoutes);
  * report that takes a SIGNED placement rather than a campaign id. Campaign
  * management is under /vendor/ads and /admin/ads and is never public.
  */
-router.use('/ads', publicAdsRoutes);
 
 /**
  * The public referral link: /api/v1/r/:code

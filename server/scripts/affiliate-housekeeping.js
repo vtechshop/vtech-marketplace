@@ -30,7 +30,7 @@
  * ---------------------------------------------------------------------------
  * WHY A SCRIPT RATHER THAN A ROUTE
  * ---------------------------------------------------------------------------
- * Exactly the reasoning in `ads-housekeeping.js` beside it: the comparable
+ * Exactly the reasoning in `auction-housekeeping.js` beside it: the comparable
  * sweeps hang off the admin module (`POST /admin/settlements/sweep`,
  * `POST /admin/notification-deliveries/process`), and that module belongs to
  * the Super Admin lane. Affiliate commission is Person 2, so this ships as an

@@ -562,12 +562,18 @@ describe('O9 — discovery surfaces cannot disagree about what is visible', () =
    * looks like it works.
    */
   const surfaces = async (product) => {
-    const [list, search, detail, related, sponsored, discover] = await Promise.all([
+    /**
+     * The sponsored surface is no longer one of these. Placements are served
+     * from `/spaces/...` and can only show a product a moderator approved for a
+     * paid month — a lifecycle this spec does not set up — so including it here
+     * would assert nothing. Its own isolation is covered in
+     * `spaceServing.api.test.js`.
+     */
+    const [list, search, detail, related, discover] = await Promise.all([
       api().get(`${CATALOG}/products`),
       api().get(`${CATALOG}/search`).query({ q: product.name }),
       api().get(`${CATALOG}/products/${product.id}`),
       api().get(`${CATALOG}/products/${product.id}/related`),
-      api().get('/api/v1/ads/sponsored'),
       api().get(`${CATALOG}/discover`),
     ]);
 
@@ -576,7 +582,6 @@ describe('O9 — discovery surfaces cannot disagree about what is visible', () =
       search: (search.body.data ?? []).some((p) => p.id === product.id),
       detail: detail.status === 200,
       relatedStatus: related.status,
-      sponsored: JSON.stringify(sponsored.body.data ?? {}).includes(product.id),
       discover: JSON.stringify(discover.body.data ?? {}).includes(product.id),
     };
   };
@@ -605,7 +610,6 @@ describe('O9 — discovery surfaces cannot disagree about what is visible', () =
     expect(seen.list).toBe(false);
     expect(seen.search).toBe(false);
     expect(seen.detail).toBe(false);
-    expect(seen.sponsored).toBe(false);
     expect(seen.discover).toBe(false);
   });
 
