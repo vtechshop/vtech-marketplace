@@ -65,10 +65,28 @@ export function apiEnvironment(mongoUri) {
     RATE_LIMIT_MAX: '100000',
     AUTH_RATE_LIMIT_MAX: '100000',
     SEARCH_RATE_LIMIT_MAX: '100000',
+    // The reset limiter counts EVERY request, not just the failures, so a
+    // retried spec would otherwise exhaust the production ceiling of five.
+    PASSWORD_RESET_RATE_LIMIT_MAX: '100000',
     PAYMENT_PROVIDER: 'mock',
     PAYMENT_WEBHOOK_SECRET: 'e2e-payment-webhook-secret-value-32chars',
     PAYOUT_PROVIDER: 'mock',
     EMAIL_PROVIDER: 'mock',
+    /**
+     * EMAIL_FROM is deliberately NOT set.
+     *
+     * Setting it looks like an improvement — the mock transport would really
+     * be exercised instead of short-circuiting — and it was tried. It turns
+     * email delivery on for every notification the whole suite produces, and
+     * the extra background work was enough to tip two timing-sensitive specs
+     * (a seven-viewport layout measurement, and a page cleanliness check) into
+     * failing on a full run while passing in isolation.
+     *
+     * The browser suite is not where the email pipeline is tested; the server
+     * suite drives it directly, with its own EMAIL_FROM. Without a sender the
+     * deployment records deliveries as skipped, which is the honest production
+     * behaviour anyway.
+     */
     PUSH_PROVIDER: 'mock',
     ADS_PLACEMENT_SECRET: 'e2e-ads-placement-secret-value-32chars!!',
   };

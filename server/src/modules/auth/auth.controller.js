@@ -91,6 +91,42 @@ export const changePassword = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * The response here is a CONSTANT.
+ *
+ * It does not depend on whether the address is registered, whether the account
+ * is suspended, or whether the mail transport accepted the message — the
+ * service returns that detail for the logs and this layer deliberately ignores
+ * it. Any branch on it, including a different wording or a different status
+ * code, turns this endpoint into an account enumeration oracle.
+ */
+export const forgotPassword = asyncHandler(async (req, res) => {
+  await authService.requestPasswordReset(req.validated.body, requestContext(req));
+
+  return sendSuccess(res, {
+    message: 'If that email address has an account, a reset link is on its way.',
+  });
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  await authService.resetPassword(req.validated.body, requestContext(req));
+
+  /**
+   * No session is issued here, and the refresh cookie this browser was holding
+   * is cleared.
+   *
+   * Signing the caller straight in would be friendlier and would undo half the
+   * flow: the reset revokes every session precisely because one of them may
+   * belong to somebody else, and a person who has just proved control of the
+   * inbox has not yet proved they know the password they chose. They sign in.
+   */
+  clearRefreshCookie(res);
+
+  return sendSuccess(res, {
+    message: 'Password updated. Please sign in with your new password.',
+  });
+});
+
 export const me = asyncHandler(async (req, res) =>
   sendSuccess(res, {
     message: 'Current session',

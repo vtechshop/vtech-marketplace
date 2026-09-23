@@ -23,6 +23,15 @@ export const AUDIT_ACTIONS = Object.freeze({
   LOGIN: 'LOGIN',
   LOGOUT: 'LOGOUT',
   PASSWORD_CHANGED: 'PASSWORD_CHANGED',
+  /**
+   * Distinct from PASSWORD_CHANGED, which is an authenticated person rotating
+   * their own password while holding the old one. These two are the
+   * UNAUTHENTICATED path, and an investigation into a hijacked account needs to
+   * tell them apart: "the password changed" and "somebody who could read this
+   * inbox changed the password" are different events with different suspects.
+   */
+  PASSWORD_RESET_REQUESTED: 'PASSWORD_RESET_REQUESTED',
+  PASSWORD_RESET_COMPLETED: 'PASSWORD_RESET_COMPLETED',
 
   // Customer account (Person 1)
   ADDRESS_CREATED: 'ADDRESS_CREATED',

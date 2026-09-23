@@ -52,6 +52,34 @@ export const authLimiter = rateLimit({
   },
 });
 
+/**
+ * Password reset requests.
+ *
+ * SEPARATE FROM `authLimiter` FOR ONE SPECIFIC REASON: that limiter sets
+ * `skipSuccessfulRequests`, so only failed attempts are counted. The reset
+ * request endpoint answers 200 to everything — it must, or it becomes an
+ * account enumeration oracle — which means `authLimiter` would count exactly
+ * nothing and the endpoint would be unmetered. Anyone could then use it as a
+ * free mail cannon aimed at a third party's inbox, or to burn through reset
+ * links for an account they do not own.
+ *
+ * So every request counts here, successful or not, and the ceiling is low: a
+ * person who genuinely needs a reset link needs one or two, not twenty.
+ *
+ * Keyed by address AND IP, like `authLimiter`, so one attacker cannot lock a
+ * shared office NAT out of the reset flow, while a spray across many addresses
+ * from one source still meters.
+ */
+export const passwordResetLimiter = rateLimit({
+  ...baseOptions,
+  windowMs: env.RATE_LIMIT_WINDOW_MS,
+  limit: env.PASSWORD_RESET_RATE_LIMIT_MAX,
+  keyGenerator: (req) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase() : 'anonymous';
+    return `${ipKeyGenerator(req.ip)}:${email}`;
+  },
+});
+
 export default globalLimiter;
 
 /**

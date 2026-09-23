@@ -64,6 +64,47 @@ export function hashRefreshToken(token) {
   return crypto.createHmac('sha256', env.JWT_REFRESH_SECRET).update(token).digest('hex');
 }
 
+/* ========================================================================== *
+ * PASSWORD RESET TOKENS
+ *
+ * Same shape as a refresh token and for the same reasons: opaque, random, and
+ * stored only as an HMAC, so a database dump yields nothing an attacker can
+ * present back to us. A JWT would be worse here than anywhere else — a reset
+ * token MUST be single-use, and a self-contained token cannot be un-issued.
+ *
+ * WHY A DIFFERENT HASH THAN A REFRESH TOKEN
+ * -----------------------------------------
+ * The secret is the same, but the message is prefixed, so the two hash spaces
+ * cannot overlap. Without that separation a value that is valid in one table is
+ * a value that is valid in the other, and "present your refresh token to the
+ * reset endpoint" becomes a question worth asking. Domain separation costs one
+ * string and removes the question entirely.
+ *
+ * A separate secret was considered and rejected: it is one more required
+ * variable that a deployment can omit, and the failure mode of omitting it —
+ * falling back to a default — is far worse than sharing a strong secret across
+ * two domains that are cryptographically separated anyway.
+ * ========================================================================== */
+
+const PASSWORD_RESET_HASH_DOMAIN = 'password-reset:';
+
+/** Returns the raw token (goes in the email) and its hash (goes to Mongo). */
+export function generatePasswordResetToken() {
+  const token = crypto.randomBytes(48).toString('hex');
+  return {
+    token,
+    tokenHash: hashPasswordResetToken(token),
+    expiresAt: new Date(Date.now() + parseDuration(env.PASSWORD_RESET_EXPIRES_IN)),
+  };
+}
+
+export function hashPasswordResetToken(token) {
+  return crypto
+    .createHmac('sha256', env.JWT_REFRESH_SECRET)
+    .update(`${PASSWORD_RESET_HASH_DOMAIN}${token}`)
+    .digest('hex');
+}
+
 export function getRefreshCookieOptions() {
   return {
     httpOnly: true,

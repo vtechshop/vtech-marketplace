@@ -71,6 +71,15 @@ export function Login() {
         </header>
 
         <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+          {/*
+            Carried here by the reset page, which finishes by sending the person
+            to sign in rather than signing them in itself. Without this the
+            reset simply lands on a bare login form and gives no sign that it
+            worked.
+          */}
+          {location.state?.notice && !formError && (
+            <Alert tone="success">{location.state.notice}</Alert>
+          )}
           {formError && <Alert tone="danger">{formError}</Alert>}
 
           <Input
@@ -100,11 +109,12 @@ export function Login() {
           </Button>
         </form>
 
-        {/*
-          No "forgot password" link. This platform has no self-service reset —
-          see the note in Register — and a recovery route that goes nowhere is
-          worse than none at all.
-        */}
+        <p className="text-sm text-muted">
+          <Link to="/forgot-password" className="font-semibold">
+            Forgot your password?
+          </Link>
+        </p>
+
         <p className="text-sm text-muted">
           No account yet? <Link to="/register" className="font-semibold">
             Create one
