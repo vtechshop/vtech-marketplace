@@ -8,6 +8,7 @@ import ApiError from '../utils/ApiError.js';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import productService from './product.service.js';
+import searchService from './search.service.js';
 import sponsorshipService from './sponsorship.service.js';
 import {
   AD_EVENT_TYPE,
@@ -232,10 +233,33 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
     remainingBudget: { $gt: 0 },
   };
 
+  /**
+   * The categories a product may be in to count as "on this page".
+   *
+   * Null on the surfaces that have no category at all — discover, and an
+   * unfiltered search — where every campaign is in scope and nothing is
+   * constrained.
+   *
+   * THE SAME SCOPE THE ORGANIC CATALOGUE USES. `resolveCategoryScope` reads the
+   * materialised path the Category model already maintains and returns the
+   * category plus its descendants, which is exactly what `searchProducts` feeds
+   * into `category: { $in: ids }`. Reimplementing the hierarchy here would be a
+   * second answer to the same question, free to drift from the listing it sits
+   * beside.
+   *
+   * A category that does not exist or is inactive resolves to nothing, so the
+   * page serves no sponsored products — the same answer the organic side gives.
+   */
+  let categoryScopeIds = null;
+
   if (categoryId && mongoose.isValidObjectId(categoryId)) {
+    const scope = await searchService.resolveCategoryScope(categoryId);
+    categoryScopeIds = scope?.ids ?? [categoryId];
+
     // A category page shows campaigns targeting that category, and product
-    // campaigns whose product is in it. The second half is resolved below,
-    // after the products are loaded.
+    // campaigns whose product is in it. The second half cannot be expressed
+    // here — a PRODUCT campaign stores no category — so it is enforced on the
+    // product query below, which is what makes this `$or` safe.
     filter.$or = [
       { targetType: CAMPAIGN_TARGET.CATEGORY, category: categoryId },
       { targetType: CAMPAIGN_TARGET.PRODUCT },
@@ -266,7 +290,26 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
   const visibility = productService.buildVisibilityFilter({ channel: CHANNELS.B2C });
 
   const [directProducts, categoryProducts, sellers] = await Promise.all([
-    productIds.length > 0 ? Product.find({ ...visibility, _id: { $in: productIds } }) : [],
+    /**
+     * CONSTRAINED BY THE PAGE'S CATEGORY, and that is the B2 fix.
+     *
+     * Without this clause the campaign `$or` above admitted EVERY product
+     * campaign on a category page, and nothing downstream ever compared the
+     * product's category to the one being browsed — so an ad for a listing in
+     * Toys served on the Tools page. The advertiser paid per click for traffic
+     * from a page their product has nothing to do with.
+     *
+     * Constraining the query rather than filtering afterwards keeps it one
+     * indexed round trip, and leaves every other check — visibility, seller
+     * approval, channel, budget, bid order — exactly where it was.
+     */
+    productIds.length > 0
+      ? Product.find({
+          ...visibility,
+          _id: { $in: productIds },
+          ...(categoryScopeIds && { category: { $in: categoryScopeIds } }),
+        })
+      : [],
     categoryCampaigns.length > 0
       ? Product.find({
           ...visibility,
