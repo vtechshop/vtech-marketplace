@@ -166,6 +166,56 @@ function completedRefundTotal(payment) {
   );
 }
 
+/**
+ * Write one refund onto a payment and bring its totals and status with it.
+ *
+ * ONE implementation for both directions a refund can arrive from — the
+ * administrator using our endpoint, and the gateway telling us about one it
+ * processed itself. They differ only in who called the provider; what a refund
+ * DOES to the payment must not differ at all, or the two paths drift and the
+ * money stops agreeing with itself.
+ *
+ * Call inside the caller's transaction, on a document read in that session.
+ * Returns whether this refund completed the payment, which is what decides the
+ * order's payment status and the reversal that follows.
+ */
+function applyRefundToPayment(
+  payment,
+  { amount, reason, status, provider, providerRefundId, idempotencyKey, requestedBy, source },
+) {
+  payment.refunds.push({
+    amount,
+    reason: reason ?? null,
+    status,
+    provider: provider ?? payment.provider,
+    providerRefundId: providerRefundId ?? null,
+    idempotencyKey,
+    requestedBy: requestedBy ?? null,
+    completedAt: status === 'COMPLETED' ? new Date() : null,
+  });
+
+  payment.refundedAmount = completedRefundTotal(payment);
+
+  const fullyRefunded = payment.refundedAmount >= payment.amount;
+  if (fullyRefunded && payment.status === PAYMENT_TXN_STATUS.PAID) {
+    transition(payment, PAYMENT_TXN_STATUS.REFUNDED, {
+      note: reason ?? 'Fully refunded',
+      source: source ?? 'SYSTEM',
+    });
+  }
+
+  return { fullyRefunded, created: payment.refunds[payment.refunds.length - 1] };
+}
+
+/** Has this exact gateway refund already been written down? */
+function alreadyRecorded(payment, { providerRefundId, idempotencyKey }) {
+  return payment.refunds.some(
+    (entry) =>
+      entry.idempotencyKey === idempotencyKey ||
+      (providerRefundId && entry.providerRefundId === providerRefundId),
+  );
+}
+
 /* ========================================================================== *
  * E2 — initiate
  * ========================================================================== */
@@ -701,6 +751,35 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     throw error;
   }
 
+  /**
+   * A refund is not a payment outcome, so it does not go to `applyOutcome`.
+   *
+   * It used to arrive here reported as PAID, and `applyOutcome` — correctly,
+   * for what it was told — found the payment already terminal and returned
+   * without doing anything. The refund was filed as processed and vanished:
+   * no `refundedAmount`, no `ORDER_EVENTS.REFUNDED`, no ledger reversal, and a
+   * seller still credited for a sale that had been given back.
+   */
+  if (event.status === PROVIDER_OUTCOME.REFUNDED) {
+    const recorded = await recordGatewayRefund({
+      paymentId: payment._id,
+      refund: event.refund,
+      source: 'WEBHOOK',
+    });
+
+    await PaymentEvent.updateOne(
+      { provider: provider.name, eventId },
+      { $set: { processedAt: new Date(), outcome: recorded.recorded ? 'REFUNDED' : (recorded.reason ?? 'IGNORED') } },
+    );
+
+    return {
+      processed: true,
+      changed: Boolean(recorded.recorded),
+      status: recorded.status ?? payment.status,
+      paymentId: payment._id.toString(),
+    };
+  }
+
   // Amount check applies to webhooks too — a callback is not more trusted than
   // a browser just because it is signed.
   if (event.status === PROVIDER_OUTCOME.PAID && Number.isInteger(event.amount) && event.amount !== payment.amount) {
@@ -842,23 +921,15 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       throw ApiError.conflict('Another refund used the remaining balance on this payment.');
     }
 
-    fresh.refunds.push({
+    const { fullyRefunded, created } = applyRefundToPayment(fresh, {
       amount: requested,
-      reason: reason ?? null,
+      reason,
       status: providerResult.status === 'COMPLETED' ? 'COMPLETED' : 'PENDING',
-      provider: fresh.provider,
       providerRefundId: providerResult.providerRefundId ?? null,
       idempotencyKey: key,
       requestedBy: actorId ?? null,
-      completedAt: providerResult.status === 'COMPLETED' ? new Date() : null,
+      source: 'ADMIN',
     });
-
-    fresh.refundedAmount = completedRefundTotal(fresh);
-
-    const fullyRefunded = fresh.refundedAmount >= fresh.amount;
-    if (fullyRefunded && fresh.status === PAYMENT_TXN_STATUS.PAID) {
-      transition(fresh, PAYMENT_TXN_STATUS.REFUNDED, { note: 'Fully refunded', source: 'ADMIN' });
-    }
 
     await fresh.save({ session });
 
@@ -870,7 +941,6 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       );
     }
 
-    const created = fresh.refunds[fresh.refunds.length - 1];
     return {
       refunded: true,
       duplicate: false,
@@ -898,6 +968,144 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       paymentId: payment._id,
       refundedAmount: result.refundedAmount,
       reason,
+    });
+  }
+
+  return result;
+}
+
+/**
+ * Record a refund the GATEWAY performed, and let the ledger hear about it.
+ *
+ * The counterpart to `refund()` above. That one decides to send money back and
+ * asks the provider to do it; this one is told, after the fact, that money has
+ * already gone — a chargeback, or a refund an operator issued in the provider's
+ * own dashboard. Both end in the same place: a COMPLETED refund on the payment,
+ * a truthful `refundedAmount`, and `ORDER_EVENTS.REFUNDED`, which is what
+ * `settlement.subscribers` and `affiliate.subscribers` are already listening
+ * for. The reversal arithmetic is theirs and is not duplicated here.
+ *
+ * NO PROVIDER CALL. The refund has happened; calling `provider.refund()` would
+ * issue a second one.
+ *
+ * IDEMPOTENT ON THE GATEWAY'S OWN REFUND ID. That is what makes the two paths
+ * safe together: an administrator refunds through our endpoint, the gateway
+ * then calls back about that same refund, and the callback finds it already
+ * written down rather than reversing the seller twice.
+ */
+export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK', req } = {}) {
+  const providerRefundId = refund?.providerRefundId ?? null;
+
+  // Without the gateway's id there is nothing to be idempotent ON, and a
+  // redelivery would reverse a second time. Refuse rather than risk it.
+  if (!providerRefundId) {
+    logger.error('Refund callback carried no gateway refund id', {
+      failure: FAILURE.WEBHOOK,
+      paymentId: String(paymentId),
+    });
+    return { recorded: false, reason: 'NO_REFUND_REFERENCE' };
+  }
+
+  const idempotencyKey = `gateway:${providerRefundId}`.slice(0, 128);
+
+  const result = await withTransaction(async (session) => {
+    const payment = await Payment.findById(paymentId).session(session);
+    if (!payment) throw ApiError.notFound('Payment not found');
+
+    // Nothing was ever captured, so nothing can come back. Never invent a
+    // refund against a payment that did not succeed.
+    if (![PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(payment.status)) {
+      return { recorded: false, reason: 'NOT_SETTLED', status: payment.status };
+    }
+
+    if (alreadyRecorded(payment, { providerRefundId, idempotencyKey })) {
+      return {
+        recorded: false,
+        duplicate: true,
+        reason: 'ALREADY_RECORDED',
+        status: payment.status,
+        refundedAmount: payment.refundedAmount,
+      };
+    }
+
+    const refundable = payment.amount - completedRefundTotal(payment);
+    if (refundable <= 0) {
+      return { recorded: false, reason: 'NOTHING_REFUNDABLE', status: payment.status };
+    }
+
+    /**
+     * The callback's number is checked against what was actually paid.
+     *
+     * A signed callback is not more trustworthy than a browser about amounts —
+     * the same principle the PAID path applies. A figure larger than what
+     * remains refundable means the callback and our records disagree about
+     * which payment this is, so it is capped at the truth and reported loudly
+     * rather than written down as fact.
+     */
+    const claimed = refund?.amount;
+    const amount = Number.isInteger(claimed) && claimed > 0 ? Math.min(claimed, refundable) : refundable;
+
+    if (Number.isInteger(claimed) && claimed > refundable) {
+      logger.error('Refund callback claimed more than was refundable', {
+        failure: FAILURE.WEBHOOK,
+        paymentId: payment._id.toString(),
+        claimed,
+        refundable,
+      });
+    }
+
+    const { fullyRefunded } = applyRefundToPayment(payment, {
+      amount,
+      reason: 'Refunded at the gateway',
+      status: 'COMPLETED',
+      providerRefundId,
+      idempotencyKey,
+      requestedBy: null,
+      source,
+    });
+
+    await payment.save({ session });
+
+    if (fullyRefunded) {
+      await Order.updateOne(
+        { _id: payment.order },
+        { $set: { paymentStatus: PAYMENT_STATUS.REFUNDED } },
+        { session },
+      );
+    }
+
+    return {
+      recorded: true,
+      amount,
+      status: payment.status,
+      refundedAmount: payment.refundedAmount,
+      orderId: payment.order,
+    };
+  }, { label: 'payment.recordGatewayRefund' });
+
+  if (result.recorded) {
+    await recordAudit({
+      req,
+      actor: null,
+      action: AUDIT_ACTIONS.REFUND_ISSUED,
+      resourceType: 'Payment',
+      resourceId: paymentId,
+      message: `Gateway refund of ${result.amount} recorded`,
+      after: {
+        amount: result.amount,
+        providerRefundId,
+        refundedTotal: result.refundedAmount,
+        source,
+      },
+    }).catch(() => {});
+
+    // After the commit, exactly as the admin path does. This is the line the
+    // ledger has been waiting for.
+    await emit(ORDER_EVENTS.REFUNDED, {
+      orderId: result.orderId,
+      paymentId,
+      refundedAmount: result.refundedAmount,
+      reason: 'Refunded at the gateway',
     });
   }
 
@@ -992,6 +1200,7 @@ export const paymentService = Object.freeze({
   handleWebhook,
   cancel,
   refund,
+  recordGatewayRefund,
   loadPayment,
   listForCustomer,
   getForOrder,

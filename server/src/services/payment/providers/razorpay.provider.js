@@ -379,11 +379,42 @@ const razorpayProvider = {
     const entity = event.payload?.payment?.entity ?? {};
     const refund = event.payload?.refund?.entity ?? null;
 
+    /**
+     * A refund callback is about money coming BACK, and is reported as such.
+     *
+     * This used to answer `PROVIDER_OUTCOME.PAID` and drop the refund entity on
+     * the floor — its id, its amount, all of it. The service then handed PAID
+     * to `applyOutcome`, which sees an already-terminal payment and returns
+     * without changing anything, so the refund never reached
+     * `Payment.refundedAmount` and never produced a ledger reversal. The seller
+     * stayed credited for a sale that had been given back.
+     *
+     * The amount reported here is the REFUND's, not the payment's. They differ
+     * on every partial refund, and conflating them would reverse the wrong sum.
+     */
+    if (refund) {
+      return {
+        eventId: headers?.['x-razorpay-event-id'] ?? undefined,
+        eventType: event.event,
+        // The refund entity names its own payment; fall back to the payment
+        // entity for callbacks that carry both.
+        providerPaymentId: entity.order_id ?? entity.id ?? refund.payment_id,
+        status: PROVIDER_OUTCOME.REFUNDED,
+        reference: refund.id,
+        refund: {
+          providerRefundId: refund.id,
+          amount: Number.isInteger(refund.amount) ? refund.amount : undefined,
+        },
+        amount: Number.isInteger(refund.amount) ? refund.amount : undefined,
+        currency: refund.currency ?? entity.currency,
+      };
+    }
+
     return {
       eventId: headers?.['x-razorpay-event-id'] ?? undefined,
       eventType: event.event,
       providerPaymentId: entity.order_id ?? entity.id,
-      status: refund ? PROVIDER_OUTCOME.PAID : mapStatus(entity.status),
+      status: mapStatus(entity.status),
       reference: entity.id,
       /**
        * The amount the CALLBACK claims. `payment.service.js` compares it with
