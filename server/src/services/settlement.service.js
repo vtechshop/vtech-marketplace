@@ -4,6 +4,7 @@ import SellerBalance from '../models/SellerBalance.js';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import logger from '../config/logger.js';
+import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
@@ -117,6 +118,14 @@ export const referenceKeys = Object.freeze({
     `settlement:order:${orderId}:seller:${sellerId}:reversal:${refundedTotal}`,
   feeReversal: (orderId, sellerId, refundedTotal) =>
     `settlement:order:${orderId}:seller:${sellerId}:fee-reversal:${refundedTotal}`,
+  /**
+   * One debit per billable ad event, anchored on the SAME identity the ad
+   * domain already treats as unique: `AdEvent`'s `{campaign, eventId}`, where
+   * `eventId` is derived server-side from the signed placement. Re-deriving it
+   * here rather than inventing a second idempotency key means a replay that the
+   * ad side refuses cannot get past this one either.
+   */
+  adSpend: (campaignId, eventId) => `settlement:campaign:${campaignId}:ad-event:${eventId}`,
 });
 
 /** MongoDB's duplicate-key error. The expected outcome of a replay, not a fault. */
@@ -566,6 +575,97 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   });
 
   return { created: true, entries: created, shares };
+}
+
+/* ========================================================================== *
+ * Advertising — postpaid spend
+ * ========================================================================== */
+
+/**
+ * Book advertising a seller has run and owes for.
+ *
+ * ADVERTISING IS POSTPAID HERE. A campaign declares a budget and pays nothing
+ * up front, so every billable click is credit extended to the seller. Until
+ * this existed the charge stopped at two counters — `SponsoredCampaign.spend`
+ * and `AdEvent.charge` — and the seller's financial position never moved: the
+ * platform served the advertising and had no way to collect for it.
+ *
+ * WHY A DEBIT, AND WHY NOTHING ELSE CHANGES. `PLATFORM_FEE` is the precedent
+ * and the shape is deliberately identical: a DEBIT against the seller, in
+ * PAYABLE, which `recomputeBalance` nets by STATE without looking at the type
+ * and `payout.claimSellerEntries` claims alongside the credits. So the payout
+ * arithmetic needed no change at all — a seller owed 10,000 who spent 500 on
+ * advertising is paid 9,500, and one who spent more than they earned carries
+ * the same recoverable negative balance a claw-back produces.
+ *
+ * PAYABLE rather than HELD because a debt must bite immediately; parking it
+ * behind a release window would let a seller collect money they already owe.
+ */
+export async function recordAdSpend({
+  sellerId,
+  campaignId,
+  adEventId,
+  eventId,
+  amount,
+  currency = 'INR',
+  req,
+} = {}) {
+  if (!sellerId || !campaignId || !eventId) {
+    throw ApiError.internal('An advertising charge must name its seller, campaign and event.');
+  }
+
+  assertMinor(amount, 'ad spend');
+  if (amount <= 0) return { changed: false, reason: 'NOTHING_TO_CHARGE' };
+
+  const referenceKey = referenceKeys.adSpend(campaignId, eventId);
+
+  try {
+    await withTransaction(
+      async (session) => {
+        await SettlementLedgerEntry.create(
+          [
+            {
+              referenceKey,
+              type: LEDGER_ENTRY_TYPE.AD_SPEND,
+              direction: LEDGER_DIRECTION.DEBIT,
+              payeeType: PAYEE_TYPE.SELLER,
+              seller: sellerId,
+              amount,
+              currency,
+              state: LEDGER_STATE.PAYABLE,
+              payableAt: new Date(),
+              campaign: campaignId,
+              adEvent: adEventId ?? null,
+              sourceEvent: 'ads.charged',
+              metadata: { eventId },
+            },
+          ],
+          { session, ordered: true },
+        );
+
+        await applyBalanceDelta(sellerId, { payable: -amount }, session);
+      },
+      { label: 'settlement.recordAdSpend' },
+    );
+  } catch (error) {
+    // The unique reference key already held this charge. A replay, not a fault.
+    if (isDuplicateKey(error)) {
+      return { changed: false, reason: 'ALREADY_RECORDED', referenceKey };
+    }
+    throw error;
+  }
+
+  await recordAudit({
+    req,
+    actor: null,
+    action: AUDIT_ACTIONS.CAMPAIGN_CHARGED,
+    resourceType: 'SponsoredCampaign',
+    resourceId: campaignId,
+    message: `Advertising charge of ${amount} booked against the seller`,
+    after: { amount, eventId, referenceKey },
+  }).catch(() => {});
+
+  return { changed: true, referenceKey, amount };
 }
 
 /* ========================================================================== *
@@ -1144,6 +1244,7 @@ export const settlementService = Object.freeze({
   referenceKeys,
   computeSellerShares,
   recordEarningsForOrder,
+  recordAdSpend,
   reverseForOrder,
   releaseDueEntries,
   balanceFor,

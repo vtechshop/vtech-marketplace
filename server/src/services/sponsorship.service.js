@@ -11,6 +11,7 @@ import { createStateMachine } from '../utils/stateMachine.js';
 import { assertMinor } from '../utils/money.js';
 import {
   AD_PRICING_MODEL,
+  isChargeablePricingModel,
   CAMPAIGN_END_REASON,
   CAMPAIGN_STATUS,
   CAMPAIGN_TARGET,
@@ -216,6 +217,25 @@ function assertSchedule({ startAt, endAt }) {
   }
 }
 
+/**
+ * A campaign must be one we can actually take money for.
+ *
+ * The pricing vocabulary is deliberately wider than the billing code: CPM
+ * exists as a value so the field never has to be widened later. But accepting a
+ * campaign in a model `chargeFor` cannot price means serving advertising and
+ * billing nothing for it — the budget never falls, so the campaign never
+ * exhausts, so it runs free until its end date. Refused at the door instead,
+ * which is what the vocabulary has always claimed happens.
+ */
+function assertChargeable(pricingModel) {
+  const model = pricingModel ?? AD_PRICING_MODEL.CPC;
+  if (!isChargeablePricingModel(model)) {
+    throw ApiError.badRequest(
+      `${model} pricing cannot be billed yet, so a campaign cannot run on it. Use ${AD_PRICING_MODEL.CPC}.`,
+    );
+  }
+}
+
 /** Money sanity. Integer paise, positive, and a bid the budget can pay at least once. */
 function assertBudget({ budget, bidAmount }) {
   assertMinor(budget, 'budget');
@@ -234,6 +254,7 @@ function assertBudget({ budget, bidAmount }) {
 
 export async function createCampaign(sellerId, input, { actorId, req } = {}) {
   assertSchedule({ startAt: input.startAt, endAt: input.endAt });
+  assertChargeable(input.pricingModel);
   assertBudget({ budget: input.budget, bidAmount: input.bidAmount });
 
   assertEligible(
@@ -315,6 +336,7 @@ export async function updateCampaign(campaignId, sellerId, patch, { actorId, req
   };
 
   assertSchedule({ startAt: next.startAt, endAt: next.endAt });
+  assertChargeable(next.pricingModel ?? campaign.pricingModel);
   assertBudget({ budget: next.budget, bidAmount: next.bidAmount });
 
   assertEligible(

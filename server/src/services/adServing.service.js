@@ -9,9 +9,11 @@ import env from '../config/env.js';
 import logger from '../config/logger.js';
 import productService from './product.service.js';
 import sponsorshipService from './sponsorship.service.js';
+import settlementService from './settlement.service.js';
 import {
   AD_EVENT_TYPE,
   AD_PRICING_MODEL,
+  isChargeablePricingModel,
   CAMPAIGN_END_REASON,
   CAMPAIGN_STATUS,
   CAMPAIGN_TARGET,
@@ -300,6 +302,18 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
     if (!campaign.isServable(now) && campaign.status !== CAMPAIGN_STATUS.APPROVED) continue;
     if (campaign.remainingBudget < campaign.bidAmount) continue;
 
+    /**
+     * And that we can bill for it at all.
+     *
+     * Creation refuses an unchargeable pricing model now, but a campaign stored
+     * before that guard existed would otherwise keep serving for nothing —
+     * `chargeFor` returns 0, the budget never falls, and the exhaustion check
+     * that ends a campaign never fires. Declining to serve is the same
+     * judgement the budget check above makes: never run an ad that can never be
+     * charged for.
+     */
+    if (!isChargeablePricingModel(campaign.pricingModel)) continue;
+
     let product = null;
 
     if (campaign.targetType === CAMPAIGN_TARGET.PRODUCT) {
@@ -348,6 +362,10 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
 
 /** What this event costs under the campaign's pricing model. */
 function chargeFor(campaign, type) {
+  // Anything we cannot price is worth nothing here, and `selectForListing`
+  // declines to serve it so this branch is never the reason an ad runs free.
+  if (!isChargeablePricingModel(campaign.pricingModel)) return 0;
+
   if (campaign.pricingModel === AD_PRICING_MODEL.CPC) {
     return type === AD_EVENT_TYPE.CLICK ? campaign.bidAmount : 0;
   }
@@ -453,6 +471,61 @@ export async function recordEvent({ token, type, req } = {}) {
     charged = claim.matchedCount > 0;
 
     if (charged) {
+      /**
+       * THE CHARGE BECOMES MONEY THE SELLER OWES, before it is called charged.
+       *
+       * Advertising is postpaid: the budget above is a counter, not cash, so
+       * until this the spend was recorded and never collectible. The debit goes
+       * to the canonical ledger, keyed on this event's own identity, and only
+       * once it exists is the event marked charged.
+       *
+       * IF THE LEDGER REFUSES, THE CHARGE IS GIVEN BACK. Leaving the budget
+       * decremented with no debit behind it would be the one state worse than
+       * not charging at all: the seller's money spent and the platform unable
+       * to collect, with nothing to say so. The `$inc` is reversed, the event
+       * stays `charged: false`, and the caller is told plainly.
+       */
+      try {
+        await settlementService.recordAdSpend({
+          sellerId: campaign.seller,
+          campaignId: campaign._id,
+          adEventId: event._id,
+          eventId,
+          amount: charge,
+          req,
+        });
+      } catch (error) {
+        await SponsoredCampaign.updateOne(
+          { _id: campaign._id },
+          { $inc: { spend: -charge, remainingBudget: charge } },
+        ).catch((rollbackError) => {
+          // Now the counters and the ledger disagree and only a human can say
+          // which is right. Said loudly rather than swallowed.
+          logger.error('Ad charge rollback failed; campaign spend is overstated', {
+            campaignId: campaign._id.toString(),
+            eventId,
+            charge,
+            message: rollbackError.message,
+          });
+        });
+
+        logger.error('Ad charge could not be booked to the ledger; charge reversed', {
+          campaignId: campaign._id.toString(),
+          eventId,
+          charge,
+          message: error.message,
+        });
+
+        return {
+          recorded: true,
+          charged: false,
+          charge: 0,
+          reason: 'BILLING_FAILED',
+          eventId,
+          campaignId: campaign._id.toString(),
+        };
+      }
+
       await AdEvent.updateOne({ _id: event._id }, { $set: { charge, charged: true } });
     }
   } else {
