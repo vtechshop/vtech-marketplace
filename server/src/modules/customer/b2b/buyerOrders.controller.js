@@ -1,3 +1,4 @@
+import ApiError from '../../../utils/ApiError.js';
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
@@ -51,6 +52,27 @@ export const getOrder = asyncHandler(async (req, res) => {
     req.validated.params.orderId,
     req.auth.userId,
   );
+
+  /**
+   * THIS DESK ANSWERS FOR WHOLESALE ORDERS.
+   *
+   * `listOrders` above already passes `channel: CHANNELS.B2B`, so the list has
+   * always been scoped. The single-order lookup was not: it filters on the id
+   * and the owner, so a buyer holding B2B permissions could read their own
+   * RETAIL order here — order number, total, status and all — through an
+   * endpoint that has no business showing it.
+   *
+   * Checked HERE rather than in the lookup because the lookup is
+   * `fulfillmentService`'s, which is Person 2's, and is deliberately shared:
+   * Phase O mounted the retail confirm-delivery route onto the same call so a
+   * B2C order can reach DELIVERED and trigger settlement. Narrowing it there
+   * would take that away. The surface that is wholesale-only is this one, so
+   * this is where it says so.
+   *
+   * `notFound`, matching how every other isolation failure answers here: a
+   * caller learns nothing, not even that the order exists.
+   */
+  if (order.channel !== CHANNELS.B2B) throw ApiError.notFound('Order not found');
 
   const shipments = await fulfillmentService.listShipments(order._id, { buyerId: req.auth.userId });
 

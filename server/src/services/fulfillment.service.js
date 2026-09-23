@@ -823,8 +823,27 @@ export async function confirmDelivery(orderId, { buyerId, sellerId, actorId, not
  * Phase E for the same refund and Phase E returns the one it already made.
  */
 export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actorId, req } = {}) {
+  /**
+   * A BUYER CANCELLING HERE MUST BE CANCELLING A WHOLESALE ORDER.
+   *
+   * The two channels cancel by deliberately different rules
+   * (docs/B2B_FULFILLMENT.md): retail stops at PAYMENT_PENDING, wholesale runs
+   * to PROCESSING, because a negotiated order carries a commitment a basket
+   * does not. This lookup filtered on the id and the owner alone, so a buyer
+   * holding B2B permissions could take a CONFIRMED retail order that
+   * `/customer/orders/:id/cancel` had just refused, send it to
+   * `/customer/b2b/orders/:id/cancel`, and have it cancelled AND REFUNDED under
+   * the wider rule. One order, two routes, two answers, and real money moved on
+   * the wrong one.
+   *
+   * Only the BUYER side is scoped. A seller reaches this through
+   * `/vendor/b2b/orders`, which Phase O deliberately opened to retail orders so
+   * one desk fulfils both channels — and the seller's window
+   * (`SELLER_CANCELLABLE`) is the same either way, so there is no rule to
+   * escape. Scoping that side would take away working behaviour to fix nothing.
+   */
   const order = buyerId
-    ? await getForBuyerOrThrow(orderId, buyerId)
+    ? await getForBuyerOrThrow(orderId, buyerId, { channel: CHANNELS.B2B })
     : await getForSeller(orderId, sellerId);
 
   if (order.status === ORDER_STATUS.CANCELLED) {
@@ -981,7 +1000,13 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
  * the cheapest way to steal a pallet.
  */
 export async function requestRefund(orderId, buyerId, { reason, amount, req } = {}) {
-  const order = await getForBuyerOrThrow(orderId, buyerId);
+  /**
+   * Wholesale only, for the same reason `cancelB2BOrder` is: this is reached
+   * solely through `/customer/b2b/orders/:id/refund-request`, the retail side
+   * has no equivalent, and it marks the order REFUND_REQUESTED — a mutation a
+   * retail order should not acquire through a wholesale route.
+   */
+  const order = await getForBuyerOrThrow(orderId, buyerId, { channel: CHANNELS.B2B });
 
   if (order.status === ORDER_STATUS.REFUND_REQUESTED) {
     return { order, changed: false };
@@ -1093,9 +1118,25 @@ export async function refundOrder(order, { amount, reason, actorId, req, keySuff
  * Shared read for the buyer side
  * ========================================================================== */
 
-export async function getForBuyerOrThrow(orderId, buyerId) {
+/**
+ * Load one of the buyer's orders.
+ *
+ * DELIBERATELY NOT CHANNEL-SCOPED BY DEFAULT. Phase O mounted the retail
+ * confirm-delivery route onto this same lookup (see
+ * `modules/customer/orders/orders.routes.js`), because DELIVERED is what
+ * triggers settlement and a B2C order had no way to reach it. Defaulting this
+ * to B2B would silently take retail settlement away again.
+ *
+ * Callers that ARE channel-specific pass `channel` themselves — see
+ * `cancelB2BOrder`.
+ */
+export async function getForBuyerOrThrow(orderId, buyerId, { channel = null } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
-  const order = await Order.findOne({ _id: orderId, user: buyerId });
+  const order = await Order.findOne({
+    _id: orderId,
+    user: buyerId,
+    ...(channel ? { channel } : {}),
+  });
   if (!order) throw ApiError.notFound('Order not found');
   return order;
 }
