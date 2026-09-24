@@ -1,4 +1,4 @@
-import { test, expect, settled } from '../fixtures.mjs';
+import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
 
 /**
  * ==========================================================================
@@ -15,8 +15,9 @@ import { test, expect, settled } from '../fixtures.mjs';
  *   - wholesale page of that product → its retail page, same id
  *   - a retail-only product offers no wholesale link
  *   - a wholesale-only product offers no retail link
- *   - a retail shopper, who may not open the wholesale side at all, is not
- *     offered the link that would refuse them
+ *   - EVERY signed-in account is offered the link, because wholesale browsing
+ *     is now a base right — while the actions behind it stay refused
+ *   - a signed-out visitor is not offered it, because the target needs a session
  *   - crossing writes nothing: no non-GET request is made
  */
 
@@ -25,7 +26,7 @@ const RETAIL_ONLY = /CutMaster 850W Angle Grinder/i;
 const B2B_ONLY = /CutMaster 1200W Heavy Grinder/i;
 
 const WHOLESALE_CTA = /view wholesale pricing/i;
-const RETAIL_CTA = /view retail product/i;
+const RETAIL_CTA = /view retail pricing/i;
 
 async function open(page, path) {
   await page.goto(path);
@@ -103,12 +104,35 @@ test.describe('a product listed on both channels', () => {
     page.expectClean();
   });
 
-  test('a retail shopper, who cannot open the wholesale side, is not offered it', async ({ page, signIn }) => {
+  /**
+   * REVERSED DELIBERATELY.
+   *
+   * This asserted `toHaveCount(0)` while the whole wholesale wing sat behind
+   * `b2b:quote:request` — offering a retail shopper a link that would bounce
+   * them to /forbidden would have been worse than hiding it. Browsing is now
+   * a base right, so the link goes where it says, and the assertion follows
+   * the product rather than the other way round.
+   */
+  test('a retail shopper is offered the link, and it works', async ({ page, signIn }) => {
+    await signIn('customer');
+    const id = await openFromListing(page, '/products', BOTH, '/products');
+
+    const link = page.getByRole('link', { name: WHOLESALE_CTA });
+    await expect(link).toBeVisible();
+
+    await link.click();
+    await settled(page);
+
+    // The SAME product, not a catalogue and not a different listing.
+    await expect(page).toHaveURL(new RegExp(`/b2b/products/${id}$`));
+    await expect(page).not.toHaveURL(/\/forbidden/);
+    page.expectClean();
+  });
+
+  test('the page still sells, exactly as before', async ({ page, signIn }) => {
     await signIn('customer');
     await openFromListing(page, '/products', BOTH, '/products');
 
-    await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
-    // The page still sells, exactly as before.
     await expect(page.getByRole('button', { name: /^add to cart$/i })).toBeVisible();
     page.expectClean();
   });
@@ -165,4 +189,134 @@ test('the cross-mode links fit every screen and never cover the page’s own act
     }
   }
   page.expectClean();
+});
+
+/* ========================================================================== *
+ * EVERY AUDIENCE CROSSES THE SAME WAY
+ *
+ * The link is browse navigation, so it belongs to every signed-in account.
+ * Parameterised over all five roles rather than spot-checked on one, because
+ * the defect this replaces was precisely a per-role difference that nobody
+ * noticed until a customer reported it.
+ * ========================================================================== */
+
+const AUDIENCES = ['admin', 'customer', 'b2bBuyer', 'vendor', 'affiliate'];
+
+test.describe('crossing retail → wholesale', () => {
+  for (const role of AUDIENCES) {
+    test(`${role} is offered the link and lands on the same product`, async ({ page, signIn }) => {
+      await signIn(role);
+      const id = await openFromListing(page, '/products', BOTH, '/products');
+
+      const link = page.getByRole('link', { name: WHOLESALE_CTA });
+      await expect(link, `${role} was not offered the wholesale link`).toBeVisible();
+
+      await link.click();
+      await settled(page);
+
+      await expect(page).toHaveURL(new RegExp(`/b2b/products/${id}$`));
+      await expect(page).not.toHaveURL(/\/forbidden/);
+      await expect(page.getByRole('heading', { level: 1, name: BOTH })).toBeVisible();
+      page.expectClean();
+    });
+  }
+});
+
+test.describe('crossing wholesale → retail', () => {
+  for (const role of AUDIENCES) {
+    test(`${role} crosses back to the same product`, async ({ page, signIn }) => {
+      await signIn(role);
+      const id = await openFromListing(page, '/b2b/products', BOTH, '/b2b/products');
+
+      const link = page.getByRole('link', { name: RETAIL_CTA });
+      await expect(link, `${role} was not offered the retail link`).toBeVisible();
+
+      await link.click();
+      await settled(page);
+
+      await expect(page).toHaveURL(new RegExp(`/products/${id}$`));
+      page.expectClean();
+    });
+  }
+});
+
+test.describe('the link grants nothing', () => {
+  /**
+   * The point of the whole change: navigation widened, authority did not.
+   *
+   * Asked of the API directly with a real token, because "the button is
+   * hidden" and "the action is refused" are different claims and only the
+   * second one is security.
+   */
+  for (const role of ['customer', 'vendor', 'affiliate']) {
+    test(`${role} still cannot transact after crossing`, async ({ request, signIn, page }) => {
+      await signIn(role);
+
+      const login = await request.post(`${API_URL}/api/v1/auth/login`, {
+        data: { email: ACCOUNTS[role], password: PASSWORD },
+      });
+      const token = (await login.json()).data.accessToken;
+      const headers = { Authorization: `Bearer ${token}` };
+
+      for (const path of ['/api/v1/customer/b2b/rfqs', '/api/v1/customer/b2b/quotations']) {
+        const refused = await request.get(`${API_URL}${path}`, { headers });
+        expect(refused.status(), `${path} should stay refused for ${role}`).toBe(403);
+      }
+
+      const created = await request.post(`${API_URL}/api/v1/customer/b2b/rfqs`, {
+        headers,
+        data: { lines: [], requirements: 'must never be accepted' },
+      });
+      expect(created.status(), `${role} was allowed to create an RFQ`).toBe(403);
+
+      // ...while the browse read the link depends on is genuinely open.
+      const browsed = await request.get(`${API_URL}/api/v1/customer/b2b/products`, { headers });
+      expect(browsed.status()).toBe(200);
+
+      await page.close();
+    });
+  }
+
+  test('a retail shopper is not offered the RFQ action on the wholesale page', async ({
+    page,
+    signIn,
+  }) => {
+    await signIn('customer');
+    await openFromListing(page, '/b2b/products', BOTH, '/b2b/products');
+
+    // The page opens and reads; its privileged action is not on offer.
+    await expect(page.getByRole('heading', { level: 1, name: BOTH })).toBeVisible();
+    await expect(page.getByRole('link', { name: /request a quote/i })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('a business buyer still gets the RFQ action', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await openFromListing(page, '/b2b/products', BOTH, '/b2b/products');
+
+    await expect(page.getByRole('link', { name: /request a quote/i })).toBeVisible();
+    page.expectClean();
+  });
+});
+
+test.describe('a signed-out visitor', () => {
+  test('is not offered a link to a page that would bounce them', async ({ page }) => {
+    /**
+     * The retail product page is public; `/b2b/products/:id` is not. Offering
+     * the link here would promise a page that redirects to sign-in, so the
+     * condition is a session — not a permission, and not nothing.
+     */
+    await open(page, '/products');
+    await page.getByRole('link', { name: BOTH }).first().click();
+    await settled(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: BOTH })).toBeVisible();
+    await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('typing the wholesale URL is still refused', async ({ page }) => {
+    await open(page, '/b2b/products');
+    await expect(page).toHaveURL(/\/login$/);
+  });
 });

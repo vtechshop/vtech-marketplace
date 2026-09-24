@@ -10,6 +10,8 @@ import { useWholesaleProduct } from '@/features/b2b/useB2B';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { publishedPriceFor, tierRange, unitLabel } from '@/features/b2b/wholesale';
 import { hasRetailListing, retailPath } from '@/features/catalog/crossMode';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney, formatRate } from '@/lib/money';
 import { cn } from '@/lib/cn';
 
@@ -42,6 +44,7 @@ export function WholesaleProductDetail() {
   const [activeImage, setActiveImage] = useState(0);
   const [quantityText, setQuantityText] = useState(null);
   const quantityId = useId();
+  const { hasPermission } = useAuth();
   const quantityNoteId = useId();
 
   useDocumentTitle(product?.name ?? 'Wholesale product');
@@ -77,6 +80,18 @@ export function WholesaleProductDetail() {
   const quantity = /^[1-9]\d{0,6}$/.test(typed.trim()) ? Number(typed.trim()) : null;
   const { unitPrice, tier } = quantity ? publishedPriceFor(b2b, quantity) : { unitPrice: null, tier: null };
   const belowMoq = quantity != null && b2b.moq != null && quantity < b2b.moq;
+  /**
+   * WHO MAY ACT ON WHAT THEY ARE READING.
+   *
+   * This page is open to every signed-in account now that wholesale browsing
+   * is a base right, but `/b2b/rfqs/new` is not: it still answers only to
+   * `b2b:quote:request`. Offering the button to everyone would hand a retail
+   * shopper a link straight to /forbidden — the page loads, the call to action
+   * is right there, and it refuses them. So the action follows the permission
+   * while the reading does not.
+   */
+  const canRequestQuote = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+
   const quoteHref =
     quantity != null && quantity !== moq
       ? `/b2b/rfqs/new?productId=${product.id}&quantity=${quantity}`
@@ -230,7 +245,26 @@ export function WholesaleProductDetail() {
               </p>
             </div>
 
-            {b2b.rfqEnabled ? (
+            {!canRequestQuote ? (
+              /*
+                Browse-only. The terms above are all readable; the action is
+                not this account's. Said plainly, with the supplier details —
+                which ARE on this page — still within reach, rather than
+                showing a button that leads to /forbidden.
+              */
+              <div className="flex flex-col gap-3">
+                <Alert tone="info">
+                  You can compare wholesale terms with this account. Requesting a quote needs a
+                  business buyer account.
+                </Alert>
+                <a
+                  href="#supplier"
+                  className="inline-flex h-12 w-fit items-center justify-center rounded-full border border-border-strong bg-surface px-5 text-[0.9375rem] font-semibold text-ink no-underline transition-colors hover:border-ink/35 hover:no-underline"
+                >
+                  Contact supplier
+                </a>
+              </div>
+            ) : b2b.rfqEnabled ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Link
                   to={quoteHref}
@@ -269,7 +303,7 @@ export function WholesaleProductDetail() {
                 to={retailPath(product)}
                 className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface px-4 text-sm font-semibold text-ink no-underline transition-colors hover:border-ink/35 hover:no-underline"
               >
-                View retail product
+                View retail pricing
               </Link>
             </div>
           )}
