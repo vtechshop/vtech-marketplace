@@ -14,19 +14,35 @@ import { test, expect, settled } from '../fixtures.mjs';
 const ordersLink = (page) => page.locator('header nav').getByRole('link', { name: /^orders$/i });
 
 test.describe('order history access', () => {
-  test('an account that cannot buy is not offered order history, and is not sent into a 403', async ({ page, signIn }) => {
+  /**
+   * RETARGETED, BECAUSE THE PREMISE CHANGED.
+   *
+   * This asserted that an affiliate has no ORDER_READ_OWN and so is offered no
+   * Orders link. Joining the programme no longer replaces the account's roles:
+   * `/affiliate/register` adds AFFILIATE to a CUSTOMER account, which is the
+   * whole point - claiming the role at signup used to COST the person the
+   * buying permissions their signup had granted them.
+   *
+   * So an affiliate keeps customer order history, exactly as this file's header
+   * says a seller does. What still matters, and is what is asserted here, is
+   * that the navbar and the route agree with the API: the link is offered, it
+   * leads somewhere that loads, and nothing earns a 403.
+   */
+  test('an affiliate keeps the customer order history their signup granted', async ({ page, signIn }) => {
     await signIn('affiliate');
 
     await page.goto('/affiliate');
     await settled(page);
-    await expect(ordersLink(page), 'the navbar offers Orders to an account without ORDER_READ_OWN').toHaveCount(0);
+    await expect(ordersLink(page), 'an affiliate holds ORDER_READ_OWN and should be offered Orders').toHaveCount(1);
 
     await page.goto('/orders');
     await settled(page);
-    await expect(page).toHaveURL(/\/forbidden/);
+
+    // Not bounced, and not shown the error a 403 would produce.
+    await expect(page).not.toHaveURL(/\/forbidden/);
     await expect(page.getByText(/could not load your orders/i)).toHaveCount(0);
 
-    // No request to the orders API was made, so no 403 was earned.
+    // The orders API answered; nothing earned a 403.
     page.expectClean();
   });
 

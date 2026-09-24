@@ -226,7 +226,7 @@ function AdjustPanel({ productId, onDone }) {
   if (isError || !inventory) {
     return (
       <div className="flex flex-col gap-3 py-2">
-        <Alert tone="danger" title="Could not load this product's stock">
+        <Alert tone="danger" title="Could not load this product’s stock">
           <p>
             {error?.message ??
               'The server did not return an inventory record for this product.'}

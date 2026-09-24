@@ -181,17 +181,39 @@ test('registration offers exactly the account types the server accepts', async (
   const options = await accountType.locator('option').allTextContents();
 
   /**
-   * Customer, Business buyer, Affiliate — and no Seller. Becoming a seller
-   * goes through the seller onboarding flow, which is what grants the role;
-   * an account type on this form that the registration endpoint refuses would
-   * be a dead end wearing a dropdown.
+   * RETARGETED. Vendor is offered now, and it is NOT a dead end.
+   *
+   * This used to require exactly the roles `/auth/register` accepts, on the
+   * reasoning that an account type the endpoint refuses is "a dead end wearing
+   * a dropdown". Choosing Vendor no longer sends VENDOR to that endpoint: it
+   * registers a CUSTOMER and then calls `POST /vendor/register`, the one path
+   * that creates the SellerProfile and grants the role together. The dropdown
+   * therefore leads somewhere, which is what the old rule was protecting.
+   *
+   * ADMIN is still absent, and that assertion has not moved - it is the one
+   * that matters, and the backend schema refuses it regardless.
    */
-  expect(options.map((text) => text.trim())).toEqual(['Customer', 'Business buyer', 'Affiliate']);
-  await expect(page.getByRole('option', { name: /seller|vendor/i })).toHaveCount(0);
+  expect(options.map((text) => text.trim())).toEqual([
+    'Customer',
+    'Business buyer',
+    'Vendor',
+    'Affiliate',
+  ]);
+  await expect(page.getByRole('option', { name: /admin/i })).toHaveCount(0);
 
   // Choosing one changes the explanation under the control.
   await accountType.selectOption({ label: 'Business buyer' });
   await expect(accountType).toHaveValue('B2B_BUYER');
+
+  /**
+   * Vendor asks for the two fields `registerSellerSchema` requires, which is
+   * how the second step can succeed. Their presence is the proof the option
+   * goes somewhere rather than refusing at submit.
+   */
+  await accountType.selectOption({ label: 'Vendor' });
+  await expect(accountType).toHaveValue('VENDOR');
+  await expect(page.locator('input[name="businessName"]')).toBeVisible();
+  await expect(page.locator('select[name="sellerType"]')).toBeVisible();
 
   page.expectClean();
 });
