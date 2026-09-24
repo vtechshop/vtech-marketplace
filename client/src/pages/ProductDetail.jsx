@@ -11,7 +11,6 @@ import { ProductImage } from '@/features/catalog/ProductImage';
 import { ProductActions } from '@/features/cart/ProductActions';
 import { hasWholesaleListing, wholesalePath } from '@/features/catalog/crossMode';
 import { useAuth } from '@/features/auth/useAuth';
-import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -28,7 +27,7 @@ import { formatMoney } from '@/lib/money';
  */
 export function ProductDetail() {
   const { productId } = useParams();
-  const { hasPermission } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { data: product, isPending, isError, error } = useProduct(productId);
   /**
    * Phase M. Deterministic, derived from the catalogue — same category, then
@@ -69,9 +68,10 @@ export function ProductDetail() {
 
   const images = product.media?.filter((asset) => asset.kind === 'IMAGE') ?? [];
 
-  // The wholesale side refuses an account without this permission, so an
-  // account that could not open the page is not offered the way to it.
-  const showWholesale = hasWholesaleListing(product) && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+  // Browsing wholesale is a base right of every signed-in account, so a
+  // session is the whole condition. Requesting a quote stays gated on the
+  // wholesale page itself; this link only opens the listing.
+  const showWholesale = hasWholesaleListing(product) && isAuthenticated;
 
   return (
     <Container className="flex flex-col gap-10">

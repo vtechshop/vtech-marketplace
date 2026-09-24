@@ -103,13 +103,39 @@ test.describe('a product listed on both channels', () => {
     page.expectClean();
   });
 
-  test('a retail shopper, who cannot open the wholesale side, is not offered it', async ({ page, signIn }) => {
-    await signIn('customer');
-    await openFromListing(page, '/products', BOTH, '/products');
+  /**
+   * Browsing wholesale is a base right of every signed-in account, so the
+   * link is offered to every role — not only to those who can request a
+   * quote. What the account may DO once there is the wholesale page's business.
+   */
+  for (const role of ['customer', 'b2bBuyer', 'vendor', 'affiliate', 'admin']) {
+    test(`${role} is offered the wholesale link and it opens the same product`, async ({ page, signIn }) => {
+      await signIn(role);
+      const id = await openFromListing(page, '/products', BOTH, '/products');
 
+      await expect(page.getByText(/also available for wholesale/i)).toBeVisible();
+      const link = page.getByRole('link', { name: WHOLESALE_CTA });
+      await expect(link, `${role} was not offered the wholesale link`).toBeVisible();
+      // The page still sells, exactly as before.
+      await expect(page.getByRole('button', { name: /^add to cart$/i })).toBeVisible();
+
+      await link.click();
+      await settled(page);
+      await expect(page).toHaveURL(new RegExp(`/b2b/products/${id}$`));
+      await expect(page).not.toHaveURL(/\/forbidden/);
+      await expect(page.getByRole('heading', { level: 1, name: BOTH })).toBeVisible();
+      page.expectClean();
+    });
+  }
+
+  test('a signed-out visitor is not offered a link to a page that would bounce them', async ({ page }) => {
+    await open(page, '/products');
+    await page.getByRole('link', { name: BOTH }).first().click();
+    await settled(page);
+
+    await expect(page.getByRole('heading', { level: 1, name: BOTH })).toBeVisible();
+    await expect(page.getByText(/also available for wholesale/i)).toHaveCount(0);
     await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
-    // The page still sells, exactly as before.
-    await expect(page.getByRole('button', { name: /^add to cart$/i })).toBeVisible();
     page.expectClean();
   });
 });
@@ -120,6 +146,16 @@ test.describe('a product on one channel only', () => {
     await openFromListing(page, '/products', RETAIL_ONLY, '/products');
 
     await expect(page.getByRole('heading', { level: 1, name: RETAIL_ONLY })).toBeVisible();
+    await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('a retail-only product offers a customer no wholesale link either', async ({ page, signIn }) => {
+    await signIn('customer');
+    await openFromListing(page, '/products', RETAIL_ONLY, '/products');
+
+    await expect(page.getByRole('heading', { level: 1, name: RETAIL_ONLY })).toBeVisible();
+    await expect(page.getByText(/also available for wholesale/i)).toHaveCount(0);
     await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
     page.expectClean();
   });
