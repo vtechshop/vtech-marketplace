@@ -190,7 +190,7 @@ export function VendorInventory() {
 }
 
 function AdjustPanel({ productId, onDone }) {
-  const { data, isPending } = useInventory(productId);
+  const { data, isPending, isError, error, refetch, isFetching } = useInventory(productId);
   const adjust = useAdjustStock();
   const settings = useUpdateInventorySettings();
 
@@ -203,6 +203,29 @@ function AdjustPanel({ productId, onDone }) {
     return (
       <div className="flex items-center gap-2 py-4 text-sm text-muted">
         <Spinner size="sm" /> Loading…
+      </div>
+    );
+  }
+
+  /**
+   * A failed read used to fall straight through to `data.inventory`, and the
+   * TypeError took the whole page down with it — the seller saw a stack trace
+   * instead of a stock form. Say what happened and offer the retry.
+   */
+  if (isError || !data?.inventory) {
+    return (
+      <div className="flex flex-col gap-4 py-2">
+        <Alert tone="danger" title="Could not load this product’s stock">
+          {error?.message ?? 'The stock record did not come back. Nothing has been changed.'}
+        </Alert>
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onDone}>
+            Close
+          </Button>
+          <Button onClick={() => refetch()} isLoading={isFetching}>
+            Try again
+          </Button>
+        </div>
       </div>
     );
   }

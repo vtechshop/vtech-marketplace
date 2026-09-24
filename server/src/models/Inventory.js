@@ -134,7 +134,13 @@ inventorySchema.methods.toSellerJSON = function toSellerJSON() {
 
   return {
     id: this._id.toString(),
-    productId: this.product.toString(),
+    // `product` is a ref, but `listForSeller` POPULATES it to show the name and
+    // SKU alongside each row. `toString()` on a populated document returns its
+    // inspect dump, not the id — so the list handed callers a multi-line
+    // "{ _id: new ObjectId('…'), name: …" string under `productId`, which every
+    // consumer then used to address the product. Unwrap the id whichever form
+    // the field is in.
+    productId: (this.product?._id ?? this.product).toString(),
     mode: this.mode,
     trackInventory: this.trackInventory,
     lowStockThreshold: this.lowStockThreshold,
