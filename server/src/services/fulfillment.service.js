@@ -252,19 +252,38 @@ function assertSingleSellerOrder(order) {
   return order;
 }
 
-export async function getForSeller(orderId, sellerId) {
+/**
+ * The order, for a seller who has lines on it.
+ *
+ * `requireSoleSeller` IS THE SEAM BETWEEN TWO CORRECT ANSWERS.
+ *
+ * A shared order used to be refused here for every seller operation, on the
+ * stated grounds that a per-seller view "cannot be made correct". For reading
+ * and for shipping it since has been: `createShipment` filters to the caller's
+ * own lines, refuses a line naming another seller, and the read paths project
+ * only the caller's items (`sharedOrderSellerOwnership.api.test.js`). Blocking
+ * those would now throw away a working feature.
+ *
+ * What is still NOT per-seller is the ORDER-LEVEL status transitions —
+ * start processing, ready to ship, confirm delivery, cancel. Each moves the
+ * whole order, so on a shared order one seller would be moving another
+ * seller's sale. Those pass `requireSoleSeller` and keep refusing, which is
+ * exactly the containment the blanket check was added for.
+ *
+ * `markShipped` is deliberately absent from that list: it acts on a SHIPMENT,
+ * which already belongs to one seller.
+ *
+ * The BUYER paths load the order through `getForBuyerOrThrow` instead and are
+ * untouched: a customer's own multi-seller order is theirs to see and to
+ * cancel exactly as before.
+ */
+export async function getForSeller(orderId, sellerId, { requireSoleSeller = false } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
   const order = await Order.findOne({ _id: orderId, sellers: sellerId });
   if (!order) throw ApiError.notFound('Order not found');
 
-  // Every seller-side mutation reaches the order through this function -
-  // process, ready-to-ship, create shipment, mark shipped, cancel, confirm
-  // delivery - so the containment belongs here rather than in six handlers.
-  // The BUYER paths load the order through `getForBuyerOrThrow` instead and
-  // are deliberately untouched: a customer's own multi-seller order is theirs
-  // to see and to cancel exactly as before.
-  return assertSingleSellerOrder(order);
+  return requireSoleSeller ? assertSingleSellerOrder(order) : order;
 }
 
 export async function listForSeller(
@@ -273,17 +292,16 @@ export async function listForSeller(
 ) {
   const filter = {
     sellers: sellerId,
-    /**
-     * The same containment as `getForSeller`, and it is needed here too.
+    /*
+     * NO multi-seller exclusion here any more.
      *
-     * This listing serialises each order with `toCustomerJSON()`, which carries
-     * every line's unit price and total. Refusing only the DETAIL route would
-     * still hand a vendor their competitor's prices through the list.
-     *
-     * `sellers.1` absent means the array holds at most one entry - the
-     * index-friendly way to ask for it, rather than an unindexable $size.
+     * This filter used to drop shared orders from the listing, because it
+     * serialised each order with `toCustomerJSON()` — every line's unit price
+     * and total, a competitor's included. The controller now renders the list
+     * with `Order.toSellerJSON(sellerId)`, which projects only the caller's own
+     * lines, so the leak the exclusion existed to stop cannot happen and
+     * hiding the order merely lost the seller a sale they have to fulfil.
      */
-    'sellers.1': { $exists: false },
   };
   if (channel) filter.channel = channel;
   if (status) filter.status = status;
@@ -346,7 +364,7 @@ export async function listShipments(orderId, { sellerId, buyerId } = {}) {
  * the message says which state it is actually in rather than a bare refusal.
  */
 export async function startProcessing(orderId, sellerId, { actorId, note, req } = {}) {
-  const order = await getForSeller(orderId, sellerId);
+  const order = await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.PROCESSING) {
     return { order, changed: false };
@@ -401,7 +419,7 @@ export async function startProcessing(orderId, sellerId, { actorId, note, req } 
  * leaves the table unchanged for the B2C flow that also reads it.
  */
 export async function markReadyToShip(orderId, sellerId, { actorId, note, req } = {}) {
-  const order = await getForSeller(orderId, sellerId);
+  const order = await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.READY_TO_SHIP) {
     return { order, changed: false };
@@ -808,7 +826,7 @@ export async function loadShipmentForBuyer(shipmentId, buyerId) {
 export async function confirmDelivery(orderId, { buyerId, sellerId, actorId, note, req } = {}) {
   const order = buyerId
     ? await getForBuyerOrThrow(orderId, buyerId)
-    : await getForSeller(orderId, sellerId);
+    : await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.DELIVERED || order.fulfillment?.deliveredAt) {
     return { order, changed: false };
@@ -929,7 +947,7 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
    */
   const order = buyerId
     ? await getForBuyerOrThrow(orderId, buyerId, { channel: CHANNELS.B2B })
-    : await getForSeller(orderId, sellerId);
+    : await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.CANCELLED) {
     return { order, changed: false, refund: null };

@@ -361,7 +361,17 @@ export async function updateCampaign(campaignId, sellerId, patch, { actorId, req
   };
 
   assertSchedule({ startAt: next.startAt, endAt: next.endAt });
-  assertChargeable(next.pricingModel ?? campaign.pricingModel);
+  /**
+   * Only when the patch actually names a model.
+   *
+   * This used to fall back to the STORED model, which froze a legacy CPM
+   * record: renaming it re-ran the guard against its own pricing and refused
+   * an edit that changed no pricing at all. The promise is that a campaign
+   * cannot be switched ONTO an unbillable model — the edit schema carries no
+   * `pricingModel`, so that is enforced before the service is reached, and
+   * this is the belt to that braces.
+   */
+  if (patch.pricingModel) assertChargeable(patch.pricingModel);
   assertBudget({ budget: next.budget, bidAmount: next.bidAmount });
 
   assertEligible(

@@ -213,9 +213,18 @@ describe('a campaign on a pricing model that cannot be billed', () => {
       .post(`${VENDOR}/campaigns`)
       .send(campaignBody(product, { pricingModel: AD_PRICING_MODEL.CPM }));
 
-    // THE REGRESSION: this was a 201, and the campaign then ran free.
-    expect(refused.status).toBe(400);
-    expect(JSON.stringify(refused.body)).toMatch(/CPM/);
+    /**
+     * THE REGRESSION: this was a 201, and the campaign then ran free.
+     *
+     * 422 rather than 400 since the request validator also refuses an
+     * unsupported model, so the refusal now happens at the boundary before the
+     * service is reached. Earlier and stricter — the promise asserted here is
+     * that it is refused and nothing is stored, which both hold.
+     */
+    expect(refused.status).toBe(422);
+    // The validator names the offending FIELD rather than echoing the value it
+    // rejected, so the refusal is still identifiably about the pricing model.
+    expect(JSON.stringify(refused.body)).toMatch(/pricingModel/i);
 
     expect(await SponsoredCampaign.countDocuments({ seller: supplier.seller._id })).toBe(0);
   });
