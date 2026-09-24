@@ -243,10 +243,6 @@ function AdjustPanel({ productId, onDone }) {
       </div>
     );
   }
-        </div>
-      </div>
-    );
-  }
 
   const submit = async (event) => {
     event.preventDefault();
