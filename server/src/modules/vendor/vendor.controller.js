@@ -164,6 +164,7 @@ export const getDocumentLink = asyncHandler(async (req, res) => {
 
   const url = signPrivateUrl(document.storage.publicId, {
     resourceType: document.storage.resourceType,
+    format: document.storage.format,
   });
 
   return sendSuccess(res, {

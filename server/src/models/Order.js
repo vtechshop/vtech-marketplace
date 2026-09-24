@@ -401,6 +401,52 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
 };
 
 /**
+ * The view ONE SELLER may have of an order.
+ *
+ * An order can carry lines from several sellers (`sellers[]`, and every item
+ * names the seller that owes it). Until this existed the vendor console was
+ * served `toCustomerJSON()` — the BUYER's view, which itemises every line on
+ * the order. On a shared basket that handed each seller their competitors'
+ * product names, SKUs, quantities and unit prices, for no reason other than
+ * that both appear on the same order.
+ *
+ * So the seller sees the order, and their own lines within it. Everything a
+ * seller needs to fulfil is kept: the delivery address, the buyer's note, the
+ * status and its history, the payment method (a COD line must be collectable),
+ * the consignment timestamps.
+ *
+ * `totals` stays the ORDER's totals, unchanged, because that is what it has
+ * always meant and what the buyer is charged; `sellerTotals` is added beside it
+ * for what THIS seller's own lines come to. Both are sums of figures already
+ * on the document — no share of delivery or discount is apportioned here, as
+ * that is settlement's decision and it makes it from the same lines.
+ *
+ * On a single-seller order — every wholesale order, and most retail ones —
+ * this is `toCustomerJSON()` plus `sellerTotals`, so nothing a seller sees
+ * today changes.
+ */
+orderSchema.methods.toSellerJSON = function toSellerJSON(sellerId) {
+  const customerView = this.toCustomerJSON();
+  const owns = (item) => String(item.seller) === String(sellerId);
+  const mine = this.items.filter(owns);
+  const mineIds = new Set(mine.map((item) => item._id.toString()));
+
+  return {
+    ...customerView,
+    items: customerView.items.filter((item) => mineIds.has(item.id)),
+    itemCount: mine.length,
+    totalQuantity: mine.reduce((sum, item) => sum + item.quantity, 0),
+    sellerTotals: {
+      subtotal: mine.reduce((sum, item) => sum + (item.lineSubtotal ?? 0), 0),
+      taxTotal: mine.reduce((sum, item) => sum + (item.taxAmount ?? 0), 0),
+      lineTotal: mine.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
+    },
+    /** Whether other sellers are on this order — not who they are. */
+    sharedWithOtherSellers: (this.sellers?.length ?? 0) > 1,
+  };
+};
+
+/**
  * The administrative view (Phase J).
  *
  * The customer's shape PLUS the operational handles a console needs: who the

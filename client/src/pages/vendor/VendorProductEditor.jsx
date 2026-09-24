@@ -35,7 +35,36 @@ import {
  * `money()` below. Nothing between the input and the API sees a decimal.
  */
 
-const SELLER_STATUSES = ['DRAFT', 'REJECTED'];
+/**
+ * The two statuses a seller may NOT edit, mirroring `assertEditable` on the
+ * server: an archived product is finished with, and one sitting in the review
+ * queue must be withdrawn before it changes under the reviewer.
+ *
+ * Stated as the LOCKED set rather than the editable one because that is how the
+ * server states it. The previous allow-list here (`DRAFT`, `REJECTED`) locked
+ * the whole editor — every field, both channel forms, and the wholesale Enable
+ * button — for a PUBLISHED product, which is the overwhelming majority of a
+ * working catalogue. The API accepts those edits: it returns the product to
+ * DRAFT for re-review (`demoteIfPublished`), which is the point of the flow.
+ */
+const LOCKED_STATUSES = ['ARCHIVED', 'PENDING_REVIEW'];
+
+/**
+ * Editing one of these returns the product to DRAFT and pulls it from sale
+ * until the team approves it again — worth saying before the seller clicks save.
+ */
+const LIVE_STATUSES = ['PUBLISHED', 'APPROVED'];
+
+/**
+ * Who gets the "Submit for review" button.
+ *
+ * Deliberately UNCHANGED from the statuses that used to gate the whole editor:
+ * widening `editable` must not start offering the button on a live product,
+ * because the product state machine has no PUBLISHED -> PENDING_REVIEW edge. A
+ * live product reaches review by being edited, which demotes it to DRAFT and
+ * lands it here on the next render.
+ */
+const SUBMITTABLE_STATUSES = ['DRAFT', 'REJECTED'];
 
 /** Rupees from a form field -> integer paise, or undefined when blank. */
 const money = (value) => {
@@ -208,7 +237,9 @@ function CreateForm({ categories, onCreated }) {
 
 function EditView({ product, readiness, categories }) {
   const submitProduct = useSubmitProduct();
-  const editable = SELLER_STATUSES.includes(product.status);
+  const editable = !LOCKED_STATUSES.includes(product.status);
+  const returnsToReview = LIVE_STATUSES.includes(product.status);
+  const submittable = SUBMITTABLE_STATUSES.includes(product.status);
 
   return (
     <Container className="flex flex-col gap-6">
@@ -226,7 +257,7 @@ function EditView({ product, readiness, categories }) {
           </p>
         </div>
 
-        {editable && (
+        {submittable && (
           <Button
             onClick={() => submitProduct.mutate(product.id)}
             isLoading={submitProduct.isPending}
@@ -239,12 +270,20 @@ function EditView({ product, readiness, categories }) {
 
       {!editable && (
         <Alert tone="info">
-          This product is {product.status.replace('_', ' ').toLowerCase()} and cannot be edited
-          right now.
+          {product.status === 'PENDING_REVIEW'
+            ? 'This product is with our review team. Withdraw it to draft to make changes.'
+            : 'This product is archived and can no longer be edited.'}
         </Alert>
       )}
 
-      {readiness.length > 0 && editable && (
+      {returnsToReview && (
+        <Alert tone="warning" title="This product is live">
+          Saving any change here returns it to draft for re-review, and it stops appearing to
+          buyers until the team approves it again.
+        </Alert>
+      )}
+
+      {readiness.length > 0 && submittable && (
         <Alert tone="warning" title="Not ready to submit yet">
           <ul className="mt-1 list-inside list-disc text-sm">
             {readiness.map((issue) => (

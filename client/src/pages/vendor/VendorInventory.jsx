@@ -190,7 +190,7 @@ export function VendorInventory() {
 }
 
 function AdjustPanel({ productId, onDone }) {
-  const { data, isPending, isError, error } = useInventory(productId);
+  const { data, isPending, isError, error, refetch, isFetching } = useInventory(productId);
   const adjust = useAdjustStock();
   const settings = useUpdateInventorySettings();
 
@@ -215,6 +215,10 @@ function AdjustPanel({ productId, onDone }) {
    * "Cannot read properties of undefined", which replaced a message the
    * seller could act on with an empty dialog and a stack trace in the
    * console. The seller's stock was fine; only this screen was broken.
+   *
+   * The retry is Person 1's half of the same fix, kept: a stock read fails
+   * far more often for a blip than for anything the seller can put right, so
+   * the useful control is "try again" rather than only "close".
    */
   const inventory = data?.inventory;
   const holds = data?.activeHolds ?? [];
@@ -228,10 +232,17 @@ function AdjustPanel({ productId, onDone }) {
               'The server did not return an inventory record for this product.'}
           </p>
         </Alert>
-        <div className="flex justify-end">
+        <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onDone}>
             Close
           </Button>
+          <Button onClick={() => refetch()} isLoading={isFetching}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
         </div>
       </div>
     );
