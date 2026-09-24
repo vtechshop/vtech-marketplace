@@ -11,7 +11,6 @@ import { ProductImage } from '@/features/catalog/ProductImage';
 import { ProductActions } from '@/features/cart/ProductActions';
 import { hasWholesaleListing, wholesalePath } from '@/features/catalog/crossMode';
 import { useAuth } from '@/features/auth/useAuth';
-import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 
 /**
@@ -28,7 +27,7 @@ import { formatMoney } from '@/lib/money';
  */
 export function ProductDetail() {
   const { productId } = useParams();
-  const { hasPermission } = useAuth();
+  const { isAuthenticated } = useAuth();
   const { data: product, isPending, isError, error } = useProduct(productId);
   /**
    * Phase M. Deterministic, derived from the catalogue — same category, then
@@ -69,9 +68,24 @@ export function ProductDetail() {
 
   const images = product.media?.filter((asset) => asset.kind === 'IMAGE') ?? [];
 
-  // The wholesale side refuses an account without this permission, so an
-  // account that could not open the page is not offered the way to it.
-  const showWholesale = hasWholesaleListing(product) && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+  /**
+   * OFFERED TO ANYONE WHO CAN OPEN THE PAGE IT POINTS AT.
+   *
+   * This used to require `b2b:quote:request`, back when that one permission
+   * guarded the whole wholesale wing — so the link was hidden from everybody
+   * who was not already a business buyer. Wholesale browsing is now a base
+   * right (`b2b:catalog:read`), and the condition has to follow the thing it
+   * predicts: the wholesale page refuses only a SIGNED-OUT visitor now, so a
+   * session is the whole test.
+   *
+   * Still gated on something, deliberately. The retail page is public, and
+   * `/b2b/products/:id` is not — offering the link to a signed-out reader
+   * would promise a page that bounces them to sign in.
+   *
+   * Nothing here grants a permission: requesting a quote, negotiating and
+   * ordering are unchanged and still refuse this account.
+   */
+  const showWholesale = hasWholesaleListing(product) && isAuthenticated;
 
   return (
     <Container className="flex flex-col gap-10">
