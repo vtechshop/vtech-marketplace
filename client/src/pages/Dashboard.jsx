@@ -15,7 +15,7 @@ import { useUnreadCount } from '@/features/notifications/useNotifications';
 import { groupForScope } from '@/features/notifications/notificationDisplay';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { ROLE_LABELS } from '@/constants/roles';
+import { PERMISSIONS, ROLE_LABELS } from '@/constants/roles';
 
 /**
  * The customer's account home.
@@ -69,14 +69,17 @@ import { ROLE_LABELS } from '@/constants/roles';
  */
 export function Dashboard() {
   useDocumentTitle('My account');
-  const { user, roles, permissions } = useAuth();
+  const { user, roles, permissions, hasPermission } = useAuth();
 
   /**
-   * Three, because that is what the orders panel shows without growing its own
-   * scrollbar. The real total comes from the same response's pagination, so
-   * "View all" can say how many there are.
+   * Order history is a permission, not a given. The customer orders API is
+   * guarded by ORDER_READ_OWN, and an account can be signed in without it —
+   * an account holding only the VENDOR role, for one. For that account the
+   * orders shortcut and panel are not rendered, and because the query lives
+   * inside them, the request that would only answer 403 is never made. The
+   * same rule the navbar applies to its own Orders link.
    */
-  const orders = useOrders({ page: 1, limit: 3 });
+  const canReadOrders = hasPermission(PERMISSIONS.ORDER_READ_OWN);
   const wishlist = useWishlist();
   const cart = useCart();
 
@@ -87,8 +90,6 @@ export function Dashboard() {
    */
   const unread = useUnreadCount(groupForScope('customer'), 'customer');
 
-  const orderItems = orders.data?.items ?? [];
-  const orderTotal = orders.data?.pagination?.total ?? orderItems.length;
   const savedItems = wishlist.data?.items ?? [];
   const basketCount = cart.data?.summary?.totalQuantity ?? 0;
 
@@ -98,14 +99,14 @@ export function Dashboard() {
 
       {/* --- Quick access ------------------------------------------------- */}
       <nav aria-label="Account shortcuts">
-        <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border-subtle bg-border-subtle shadow-soft lg:grid-cols-4">
-          <QuickAccess
-            to="/orders"
-            title="Orders"
-            description="Track and review purchases"
-            meta={metaFor(orders, () => countLabel(orderTotal, 'order', 'No orders yet'))}
-            icon={ICONS.orders}
-          />
+        <ul
+          className={cn(
+            'grid gap-px overflow-hidden rounded-card border border-border-subtle bg-border-subtle shadow-soft',
+            // Three tiles without Orders: one row of three, not a grid with a hole.
+            canReadOrders ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-1 sm:grid-cols-3',
+          )}
+        >
+          {canReadOrders && <OrdersShortcut />}
           <QuickAccess
             to="/wishlist"
             title="Saved"
@@ -169,7 +170,7 @@ export function Dashboard() {
       {/* --- Activity + supporting column --------------------------------- */}
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,21rem)]">
         <div className="flex min-w-0 flex-col gap-6">
-          <RecentOrders query={orders} items={orderItems} total={orderTotal} />
+          {canReadOrders && <RecentOrders />}
           <SavedItems query={wishlist} items={savedItems} />
         </div>
 
@@ -278,7 +279,35 @@ function AccountHeader({ user, roles }) {
   );
 }
 
-function RecentOrders({ query, items, total }) {
+/**
+ * Three, because that is what the orders panel shows without growing its own
+ * scrollbar. The real total comes from the same response's pagination, so
+ * "View all" can say how many there are. The shortcut and the panel ask with
+ * these same parameters, so the two share one cached request.
+ */
+const RECENT_ORDERS = { page: 1, limit: 3 };
+
+function OrdersShortcut() {
+  const orders = useOrders(RECENT_ORDERS);
+  const items = orders.data?.items ?? [];
+  const total = orders.data?.pagination?.total ?? items.length;
+
+  return (
+    <QuickAccess
+      to="/orders"
+      title="Orders"
+      description="Track and review purchases"
+      meta={metaFor(orders, () => countLabel(total, 'order', 'No orders yet'))}
+      icon={ICONS.orders}
+    />
+  );
+}
+
+function RecentOrders() {
+  const query = useOrders(RECENT_ORDERS);
+  const items = query.data?.items ?? [];
+  const total = query.data?.pagination?.total ?? items.length;
+
   return (
     <Panel
       id="recent-orders"
