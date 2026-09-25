@@ -41,6 +41,47 @@ async function openAuctionFor(request) {
   return name;
 }
 
+/** Like `openAuctionFor`, but also answers the earliest OPEN auction's id, for closing it. */
+async function openAuctionWithId(request) {
+  const token = await adminToken(request);
+  const headers = { Authorization: `Bearer ${token}` };
+  const suffix = `${Date.now()}${Math.floor(Math.random() * 1000)}`;
+  const name = `E2E duel ${suffix}`;
+
+  const created = await request.post(`${API_URL}/api/v1/admin/sponsored-spaces`, {
+    headers,
+    data: { key: `E2E_DUEL_${suffix}`, name, placement: 'HOME', reservePrice: RESERVE_PAISE },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const spaceId = (await created.json()).data.space.id;
+
+  await request.post(`${API_URL}/api/v1/admin/ad-auctions/housekeeping`, { headers });
+  const listed = await request.get(`${API_URL}/api/v1/admin/ad-auctions?spaceId=${spaceId}&status=OPEN`, {
+    headers,
+  });
+  const auctions = (await listed.json()).data.sort((a, b) => a.period.localeCompare(b.period));
+  return { name, auctionId: auctions[0].id, headers };
+}
+
+async function signInAs(page, email) {
+  await page.goto('/login');
+  await page.getByLabel(/email/i).fill(email);
+  await page.locator('input[name="password"]').fill(PASSWORD);
+  await page.locator('form').getByRole('button', { name: /sign in/i }).click();
+  await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });
+}
+
+/** Everything that could identify a seeded vendor, as it might appear on a page. */
+const IDENTITY = {
+  vendor: [/Audit Vendor A Industries/i, /Vikram/i, /audit\.vendor\.a@/i],
+  vendorB: [/Audit Vendor B Traders/i, /Bhavna/i, /audit\.vendor\.b@/i],
+};
+
+async function expectNoIdentity(page, who) {
+  const text = await page.locator('main').innerText();
+  for (const marker of IDENTITY[who]) expect(text, `${who} identity shown`).not.toMatch(marker);
+}
+
 /** The first (earliest month) row for this space on the vendor screen. */
 function rowFor(page, name) {
   return page.locator('main li').filter({ has: page.getByRole('heading', { name }) }).first();
@@ -79,7 +120,7 @@ test.describe('vendor bidding in the monthly auctions', () => {
     expect(placed.request().postDataJSON()).toEqual({ amount: 60_000 }); // integer paise
 
     await expect(row.getByRole('status')).toContainText('Bid of ₹600.00 placed.');
-    await expect(row).toContainText('You are the highest bidder');
+    await expect(row).toContainText("You're leading");
     await expect(row).toContainText('₹600.00');
 
     const mine = page.getByRole('heading', { name: 'Your bids' }).locator('xpath=ancestor::div[contains(@class,"rounded-card")][1]');
@@ -111,6 +152,83 @@ test.describe('vendor bidding in the monthly auctions', () => {
 
     // The refusal is the expected answer here, so only the console is held clean.
     expect(page.consoleErrors, page.consoleErrors.join('\n')).toEqual([]);
+  });
+
+  test('two vendors bid; only amounts are shared; the server-chosen winner alone gets the placement', async ({
+    page,
+    signIn,
+    browser,
+    request,
+  }) => {
+    test.setTimeout(180_000);
+    const { name, auctionId, headers } = await openAuctionWithId(request);
+
+    // Vendor A bids first.
+    await signIn('vendor');
+    await page.goto('/vendor/ad-auctions');
+    await settled(page);
+    const rowA = rowFor(page, name);
+    await rowA.getByLabel('Your bid (₹)').fill('600');
+    await rowA.getByRole('button', { name: 'Place bid' }).click();
+    await expect(rowA).toContainText("You're leading");
+
+    // Vendor B, in its own session, sees A's AMOUNT and nothing about A.
+    const contextB = await browser.newContext();
+    const pageB = await contextB.newPage();
+    await signInAs(pageB, ACCOUNTS.vendorB);
+    await pageB.goto('/vendor/ad-auctions');
+    await settled(pageB);
+    const rowB = rowFor(pageB, name);
+    await expect(rowB).toContainText('₹600.00');
+    await expect(rowB).toContainText('Open for bidding');
+    await expectNoIdentity(pageB, 'vendor');
+
+    // B outbids A through the page.
+    await rowB.getByLabel('Your bid (₹)').fill('700');
+    await rowB.getByRole('button', { name: 'Place bid' }).click();
+    await expect(rowB).toContainText("You're leading");
+
+    // A now sees it has been outbid — and the new amount, not who set it.
+    await page.reload();
+    await settled(page);
+    await expect(rowFor(page, name)).toContainText("You've been outbid");
+    await expect(rowFor(page, name)).toContainText('₹700.00');
+    await expectNoIdentity(page, 'vendorB');
+
+    // The auction closes and the SERVER awards it.
+    expect((await request.post(`${API_URL}/api/v1/admin/ad-auctions/${auctionId}/close`, { headers })).ok()).toBe(true);
+    expect((await request.post(`${API_URL}/api/v1/admin/ad-auctions/${auctionId}/award`, { headers })).ok()).toBe(true);
+
+    // The winner sees the win, the amount, and the way to pay.
+    await pageB.getByRole('tab', { name: 'Recent results' }).click();
+    await settled(pageB);
+    const wonRow = rowFor(pageB, name);
+    await expect(wonRow).toContainText('You won this month');
+    await expect(wonRow).toContainText('Winning bid ₹700.00');
+    await expect(wonRow.getByRole('link', { name: 'Pay for this placement' })).toHaveAttribute(
+      'href',
+      '/vendor/ad-bookings',
+    );
+    await pageB.goto('/vendor/ad-bookings');
+    await settled(pageB);
+    await expect(pageB.locator('main')).toContainText(name);
+
+    // The loser sees it lost, no pay link, and no booking of its own.
+    await page.goto('/vendor/ad-auctions');
+    await settled(page);
+    await page.getByRole('tab', { name: 'Recent results' }).click();
+    await settled(page);
+    const lostRow = rowFor(page, name);
+    await expect(lostRow).toContainText('You did not win');
+    await expect(lostRow).toContainText('Auction closed — you did not win');
+    await expect(lostRow.getByRole('link', { name: 'Pay for this placement' })).toHaveCount(0);
+    await expect(lostRow.getByRole('button', { name: 'Place bid' })).toHaveCount(0);
+    await expectNoIdentity(page, 'vendorB');
+    await page.goto('/vendor/ad-bookings');
+    await settled(page);
+    await expect(page.locator('main')).not.toContainText(name);
+
+    await contextB.close();
   });
 
   test('an account without the sponsorship permission is not shown the auctions', async ({ page, signIn }) => {

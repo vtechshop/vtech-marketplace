@@ -213,8 +213,62 @@ export function VendorAdAuctions() {
 
 /* -------------------------------------------------------------------------- */
 
+/**
+ * Where this vendor stands, from the API's own flags about THIS caller —
+ * `youAreHighestBidder`, `youWon` — and this vendor's own bid history. Never a
+ * judgement about anybody else: the API does not say who leads or who won, and
+ * the winner is the server's decision, read here, not made here.
+ */
+function standingOf(auction, myHighest) {
+  const hasBid = myHighest != null;
+
+  if (auction.status === 'OPEN') {
+    if (auction.youAreHighestBidder) return { label: "You're leading", tone: 'success' };
+    if (hasBid) return { label: "You've been outbid", tone: 'warning' };
+    return null;
+  }
+  if (auction.youWon) return { label: 'You won this month', tone: 'success' };
+  if (!hasBid) return null;
+  if (auction.status === 'CLOSED') return { label: 'Bidding closed — result pending', tone: 'neutral' };
+  return { label: 'You did not win', tone: 'neutral' };
+}
+
+/**
+ * The closed-and-lost explanation. No winning amount for a vendor who lost:
+ * the API returns `winningAmount` only to the winner, deliberately, and this
+ * page does not reconstruct it from anywhere else.
+ */
+function outcomeOf(auction, myHighest) {
+  if (myHighest == null || auction.youWon) return null;
+
+  if (auction.status === 'UNSOLD') {
+    return {
+      tone: 'neutral',
+      title: 'Auction closed — no bid reached the reserve',
+      body: 'This month was not sold, so there is no placement to pay for.',
+    };
+  }
+  if (auction.status === 'AWARDED') {
+    return {
+      tone: 'neutral',
+      title: 'Auction closed — you did not win',
+      body: 'Another bid was higher when bidding closed. The placement goes to the winning bidder only.',
+    };
+  }
+  if (auction.status === 'CANCELLED') {
+    return {
+      tone: 'neutral',
+      title: 'Auction cancelled',
+      body: 'This auction was cancelled, so no placement was awarded.',
+    };
+  }
+  return null;
+}
+
 function AuctionRow({ auction, categoryName, myHighest }) {
   const status = STATUS[auction.status] ?? { label: auction.status, tone: 'neutral' };
+  const standing = standingOf(auction, myHighest);
+  const outcome = outcomeOf(auction, myHighest);
   const where =
     auction.space?.placement === 'CATEGORY'
       ? `Category page${categoryName ? ` — ${categoryName}` : ''}`
@@ -228,10 +282,7 @@ function AuctionRow({ auction, categoryName, myHighest }) {
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold text-ink">{auction.space?.name ?? 'Sponsored space'}</h2>
           <Badge tone={status.tone}>{status.label}</Badge>
-          {auction.youAreHighestBidder && auction.status === 'OPEN' && (
-            <Badge tone="success">You are the highest bidder</Badge>
-          )}
-          {auction.youWon && <Badge tone="success">You won this month</Badge>}
+          {standing && <Badge tone={standing.tone}>{standing.label}</Badge>}
         </div>
         <p className="mt-1 text-sm text-muted">
           {monthLabel(auction.period)}
@@ -251,6 +302,12 @@ function AuctionRow({ auction, categoryName, myHighest }) {
           />
           {myHighest != null && <Fact label="Your highest bid" value={formatMoney(myHighest)} />}
         </dl>
+
+        {outcome && (
+          <Alert tone={outcome.tone} className="mt-3" title={outcome.title}>
+            <p className="text-sm">{outcome.body}</p>
+          </Alert>
+        )}
 
         {auction.youWon && (
           <Alert tone="success" className="mt-3" title={`You won ${monthLabel(auction.period)}`}>
