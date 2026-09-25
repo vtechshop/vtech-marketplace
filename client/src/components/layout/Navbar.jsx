@@ -44,7 +44,16 @@ const NAV_LINKS = [
   { to: '/account/profile', label: 'Account', requiresAuth: true },
 ];
 
-/** The Workspaces menu. Same shape, same gates, as the links above. */
+/**
+ * The Workspaces menu. Same shape, same gates, as the links above.
+ *
+ * Two optional keys serve only the menu's trigger, which names the workspace
+ * the current page belongs to: `activeLabel` when the trigger should say
+ * something other than the item (the item invites — "Sell"; the trigger
+ * locates — "Seller"), and `section` when the workspace covers more than the
+ * item's own path (the console item opens /admin/dashboard, the console is
+ * all of /admin).
+ */
 const WORKSPACE_LINKS = [
   { to: '/dashboard', label: 'Dashboard', requiresAuth: true, description: 'Your account at a glance' },
   // Phase F. Shown only to accounts that can actually raise an RFQ, so a retail
@@ -56,7 +65,13 @@ const WORKSPACE_LINKS = [
     permission: PERMISSIONS.B2B_QUOTE_REQUEST,
     description: 'Wholesale RFQs, quotations and orders',
   },
-  { to: '/vendor', label: 'Sell', requiresAuth: true, description: 'Sell on this marketplace' },
+  {
+    to: '/vendor',
+    label: 'Sell',
+    activeLabel: 'Seller',
+    requiresAuth: true,
+    description: 'Sell on this marketplace',
+  },
   // Phase H. Shown to everyone signed in, because this is also where you join
   // the programme — a permission gate here would hide the way in.
   { to: '/affiliate', label: 'Affiliate', requiresAuth: true, description: 'Referrals and commission' },
@@ -80,6 +95,7 @@ const WORKSPACE_LINKS = [
   {
     to: '/admin/dashboard',
     label: 'Console',
+    section: '/admin',
     description: 'Platform administration',
     requiresAuth: true,
     permission: PERMISSIONS.ADMIN_PANEL_ACCESS,
@@ -392,9 +408,22 @@ export function Navbar() {
     ...workspaces
   } = useWorkspaceMenu();
   const { pathname } = useLocation();
-  const inWorkspace = workspaceLinks.some(
-    (link) => pathname === link.to || pathname.startsWith(`${link.to}/`),
-  );
+  /**
+   * The workspace this page belongs to, read from the URL alone — so a deep
+   * link or a refresh names it too, not only a click in the menu. Only
+   * workspaces this account is offered count, and the most specific match
+   * wins: /vendor/settlements is Earnings, not Seller.
+   */
+  const activeWorkspace = workspaceLinks
+    .filter((link) => {
+      const base = link.section ?? link.to;
+      return pathname === base || pathname.startsWith(`${base}/`);
+    })
+    .sort((a, b) => (b.section ?? b.to).length - (a.section ?? a.to).length)[0];
+  const inWorkspace = Boolean(activeWorkspace);
+  const workspaceLabel = activeWorkspace
+    ? (activeWorkspace.activeLabel ?? activeWorkspace.label)
+    : 'Workspaces';
 
   const navRef = useRef(null);
   const brandRef = useRef(null);
@@ -408,6 +437,7 @@ export function Navbar() {
     user?.roles?.join(','),
     ...visibleLinks.map((link) => link.to),
     workspaceLinks.length,
+    workspaceLabel,
     inB2B ? 'b2b' : 'retail',
   ].join('|');
   const oneRow = useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey);
@@ -541,6 +571,9 @@ export function Navbar() {
                 type="button"
                 aria-expanded={workspaces.open}
                 aria-controls={workspaces.panelId}
+                // Still a "Workspaces" control to a screen reader, and the name
+                // carries the visible label, so voice control can say it.
+                aria-label={inWorkspace ? `Workspaces: ${workspaceLabel}` : undefined}
                 onClick={workspaces.toggle}
                 className={cn(
                   'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
@@ -549,7 +582,7 @@ export function Navbar() {
                     : 'text-muted hover:bg-ink/5 hover:text-ink',
                 )}
               >
-                Workspaces
+                <span className="max-w-[9rem] truncate">{workspaceLabel}</span>
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
