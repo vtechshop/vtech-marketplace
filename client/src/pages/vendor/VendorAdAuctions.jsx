@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -57,6 +57,8 @@ const BID_STATUS = {
 const VIEWS = [
   { key: 'open', label: 'Open for bidding', status: 'OPEN' },
   { key: 'all', label: 'Recent results', status: undefined },
+  // Only this vendor's own bids — `?tab=bids` opens it directly.
+  { key: 'bids', label: 'My bids', status: undefined },
 ];
 
 /** `2026-11` -> "November 2026", in the month's own terms. */
@@ -84,7 +86,12 @@ function when(value) {
 export function VendorAdAuctions() {
   useDocumentTitle('Placement auctions');
 
-  const [view, setView] = useState('open');
+  // The tab lives in the URL, so "My bids" can be linked to (`?tab=bids`).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requested = searchParams.get('tab');
+  const view = VIEWS.some((entry) => entry.key === requested) ? requested : 'open';
+  const setView = (key) =>
+    setSearchParams(key === 'open' ? {} : { tab: key }, { replace: true });
   const [page, setPage] = useState(1);
   const status = VIEWS.find((entry) => entry.key === view)?.status;
   const params = { page, limit: 20, ...(status && { status }) };
@@ -145,6 +152,7 @@ export function VendorAdAuctions() {
         ))}
       </div>
 
+      {view !== 'bids' && (
       <Card>
         <Card.Body>
           {auctions.isPending && (
@@ -205,6 +213,7 @@ export function VendorAdAuctions() {
           )}
         </Card.Body>
       </Card>
+      )}
 
       <MyBids query={myBids} />
     </Container>
@@ -280,7 +289,11 @@ function AuctionRow({ auction, categoryName, myHighest }) {
     <li className="flex flex-col gap-4 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-start lg:justify-between">
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-base font-semibold text-ink">{auction.space?.name ?? 'Sponsored space'}</h2>
+          <h2 className="text-base font-semibold text-ink">
+            <Link to={`/vendor/ad-auctions/${auction.id}`} className="text-ink hover:text-brand-700">
+              {auction.space?.name ?? 'Sponsored space'}
+            </Link>
+          </h2>
           <Badge tone={status.tone}>{status.label}</Badge>
           {standing && <Badge tone={standing.tone}>{standing.label}</Badge>}
         </div>
@@ -380,12 +393,16 @@ function BidForm({ auction }) {
         inputMode="decimal"
         value={amount}
         onChange={(event) => setAmount(event.target.value)}
+        // `minimumNextBid` is the server's own figure (reserve, or the leader
+        // plus the increment) — displayed, never computed here.
         hint={
-          auction.highestBidAmount != null
-            ? `Must beat ${formatMoney(auction.highestBidAmount)}.`
-            : auction.reservePrice > 0
-              ? `At least the reserve, ${formatMoney(auction.reservePrice)}.`
-              : undefined
+          auction.minimumNextBid != null
+            ? `Minimum bid ${formatMoney(auction.minimumNextBid)}.`
+            : auction.highestBidAmount != null
+              ? `Must beat ${formatMoney(auction.highestBidAmount)}.`
+              : auction.reservePrice > 0
+                ? `At least the reserve, ${formatMoney(auction.reservePrice)}.`
+                : undefined
         }
       />
       <Button type="submit" isLoading={placeBid.isPending}>

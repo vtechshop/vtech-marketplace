@@ -278,6 +278,53 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'Campaign {{campaignName}} is out of budget',
   ),
 
+  /* --- Sponsored placements ---------------------------------------------- *
+   *
+   * Every body names the space and the month, because a seller may hold several
+   * placements at once and "your creative was approved" answers nothing.
+   *
+   * No template mentions another bidder, a bid count, or what the second
+   * highest offer was. The winner is told what THEY owe and by when.
+   */
+  SPACE_AUCTION_WON: both(
+    'You won {{spaceName}} for {{period}}',
+    'Your bid of {{winning}} won {{spaceName}} for {{period}}. Pay within {{hours}} hours, by {{deadline}}, to keep the placement.',
+    'You won {{spaceName}} for {{period}} — payment due by {{deadline}}',
+  ),
+  SPACE_PAYMENT_DUE: both(
+    'Payment due for {{spaceName}}',
+    '{{winning}} is still outstanding for {{spaceName}} in {{period}}. Pay by {{deadline}} or the placement is released to the next bidder.',
+    'Reminder: {{spaceName}} for {{period}} is unpaid',
+  ),
+  SPACE_PAYMENT_FAILED: both(
+    'Payment failed for {{spaceName}}',
+    'Your payment of {{winning}} for {{spaceName}} in {{period}} did not go through. {{reason}} You can try again until {{deadline}}.',
+    'Payment failed for {{spaceName}} — you can try again',
+  ),
+  SPACE_AWARD_EXPIRED: both(
+    'You lost {{spaceName}} for {{period}}',
+    '{{winning}} was not paid in time, so {{spaceName}} for {{period}} has been released. You can bid again on a future month.',
+    '{{spaceName}} for {{period}} was released',
+  ),
+  SPACE_CONTENT_APPROVED: both(
+    'Creative approved for {{spaceName}}',
+    'Your creative for {{spaceName}} in {{period}} has been approved and will run for the whole month.',
+    'Your creative for {{spaceName}} is approved',
+  ),
+  SPACE_CONTENT_REJECTED: both(
+    'Creative needs changes for {{spaceName}}',
+    'Your creative for {{spaceName}} in {{period}} was not approved. {{reason}} Submit a revised version — the placement is paid for and still yours.',
+    'Action needed: your creative for {{spaceName}}',
+  ),
+  SPACE_PLACEMENT_LIVE: inApp(
+    '{{spaceName}} is live',
+    'Your placement on {{spaceName}} is now showing and runs for the rest of {{period}}.',
+  ),
+  SPACE_PLACEMENT_ENDED: inApp(
+    '{{spaceName}} has finished',
+    'Your placement on {{spaceName}} for {{period}} has reached the end of its month and is no longer showing.',
+  ),
+
   /* --- Administrative --------------------------------------------------- */
   ADMIN_PAYOUT_FAILED: inApp(
     'A payout failed',

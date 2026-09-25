@@ -231,6 +231,60 @@ test.describe('vendor bidding in the monthly auctions', () => {
     await contextB.close();
   });
 
+  test('the detail page shows the server minimum, takes a bid, and My bids opens from a link', async ({
+    page,
+    signIn,
+    request,
+  }) => {
+    const { name, auctionId } = await openAuctionWithId(request);
+
+    await signIn('vendor');
+    await page.goto('/vendor/ad-auctions');
+    await settled(page);
+
+    // The list carries the server's own minimum: the reserve, while nobody has bid.
+    const row = rowFor(page, name);
+    await expect(row).toContainText('Minimum bid ₹500.00.');
+
+    // The space name opens its detail page.
+    await row.getByRole('link', { name }).click();
+    await expect(page).toHaveURL(new RegExp(`/vendor/ad-auctions/${auctionId}$`));
+    await settled(page);
+    await expect(page.getByTestId('minimum-next-bid')).toContainText('₹500.00');
+
+    // A malformed amount is stopped on the page and nothing is sent.
+    const bidField = page.getByLabel('Your bid');
+    await bidField.fill('abc');
+    await page.getByRole('button', { name: 'Place bid' }).click();
+    await expect(page.getByText(/enter an amount/i)).toBeVisible();
+
+    // A valid bid is accepted, and the server's next minimum moves with it.
+    await bidField.fill('550');
+    await page.getByRole('button', { name: 'Place bid' }).click();
+    await expect(page.getByTestId('bid-placed')).toContainText('₹550.00');
+    await expect(page.getByTestId('your-highest-bid')).toContainText('₹550.00');
+    await expect(page.getByText("You're leading")).toBeVisible();
+    // Standing bid + the default ₹100 increment, as computed by the server.
+    await expect(page.getByTestId('minimum-next-bid')).toContainText('₹650.00');
+
+    // `?tab=bids` opens this vendor's own bids directly.
+    await page.goto('/vendor/ad-auctions?tab=bids');
+    await settled(page);
+    await expect(page.getByRole('tab', { name: 'My bids' })).toHaveAttribute('aria-selected', 'true');
+    const mine = page.getByRole('heading', { name: 'Your bids' }).locator('xpath=ancestor::div[contains(@class,"rounded-card")][1]');
+    await expect(mine).toContainText('₹550.00');
+    await expect(mine).toContainText('Leading');
+
+    // The seller dashboard reaches it — and still reaches the campaign ads.
+    await page.goto('/vendor/dashboard');
+    await settled(page);
+    const main = page.locator('main');
+    await expect(main.locator('a[href="/vendor/ad-auctions?tab=bids"]')).toHaveCount(1);
+    await expect(main.locator('a[href="/vendor/ads"]').filter({ hasText: /^sponsored ads$/i })).toHaveCount(1);
+
+    page.expectClean();
+  });
+
   test('an account without the sponsorship permission is not shown the auctions', async ({ page, signIn }) => {
     await signIn('customer');
     await page.goto('/vendor/ad-auctions');

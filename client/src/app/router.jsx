@@ -97,6 +97,7 @@ const VendorCampaigns = lazy(() => import('@/pages/vendor/VendorCampaigns'));
 const VendorCampaignDetail = lazy(() => import('@/pages/vendor/VendorCampaignDetail'));
 const VendorAdBookings = lazy(() => import('@/pages/vendor/VendorAdBookings'));
 const VendorAdAuctions = lazy(() => import('@/pages/vendor/VendorAdAuctions'));
+const VendorAdAuctionDetail = lazy(() => import('@/pages/vendor/VendorAdAuctionDetail'));
 const VendorDisputeList = lazy(() =>
   import('@/pages/b2b/Disputes').then((m) => ({ default: m.VendorDisputeList })),
 );
@@ -338,6 +339,7 @@ export const router = createBrowserRouter([
               // and what this vendor won. Same gate, because the same API
               // permission guards both.
               { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
+              { path: 'vendor/ad-auctions/:auctionId', element: withSuspense(VendorAdAuctionDetail) },
               { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
             ],
           },

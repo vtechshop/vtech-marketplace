@@ -149,6 +149,26 @@ export const DOMAIN_EVENTS = Object.freeze({
   CAMPAIGN_PAUSED: 'campaign.paused',
   CAMPAIGN_ENDED: 'campaign.ended',
   CAMPAIGN_BUDGET_EXHAUSTED: 'campaign.budget_exhausted',
+
+  /**
+   * --- Sponsored placements (fixed-placement monthly auction) ---------------
+   *
+   * Facts about ONE seller's own auction, booking or payment. Nothing here
+   * carries a competitor's identity or bid: the winning amount is the winner's
+   * own money, and every other bidder is simply absent from the payload.
+   *
+   * Payloads are ids. A handler reads the domain to build its message, so a
+   * lost event costs nothing and a replayed one is refused by the notification
+   * idempotency key rather than by a check two runs would both pass.
+   */
+  SPACE_AUCTION_WON: 'space.auction_won',
+  SPACE_PAYMENT_DUE: 'space.payment_due',
+  SPACE_PAYMENT_FAILED: 'space.payment_failed',
+  SPACE_AWARD_EXPIRED: 'space.award_expired',
+  SPACE_CONTENT_APPROVED: 'space.content_approved',
+  SPACE_CONTENT_REJECTED: 'space.content_rejected',
+  SPACE_PLACEMENT_LIVE: 'space.placement_live',
+  SPACE_PLACEMENT_ENDED: 'space.placement_ended',
 });
 
 export const DOMAIN_EVENT_VALUES = Object.freeze(Object.values(DOMAIN_EVENTS));

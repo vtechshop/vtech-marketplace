@@ -218,6 +218,9 @@ export function VendorDashboard() {
           <Link to="/vendor/ad-auctions">
             <Button variant="secondary">Placement auctions</Button>
           </Link>
+          <Link to="/vendor/ad-auctions?tab=bids">
+            <Button variant="secondary">My bids</Button>
+          </Link>
         </HubCard>
       </div>
 

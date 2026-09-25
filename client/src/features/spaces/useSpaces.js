@@ -187,6 +187,7 @@ export const useRunAuctionHousekeeping = () =>
 export const vendorAuctionKeys = {
   all: ['vendor-ad-auctions'],
   list: (params) => ['vendor-ad-auctions', 'list', params],
+  detail: (auctionId) => ['vendor-ad-auctions', 'detail', auctionId],
   myBids: (params) => ['vendor-ad-auctions', 'my-bids', params],
 };
 
@@ -203,6 +204,22 @@ export function useVendorAuctions(params = { page: 1, limit: 20 }) {
       };
     },
     enabled: isAuthenticated,
+  });
+}
+
+/**
+ * One auction, as this vendor may see it: the amounts, the server-computed
+ * `minimumNextBid`, and this vendor's own standing and highest bid — never who
+ * else is bidding.
+ */
+export function useVendorAuction(auctionId) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: vendorAuctionKeys.detail(auctionId),
+    queryFn: () => api.get(ENDPOINTS.vendor.adAuctionById(auctionId)),
+    enabled: isAuthenticated && Boolean(auctionId),
+    select: (data) => data?.auction ?? null,
   });
 }
 

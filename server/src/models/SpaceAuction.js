@@ -209,7 +209,11 @@ spaceAuctionSchema.methods.isBiddable = function isBiddable(now = new Date()) {
  * is why they are computed from a seller id the caller could not forge — it
  * comes from `req.sellerId`, never from the request.
  */
-spaceAuctionSchema.methods.toVendorJSON = function toVendorJSON({ sellerId, yourHighestBid = null } = {}) {
+spaceAuctionSchema.methods.toVendorJSON = function toVendorJSON({
+  sellerId,
+  yourHighestBid = null,
+  minimumNextBid = null,
+} = {}) {
   const mine = sellerId ? String(sellerId) : null;
 
   return {
@@ -233,6 +237,13 @@ spaceAuctionSchema.methods.toVendorJSON = function toVendorJSON({ sellerId, your
     reservePrice: this.reservePrice,
     // The amount only. Never `highestBid.seller`.
     highestBidAmount: this.highestBid?.amount ?? null,
+    /**
+     * What this auction would accept next, computed by the service that
+     * enforces it. Carried rather than derived on the client, so the screen
+     * cannot show a figure the server disagrees with — and so the increment
+     * itself, which is platform configuration, stays off the wire.
+     */
+    minimumNextBid,
     bidCount: this.bidCount,
     isBiddable: this.isBiddable(),
     youAreHighestBidder: Boolean(mine && this.highestBid && String(this.highestBid.seller) === mine),
