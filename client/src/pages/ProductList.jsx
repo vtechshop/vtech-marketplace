@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { SponsoredStrip } from '@/features/ads/SponsoredStrip';
+import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Input, Select } from '@/components/ui/Input';
@@ -125,6 +126,21 @@ export function ProductList() {
 
   return (
     <Container className="flex flex-col gap-8">
+      {/*
+        THE RESERVED SPONSORED SPACE for this category — a month won at
+        auction. Only on a category page: a space is bought for one category,
+        and the unfiltered "All products" view is nobody's category. It renders
+        nothing when the month did not sell, and it does not filter, reorder or
+        reduce anything below.
+      */}
+      {params.category && (
+        <SponsoredSpaceArea
+          placement="CATEGORY"
+          categoryId={params.category}
+          className="flex flex-col gap-3"
+        />
+      )}
+
       {/*
         Phase I. Its own labelled row, ABOVE the organic listing and separate
         from it. Nothing here filters or reorders the results below — a

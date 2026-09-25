@@ -8,6 +8,8 @@ import adminRoutes from '../../modules/admin/admin.routes.js';
 import paymentWebhookRoutes from '../../modules/payments/webhook.routes.js';
 import affiliateRoutes from '../../modules/affiliate/affiliate.routes.js';
 import publicAdsRoutes from '../../modules/ads/publicAds.routes.js';
+import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymentWebhook.routes.js';
+import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -65,6 +67,22 @@ router.use('/catalog', catalogRoutes);   // public storefront, read-only via pro
 // --- SUPPLY and PLATFORM side, Person 2 ---
 router.use('/vendor', vendorRoutes);
 router.use('/admin', adminRoutes);
+
+/**
+ * The placement payment webhook, for the monthly sponsored-space auctions.
+ *
+ * The path keeps `/payments/webhook/` in it on purpose: `app.js` captures the
+ * raw body only for URLs matching that, and mounting inside the existing rule
+ * is better than widening it for a second product.
+ */
+router.use('/ad-space/payments', spacePaymentWebhookRoutes);
+
+/**
+ * The public sponsored spaces — fixed monthly placements, read only. Paid for
+ * up front at auction, so, unlike the campaign placements under `/ads`, there
+ * is no event surface: nothing is billed per view or per click.
+ */
+router.use('/spaces', publicSpacesRoutes);
 
 // --- Gateway callbacks. NOT a user surface, so not under /customer. ---
 // Unauthenticated by necessity (the caller is a payment provider) and

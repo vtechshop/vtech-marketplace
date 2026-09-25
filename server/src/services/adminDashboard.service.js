@@ -10,12 +10,15 @@ import Inventory from '../models/Inventory.js';
 import AffiliateProfile from '../models/AffiliateProfile.js';
 import Commission from '../models/Commission.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
+import SpaceBooking from '../models/SpaceBooking.js';
 import sellerService from './seller.service.js';
 import settlementService from './settlement.service.js';
 import payoutService from './payout.service.js';
 import {
   AFFILIATE_STATUS,
   CAMPAIGN_STATUS,
+  BOOKING_APPROVAL_STATUS,
+  BOOKING_DISPLAY_STATUS,
   CHANNELS,
   COMMISSION_STATUS,
   DISPUTE_STATUS,
@@ -187,6 +190,16 @@ export async function getSummary() {
         SponsoredCampaign.countDocuments({ status: CAMPAIGN_STATUS.ACTIVE }),
       campaignsAwaitingReview: () =>
         SponsoredCampaign.countDocuments({ status: CAMPAIGN_STATUS.SUBMITTED }),
+      /**
+       * The fixed-placement system, counted BESIDE the campaigns above, not
+       * instead of them: the two are separate products and both run. Placements
+       * are sold by month, so these count bookings rather than campaigns.
+       */
+      sponsoredPlacements: () => SpaceBooking.countDocuments({}),
+      livePlacements: () =>
+        SpaceBooking.countDocuments({ displayStatus: BOOKING_DISPLAY_STATUS.LIVE }),
+      creativeAwaitingReview: () =>
+        SpaceBooking.countDocuments({ approvalStatus: BOOKING_APPROVAL_STATUS.SUBMITTED }),
     }),
 
     /**
@@ -237,6 +250,8 @@ export async function getSummary() {
       products: catalogue.productsAwaitingReview,
       disputes: procurement.openDisputes,
       campaigns: growth.campaignsAwaitingReview,
+      /** Sponsored-space creative a vendor has submitted for approval. */
+      sponsoredCreative: growth.creativeAwaitingReview,
       affiliates: growth.affiliatesAwaitingReview,
       /** Phase K. A payout in limbo holds a seller's money hostage. */
       payouts: finance.reconciliationExceptions,

@@ -364,6 +364,94 @@ export const CAMPAIGN_END_REASON = Object.freeze({
   ADMIN_ENDED: 'ADMIN_ENDED',
 });
 
+/* -------------------------------------------------------------------------- *
+ * FIXED-PLACEMENT SPONSORED SPACES — the monthly auction system.
+ *
+ * Deliberately separate from the CPC vocabulary above. A SPACE is a location
+ * the platform sells for a month at a fixed price decided by auction; a
+ * CAMPAIGN is the older pay-per-click product. They share the word "sponsored"
+ * and nothing else, and folding them into one set of statuses would mean every
+ * reader having to work out which system a value belongs to.
+ * -------------------------------------------------------------------------- */
+
+/**
+ * Which page a sponsored space sits on.
+ *
+ * Two values, not a page-builder. HOME is the storefront landing page; CATEGORY
+ * is one category's listing page, and such a space names the category it
+ * belongs to. A space is one or the other, never both — `SponsoredSpace`
+ * refuses an incoherent pairing on the document itself.
+ */
+export const SPACE_PLACEMENT = Object.freeze({
+  HOME: 'HOME',
+  CATEGORY: 'CATEGORY',
+});
+
+/**
+ * The monthly auction for one sponsored space.
+ *
+ *   SCHEDULED -> OPEN -> CLOSED -> AWARDED | UNSOLD
+ *
+ * AWARDED can fall back to CLOSED when a winner does not settle in time, so the
+ * next highest bidder can be awarded instead; CANCELLED is reachable from any
+ * live state and is terminal. UNSOLD means no bid reached the reserve, and the
+ * slot simply stays empty.
+ */
+export const AUCTION_STATUS = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  OPEN: 'OPEN',
+  CLOSED: 'CLOSED',
+  AWARDED: 'AWARDED',
+  UNSOLD: 'UNSOLD',
+  CANCELLED: 'CANCELLED',
+});
+
+/**
+ * What the auction decided about one bid.
+ *
+ * EXPIRED_UNPAID is not the same as LOST: it marks a bid that WON and then
+ * lapsed because the vendor did not settle inside the payment window. Keeping
+ * them apart is what lets the award sweep skip a lapsed bidder without
+ * re-offering them the slot they already let go.
+ */
+export const SPACE_BID_STATUS = Object.freeze({
+  PLACED: 'PLACED',
+  OUTBID: 'OUTBID',
+  WON: 'WON',
+  LOST: 'LOST',
+  EXPIRED_UNPAID: 'EXPIRED_UNPAID',
+});
+
+/**
+ * A won space-month, and the three independent things that can be true of it.
+ *
+ * THREE AXES RATHER THAN ONE FUSED STATUS, because payment, approval and
+ * display genuinely move independently: a booking can be PAID, SUBMITTED and
+ * SCHEDULED at the same time. Folding them into one enum would produce a
+ * combinatorial list nobody can reason about, and every reader would have to
+ * remember which combinations are legal.
+ */
+export const BOOKING_PAYMENT_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  FAILED: 'FAILED',
+  REFUNDED: 'REFUNDED',
+});
+
+export const BOOKING_APPROVAL_STATUS = Object.freeze({
+  DRAFT: 'DRAFT',
+  SUBMITTED: 'SUBMITTED',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+});
+
+export const BOOKING_DISPLAY_STATUS = Object.freeze({
+  SCHEDULED: 'SCHEDULED',
+  LIVE: 'LIVE',
+  ENDED: 'ENDED',
+  CANCELLED: 'CANCELLED',
+});
+
 export const CONVERSATION_STATUS = Object.freeze({
   ACTIVE: 'ACTIVE',
   ARCHIVED: 'ARCHIVED',
@@ -545,6 +633,12 @@ export const CAMPAIGN_TARGET_VALUES = values(CAMPAIGN_TARGET);
 export const AD_PRICING_MODEL_VALUES = values(AD_PRICING_MODEL);
 export const AD_EVENT_TYPE_VALUES = values(AD_EVENT_TYPE);
 export const CAMPAIGN_END_REASON_VALUES = values(CAMPAIGN_END_REASON);
+export const SPACE_PLACEMENT_VALUES = values(SPACE_PLACEMENT);
+export const AUCTION_STATUS_VALUES = values(AUCTION_STATUS);
+export const SPACE_BID_STATUS_VALUES = values(SPACE_BID_STATUS);
+export const BOOKING_PAYMENT_STATUS_VALUES = values(BOOKING_PAYMENT_STATUS);
+export const BOOKING_APPROVAL_STATUS_VALUES = values(BOOKING_APPROVAL_STATUS);
+export const BOOKING_DISPLAY_STATUS_VALUES = values(BOOKING_DISPLAY_STATUS);
 export const AFFILIATE_STATUS_VALUES = values(AFFILIATE_STATUS);
 export const COMMISSION_STATUS_VALUES = values(COMMISSION_STATUS);
 export const REFERRAL_STATUS_VALUES = values(REFERRAL_STATUS);

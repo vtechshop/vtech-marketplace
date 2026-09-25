@@ -211,6 +211,13 @@ export function VendorDashboard() {
           <Link to="/vendor/ads">
             <Button variant="secondary">Sponsored ads</Button>
           </Link>
+          {/* The monthly fixed-placement product, beside the campaigns. */}
+          <Link to="/vendor/ad-bookings">
+            <Button variant="secondary">Sponsored placements</Button>
+          </Link>
+          <Link to="/vendor/ad-auctions">
+            <Button variant="secondary">Placement auctions</Button>
+          </Link>
         </HubCard>
       </div>
 

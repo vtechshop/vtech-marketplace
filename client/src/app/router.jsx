@@ -95,6 +95,8 @@ const VendorB2BOrders = lazy(() => import('@/pages/vendor/VendorB2BOrders'));
 const VendorB2BOrderDetail = lazy(() => import('@/pages/vendor/VendorB2BOrderDetail'));
 const VendorCampaigns = lazy(() => import('@/pages/vendor/VendorCampaigns'));
 const VendorCampaignDetail = lazy(() => import('@/pages/vendor/VendorCampaignDetail'));
+const VendorAdBookings = lazy(() => import('@/pages/vendor/VendorAdBookings'));
+const VendorAdAuctions = lazy(() => import('@/pages/vendor/VendorAdAuctions'));
 const VendorDisputeList = lazy(() =>
   import('@/pages/b2b/Disputes').then((m) => ({ default: m.VendorDisputeList })),
 );
@@ -121,6 +123,9 @@ const AdminAudit = lazy(() =>
 const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
 const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
+const AdminSponsoredSpaces = lazy(() => import('@/pages/admin/AdminSponsoredSpaces'));
+const AdminSpaceAuctions = lazy(() => import('@/pages/admin/AdminSpaceAuctions'));
+const AdminSpaceContentReview = lazy(() => import('@/pages/admin/AdminSpaceContentReview'));
 
 /** Wraps a lazy element in its own Suspense boundary. */
 const withSuspense = (Element) => (
@@ -329,6 +334,11 @@ export const router = createBrowserRouter([
             children: [
               { path: 'vendor/ads', element: withSuspense(VendorCampaigns) },
               { path: 'vendor/ads/:campaignId', element: withSuspense(VendorCampaignDetail) },
+              // Monthly sponsored-space auctions, beside the campaigns: bidding
+              // and what this vendor won. Same gate, because the same API
+              // permission guards both.
+              { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
+              { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
             ],
           },
 
@@ -404,7 +414,15 @@ export const router = createBrowserRouter([
             // Phase I. SPONSORSHIP_MODERATE appears only in the ADMIN row — the
             // comment here used to claim this gate existed; now it does.
             element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MODERATE]} />,
-            children: [{ path: 'admin/ads', element: withSuspense(AdminCampaignReview) }],
+            children: [
+              { path: 'admin/ads', element: withSuspense(AdminCampaignReview) },
+              // The fixed-placement monthly auction system, beside campaign
+              // moderation and on the same permission: the inventory an
+              // administrator defines, the bidding, and the creative review.
+              { path: 'admin/sponsored-spaces', element: withSuspense(AdminSponsoredSpaces) },
+              { path: 'admin/ad-auctions', element: withSuspense(AdminSpaceAuctions) },
+              { path: 'admin/ad-content', element: withSuspense(AdminSpaceContentReview) },
+            ],
           },
 
           {

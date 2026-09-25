@@ -15,7 +15,7 @@
 #    every deploy including a rollback, and a rollback must not be the thing
 #    that changes the database.
 #
-# 2. IT DECLARES EXACTLY ONE CRON SERVICE, and no others.
+# 2. IT DECLARES EXACTLY TWO CRON SERVICES, and no others.
 #
 #    `marketplace-affiliate-housekeeping` runs the affiliate commission
 #    sweep. That one is declared here rather than left to an operator
@@ -25,18 +25,28 @@
 #    them. A missing cron there is not degraded reporting, it is money
 #    that never moves.
 #
+#    `marketplace-auction-housekeeping` runs the sponsored-space auction
+#    sweep, and is declared for the same kind of reason: the monthly
+#    auction has no fallback path. Nothing generates, opens, closes,
+#    awards, expires or goes live unless something advances the clock, so
+#    without it vendors bid on auctions that never close and no placement
+#    ever runs. (The pay-per-click campaigns, which run beside it, serve
+#    approved campaigns whether or not their own sweep has run.)
+#
 #    The OTHER sweeps remain an operator decision, unchanged — the
 #    notification delivery sweep
 #    (`POST /api/v1/admin/notification-deliveries/process`) and the
-#    sponsored-ads housekeeping script still need a periodic caller; see
-#    §4 of docs/RELEASE_READINESS.md. Any scheduler works for those: a
-#    Render cron, a GitHub Actions schedule, or an external uptime pinger.
+#    sponsored-ads (campaign) housekeeping script still need a periodic
+#    caller; see §4 of docs/RELEASE_READINESS.md. Any scheduler works for
+#    those: a Render cron, a GitHub Actions schedule, or an external uptime
+#    pinger.
 #
 #    NOTE ON COST: a Render cron is a separate billable service and is not
 #    available on the free plan, which is why the web service above is
-#    `free` and this one is `starter`. If that is not wanted, delete the
-#    cron service and drive `npm run housekeeping:affiliate` from any other
-#    scheduler instead — the script is the contract, not the cron.
+#    `free` and these two are `starter`. If that is not wanted, delete a
+#    cron service and drive `npm run housekeeping:affiliate` or
+#    `npm run housekeeping:auctions` from any other scheduler instead —
+#    the script is the contract, not the cron.
 #
 # 3. IT CANNOT ATTEST THAT A PROVIDER WORKS. `PROVIDER_SANDBOX_VERIFIED` is
 #    declared below but left empty: it records that a HUMAN ran an adapter
@@ -285,6 +295,49 @@ services:
       # `sync: false` removes the dashboard prompt that made that possible.
       - key: AFFILIATE_HOLD_DAYS
         value: "15"
+      # The only thing the job actually uses. Same cluster as the API.
+      - key: MONGODB_URI
+        sync: false
+      # Required by the env schema, unused by this job.
+      - key: JWT_ACCESS_SECRET
+        sync: false
+      - key: JWT_REFRESH_SECRET
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+
+  # ---------------------------------------------------------------------------
+  # Placement auction housekeeping.
+  #
+  # UNLIKE THE OTHER SWEEPS, THIS ONE IS NOT OPTIONAL. The pay-per-click
+  # campaigns serve whether or not their sweep has run, so a missed cron there
+  # only delays a status. The monthly auction has no such fallback: nothing
+  # opens, closes, awards or expires unless something advances the clock, so
+  # without this the whole system is inert - vendors bid on auctions that never
+  # close, and no winner is ever chosen.
+  #
+  # Every fifteen minutes, because an award and its 48-hour payment deadline are
+  # time-sensitive in a way a nightly pass would blunt.
+  # ---------------------------------------------------------------------------
+  - type: cron
+    name: marketplace-auction-housekeeping
+    runtime: node
+    rootDir: server
+    plan: starter
+    schedule: "*/15 * * * *"
+    buildCommand: npm ci
+    startCommand: npm run housekeeping:auctions
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: LOG_LEVEL
+        value: info
+      - key: TELEMETRY_PROVIDER
+        value: console
+      # Production refuses to boot with COOKIE_SECURE=false. This process sets
+      # no cookies; it has to satisfy the same schema regardless.
+      - key: COOKIE_SECURE
+        value: "true"
       # The only thing the job actually uses. Same cluster as the API.
       - key: MONGODB_URI
         sync: false

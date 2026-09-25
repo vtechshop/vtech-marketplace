@@ -11,6 +11,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
+import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 
 /**
  * Storefront homepage.
@@ -168,6 +169,16 @@ export function Home() {
       </section>
 
       <Container className="flex flex-col gap-14 sm:gap-16">
+        {/*
+          THE RESERVED SPONSORED AREA: hero above, catalogue below.
+
+          A vendor won this exact space for this exact month at auction. It
+          renders nothing at all when the month did not sell, and it never
+          touches the sections beneath it — categories, deals and new arrivals
+          are the ordinary catalogue and stay exactly as they were.
+        */}
+        <SponsoredSpaceArea placement="HOME" className="flex flex-col gap-3" />
+
         {categories.length > 0 && (
           <section aria-labelledby="home-categories" className="flex flex-col gap-5">
             <SectionHeading

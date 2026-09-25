@@ -149,6 +149,13 @@ export const ENDPOINTS = Object.freeze({
     events: '/ads/events',
   },
 
+  // The fixed-placement sponsored spaces — public and read only. A separate
+  // system from the campaign placements above; see useSpaces.js.
+  spaces: {
+    home: '/spaces/home',
+    category: (categoryId) => `/spaces/category/${categoryId}`,
+  },
+
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
     register: '/affiliate/register',
@@ -182,6 +189,23 @@ export const ENDPOINTS = Object.freeze({
       reopen: (id) => `/vendor/ads/campaigns/${id}/reopen`,
       report: (id) => `/vendor/ads/campaigns/${id}/report`,
     },
+
+    // Fixed-placement monthly auction, beside the campaigns above: what this
+    // vendor won, and paying for it.
+    adBookings: '/vendor/ad-bookings',
+    adBookingById: (id) => `/vendor/ad-bookings/${id}`,
+    payAdBooking: (id) => `/vendor/ad-bookings/${id}/payments`,
+    adBookingPayments: (id) => `/vendor/ad-bookings/${id}/payments`,
+    adPaymentById: (id) => `/vendor/ad-bookings/payments/${id}`,
+    adBookingContent: (id) => `/vendor/ad-bookings/${id}/content`,
+    submitAdContent: (id) => `/vendor/ad-bookings/${id}/content/submit`,
+
+    // The monthly auctions themselves: what is open, and bidding on it. Bidder
+    // identity never appears on these — the amount only.
+    adAuctions: '/vendor/ad-auctions',
+    adAuctionById: (id) => `/vendor/ad-auctions/${id}`,
+    placeAdBid: (id) => `/vendor/ad-auctions/${id}/bids`,
+    myAdBids: '/vendor/ad-auctions/bids',
 
     // Phase F — the supplier's procurement desk.
     b2b: {
@@ -343,6 +367,28 @@ export const ENDPOINTS = Object.freeze({
     pauseCampaign: (id) => `/admin/ads/campaigns/${id}/pause`,
     resumeCampaign: (id) => `/admin/ads/campaigns/${id}/resume`,
     endCampaign: (id) => `/admin/ads/campaigns/${id}/end`,
+
+    // Fixed-placement sponsored SPACES — the advertising inventory.
+    // A separate system from the campaign routes above; see useSpaces.js.
+    sponsoredSpaces: '/admin/sponsored-spaces',
+    sponsoredSpaceById: (id) => `/admin/sponsored-spaces/${id}`,
+    sponsoredSpaceActive: (id) => `/admin/sponsored-spaces/${id}/active`,
+
+    // Monthly placement auctions. The bid history here carries bidder
+    // identity, which the vendor surface deliberately never does.
+    adAuctions: '/admin/ad-auctions',
+    adAuctionById: (id) => `/admin/ad-auctions/${id}`,
+    adAuctionBids: (id) => `/admin/ad-auctions/${id}/bids`,
+    closeAdAuction: (id) => `/admin/ad-auctions/${id}/close`,
+    awardAdAuction: (id) => `/admin/ad-auctions/${id}/award`,
+    cancelAdAuction: (id) => `/admin/ad-auctions/${id}/cancel`,
+    adAuctionHousekeeping: '/admin/ad-auctions/housekeeping',
+
+    // Placement bookings, and moderating the creative a paid winner submits.
+    adContentQueue: '/admin/ad-bookings/content',
+    adBookingContent: (id) => `/admin/ad-bookings/${id}/content`,
+    approveAdContent: (id) => `/admin/ad-bookings/${id}/content/approve`,
+    rejectAdContent: (id) => `/admin/ad-bookings/${id}/content/reject`,
   },
 
   // Business modules are added here as their routers land on the backend:

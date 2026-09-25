@@ -11,6 +11,10 @@ import * as adminProducts from './products/adminProducts.controller.js';
 import * as adminPayments from './payments/adminPayments.controller.js';
 import * as adminAffiliates from './affiliates/adminAffiliates.controller.js';
 import * as adminAds from './ads/adminAds.controller.js';
+import * as adminSpaces from './spaces/adminSpaces.controller.js';
+import * as adminAuctions from './auctions/adminAuctions.controller.js';
+import * as adminBookings from './bookings/adminBookings.controller.js';
+import * as adminContent from './bookings/adminContent.controller.js';
 import * as adminDashboard from './dashboard/adminDashboard.controller.js';
 import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
@@ -51,6 +55,21 @@ import {
   rejectCampaignSchema,
   pauseCampaignSchema,
 } from '../ads/ads.validation.js';
+import {
+  spaceIdSchema,
+  listSpacesSchema,
+  createSpaceSchema,
+  updateSpaceSchema,
+  setSpaceActiveSchema,
+  auctionIdSchema,
+  listAdminAuctionsSchema,
+  listAuctionBidsSchema,
+  cancelAuctionSchema,
+  bookingIdSchema,
+  listAdminBookingsSchema,
+  listContentQueueSchema,
+  rejectContentSchema,
+} from '../spaces/spaces.validation.js';
 import {
   listUsersSchema,
   userIdSchema,
@@ -613,6 +632,195 @@ ads.post(
 );
 
 router.use('/ads', ads);
+
+/* ========================================================================== *
+ * Sponsored spaces — the fixed-placement advertising INVENTORY
+ *
+ * Step 1 of the monthly auction system. This router defines WHERE advertising
+ * can be bought; it sells nothing, and there is no vendor-facing counterpart
+ * yet because a vendor has nothing to do with a space until an auction exists.
+ *
+ * SPONSORSHIP_MODERATE, the same permission the campaign moderation routes
+ * above use. Deciding what inventory the platform offers is the same job as
+ * deciding which advertising may run, and it appears only in the ADMIN row — so
+ * no new role or permission was introduced for this.
+ * ========================================================================== */
+
+const spaces = Router();
+
+spaces
+  .route('/')
+  .get(
+    authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+    validate({ query: listSpacesSchema }),
+    adminSpaces.listSpaces,
+  )
+  .post(
+    authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+    validate({ body: createSpaceSchema }),
+    adminSpaces.createSpace,
+  );
+
+spaces
+  .route('/:spaceId')
+  .get(
+    authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+    validate({ params: spaceIdSchema }),
+    adminSpaces.getSpace,
+  )
+  .patch(
+    authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+    validate({ params: spaceIdSchema, body: updateSpaceSchema }),
+    adminSpaces.updateSpace,
+  );
+
+/**
+ * Activation is its OWN route, not a field on the edit.
+ *
+ * Retiring a space stops the platform selling it; renaming it does not. Folding
+ * the two into one endpoint would mean an administrator correcting a typo could
+ * take inventory off sale by sending one extra field.
+ */
+spaces.patch(
+  '/:spaceId/active',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: spaceIdSchema, body: setSpaceActiveSchema }),
+  adminSpaces.setSpaceActive,
+);
+
+router.use('/sponsored-spaces', spaces);
+
+/* ========================================================================== *
+ * Placement auctions — monthly bidding oversight
+ *
+ * Step 2 of the fixed-placement system. An administrator watches the bidding,
+ * sees WHO bid (the one surface that shows bidder identity), and can close or
+ * award early. They cannot bid, and there is no schema field through which they
+ * could — an auction the house can enter is not an auction.
+ *
+ * SPONSORSHIP_MODERATE, the same permission the spaces and campaign moderation
+ * routes use. No new role or permission was introduced.
+ * ========================================================================== */
+
+const auctions = Router();
+
+auctions.get(
+  '/',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ query: listAdminAuctionsSchema }),
+  adminAuctions.listAuctions,
+);
+
+/**
+ * Declared BEFORE `/:auctionId`, or Express reads "housekeeping" as an id.
+ *
+ * The same pass the cron runs, on demand — so a deployment with no scheduler is
+ * still operable, and an overdue award can be settled without waiting.
+ */
+auctions.post(
+  '/housekeeping',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  adminAuctions.runHousekeeping,
+);
+
+auctions.get(
+  '/:auctionId',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: auctionIdSchema }),
+  adminAuctions.getAuction,
+);
+
+/** The full bid history, bidders included. Never reachable from a vendor route. */
+auctions.get(
+  '/:auctionId/bids',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: auctionIdSchema, query: listAuctionBidsSchema }),
+  adminAuctions.listBids,
+);
+
+auctions.post(
+  '/:auctionId/close',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: auctionIdSchema }),
+  adminAuctions.closeAuction,
+);
+
+auctions.post(
+  '/:auctionId/award',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: auctionIdSchema }),
+  adminAuctions.awardAuction,
+);
+
+auctions.post(
+  '/:auctionId/cancel',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: auctionIdSchema, body: cancelAuctionSchema }),
+  adminAuctions.cancelAuction,
+);
+
+router.use('/ad-auctions', auctions);
+
+/* ========================================================================== *
+ * Placement bookings — what each winner holds
+ *
+ * Step 3. READ ONLY: there is no route that marks a booking paid, accepts
+ * content or approves it. Payment and moderation are later steps, and an
+ * administrative shortcut past them would defeat the controls those steps
+ * exist to provide.
+ * ========================================================================== */
+
+const bookings = Router();
+
+bookings.get(
+  '/',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ query: listAdminBookingsSchema }),
+  adminBookings.listBookings,
+);
+
+/* --- Creative moderation, on the same permission as every other ---------- *
+ *
+ * Declared BEFORE `/:bookingId`, or Express reads "content" as a booking id.
+ */
+
+bookings.get(
+  '/content',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ query: listContentQueueSchema }),
+  adminContent.listQueue,
+);
+
+bookings.get(
+  '/:bookingId',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: bookingIdSchema }),
+  adminBookings.getBooking,
+);
+
+bookings.get(
+  '/:bookingId/content',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: bookingIdSchema }),
+  adminContent.getContent,
+);
+
+bookings.post(
+  '/:bookingId/content/approve',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: bookingIdSchema }),
+  adminContent.approveContent,
+);
+
+/** A reason is REQUIRED to decline: the vendor has to know what to change. */
+bookings.post(
+  '/:bookingId/content/reject',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: bookingIdSchema, body: rejectContentSchema }),
+  adminContent.rejectContent,
+);
+
+router.use('/ad-bookings', bookings);
 
 /* ========================================================================== *
  * Audit — read only, and that is the whole surface

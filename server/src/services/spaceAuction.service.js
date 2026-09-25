@@ -1,0 +1,944 @@
+import mongoose from 'mongoose';
+import SpaceAuction from '../models/SpaceAuction.js';
+import SpaceBid from '../models/SpaceBid.js';
+import SponsoredSpace from '../models/SponsoredSpace.js';
+import SellerProfile from '../models/SellerProfile.js';
+import ApiError from '../utils/ApiError.js';
+import { assertMinor } from '../utils/money.js';
+import logger from '../config/logger.js';
+import { AUCTION_STATUS, SELLER_STATUS, SPACE_BID_STATUS } from '../constants/status.js';
+import platformSettingsService from './platformSettings.service.js';
+import spaceBookingService from './spaceBooking.service.js';
+import withTransaction from '../utils/withTransaction.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+
+/**
+ * ==========================================================================
+ *  SPACE AUCTION SERVICE — monthly bidding for a fixed placement. Person 2.
+ * ==========================================================================
+ *
+ * Step 2 of the fixed-placement system. It generates auctions, runs open
+ * bidding, and decides a winner. It knows nothing about payment, product
+ * content or serving, and none of those exist yet.
+ *
+ * EVERY CONTESTED WRITE IS A CONDITIONAL UPDATE
+ * ---------------------------------------------
+ * Bidding, opening, closing and awarding are all races by nature — two vendors,
+ * two sweeps, a sweep and an administrator. None of them is resolved by reading
+ * and then writing. Each is one `updateOne` whose filter states the assumption
+ * the write depends on, so `matchedCount === 0` means somebody got there first
+ * and the caller is told so rather than silently overwriting them.
+ *
+ * MONTHS ARE ASIA/KOLKATA, RESOLVED ONCE
+ * --------------------------------------
+ * India has no daylight saving and has been UTC+05:30 without exception, so a
+ * month boundary is exact arithmetic rather than a timezone library. It is
+ * computed once, when the auction is generated, and stored — every later reader
+ * uses the stored Dates, so no two of them can disagree about when October
+ * started.
+ */
+
+/** Asia/Kolkata is UTC+05:30, with no daylight saving. */
+const IST_OFFSET_MINUTES = 330;
+
+/* ========================================================================== *
+ * Periods
+ * ========================================================================== */
+
+/** `YYYY-MM` for the Asia/Kolkata month containing `date`. */
+export function periodOf(date = new Date()) {
+  const ist = new Date(date.getTime() + IST_OFFSET_MINUTES * 60_000);
+  const month = String(ist.getUTCMonth() + 1).padStart(2, '0');
+  return `${ist.getUTCFullYear()}-${month}`;
+}
+
+/** The UTC instants at which an Asia/Kolkata month begins and ends. */
+export function periodBounds(period) {
+  const [year, month] = period.split('-').map(Number);
+
+  const startUtc = Date.UTC(year, month - 1, 1) - IST_OFFSET_MINUTES * 60_000;
+  const endUtc = Date.UTC(year, month, 1) - IST_OFFSET_MINUTES * 60_000;
+
+  return { periodStart: new Date(startUtc), periodEnd: new Date(endUtc) };
+}
+
+/** Days before a month begins that its bidding closes, unless settings say otherwise. */
+export const DEFAULT_BID_CLOSE_LEAD_DAYS = 7;
+
+/**
+ * When bidding for `period` closes: `leadDays` before the month begins, so a
+ * winner has time to pay before their placement is due to go live.
+ */
+export function bidsCloseFor(period, leadDays = DEFAULT_BID_CLOSE_LEAD_DAYS) {
+  const { periodStart } = periodBounds(period);
+  return new Date(periodStart.getTime() - leadDays * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * The next `count` months that can still be BID ON at `from`.
+ *
+ * Counted from the month AFTER the one containing `from`, skipping any month
+ * whose bidding would already have closed. That skip is the whole point: in the
+ * last `leadDays` of a month, next month's close is already in the past, and
+ * generating its auction then produced one that could never open — so that
+ * month could never be sold, and the generator filled one of its `count` slots
+ * with it. Skipping it keeps every generated auction biddable and still yields
+ * `count` sellable months. Month and year boundaries are `Date.UTC`'s own
+ * overflow (December + 1 is January of the next year), in Asia/Kolkata months.
+ */
+export function upcomingPeriods(
+  count,
+  from = new Date(),
+  { bidCloseLeadDays = DEFAULT_BID_CLOSE_LEAD_DAYS } = {},
+) {
+  const ist = new Date(from.getTime() + IST_OFFSET_MINUTES * 60_000);
+  const periods = [];
+
+  // Bounded: the lead is at most a few months (the setting caps it at 60 days),
+  // so a sellable month is always found well inside this range.
+  for (let offset = 1; periods.length < count && offset <= count + 24; offset += 1) {
+    const target = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + offset, 1));
+    const month = String(target.getUTCMonth() + 1).padStart(2, '0');
+    const period = `${target.getUTCFullYear()}-${month}`;
+
+    if (bidsCloseFor(period, bidCloseLeadDays).getTime() > from.getTime()) {
+      periods.push(period);
+    }
+  }
+
+  return periods;
+}
+
+/* ========================================================================== *
+ * Configuration
+ * ========================================================================== */
+
+export async function auctionConfig({ fresh = false } = {}) {
+  const settings = await platformSettingsService.current({ fresh });
+
+  return Object.freeze({
+    minimumBidIncrement: settings.spaceAuctions?.minimumBidIncrement ?? 10_000,
+    bidCloseLeadDays: settings.spaceAuctions?.bidCloseLeadDays ?? DEFAULT_BID_CLOSE_LEAD_DAYS,
+    winnerPaymentHours: settings.spaceAuctions?.winnerPaymentHours ?? 48,
+    monthsAhead: settings.spaceAuctions?.monthsAhead ?? 3,
+  });
+}
+
+/* ========================================================================== *
+ * Helpers
+ * ========================================================================== */
+
+function move(auction, next, { by = null, byType = 'SYSTEM', note = null } = {}) {
+  return {
+    status: next,
+    at: new Date(),
+    by,
+    byType,
+    note,
+  };
+}
+
+export async function loadById(auctionId) {
+  if (!mongoose.isValidObjectId(auctionId)) throw ApiError.notFound('Auction not found');
+
+  const auction = await SpaceAuction.findById(auctionId).populate('space');
+  if (!auction) throw ApiError.notFound('Auction not found');
+
+  return auction;
+}
+
+/* ========================================================================== *
+ * Generation
+ * ========================================================================== */
+
+/**
+ * Create the next N months of auctions for every ACTIVE space.
+ *
+ * IDEMPOTENT BY INDEX, NOT BY PRE-CHECK. A `findOne` before the insert is a
+ * race: two generators running together would both find nothing and both
+ * create. The unique `{ space, period }` index is the only thing that actually
+ * decides, and a duplicate-key error here is the expected outcome of a second
+ * pass rather than a fault.
+ *
+ * An INACTIVE space generates nothing. Retiring a space is how the platform
+ * stops selling it, and that has to mean no new months appear — the auctions
+ * already generated for it keep their own lifecycle, because vendors may
+ * already have bid in them.
+ */
+export async function generateUpcoming({ monthsAhead, now = new Date() } = {}) {
+  const config = await auctionConfig();
+  const months = monthsAhead ?? config.monthsAhead;
+
+  const spaces = await SponsoredSpace.find({ isActive: true });
+  const periods = upcomingPeriods(months, now, { bidCloseLeadDays: config.bidCloseLeadDays });
+
+  let created = 0;
+  let existing = 0;
+
+  for (const space of spaces) {
+    for (const period of periods) {
+      const { periodStart, periodEnd } = periodBounds(period);
+
+      // Bidding closes before the month begins, leaving the winner time to pay.
+      // `upcomingPeriods` already left out any month whose close has passed.
+      const bidsCloseAt = bidsCloseFor(period, config.bidCloseLeadDays);
+
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await SpaceAuction.create({
+          space: space._id,
+          period,
+          periodStart,
+          periodEnd,
+          bidsOpenAt: now,
+          bidsCloseAt,
+          status: AUCTION_STATUS.SCHEDULED,
+          // Snapshotted, so a later change to the space does not move this floor.
+          reservePrice: space.reservePrice,
+          statusHistory: [move(null, AUCTION_STATUS.SCHEDULED, { note: 'Generated' })],
+        });
+        created += 1;
+      } catch (error) {
+        if (error?.code === 11000) {
+          existing += 1;
+          continue;
+        }
+        throw error;
+      }
+    }
+  }
+
+  return { created, existing, spaces: spaces.length, periods };
+}
+
+/* ========================================================================== *
+ * Lifecycle sweeps
+ * ========================================================================== */
+
+/** SCHEDULED -> OPEN, once the window has arrived. */
+export async function openDue({ limit = 200, now = new Date() } = {}) {
+  const due = await SpaceAuction.find({
+    status: AUCTION_STATUS.SCHEDULED,
+    bidsOpenAt: { $lte: now },
+    bidsCloseAt: { $gt: now },
+  }).limit(limit);
+
+  let opened = 0;
+
+  for (const auction of due) {
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await SpaceAuction.updateOne(
+      { _id: auction._id, status: AUCTION_STATUS.SCHEDULED },
+      {
+        $set: { status: AUCTION_STATUS.OPEN },
+        $push: { statusHistory: move(auction, AUCTION_STATUS.OPEN, { note: 'Bidding opened' }) },
+      },
+    );
+    if (claim.modifiedCount > 0) opened += 1;
+  }
+
+  return { opened, examined: due.length };
+}
+
+/** OPEN -> CLOSED, once the window has elapsed. */
+export async function closeDue({ limit = 200, now = new Date() } = {}) {
+  const due = await SpaceAuction.find({
+    status: AUCTION_STATUS.OPEN,
+    bidsCloseAt: { $lte: now },
+  }).limit(limit);
+
+  let closed = 0;
+
+  for (const auction of due) {
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await SpaceAuction.updateOne(
+      { _id: auction._id, status: AUCTION_STATUS.OPEN },
+      {
+        $set: { status: AUCTION_STATUS.CLOSED, closedAt: now },
+        $push: { statusHistory: move(auction, AUCTION_STATUS.CLOSED, { note: 'Bidding closed' }) },
+      },
+    );
+    if (claim.modifiedCount > 0) closed += 1;
+  }
+
+  return { closed, examined: due.length };
+}
+
+/**
+ * Decide one closed auction.
+ *
+ * The winner is the highest STILL-LIVE bid that clears the reserve. A bid that
+ * already won and lapsed unpaid is EXPIRED_UNPAID and is skipped — the slot is
+ * not offered back to somebody who has already let it go.
+ *
+ * THE CLAIM IS CONDITIONAL ON `winner: null`, so two award passes running
+ * together cannot both award. The loser of that race writes nothing.
+ *
+ * @returns {'AWARDED'|'UNSOLD'|'SKIPPED'}
+ */
+export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM', req } = {}) {
+  const auction = await SpaceAuction.findById(auctionId);
+  if (!auction || auction.status !== AUCTION_STATUS.CLOSED) return 'SKIPPED';
+
+  const config = await auctionConfig();
+  const now = new Date();
+
+  const candidate = await SpaceBid.findOne({
+    auction: auction._id,
+    status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID] },
+    amount: { $gte: auction.reservePrice },
+  }).sort({ amount: -1, placedAt: 1 });
+
+  if (!candidate) {
+    const claim = await SpaceAuction.updateOne(
+      { _id: auction._id, status: AUCTION_STATUS.CLOSED },
+      {
+        $set: { status: AUCTION_STATUS.UNSOLD },
+        $push: {
+          statusHistory: move(auction, AUCTION_STATUS.UNSOLD, {
+            by: actorId,
+            byType,
+            note: 'No bid reached the reserve',
+          }),
+        },
+      },
+    );
+
+    if (claim.modifiedCount > 0) {
+      // Everything still live lost. An expired bid keeps its own status.
+      await SpaceBid.updateMany(
+        { auction: auction._id, status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID] } },
+        { $set: { status: SPACE_BID_STATUS.LOST } },
+      );
+    }
+
+    return claim.modifiedCount > 0 ? 'UNSOLD' : 'SKIPPED';
+  }
+
+  const paymentDeadlineAt = new Date(now.getTime() + config.winnerPaymentHours * 60 * 60 * 1000);
+
+  /**
+   * THE AWARD AND THE BOOKING ARE ONE STEP.
+   *
+   * An auction marked AWARDED with no booking behind it would be a winner with
+   * nothing to pay for — and nothing for the payment step to attach to. So the
+   * status change, the booking and the bid outcomes are one transaction: if the
+   * booking cannot be written, the auction stays CLOSED and the next pass tries
+   * again, rather than the system believing it sold something it did not.
+   */
+  let awarded = false;
+
+  try {
+    await withTransaction(
+      async (session) => {
+        const claim = await SpaceAuction.updateOne(
+          { _id: auction._id, status: AUCTION_STATUS.CLOSED, winner: null },
+          {
+            $set: {
+              status: AUCTION_STATUS.AWARDED,
+              winner: candidate.seller,
+              winningBid: candidate._id,
+              winningAmount: candidate.amount,
+              awardedAt: now,
+              paymentDeadlineAt,
+              winnerSettledAt: null,
+            },
+            $inc: { awardAttempts: 1 },
+            $push: {
+              statusHistory: move(auction, AUCTION_STATUS.AWARDED, {
+                by: actorId,
+                byType,
+                note: `Awarded at ${candidate.amount} paise`,
+              }),
+            },
+          },
+          { session },
+        );
+
+        // Somebody else awarded it between the read and the write. Write nothing.
+        if (claim.modifiedCount === 0) return;
+
+        // Every commercial field comes from the auction, never from a request.
+        await spaceBookingService.createForAward(
+          {
+            _id: auction._id,
+            space: auction.space,
+            period: auction.period,
+            periodStart: auction.periodStart,
+            periodEnd: auction.periodEnd,
+            winner: candidate.seller,
+            winningBid: candidate._id,
+            winningAmount: candidate.amount,
+          },
+          { session, req, actorId },
+        );
+
+        await SpaceBid.updateOne(
+          { _id: candidate._id },
+          { $set: { status: SPACE_BID_STATUS.WON } },
+          { session },
+        );
+        await SpaceBid.updateMany(
+          {
+            auction: auction._id,
+            _id: { $ne: candidate._id },
+            status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID] },
+          },
+          { $set: { status: SPACE_BID_STATUS.LOST } },
+          { session },
+        );
+
+        awarded = true;
+      },
+      { label: 'spaceAuction.award' },
+    );
+  } catch (error) {
+    /**
+     * A duplicate key means a live booking already exists for this auction —
+     * another pass got there first. The transaction aborted, so the auction is
+     * untouched and reporting SKIPPED is the truth.
+     */
+    if (error?.code === 11000) return 'SKIPPED';
+    throw error;
+  }
+
+  if (!awarded) return 'SKIPPED';
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: candidate.seller,
+    action: AUDIT_ACTIONS.SPACE_AUCTION_AWARDED,
+    resourceType: 'SpaceAuction',
+    resourceId: auction._id,
+    message: `Auction for ${auction.period} awarded at ${candidate.amount} paise`,
+    after: { winner: candidate.seller.toString(), amount: candidate.amount },
+  }).catch(() => {});
+
+  return 'AWARDED';
+}
+
+/** Award every closed auction waiting for a decision. */
+export async function awardClosed({ limit = 200 } = {}) {
+  const due = await SpaceAuction.find({ status: AUCTION_STATUS.CLOSED }).limit(limit);
+
+  let awarded = 0;
+  let unsold = 0;
+
+  for (const auction of due) {
+    // eslint-disable-next-line no-await-in-loop
+    const outcome = await awardAuction(auction._id);
+    if (outcome === 'AWARDED') awarded += 1;
+    if (outcome === 'UNSOLD') unsold += 1;
+  }
+
+  return { awarded, unsold, examined: due.length };
+}
+
+/**
+ * The 48-hour unpaid-winner rule.
+ *
+ * PAYMENT DOES NOT EXIST YET, and this deliberately does not pretend otherwise.
+ * What it does is the part that must be right before money arrives: a winner
+ * who has not settled by the deadline loses the slot, their bid is marked
+ * EXPIRED_UNPAID so it cannot win again, the auction returns to CLOSED, and the
+ * next highest bidder is awarded — or the month goes UNSOLD and stays empty.
+ *
+ * `winnerSettledAt` is the single seam. The step that introduces payment sets
+ * it, and this sweep needs no change at all.
+ */
+export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {}) {
+  const due = await SpaceAuction.find({
+    status: AUCTION_STATUS.AWARDED,
+    winnerSettledAt: null,
+    paymentDeadlineAt: { $lte: now },
+  }).limit(limit);
+
+  let expired = 0;
+  let reAwarded = 0;
+  let unsold = 0;
+
+  for (const auction of due) {
+    // Conditional on the SAME winning bid, so a settlement landing between the
+    // read and the write is not trampled.
+    // eslint-disable-next-line no-await-in-loop
+    const claim = await SpaceAuction.updateOne(
+      {
+        _id: auction._id,
+        status: AUCTION_STATUS.AWARDED,
+        winnerSettledAt: null,
+        winningBid: auction.winningBid,
+      },
+      {
+        $set: {
+          status: AUCTION_STATUS.CLOSED,
+          winner: null,
+          winningBid: null,
+          winningAmount: null,
+          awardedAt: null,
+          paymentDeadlineAt: null,
+        },
+        $push: {
+          statusHistory: move(auction, AUCTION_STATUS.CLOSED, {
+            note: 'Winner did not pay in time; slot released',
+          }),
+        },
+      },
+    );
+
+    if (claim.modifiedCount === 0) continue;
+
+    expired += 1;
+
+    // The lapsed bid is out of the running for good.
+    // eslint-disable-next-line no-await-in-loop
+    await SpaceBid.updateOne(
+      { _id: auction.winningBid },
+      { $set: { status: SPACE_BID_STATUS.EXPIRED_UNPAID } },
+    );
+
+    /**
+     * Release the booking too, and in this order.
+     *
+     * It is not deleted — the vendor did win it, and what became of that is
+     * worth keeping. Cancelling is also what frees the partial unique index on
+     * `{ space, period }`, so the runner-up's booking can be written on the
+     * re-award below. Skipping this would make every re-award fail on a
+     * duplicate key.
+     */
+    // eslint-disable-next-line no-await-in-loop
+    await spaceBookingService.cancelForAuction(auction._id, {
+      reason: 'Winner did not pay within the payment window',
+    });
+
+    // Everything else that lost when this bid won becomes live again, so the
+    // next highest can be considered.
+    // eslint-disable-next-line no-await-in-loop
+    await SpaceBid.updateMany(
+      { auction: auction._id, status: SPACE_BID_STATUS.LOST },
+      { $set: { status: SPACE_BID_STATUS.PLACED } },
+    );
+
+    // eslint-disable-next-line no-await-in-loop
+    const outcome = await awardAuction(auction._id);
+    if (outcome === 'AWARDED') reAwarded += 1;
+    if (outcome === 'UNSOLD') unsold += 1;
+  }
+
+  return { expired, reAwarded, unsold, examined: due.length };
+}
+
+/* ========================================================================== *
+ * Bidding
+ * ========================================================================== */
+
+/**
+ * Place a bid.
+ *
+ * ORDER OF OPERATIONS, and none of it is negotiable:
+ *
+ *   1. validate the auction, the clock, the seller and the amount
+ *   2. INSERT the bid           — append-only; the history keeps the attempt
+ *   3. claim `highestBid` atomically, conditional on clearing the increment
+ *   4. demote the bid this one displaced
+ *
+ * Step 3 is the whole concurrency story. Its filter carries the increment rule,
+ * so two bids arriving together are ordered by the database rather than by
+ * whichever handler read first — the loser is told it was outbid and its row is
+ * marked OUTBID rather than silently discarded.
+ */
+export async function placeBid(auctionId, sellerId, amount, { actorId, req } = {}) {
+  assertMinor(amount, 'bid amount');
+  if (amount < 1) throw ApiError.badRequest('A bid must be a positive amount.');
+
+  const auction = await loadById(auctionId);
+  const config = await auctionConfig();
+  const now = new Date();
+
+  if (!auction.isBiddable(now)) {
+    throw ApiError.conflict(
+      auction.status === AUCTION_STATUS.OPEN
+        ? 'Bidding on this placement is not open right now.'
+        : `An auction that is ${auction.status} is not accepting bids.`,
+    );
+  }
+
+  // The seller has to be a live business at the moment of bidding, not merely
+  // to have been one when they registered.
+  const seller = await SellerProfile.findById(sellerId).select('status');
+  if (!seller || seller.status !== SELLER_STATUS.APPROVED) {
+    throw ApiError.forbidden('Your seller account must be approved before you can bid.');
+  }
+
+  if (amount < auction.reservePrice) {
+    throw ApiError.badRequest(
+      `This placement has a reserve of ${auction.reservePrice} paise.`,
+      { errors: [{ field: 'amount', message: 'BELOW_RESERVE' }] },
+    );
+  }
+
+  const standing = auction.highestBid?.amount ?? null;
+  const required = standing === null ? auction.reservePrice : standing + config.minimumBidIncrement;
+
+  if (standing !== null && amount < required) {
+    // Said plainly when it is their own bid they are failing to beat, because
+    // "you were outbid" would be actively misleading.
+    const alreadyLeading = String(auction.highestBid.seller) === String(sellerId);
+
+    throw ApiError.badRequest(
+      alreadyLeading
+        ? `You are already the highest bidder. A new bid must be at least ${required} paise.`
+        : `A bid must be at least ${required} paise.`,
+      {
+        errors: [
+          {
+            field: 'amount',
+            message: alreadyLeading ? 'ALREADY_HIGHEST_BIDDER' : 'BELOW_MINIMUM_INCREMENT',
+          },
+        ],
+      },
+    );
+  }
+
+  // --- 2. Append the bid ----------------------------------------------------
+  const bid = await SpaceBid.create({
+    auction: auction._id,
+    space: auction.space._id ?? auction.space,
+    period: auction.period,
+    seller: sellerId,
+    placedBy: actorId,
+    amount,
+    status: SPACE_BID_STATUS.PLACED,
+    placedAt: now,
+  });
+
+  // --- 3. Claim the lead, atomically ---------------------------------------
+  const displaced = auction.highestBid?.bid ?? null;
+
+  const claim = await SpaceAuction.updateOne(
+    {
+      _id: auction._id,
+      status: AUCTION_STATUS.OPEN,
+      bidsCloseAt: { $gt: now },
+      $or: [
+        { highestBid: null },
+        // The increment rule, enforced by the database rather than by the
+        // check above — which two concurrent bids would both have passed.
+        { 'highestBid.amount': { $lte: amount - config.minimumBidIncrement } },
+      ],
+    },
+    {
+      $set: {
+        highestBid: { bid: bid._id, seller: sellerId, amount, at: now },
+      },
+      $inc: { bidCount: 1 },
+    },
+  );
+
+  if (claim.modifiedCount === 0) {
+    // Somebody cleared the increment first. The attempt is real and stays on
+    // the record; it simply never led.
+    await SpaceBid.updateOne({ _id: bid._id }, { $set: { status: SPACE_BID_STATUS.OUTBID } });
+
+    throw ApiError.conflict(
+      'Another vendor bid higher while this was being placed. Refresh and bid again.',
+      { errors: [{ field: 'amount', message: 'OUTBID' }] },
+    );
+  }
+
+  // --- 4. Demote what this displaced ---------------------------------------
+  if (displaced) {
+    await SpaceBid.updateOne(
+      { _id: displaced, status: SPACE_BID_STATUS.PLACED },
+      { $set: { status: SPACE_BID_STATUS.OUTBID } },
+    );
+  }
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.SPACE_BID_PLACED,
+    resourceType: 'SpaceAuction',
+    resourceId: auction._id,
+    message: `Bid of ${amount} paise placed for ${auction.period}`,
+  }).catch(() => {});
+
+  return bid;
+}
+
+/* ========================================================================== *
+ * Reads
+ * ========================================================================== */
+
+/** A seller's own highest bid on one auction, for their view of it. */
+async function highestBidOf(auctionId, sellerId) {
+  const bid = await SpaceBid.findOne({ auction: auctionId, seller: sellerId }).sort({
+    amount: -1,
+    placedAt: 1,
+  });
+
+  return bid?.amount ?? null;
+}
+
+export async function listForVendor({ page = 1, limit = 20, status, spaceId } = {}) {
+  const filter = {
+    // A vendor sees what they can act on or has just been decided — never a
+    // draft month that has not opened.
+    status: status
+      ? status
+      : { $in: [AUCTION_STATUS.OPEN, AUCTION_STATUS.CLOSED, AUCTION_STATUS.AWARDED, AUCTION_STATUS.UNSOLD] },
+  };
+  if (spaceId && mongoose.isValidObjectId(spaceId)) filter.space = spaceId;
+
+  const [items, total] = await Promise.all([
+    SpaceAuction.find(filter)
+      .populate('space')
+      .sort({ period: 1, createdAt: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SpaceAuction.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+export async function getForVendor(auctionId, sellerId) {
+  const auction = await loadById(auctionId);
+  const yourHighestBid = await highestBidOf(auction._id, sellerId);
+
+  return { auction, yourHighestBid };
+}
+
+/** A seller's own bidding history. Never anybody else's. */
+export async function listBidsForSeller(sellerId, { page = 1, limit = 20, auctionId } = {}) {
+  const filter = { seller: sellerId };
+  if (auctionId && mongoose.isValidObjectId(auctionId)) filter.auction = auctionId;
+
+  const [items, total] = await Promise.all([
+    SpaceBid.find(filter)
+      .sort({ placedAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SpaceBid.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+export async function listForAdmin({ page = 1, limit = 20, status, spaceId, period } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (period) filter.period = period;
+  if (spaceId && mongoose.isValidObjectId(spaceId)) filter.space = spaceId;
+
+  const [items, total] = await Promise.all([
+    SpaceAuction.find(filter)
+      .populate('space')
+      .sort({ period: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SpaceAuction.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+/** The full bid history, bidders included. Admin only — see the DTOs. */
+export async function listBidsForAuction(auctionId, { page = 1, limit = 50 } = {}) {
+  await loadById(auctionId);
+
+  const filter = { auction: auctionId };
+
+  const [items, total] = await Promise.all([
+    SpaceBid.find(filter)
+      .sort({ amount: -1, placedAt: 1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SpaceBid.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
+}
+
+/* ========================================================================== *
+ * Administrative actions
+ * ========================================================================== */
+
+/** Close bidding early. The award still runs through the same path. */
+export async function closeNow(auctionId, { actorId, req } = {}) {
+  const auction = await loadById(auctionId);
+
+  if (auction.status === AUCTION_STATUS.CLOSED) return auction;
+  if (auction.status !== AUCTION_STATUS.OPEN) {
+    throw ApiError.conflict(`An auction that is ${auction.status} cannot be closed.`);
+  }
+
+  const now = new Date();
+  await SpaceAuction.updateOne(
+    { _id: auction._id, status: AUCTION_STATUS.OPEN },
+    {
+      $set: { status: AUCTION_STATUS.CLOSED, closedAt: now },
+      $push: {
+        statusHistory: move(auction, AUCTION_STATUS.CLOSED, {
+          by: actorId,
+          byType: 'ADMIN',
+          note: 'Closed by an administrator',
+        }),
+      },
+    },
+  );
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    action: AUDIT_ACTIONS.SPACE_AUCTION_CLOSED,
+    resourceType: 'SpaceAuction',
+    resourceId: auction._id,
+    message: `Auction for ${auction.period} closed`,
+  }).catch(() => {});
+
+  return loadById(auctionId);
+}
+
+/** Decide a closed auction now rather than waiting for the sweep. */
+export async function awardNow(auctionId, { actorId, req } = {}) {
+  const auction = await loadById(auctionId);
+
+  if (auction.status !== AUCTION_STATUS.CLOSED) {
+    throw ApiError.conflict(`An auction that is ${auction.status} cannot be awarded.`);
+  }
+
+  await awardAuction(auction._id, { actorId, byType: 'ADMIN', req });
+
+  return loadById(auctionId);
+}
+
+/**
+ * Cancel. Terminal, and it does not pretend bids never happened.
+ *
+ * Live bids become LOST rather than vanishing: a vendor who bid deserves a
+ * record of what became of it, and deleting the rows would leave the auction's
+ * own history describing events with no evidence behind them.
+ */
+export async function cancelAuction(auctionId, { actorId, reason, req } = {}) {
+  const auction = await loadById(auctionId);
+
+  if (auction.status === AUCTION_STATUS.CANCELLED) return auction;
+  if ([AUCTION_STATUS.UNSOLD].includes(auction.status)) {
+    throw ApiError.conflict(`An auction that is ${auction.status} cannot be cancelled.`);
+  }
+
+  await SpaceAuction.updateOne(
+    { _id: auction._id, status: { $ne: AUCTION_STATUS.CANCELLED } },
+    {
+      $set: {
+        status: AUCTION_STATUS.CANCELLED,
+        cancelledAt: new Date(),
+        cancelReason: reason ?? null,
+        winner: null,
+        winningBid: null,
+        winningAmount: null,
+        paymentDeadlineAt: null,
+      },
+      $push: {
+        statusHistory: move(auction, AUCTION_STATUS.CANCELLED, {
+          by: actorId,
+          byType: 'ADMIN',
+          note: reason ?? 'Cancelled',
+        }),
+      },
+    },
+  );
+
+  await SpaceBid.updateMany(
+    {
+      auction: auction._id,
+      status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID, SPACE_BID_STATUS.WON] },
+    },
+    { $set: { status: SPACE_BID_STATUS.LOST } },
+  );
+
+  // Whatever was booked against it goes with it.
+  await spaceBookingService.cancelForAuction(auction._id, {
+    reason: reason ?? 'Auction cancelled',
+    actorId,
+    req,
+  });
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    action: AUDIT_ACTIONS.SPACE_AUCTION_CANCELLED,
+    resourceType: 'SpaceAuction',
+    resourceId: auction._id,
+    message: `Auction for ${auction.period} cancelled`,
+  }).catch(() => {});
+
+  return loadById(auctionId);
+}
+
+/**
+ * One full housekeeping pass, in dependency order.
+ *
+ * Generate before opening, open before closing, close before awarding, award
+ * before expiring — so a single run can carry an auction as far as it is due to
+ * go rather than needing one run per transition.
+ */
+export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
+  const generated = await generateUpcoming({ now });
+  const opened = await openDue({ limit, now });
+  const closed = await closeDue({ limit, now });
+  const awarded = await awardClosed({ limit });
+  const expired = await expireUnpaidAwards({ limit, now });
+
+  /**
+   * The DISPLAY lifecycle runs last, and in the same pass.
+   *
+   * It belongs here rather than in a second cron because it depends on what the
+   * steps above just decided: a booking created by this pass's award, paid and
+   * approved earlier, becomes eligible to go live the moment it exists. Two
+   * schedules would mean a placement whose month has started waiting up to a
+   * whole extra interval for a different job to notice.
+   */
+  const display = await spaceBookingService.runDisplayLifecycle({ limit, now });
+
+  logger.debug?.('Space auction housekeeping', {
+    generated,
+    opened,
+    closed,
+    awarded,
+    expired,
+    display,
+  });
+
+  return { generated, opened, closed, awarded, expired, display };
+}
+
+export const spaceAuctionService = Object.freeze({
+  periodOf,
+  periodBounds,
+  upcomingPeriods,
+  bidsCloseFor,
+  auctionConfig,
+  loadById,
+  generateUpcoming,
+  openDue,
+  closeDue,
+  awardAuction,
+  awardClosed,
+  expireUnpaidAwards,
+  placeBid,
+  listForVendor,
+  getForVendor,
+  listBidsForSeller,
+  listForAdmin,
+  listBidsForAuction,
+  closeNow,
+  awardNow,
+  cancelAuction,
+  runHousekeeping,
+});
+
+export default spaceAuctionService;
