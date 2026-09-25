@@ -64,11 +64,24 @@ export function AppShell() {
 
       <Navbar />
       <ShoppingBar />
-      {showAdminNav && <AdminNav />}
-
-      <main id="main-content" className="flex-1 py-8">
-        <Outlet />
-      </main>
+      {showAdminNav ? (
+        <>
+          {/* The console: a compact section bar on small screens; from `lg`,
+              a full-height sidebar flush with the page's left edge, and the
+              page centred in the width that remains. */}
+          <AdminNav variant="compact" />
+          <div className="flex w-full flex-1">
+            <AdminNav variant="sidebar" />
+            <main id="main-content" className="min-w-0 flex-1 py-8">
+              <Outlet />
+            </main>
+          </div>
+        </>
+      ) : (
+        <main id="main-content" className="flex-1 py-8">
+          <Outlet />
+        </main>
+      )}
 
       <Footer />
     </div>

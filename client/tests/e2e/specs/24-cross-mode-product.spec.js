@@ -117,6 +117,9 @@ test.describe('a product listed on both channels', () => {
     await signIn('customer');
     const id = await openFromListing(page, '/products', BOTH, '/products');
 
+    // The card's wording mirrors the wholesale page's "Also available for
+    // retail", so the two read as one crossing rather than two features.
+    await expect(page.getByText(/also available for wholesale/i)).toBeVisible();
     const link = page.getByRole('link', { name: WHOLESALE_CTA });
     await expect(link).toBeVisible();
 
@@ -144,6 +147,16 @@ test.describe('a product on one channel only', () => {
     await openFromListing(page, '/products', RETAIL_ONLY, '/products');
 
     await expect(page.getByRole('heading', { level: 1, name: RETAIL_ONLY })).toBeVisible();
+    await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('a retail-only product offers a customer no wholesale card either', async ({ page, signIn }) => {
+    await signIn('customer');
+    await openFromListing(page, '/products', RETAIL_ONLY, '/products');
+
+    await expect(page.getByRole('heading', { level: 1, name: RETAIL_ONLY })).toBeVisible();
+    await expect(page.getByText(/also available for wholesale/i)).toHaveCount(0);
     await expect(page.getByRole('link', { name: WHOLESALE_CTA })).toHaveCount(0);
     page.expectClean();
   });

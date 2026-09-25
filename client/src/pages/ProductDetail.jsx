@@ -177,26 +177,25 @@ export function ProductDetail() {
           </div>
 
           {/*
-            THE SAME PRODUCT, ON THE WHOLESALE SIDE.
-
-            Offered only when this product is actually listed for wholesale —
-            `channels` says so, and it comes with the product already on this
-            page — and only to an account that may open the wholesale side at
-            all, which is the permission its routes already require. A link,
-            because it goes somewhere; deliberately quieter than Add to cart,
-            which remains this page's action.
+            THE SAME PRODUCT, ON THE WHOLESALE SIDE — the mirror of "Also
+            available for retail" on WholesaleProductDetail, and deliberately
+            the same card so the two sides read as one pair rather than two
+            features. Offered only when `channels` says the product is listed
+            for B2B, and only to a signed-in visitor: this page is public and
+            /b2b/products/:id is not, so offering it signed-out would promise a
+            page that bounces to the login form.
           */}
           {showWholesale && (
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[1.25rem] border border-trade-200 bg-trade-50 px-5 py-4">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-[1.25rem] border border-border-subtle bg-surface px-5 py-4">
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ink">Wholesale pricing available</p>
+                <p className="text-sm font-semibold text-ink">Also available for wholesale</p>
                 <p className="text-xs text-muted">
                   Minimum order quantities, volume tiers and lead time for buying in bulk.
                 </p>
               </div>
               <Link
                 to={wholesalePath(product)}
-                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-trade-300 bg-surface px-4 text-sm font-semibold text-trade-900 no-underline transition-colors hover:border-trade-600 hover:no-underline"
+                className="inline-flex h-10 shrink-0 items-center justify-center rounded-full border border-border-strong bg-surface px-4 text-sm font-semibold text-ink no-underline transition-colors hover:border-ink/35 hover:no-underline"
               >
                 View wholesale pricing
               </Link>
