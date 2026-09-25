@@ -582,6 +582,25 @@ export async function remindUnpaidWinners({ limit = 200, now = new Date() } = {}
  * ========================================================================== */
 
 /**
+ * The smallest amount this auction would accept next.
+ *
+ * EXTRACTED, NOT COPIED. `placeBid` enforces this and the vendor screen displays
+ * it; if the two were written separately they would eventually disagree, and a
+ * vendor would be shown a figure the server then rejects. There is one
+ * expression and both callers use it.
+ *
+ * With no standing bid the floor is the reserve — a first bid does not have to
+ * clear an increment over nothing. After that it is the leader plus the
+ * configured increment.
+ */
+export function requiredBidFor(auction, config) {
+  const standing = auction?.highestBid?.amount ?? null;
+  return standing === null
+    ? (auction?.reservePrice ?? 0)
+    : standing + config.minimumBidIncrement;
+}
+
+/**
  * Place a bid.
  *
  * ORDER OF OPERATIONS, and none of it is negotiable:
@@ -627,7 +646,7 @@ export async function placeBid(auctionId, sellerId, amount, { actorId, req } = {
   }
 
   const standing = auction.highestBid?.amount ?? null;
-  const required = standing === null ? auction.reservePrice : standing + config.minimumBidIncrement;
+  const required = requiredBidFor(auction, config);
 
   if (standing !== null && amount < required) {
     // Said plainly when it is their own bid they are failing to beat, because
@@ -980,6 +999,7 @@ export const spaceAuctionService = Object.freeze({
   periodBounds,
   upcomingPeriods,
   auctionConfig,
+  requiredBidFor,
   loadById,
   generateUpcoming,
   openDue,

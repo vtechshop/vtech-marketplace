@@ -95,7 +95,9 @@ test.describe('vendor routes', () => {
     ['B2B RFQs', '/vendor/b2b/rfqs'],
     ['B2B disputes', '/vendor/b2b/disputes'],
     ['settlements', '/vendor/settlements'],
-    ['ad campaigns', '/vendor/ads'],
+    // The pay-per-click screens were retired; these are what replaced them.
+    ['placement auctions', '/vendor/ad-auctions'],
+    ['won placements', '/vendor/ad-bookings'],
   ]);
 });
 

@@ -171,14 +171,24 @@ export function VendorDashboard() {
       <Card>
         <Card.Header
           title="Advertising"
-          description="Pay for placement on the storefront for products you already list."
+          description="Storefront placements are sold one month at a time, by auction. Bid on a month, and if you win you pay for it and choose what it shows."
         />
+        {/*
+          THE ENTRY POINT THAT WAS MISSING.
+          Both buttons here used to lead to the same screen — "Won placements" —
+          because `/vendor/ad-auctions` was an alias for the bookings page. A
+          vendor could therefore see that they had won nothing and had no route
+          to the auctions that would let them win something.
+        */}
         <Card.Body className="flex flex-wrap gap-2">
-          <Link to="/vendor/ad-bookings">
-            <Button variant="secondary">Sponsored placements</Button>
-          </Link>
           <Link to="/vendor/ad-auctions">
-            <Button variant="secondary">Sponsored ads</Button>
+            <Button variant="primary">Available auctions</Button>
+          </Link>
+          <Link to="/vendor/ad-auctions?tab=bids">
+            <Button variant="secondary">My bids</Button>
+          </Link>
+          <Link to="/vendor/ad-bookings">
+            <Button variant="secondary">Won placements</Button>
           </Link>
         </Card.Body>
       </Card>

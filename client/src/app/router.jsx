@@ -92,6 +92,8 @@ const VendorRfqDetail = lazy(() => import('@/pages/vendor/VendorRfqDetail'));
 const VendorB2BOrders = lazy(() => import('@/pages/vendor/VendorB2BOrders'));
 const VendorB2BOrderDetail = lazy(() => import('@/pages/vendor/VendorB2BOrderDetail'));
 const VendorAdBookings = lazy(() => import('@/pages/vendor/VendorAdBookings'));
+const VendorAdAuctions = lazy(() => import('@/pages/vendor/VendorAdAuctions'));
+const VendorAdAuctionDetail = lazy(() => import('@/pages/vendor/VendorAdAuctionDetail'));
 const VendorDisputeList = lazy(() =>
   import('@/pages/b2b/Disputes').then((m) => ({ default: m.VendorDisputeList })),
 );
@@ -294,7 +296,17 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MANAGE]} />,
             children: [
-              { path: 'vendor/ad-auctions', element: withSuspense(VendorAdBookings) },
+              /**
+               * Bidding. This path used to render the BOOKINGS page - an alias
+               * left behind when the pay-per-click screens were retired, which
+               * is why a vendor had no way to reach an auction and saw "you
+               * have not won a placement yet" wherever they clicked.
+               */
+              { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
+              {
+                path: 'vendor/ad-auctions/:auctionId',
+                element: withSuspense(VendorAdAuctionDetail),
+              },
               { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
             ],
           },

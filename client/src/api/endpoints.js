@@ -161,7 +161,22 @@ export const ENDPOINTS = Object.freeze({
     notifications: notificationPaths('/vendor/notifications'),
 
     // Phase I — the supplier's advertising desk.
-    // Fixed-placement monthly auction: what this vendor won, and paying for it.
+    /**
+     * Fixed-placement monthly auction, BIDDING side.
+     *
+     * These have existed on the server since the auction shipped; nothing on the
+     * client called them, which is why a vendor could see placements they had
+     * won and had no way to win one.
+     *
+     * There is no admin path here. Reading who bid is `SPONSORSHIP_MODERATE`,
+     * which the vendor bundle does not carry.
+     */
+    adAuctions: '/vendor/ad-auctions',
+    adAuctionById: (id) => `/vendor/ad-auctions/${id}`,
+    placeAdBid: (id) => `/vendor/ad-auctions/${id}/bids`,
+    myAdBids: '/vendor/ad-auctions/bids',
+
+    // ...and what this vendor won, and paying for it.
     adBookings: '/vendor/ad-bookings',
     adBookingById: (id) => `/vendor/ad-bookings/${id}`,
     payAdBooking: (id) => `/vendor/ad-bookings/${id}/payments`,

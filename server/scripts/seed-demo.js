@@ -733,6 +733,57 @@ async function main() {
       note(`${key}: code=${data?.referralCode ?? 'n/a'} status=${data?.status ?? 'n/a'}`);
     }
 
+    /* ---------------------------------------------------------------- */
+
+    step('Sponsored placement inventory');
+
+    /**
+     * ONE SPACE, AND THE AUCTIONS THAT FOLLOW FROM IT.
+     *
+     * Both through the real admin endpoints: the space is created exactly as an
+     * administrator creates one, and the auctions come from the SAME
+     * housekeeping pass the cron runs — generate, then open. Nothing here
+     * writes a model directly and nothing invents an auction, so what the
+     * vendor screens read is what the product would really produce.
+     *
+     * `generateUpcoming` sets `bidsOpenAt: now`, so the opening pass in the
+     * same run puts the generated months straight into OPEN. A month whose
+     * bidding window has already closed — the nearest one, in the last days
+     * before it starts — correctly stays SCHEDULED and is not opened.
+     */
+    const existingSpaces = await admin.get('/admin/sponsored-spaces', { query: { limit: 50 } });
+    const already = (existingSpaces.body?.data ?? []).find((space) => space.key === 'HOME_HERO');
+
+    const space =
+      already ??
+      must(
+        await admin.post('/admin/sponsored-spaces', {
+          key: 'HOME_HERO',
+          name: 'Home hero banner',
+          placement: 'HOME',
+          slotCount: 1,
+          reservePrice: 100000,
+          description: 'The banner across the top of the home page.',
+        }),
+        'create sponsored space',
+      )?.space;
+
+    note(`sponsored space: ${space?.key ?? 'n/a'} (${space?.id ?? 'n/a'})`);
+
+    const housekeeping = await admin.post('/admin/ad-auctions/housekeeping', {});
+    note(`auction housekeeping → HTTP ${housekeeping.status}`);
+
+    const auctions = await admin.get('/admin/ad-auctions', { query: { limit: 50 } });
+    const open = (auctions.body?.data ?? []).filter((auction) => auction.status === 'OPEN');
+    summary.sponsoredSpaces = {
+      key: space?.key ?? null,
+      auctions: (auctions.body?.data ?? []).length,
+      open: open.length,
+    };
+    note(`auctions: ${(auctions.body?.data ?? []).length} total, ${open.length} open for bidding`);
+
+    /* ---------------------------------------------------------------- */
+
     for (const key of Object.keys(ACCOUNTS)) {
       summary.accounts[key] = { ...(summary.accounts[key] ?? {}), email: ACCOUNTS[key].email, password: PASSWORD };
     }

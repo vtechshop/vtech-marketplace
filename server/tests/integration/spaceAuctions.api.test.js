@@ -436,6 +436,104 @@ describe('a vendor sees the price, never the bidder', () => {
     expect(res.body.data.auction).not.toHaveProperty('winnerId');
   });
 
+  /**
+   * The figure the screen offers and the figure the server enforces are the
+   * same number.
+   *
+   * The vendor bidding UI shows `minimumNextBid`. If it were derived on the
+   * client from `highestBidAmount` plus an increment of its own, the two would
+   * part company the first time an administrator changed the increment, and a
+   * vendor would be told to bid an amount that is then refused. These prove the
+   * published figure IS the accepted one, at the boundary.
+   */
+  it('publishes the reserve as the minimum while nobody has bid', async () => {
+    const { auction } = await openAuction();
+    const watcher = await approvedSellerAccount();
+
+    const res = await authed(watcher.token).get(`${VENDOR}/${auction._id}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.auction.highestBidAmount).toBeNull();
+    expect(res.body.data.auction.minimumNextBid).toBe(auction.reservePrice);
+  });
+
+  it('publishes the standing bid plus the increment once bidding has started', async () => {
+    const { auction } = await openAuction();
+    const holder = await approvedSellerAccount();
+    const watcher = await approvedSellerAccount();
+
+    await bid(holder.token, auction._id, toMinor('1000.00'));
+
+    const res = await authed(watcher.token).get(`${VENDOR}/${auction._id}`);
+    expect(res.body.data.auction.minimumNextBid).toBe(toMinor('1000.00') + INCREMENT);
+  });
+
+  it('ACCEPTS a bid of exactly the published minimum, and refuses one paise less', async () => {
+    const { auction } = await openAuction();
+    const holder = await approvedSellerAccount();
+    const rival = await approvedSellerAccount();
+
+    await bid(holder.token, auction._id, toMinor('1000.00'));
+
+    const shown = (await authed(rival.token).get(`${VENDOR}/${auction._id}`)).body.data.auction
+      .minimumNextBid;
+
+    const short = await bid(rival.token, auction._id, shown - 1);
+    expect(short.status, 'one paise under the published figure was accepted').toBe(400);
+
+    const exact = await bid(rival.token, auction._id, shown);
+    expect(exact.status, 'the published figure itself was refused').toBe(201);
+  });
+
+  /**
+   * The exact contract the vendor bidding screens bind to.
+   *
+   * `VendorAdAuctions.jsx` renders the space name, the placement, the month,
+   * the close time, the leading amount, the minimum and the bid count; the
+   * detail page adds `isBiddable` and `yourHighestBid`. A field quietly renamed
+   * or dropped would leave the UI showing blanks with nothing failing, so the
+   * shape is asserted here where a change to it has to be deliberate.
+   */
+  it('carries every field the vendor bidding screens render', async () => {
+    const { auction, space } = await openAuction();
+    const bidder = await approvedSellerAccount();
+    await bid(bidder.token, auction._id, toMinor('1000.00'));
+
+    const row = (await authed(bidder.token).get(VENDOR)).body.data.find(
+      (item) => item.id === auction._id.toString(),
+    );
+
+    expect(row.space?.name, 'the space has no display name').toBe(space.name);
+    expect(row.space?.placement).toBe('HOME');
+    expect(row.period).toMatch(/^\d{4}-\d{2}$/);
+    expect(row.periodStart).toBeTruthy();
+    expect(row.bidsCloseAt).toBeTruthy();
+    expect(row.status).toBe('OPEN');
+    expect(row.isBiddable).toBe(true);
+    expect(row.bidCount).toBeGreaterThan(0);
+    expect(row.highestBidAmount).toBe(toMinor('1000.00'));
+    expect(row.minimumNextBid).toBe(toMinor('1000.00') + INCREMENT);
+    expect(row.youAreHighestBidder).toBe(true);
+
+    const detail = (await authed(bidder.token).get(`${VENDOR}/${auction._id}`)).body.data.auction;
+    expect(detail.yourHighestBid).toBe(toMinor('1000.00'));
+    expect(detail.reservePrice).toBeTypeOf('number');
+  });
+
+  it('carries the minimum on the LIST as well as the detail', async () => {
+    const { auction } = await openAuction();
+    const holder = await approvedSellerAccount();
+    await bid(holder.token, auction._id, toMinor('1000.00'));
+
+    const res = await authed(holder.token).get(VENDOR);
+    const row = res.body.data.find((item) => item.id === auction._id.toString());
+
+    expect(row, 'the auction is missing from the vendor list').toBeTruthy();
+    expect(row.minimumNextBid).toBe(toMinor('1000.00') + INCREMENT);
+    // Still no identity, on the list shape too.
+    expect(JSON.stringify(row)).not.toContain(holder.seller._id.toString());
+  });
+
   it('tells a vendor when the standing bid is their OWN', async () => {
     const { auction } = await openAuction();
     const holder = await approvedSellerAccount();

@@ -23,12 +23,19 @@ import spaceAuctionService from '../../../services/spaceAuction.service.js';
  */
 
 export const listAuctions = asyncHandler(async (req, res) => {
-  const { items, total, page, limit } = await spaceAuctionService.listForVendor(
-    req.validated.query,
-  );
+  const [{ items, total, page, limit }, config] = await Promise.all([
+    spaceAuctionService.listForVendor(req.validated.query),
+    // ONE read for the whole page, not one per row.
+    spaceAuctionService.auctionConfig(),
+  ]);
 
   return sendPaginated(res, {
-    items: items.map((auction) => auction.toVendorJSON({ sellerId: req.sellerId })),
+    items: items.map((auction) =>
+      auction.toVendorJSON({
+        sellerId: req.sellerId,
+        minimumNextBid: spaceAuctionService.requiredBidFor(auction, config),
+      }),
+    ),
     page,
     limit,
     total,
@@ -41,10 +48,17 @@ export const getAuction = asyncHandler(async (req, res) => {
     req.validated.params.auctionId,
     req.sellerId,
   );
+  const config = await spaceAuctionService.auctionConfig();
 
   return sendSuccess(res, {
     message: 'Auction fetched',
-    data: { auction: auction.toVendorJSON({ sellerId: req.sellerId, yourHighestBid }) },
+    data: {
+      auction: auction.toVendorJSON({
+        sellerId: req.sellerId,
+        yourHighestBid,
+        minimumNextBid: spaceAuctionService.requiredBidFor(auction, config),
+      }),
+    },
   });
 });
 
