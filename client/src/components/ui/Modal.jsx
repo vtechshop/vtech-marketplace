@@ -96,7 +96,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div
-        className="absolute inset-0 bg-ink/40 backdrop-blur-[1px]"
+        className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]"
         onClick={closeOnBackdrop ? onClose : undefined}
         aria-hidden="true"
       />
@@ -108,37 +108,45 @@ export function Modal({
         aria-labelledby={title ? titleId : undefined}
         tabIndex={-1}
         className={cn(
-          'relative flex max-h-[92vh] w-full flex-col overflow-hidden bg-surface shadow-xl',
-          'rounded-t-card sm:rounded-card',
+          'relative flex max-h-[92vh] w-full flex-col overflow-hidden bg-surface shadow-lift ring-1 ring-ink/5',
+          'rounded-t-[1.25rem] sm:m-4 sm:rounded-[1.25rem]',
           widths[size],
         )}
       >
         {title && (
-          <div className="flex items-start justify-between gap-4 border-b border-border-subtle px-5 py-4">
+          <div className="flex items-start justify-between gap-4 border-b border-border-subtle px-5 py-4 sm:px-6">
             <div className="min-w-0">
-              <h2 id={titleId} className="text-base font-semibold text-ink">
+              <h2 id={titleId} className="text-lg font-semibold leading-snug text-ink">
                 {title}
               </h2>
-              {description && <p className="mt-0.5 text-sm text-muted">{description}</p>}
+              {description && <p className="mt-1 text-sm text-muted">{description}</p>}
             </div>
             <Button
               variant="ghost"
               size="sm"
               onClick={onClose}
               aria-label="Close dialog"
-              className="-mr-2 -mt-1 shrink-0"
+              className="-mr-2 -mt-1 size-9 shrink-0 px-0"
             >
-              <span aria-hidden="true" className="text-lg leading-none">
-                ×
-              </span>
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                aria-hidden="true"
+                className="size-[1.125rem]"
+              >
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
             </Button>
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">{children}</div>
 
         {footer && (
-          <div className="flex justify-end gap-2 border-t border-border-subtle bg-surface-muted px-5 py-3">
+          <div className="flex flex-wrap justify-end gap-2 border-t border-border-subtle bg-surface-muted px-5 py-3.5 sm:px-6">
             {footer}
           </div>
         )}

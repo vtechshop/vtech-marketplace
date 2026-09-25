@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
@@ -99,10 +100,12 @@ function RoleEditor({ user, open, onClose }) {
         </p>
 
         {ASSIGNABLE_ROLES.map((role) => (
-          <label key={role} className="flex items-center gap-2 text-sm text-ink">
-            <input type="checkbox" checked={roles.includes(role)} onChange={() => toggle(role)} />
-            {role.replace(/_/g, ' ')}
-          </label>
+          <Checkbox
+            key={role}
+            label={role.replace(/_/g, ' ')}
+            checked={roles.includes(role)}
+            onChange={() => toggle(role)}
+          />
         ))}
 
         {roles.length === 0 && (
@@ -159,7 +162,7 @@ export function AdminUsers() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Users</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Users</h1>
         <p className="mt-1 text-sm text-muted">
           Suspending an account ends its sessions immediately. Accounts are never deleted —
           suspension is reversible and keeps the commercial record intact.
@@ -197,9 +200,7 @@ export function AdminUsers() {
       </div>
 
       {isPending && (
-        <div className="flex items-center gap-2 py-8 text-sm text-muted">
-          <Spinner size="sm" /> Loading users…
-        </div>
+        <SkeletonRows rows={5} label="Loading users…" />
       )}
 
       {isError && (
@@ -227,7 +228,18 @@ export function AdminUsers() {
                   <Badge tone={statusTone(user.status)}>{user.status.replace(/_/g, ' ')}</Badge>
                   {isSelf && <Badge tone="brand">you</Badge>}
                 </div>
-                <p className="mt-1 text-xs text-muted">{user.email}</p>
+                {/*
+                  `break-words`: an email address is one unbreakable word. On a
+                  320px screen the card shrinks but the address does not, so it
+                  painted past the card and scrolled the whole page sideways —
+                  invisibly, because the BOX still fitted and only the text ink
+                  ran over, which is why the responsive spec could name no
+                  culprit element. It showed up on CI, whose Linux font is wider
+                  than the one this is usually read in, on the longest address
+                  in the list. Breaking the address is the only thing here that
+                  can give: truncating it would hide which account a row is.
+                */}
+                <p className="mt-1 break-words text-xs text-muted">{user.email}</p>
                 <p className="text-xs text-muted">
                   {user.roles.join(', ')} · joined{' '}
                   {new Date(user.createdAt).toLocaleDateString()}

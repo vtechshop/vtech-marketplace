@@ -2,17 +2,21 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Modal } from '@/components/ui/Modal';
-import { Spinner } from '@/components/ui/Spinner';
+import { Modal, ConfirmDialog } from '@/components/ui/Modal';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import {
   useAdminOrders,
+  useAdminCollectCash,
   useAdminInventory,
   useAdminAdjustStock,
   useAdminRfqs,
@@ -77,9 +81,7 @@ function Pager({ pagination, page, setPage, noun }) {
 function ListState({ query, emptyTitle, emptyDescription, label }) {
   if (query.isPending) {
     return (
-      <div className="flex items-center gap-2 py-8 text-sm text-muted">
-        <Spinner size="sm" /> Loading {label}…
-      </div>
+      <SkeletonRows rows={5} label={`Loading …`} />
     );
   }
 
@@ -119,8 +121,19 @@ const ORDER_STATUS_FILTERS = [
   { value: 'DISPUTED', label: 'Disputed' },
 ];
 
+/**
+ * Where a COD order's cash can be recorded — the server's own list
+ * (`COD_COLLECTIBLE`), repeated here only to decide whether to OFFER the
+ * button. The server re-checks every one of these on the request.
+ */
+const COD_COLLECTIBLE = ['SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'BUYER_CONFIRMED', 'COMPLETED'];
+
 export function AdminOrders() {
   useDocumentTitle('Orders');
+  const { hasPermission } = useAuth();
+  const canCollect = hasPermission(PERMISSIONS.PAYMENT_COD_COLLECT);
+  const collectCash = useAdminCollectCash();
+  const [collecting, setCollecting] = useState(null);
 
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
@@ -138,10 +151,11 @@ export function AdminOrders() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Orders</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Orders</h1>
         <p className="mt-1 text-sm text-muted">
-          Every order across the platform. Read-only — an order moves when something happens to it,
-          not because a status was typed in here.
+          Every order across the platform. An order moves when something happens to it, not because
+          a status was typed in here — the one action, recording cash on delivery as collected, is
+          itself such an event.
         </p>
       </header>
 
@@ -186,26 +200,66 @@ export function AdminOrders() {
         emptyDescription="Try a different filter."
       />
 
-      {query.data?.items.map((order) => (
-        <Card key={order.id}>
-          <Card.Body className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-medium text-ink">{order.orderNumber}</span>
-                <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
-                <Badge tone="neutral">{order.channel === 'B2B' ? 'Wholesale' : 'Retail'}</Badge>
+      {collectCash.error && <Alert tone="danger">{collectCash.error.message}</Alert>}
+
+      {query.data?.items.map((order) => {
+        const cod = order.payment?.method === 'COD';
+        const collected = cod && order.paymentStatus === 'VERIFIED';
+        const offerCollect =
+          canCollect && cod && !collected && COD_COLLECTIBLE.includes(order.status);
+
+        return (
+          <Card key={order.id}>
+            <Card.Body className="flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium text-ink">{order.orderNumber}</span>
+                  <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
+                  <Badge tone="neutral">{order.channel === 'B2B' ? 'Wholesale' : 'Retail'}</Badge>
+                  {cod && (
+                    <Badge tone={collected ? 'success' : 'warning'}>
+                      {collected ? 'COD · collected' : 'COD · cash due'}
+                    </Badge>
+                  )}
+                </div>
+                <p className="mt-1 text-xs text-muted">
+                  {order.itemCount} item{order.itemCount === 1 ? '' : 's'} ·{' '}
+                  {new Date(order.placedAt).toLocaleDateString()} · payment{' '}
+                  {order.paymentStatus.toLowerCase()}
+                  {order.refundedAmount > 0 && ` · ${formatMoney(order.refundedAmount)} refunded`}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-muted">
-                {order.itemCount} item{order.itemCount === 1 ? '' : 's'} ·{' '}
-                {new Date(order.placedAt).toLocaleDateString()} · payment{' '}
-                {order.paymentStatus.toLowerCase()}
-                {order.refundedAmount > 0 && ` · ${formatMoney(order.refundedAmount)} refunded`}
-              </p>
-            </div>
-            <span className="font-medium text-ink">{formatMoney(order.totals.grandTotal)}</span>
-          </Card.Body>
-        </Card>
-      ))}
+              <div className="flex flex-col items-start gap-2 sm:items-end">
+                <span className="font-medium text-ink">{formatMoney(order.totals.grandTotal)}</span>
+                {offerCollect && (
+                  <Button size="sm" onClick={() => setCollecting(order)} disabled={collectCash.isPending}>
+                    Cash collected
+                  </Button>
+                )}
+              </div>
+            </Card.Body>
+          </Card>
+        );
+      })}
+
+      <ConfirmDialog
+        open={Boolean(collecting)}
+        onCancel={() => setCollecting(null)}
+        onConfirm={() =>
+          collectCash.mutate(
+            { orderId: collecting.id },
+            { onSettled: () => setCollecting(null) },
+          )
+        }
+        title="Record the cash as collected?"
+        description={
+          collecting
+            ? `Confirm the platform has received ${formatMoney(collecting.totals.grandTotal)} in cash for order ${collecting.orderNumber}. The payment is marked paid and the seller is settled their share, as for an online payment.`
+            : ''
+        }
+        confirmLabel="Cash collected"
+        isLoading={collectCash.isPending}
+      />
 
       <Pager pagination={query.data?.pagination} page={page} setPage={setPage} noun="orders" />
     </Container>
@@ -249,24 +303,21 @@ export function AdminInventory() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Inventory</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Inventory</h1>
         <p className="mt-1 text-sm text-muted">
           Stock across every seller. A correction here runs the same checks a seller&apos;s own
           adjustment does — it cannot push on-hand below what live orders have reserved.
         </p>
       </header>
 
-      <label className="flex items-center gap-2 text-sm text-ink">
-        <input
-          type="checkbox"
-          checked={lowStockOnly}
-          onChange={(event) => {
-            setLowStockOnly(event.target.checked);
-            setPage(1);
-          }}
-        />
-        Low stock only
-      </label>
+      <Checkbox
+        label="Low stock only"
+        checked={lowStockOnly}
+        onChange={(event) => {
+          setLowStockOnly(event.target.checked);
+          setPage(1);
+        }}
+      />
 
       <ListState
         query={query}
@@ -377,7 +428,7 @@ export function AdminB2B() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">B2B oversight</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">B2B oversight</h1>
         <p className="mt-1 text-sm text-muted">
           Read-only. The platform watches procurement; it does not take part in a negotiation
           between two of its customers.
@@ -455,7 +506,7 @@ export function AdminAudit() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Audit log</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Audit log</h1>
         <p className="mt-1 text-sm text-muted">
           Who did what, and when. Entries cannot be edited or removed by anybody, including an
           administrator — a trail you can rewrite is not a trail.

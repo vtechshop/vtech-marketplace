@@ -11,9 +11,13 @@ import RefreshToken from '../../src/models/RefreshToken.js';
  *  MAINTENANCE PASSWORD RESET
  * ==========================================================================
  *
- * `scripts/reset-user-password.js` is the only way back into an account whose
- * password has been lost — `create-admin` promotes but never overwrites, and
- * there is no self-service reset flow.
+ * `scripts/reset-user-password.js` is the OPERATOR's way back into an account
+ * whose password has been lost — `create-admin` promotes but never overwrites.
+ *
+ * It is no longer the only way: the self-service flow now exists, and is
+ * covered by `passwordResetFlow.api.test.js`. The script remains the path for
+ * an account whose email address is itself unreachable, so it keeps its own
+ * specs.
  *
  * A script that quietly did nothing, or that reset the password without ending
  * the sessions the old password was holding open, would look identical from the

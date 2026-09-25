@@ -2,7 +2,9 @@ import { Outlet, useLocation } from 'react-router-dom';
 import Navbar from './Navbar';
 import Footer from './Footer';
 import AdminNav from './AdminNav';
+import { ShoppingBar } from './ShoppingMode';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
+import { cn } from '@/lib/cn';
 
 /**
  * The frame every page renders inside.
@@ -21,13 +23,39 @@ export function AppShell() {
   // would put eleven administrative links above every storefront page, and
   // AdminNav's own permission filter would then be the only thing hiding them —
   // one gate where there should be two.
-  const showAdminNav = useLocation().pathname.startsWith('/admin');
+  const { pathname } = useLocation();
+  const showAdminNav = pathname.startsWith('/admin');
+
+  /**
+   * Two grounds, one design. Shopping — the home page, the catalogue, a
+   * product, signing in — sits on white, where images carry the page. Every
+   * workspace — cart, checkout, orders, account, wholesale, selling, the
+   * console — sits on a faintly tinted canvas, so its cards read as the
+   * objects they are. Purely a background: nothing about the route changes.
+   */
+  const onWhite =
+    pathname === '/' ||
+    pathname.startsWith('/products') ||
+    pathname === '/login' ||
+    pathname === '/register';
+
+  /**
+   * The wholesale side's canvas is trade steel rather than the storefront's
+   * teal-grey, so a buyer can tell from the page itself — not only from the
+   * header — that the prices in front of them are wholesale.
+   */
+  const onTrade = pathname === '/b2b' || pathname.startsWith('/b2b/');
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <div
+      className={cn(
+        'flex min-h-screen flex-col',
+        onTrade ? 'bg-trade-50' : onWhite ? 'bg-surface' : 'bg-surface-muted',
+      )}
+    >
       <a
         href="#main-content"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-brand-600 focus:px-4 focus:py-2 focus:text-white"
       >
         Skip to content
       </a>
@@ -35,11 +63,25 @@ export function AppShell() {
       <ReferralCapture />
 
       <Navbar />
-      {showAdminNav && <AdminNav />}
-
-      <main id="main-content" className="flex-1 py-8">
-        <Outlet />
-      </main>
+      <ShoppingBar />
+      {showAdminNav ? (
+        <>
+          {/* The console: a compact section bar on small screens; from `lg`,
+              a full-height sidebar flush with the page's left edge, and the
+              page centred in the width that remains. */}
+          <AdminNav variant="compact" />
+          <div className="flex w-full flex-1">
+            <AdminNav variant="sidebar" />
+            <main id="main-content" className="min-w-0 flex-1 py-8">
+              <Outlet />
+            </main>
+          </div>
+        </>
+      ) : (
+        <main id="main-content" className="flex-1 py-8">
+          <Outlet />
+        </main>
+      )}
 
       <Footer />
     </div>

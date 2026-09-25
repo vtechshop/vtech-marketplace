@@ -94,6 +94,13 @@ function useAdminMutation(mutationFn, keys = [adminKeys.all]) {
   });
 }
 
+/**
+ * Cash on delivery: an administrator records a COD order's cash as collected.
+ * The server re-checks the permission, the method and the order's state.
+ */
+export const useAdminCollectCash = () =>
+  useAdminMutation(({ orderId }) => api.post(ENDPOINTS.admin.collectCash(orderId), {}));
+
 export const useSuspendUser = () =>
   useAdminMutation(({ userId, reason }) =>
     api.post(ENDPOINTS.admin.suspendUser(userId), { reason }),

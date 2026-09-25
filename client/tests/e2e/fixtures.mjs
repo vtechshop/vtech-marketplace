@@ -137,7 +137,15 @@ export const test = base.extend({
       await expect(emailField, 'the login form never rendered').toBeVisible({ timeout: 30_000 });
 
       await emailField.fill(email);
-      await page.getByLabel(/password/i).fill(PASSWORD);
+      /**
+       * The FIELD, by name — not by label.
+       *
+       * The password field now carries a reveal button whose accessible name is
+       * "Show password", so `getByLabel(/password/i)` matches two controls and
+       * Playwright refuses the ambiguity. Naming the input is also closer to
+       * what this line means: type the password into the password field.
+       */
+      await page.locator('input[name="password"]').fill(PASSWORD);
 
       // The navbar carries a "Sign in" button too, so scope to the form's own
       // submit rather than matching by name across the whole document.

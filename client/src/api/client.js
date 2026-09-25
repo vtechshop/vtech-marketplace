@@ -20,9 +20,57 @@ import { ENDPOINTS } from './endpoints';
 
 let accessToken = null;
 let onSessionExpired = null;
+let renewalTimer = null;
+
+/**
+ * When this access token stops being accepted.
+ *
+ * The `exp` claim is READ, never trusted: it decides only when to ask for a new
+ * token, and the server verifies the signature on every request regardless. A
+ * tampered `exp` can make this renew too early or too late — neither grants
+ * anything, because nothing here decides what a token is allowed to do.
+ */
+function expiresAt(token) {
+  try {
+    const [, claims] = String(token).split('.');
+    const json = atob(claims.replace(/-/g, '+').replace(/_/g, '/'));
+    const { exp } = JSON.parse(json);
+    return typeof exp === 'number' ? exp * 1000 : null;
+  } catch {
+    // Not a JWT this code can read: fall back to renewing on a 401, as before.
+    return null;
+  }
+}
+
+/**
+ * Renew the session a minute before the access token lapses.
+ *
+ * Without this, expiry is discovered by FAILING: the first request after the
+ * fifteen minutes — usually the notification poll — earns a 401, the
+ * interceptor refreshes, and the request is retried. It recovers, but it puts a
+ * 401 in the console of every signed-in person every quarter of an hour, and
+ * that noise is what buries the 401s that mean something.
+ *
+ * A failed renewal is NOT treated as the end of the session here: the token may
+ * simply have been rotated by another tab. The next request settles it — a real
+ * expiry still earns its 401 and still signs the person out, through the
+ * interceptor below.
+ */
+function scheduleRenewal(token) {
+  clearTimeout(renewalTimer);
+  renewalTimer = null;
+  if (!token) return;
+
+  const expiry = expiresAt(token);
+  if (!expiry) return;
+
+  const wait = expiry - Date.now() - 60_000;
+  renewalTimer = setTimeout(() => refreshSession().catch(() => {}), Math.max(wait, 5_000));
+}
 
 export function setAccessToken(token) {
   accessToken = token ?? null;
+  scheduleRenewal(accessToken);
 }
 
 export function getAccessToken() {
@@ -99,15 +147,20 @@ function toApiRequestError(error) {
 // Without this, five concurrent 401s would fire five refresh calls; with
 // rotation enabled on the backend, four of them would be rejected as token
 // reuse and log the user out. The queue is not optional here.
+//
+// EVERY refresh in the app goes through this one function — the boot-time
+// session restore included (`features/auth/auth.api.js`). It used to post to
+// the endpoint itself, so a 401 arriving while the restore was in flight
+// started a SECOND refresh against the same single-use cookie.
 let refreshPromise = null;
 
-function refreshSession() {
+export function refreshSession() {
   refreshPromise ??= apiClient
     .post(ENDPOINTS.auth.refresh)
     .then((response) => {
-      const token = response.data?.data?.accessToken ?? null;
-      setAccessToken(token);
-      return token;
+      const payload = response.data?.data ?? {};
+      setAccessToken(payload.accessToken ?? null);
+      return payload;
     })
     .finally(() => {
       refreshPromise = null;
@@ -131,7 +184,8 @@ apiClient.interceptors.response.use(
       original._retried = true;
 
       try {
-        const token = await refreshSession();
+        // refreshSession answers the whole session payload; the retry needs its token.
+        const { accessToken: token } = await refreshSession();
         if (token) {
           original.headers.Authorization = `Bearer ${token}`;
           return apiClient(original);
@@ -162,5 +216,4 @@ export const api = {
   delete: (url, config) => request({ ...config, method: 'DELETE', url }),
 };
 
-export { refreshSession };
 export default apiClient;

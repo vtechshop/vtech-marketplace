@@ -582,12 +582,34 @@ describe('filters and category discovery', () => {
   });
 
   /**
-   * A product with no inventory record yet is AVAILABLE. Treating "no row" as
-   * "out of stock" would hide a seller's whole catalogue the day they list it.
+   * A product with NO inventory record is not in stock, because checkout will
+   * not sell it.
+   *
+   * This test used to assert the opposite — "no row" counted as available, so a
+   * new seller's catalogue was not hidden. But reservation calls `ensureFor`,
+   * which creates the record at zero, and the atomic `available >= quantity`
+   * update then refuses; so the filter listed products under "In stock only"
+   * that no customer could buy. The storefront now agrees with checkout (the
+   * checkout half of that is proven in storefrontAvailability.api.test.js).
+   * Products created through the service get their record at creation, so a
+   * new listing is not hidden by this. Untracked stock is still in stock.
    */
-  it('treats a product with no inventory record as available', async () => {
+  it('does not treat a product with no inventory record as in stock', async () => {
     const seller = await approvedSellerAccount();
-    await publishedProduct(seller.seller, { name: 'Untracked Item' });
+    const recordless = await publishedProduct(seller.seller, { name: 'Recordless Item' });
+
+    // The premise, checked rather than assumed: this product really has no record.
+    expect(await Inventory.countDocuments({ product: recordless._id })).toBe(0);
+
+    const response = await api().get(`${CATALOG}/search?inStockOnly=true&q=Recordless`);
+    expect(response.body.data.map((p) => p.name)).not.toContain('Recordless Item');
+  });
+
+  it('still treats untracked stock as in stock', async () => {
+    const seller = await approvedSellerAccount();
+    const untracked = await publishedProduct(seller.seller, { name: 'Untracked Item' });
+    const inventory = await inventoryService.ensureFor(untracked._id);
+    await Inventory.updateOne({ _id: inventory._id }, { $set: { trackInventory: false } });
 
     const response = await api().get(`${CATALOG}/search?inStockOnly=true&q=Untracked`);
     expect(response.body.data.map((p) => p.name)).toContain('Untracked Item');
@@ -597,6 +619,93 @@ describe('filters and category discovery', () => {
 /* ========================================================================== *
  * M14/M15 — sponsored stays distinguishable
  * ========================================================================== */
+
+/**
+ * Categories made the way the application makes them.
+ *
+ * `makeCategory` above writes paths WITHOUT a trailing slash (`/electronics`,
+ * `/electronics/audio`), but the category service stores them WITH one
+ * (`/electronics/`, `/electronics/audio/`). Search appended a `/` to the
+ * parent's path, which only matched the helper's format — so in the real app a
+ * parent category found none of its children's products and counted zero.
+ * These categories come from the real admin endpoint, in the real format.
+ */
+describe('nested categories created through the category service', () => {
+  async function category(admin, name, parentId = null) {
+    const response = await authed(admin.token)
+      .post(`${ADMIN}/categories`)
+      .send(parentId ? { name, parentId } : { name });
+    expect(response.status).toBe(201);
+    return response.body.data.category;
+  }
+
+  it('a parent category returns products from its child category', async () => {
+    const admin = await adminAccount();
+    const seller = await approvedSellerAccount();
+    const kitchen = await category(admin, 'Kitchen');
+    const mixers = await category(admin, 'Mixers', kitchen.id);
+    expect(mixers.path).toBe(`${kitchen.path}mixers/`);
+
+    await publishedProduct(seller.seller, { name: 'Nested Mixer', category: mixers.id });
+
+    const response = await api().get(`${CATALOG}/search?category=${kitchen.id}`);
+
+    expect(response.body.data.map((p) => p.name)).toEqual(['Nested Mixer']);
+    expect(response.body.meta.category.children.map((c) => c.name)).toEqual(['Mixers']);
+  });
+
+  it('filtering by the child category directly still works', async () => {
+    const admin = await adminAccount();
+    const seller = await approvedSellerAccount();
+    const kitchen = await category(admin, 'Kitchen');
+    const mixers = await category(admin, 'Mixers', kitchen.id);
+    const cutters = await category(admin, 'Cutters', kitchen.id);
+
+    await publishedProduct(seller.seller, { name: 'Child Mixer', category: mixers.id });
+    await publishedProduct(seller.seller, { name: 'Child Cutter', category: cutters.id });
+
+    const response = await api().get(`${CATALOG}/search?category=${mixers.id}`);
+
+    expect(response.body.data.map((p) => p.name)).toEqual(['Child Mixer']);
+    expect(response.body.meta.category.children).toEqual([]);
+  });
+
+  it('counts a parent category’s own and its children’s products', async () => {
+    const admin = await adminAccount();
+    const seller = await approvedSellerAccount();
+    const kitchen = await category(admin, 'Kitchen');
+    const mixers = await category(admin, 'Mixers', kitchen.id);
+    const unrelated = await category(admin, 'Garden');
+
+    await publishedProduct(seller.seller, { name: 'In Parent', category: kitchen.id });
+    await publishedProduct(seller.seller, { name: 'In Child A', category: mixers.id });
+    await publishedProduct(seller.seller, { name: 'In Child B', category: mixers.id });
+    await publishedProduct(seller.seller, { name: 'Elsewhere', category: unrelated.id });
+
+    const roots = (await api().get(`${CATALOG}/categories/tree`)).body.data.categories;
+    expect(roots.find((row) => row.name === 'Kitchen').productCount).toBe(3);
+    expect(roots.find((row) => row.name === 'Garden').productCount).toBe(1);
+
+    const children = (await api().get(`${CATALOG}/categories/tree?parent=${kitchen.id}`)).body.data.categories;
+    expect(children.find((row) => row.name === 'Mixers').productCount).toBe(2);
+  });
+
+  it('still does not match a sibling whose path merely shares a prefix', async () => {
+    const admin = await adminAccount();
+    const seller = await approvedSellerAccount();
+    const audio = await category(admin, 'Audio');
+    const audioCables = await category(admin, 'Audio Cables');
+
+    await publishedProduct(seller.seller, { name: 'Cable Item', category: audioCables.id });
+
+    const response = await api().get(`${CATALOG}/search?category=${audio.id}`);
+    expect(response.body.data).toHaveLength(0);
+
+    const roots = (await api().get(`${CATALOG}/categories/tree`)).body.data.categories;
+    expect(roots.find((row) => row.name === 'Audio').productCount).toBe(0);
+    expect(roots.find((row) => row.name === 'Audio Cables').productCount).toBe(1);
+  });
+});
 
 describe('sponsored and organic', () => {
   /**

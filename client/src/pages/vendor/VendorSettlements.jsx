@@ -200,7 +200,7 @@ function MoneyCard({ label, amount, description, tone = 'neutral', emphasis = fa
     <Card className={emphasis ? 'border-brand-200' : undefined}>
       <Card.Body>
         <div className="flex items-center gap-2">
-          <span className={emphasis ? 'text-2xl font-semibold text-ink' : 'text-xl font-medium text-ink'}>
+          <span className={emphasis ? 'font-display text-[1.75rem] font-semibold tracking-tight tabular-nums text-ink' : 'font-display text-xl font-semibold tabular-nums text-ink'}>
             {formatMoney(amount)}
           </span>
           {tone !== 'neutral' && <Badge tone={tone}>{label}</Badge>}
@@ -291,7 +291,7 @@ export function VendorSettlements() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Earnings</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Earnings</h1>
         <p className="mt-1 text-sm text-muted">
           You earn when an order is delivered. We take {formatRate(terms.platformFeeBasisPoints)} of
           the goods value, and the rest is yours after a {terms.holdDays}-day return window.

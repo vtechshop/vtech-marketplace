@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
@@ -30,8 +30,8 @@ export function Orders() {
 
   if (isPending) {
     return (
-      <Container className="flex items-center gap-2 py-16 text-sm text-muted">
-        <Spinner size="sm" /> Loading your orders…
+      <Container className="flex flex-col gap-4">
+        <SkeletonRows rows={4} label="Loading your orders…" />
       </Container>
     );
   }
@@ -52,9 +52,9 @@ export function Orders() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Your orders</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Your orders</h1>
         {pagination && (
-          <p className="mt-1 text-sm text-muted">
+          <p className="mt-1.5 text-sm text-muted tabular-nums">
             {pagination.total} {pagination.total === 1 ? 'order' : 'orders'}
           </p>
         )}
@@ -74,13 +74,31 @@ export function Orders() {
         <ul className="flex flex-col gap-3">
           {orders.map((order) => (
             <li key={order.id}>
-              <Card>
-                <Card.Body className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <Card className="transition-shadow hover:shadow-lift">
+                <Card.Body className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex min-w-0 items-start gap-4">
+                    <span
+                      aria-hidden="true"
+                      className="hidden size-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 sm:grid"
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className="size-5"
+                      >
+                        <path d="M3.5 8.5 12 4l8.5 4.5v7L12 20l-8.5-4.5z" />
+                        <path d="M3.5 8.5 12 13l8.5-4.5M12 13v7" />
+                      </svg>
+                    </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <Link
                         to={`/orders/${order.id}`}
-                        className="font-mono text-sm font-medium text-ink no-underline hover:underline"
+                        className="font-mono text-sm font-semibold text-ink no-underline hover:underline"
                       >
                         {order.orderNumber}
                       </Link>
@@ -98,9 +116,10 @@ export function Orders() {
                       · {order.itemCount} {order.itemCount === 1 ? 'item' : 'items'}
                     </p>
                   </div>
+                  </div>
 
-                  <div className="flex items-center gap-4">
-                    <span className="text-base font-semibold tabular-nums text-ink">
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <span className="font-display text-lg font-semibold tabular-nums text-ink">
                       {formatMoney(order.totals.grandTotal)}
                     </span>
                     <Link to={`/orders/${order.id}`}>
@@ -117,7 +136,7 @@ export function Orders() {
       )}
 
       {pagination && pagination.totalPages > 1 && (
-        <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+        <nav aria-label="Pagination" className="flex items-center justify-between gap-3 pt-2">
           <Button
             variant="secondary"
             size="sm"
@@ -126,7 +145,7 @@ export function Orders() {
           >
             Previous
           </Button>
-          <span className="text-sm tabular-nums text-muted">
+          <span className="rounded-full bg-surface px-4 py-1.5 text-sm font-semibold tabular-nums text-ink-soft shadow-soft">
             Page {pagination.page} of {pagination.totalPages}
           </span>
           <Button

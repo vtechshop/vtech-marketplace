@@ -1,38 +1,96 @@
 @import 'tailwindcss';
 
 /**
- * Design tokens.
+ * Design tokens — Vtech Marketplace.
  *
  * Tailwind v4 reads this @theme block and generates utilities from it, so
  * `bg-brand-600` and `text-muted` below are real classes, not arbitrary values.
  * Defining them here means a rebrand is one file, and no component ever hard-
  * codes a hex value.
+ *
+ * THE IDENTITY
+ * ------------
+ * One strong colour, used for what you can DO: Vtech teal, deep enough that
+ * white text on it reads comfortably, carried by every primary button, link
+ * and selected state. One warm accent — marigold — kept for the few things
+ * that are genuinely about price (a deal, a saving), so it never has to compete
+ * with an action. Everything else is a quiet neutral, tinted a degree toward
+ * the teal so greys look chosen rather than inherited.
+ *
+ * The token NAMES are the ones every page already uses (`brand-*`, `surface`,
+ * `ink`, `muted`, `border-subtle`, the three status tones); only their values
+ * and a few additions are new. That is what lets the whole application change
+ * its look without any page changing what it does.
  */
 @theme {
-  --color-brand-50: oklch(0.97 0.02 258);
-  --color-brand-100: oklch(0.93 0.04 258);
-  --color-brand-200: oklch(0.87 0.07 258);
-  --color-brand-300: oklch(0.78 0.11 258);
-  --color-brand-400: oklch(0.68 0.15 258);
-  --color-brand-500: oklch(0.6 0.18 258);
-  --color-brand-600: oklch(0.53 0.19 258);
-  --color-brand-700: oklch(0.45 0.17 258);
-  --color-brand-800: oklch(0.38 0.14 258);
-  --color-brand-900: oklch(0.31 0.11 258);
+  --color-brand-50: oklch(0.975 0.017 190);
+  --color-brand-100: oklch(0.945 0.036 190);
+  --color-brand-200: oklch(0.885 0.066 190);
+  --color-brand-300: oklch(0.8 0.095 190);
+  --color-brand-400: oklch(0.69 0.11 190);
+  --color-brand-500: oklch(0.585 0.108 190);
+  --color-brand-600: oklch(0.49 0.094 190);
+  --color-brand-700: oklch(0.425 0.08 191);
+  --color-brand-800: oklch(0.36 0.066 192);
+  --color-brand-900: oklch(0.295 0.052 193);
+  --color-brand-950: oklch(0.225 0.038 194);
+
+  /* Marigold. Deals and savings only — never an action colour. */
+  --color-accent-50: oklch(0.975 0.028 85);
+  --color-accent-100: oklch(0.94 0.065 85);
+  --color-accent-300: oklch(0.86 0.13 82);
+  --color-accent-400: oklch(0.8 0.155 76);
+  --color-accent-600: oklch(0.64 0.15 62);
+  --color-accent-800: oklch(0.44 0.1 52);
+
+  /*
+   * Trade steel — the wholesale side's chrome. Retail is white and teal, where
+   * product photographs carry the page; B2B is a procurement desk, so its bar,
+   * canvas and spec panels sit on a cool steel blue. Actions stay teal on both
+   * sides, so a button means the same thing wherever it appears.
+   */
+  --color-trade-50: oklch(0.972 0.008 245);
+  --color-trade-100: oklch(0.935 0.016 245);
+  --color-trade-200: oklch(0.87 0.03 245);
+  --color-trade-300: oklch(0.76 0.05 245);
+  --color-trade-600: oklch(0.47 0.07 248);
+  --color-trade-700: oklch(0.39 0.062 250);
+  --color-trade-800: oklch(0.32 0.05 252);
+  --color-trade-900: oklch(0.265 0.04 254);
+  --color-trade-950: oklch(0.215 0.032 256);
 
   --color-surface: oklch(1 0 0);
-  --color-surface-muted: oklch(0.98 0.003 258);
-  --color-border-subtle: oklch(0.92 0.005 258);
-  --color-ink: oklch(0.24 0.02 258);
-  --color-muted: oklch(0.53 0.015 258);
+  /* The canvas behind cards, and the fill of quiet controls. */
+  --color-surface-muted: oklch(0.977 0.004 190);
+  /* Wells: image placeholders, inset panels, table heads. */
+  --color-surface-sunken: oklch(0.955 0.006 190);
+  --color-border-subtle: oklch(0.915 0.007 190);
+  /* Form fields and secondary buttons: a border you can actually see. */
+  --color-border-strong: oklch(0.835 0.011 190);
+  --color-ink: oklch(0.225 0.017 205);
+  --color-ink-soft: oklch(0.37 0.016 205);
+  --color-muted: oklch(0.5 0.014 205);
 
-  --color-success: oklch(0.62 0.15 152);
-  --color-warning: oklch(0.75 0.15 75);
-  --color-danger: oklch(0.58 0.2 25);
+  /*
+   * Status tones, darkened so the tone can also be the TEXT colour of a badge
+   * and still read on white. The amber in particular used to be too faint to
+   * read at badge size.
+   */
+  --color-success: oklch(0.52 0.125 152);
+  --color-warning: oklch(0.56 0.125 60);
+  --color-danger: oklch(0.545 0.195 27);
 
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-sans:
+    'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display:
+    'Bricolage Grotesque Variable', 'Figtree Variable', ui-sans-serif, system-ui, -apple-system,
+    'Segoe UI', sans-serif;
 
-  --radius-card: 0.75rem;
+  --radius-card: 1rem;
+
+  /* Restrained elevation: a card sits on the page, it does not float over it. */
+  --shadow-soft: 0 1px 2px oklch(0.225 0.017 205 / 0.04), 0 1px 6px oklch(0.225 0.017 205 / 0.04);
+  --shadow-lift: 0 2px 6px oklch(0.225 0.017 205 / 0.05), 0 14px 32px oklch(0.225 0.017 205 / 0.1);
 }
 
 @layer base {
@@ -41,9 +99,23 @@
   }
 
   body {
-    @apply bg-surface-muted text-ink font-sans antialiased;
+    @apply bg-surface text-ink font-sans antialiased;
     margin: 0;
     min-height: 100vh;
+    font-optical-sizing: auto;
+  }
+
+  /**
+   * Headings take the display face everywhere, so the forty-odd pages that
+   * render their own `<h1>` pick up the new typography without being edited.
+   * Size and weight stay with each heading's own classes.
+   */
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    letter-spacing: -0.012em;
+    text-wrap: balance;
   }
 
   /* A single visible focus style everywhere, rather than each component
@@ -52,11 +124,146 @@
     @apply outline-2 outline-offset-2 outline-brand-600;
   }
 
+  ::selection {
+    background-color: var(--color-brand-100);
+    color: var(--color-ink);
+  }
+
+  /**
+   * A native file input sizes itself to its own button label plus "No file
+   * chosen", in the platform's font — roughly 265px where this is written and
+   * 303px on the Linux CI runner. Left alone it cannot shrink, so on a 320px
+   * screen it pushed the page sideways by ~20px wherever an upload field
+   * appears.
+   *
+   * `width: 100%` — not `max-width` — because the field sits in a flex item
+   * that sizes to its content: a maximum measured against that content is no
+   * constraint at all, and the input kept its intrinsic width. Taking the
+   * column's width instead is also what every other input in this app does.
+   * It stays a normal, fully usable file input; no upload behaviour, validation
+   * or accepted type depends on its width.
+   */
+  input[type='file'] {
+    width: 100%;
+    font-size: 0.875rem;
+    color: var(--color-muted);
+  }
+
+  input[type='file']::file-selector-button {
+    margin-right: 0.75rem;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 9999px;
+    background: var(--color-surface);
+    padding: 0.4rem 0.9rem;
+    font: inherit;
+    font-weight: 600;
+    color: var(--color-ink);
+    cursor: pointer;
+  }
+
+  input[type='file']::file-selector-button:hover {
+    background: var(--color-surface-muted);
+  }
+
   a {
     @apply text-brand-700 no-underline;
   }
 
   a:hover {
     @apply underline;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  /**
+   * A native `<select>` with the platform arrow replaced by one drawn in the
+   * app's own ink. Still the native control: keyboard, form value and screen-
+   * reader behaviour are the browser's own.
+   */
+  .field-select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2334413f' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.85rem center;
+    background-size: 1rem;
+    padding-right: 2.5rem;
+  }
+
+  /**
+   * A switch that is still a real checkbox.
+   *
+   * `appearance: none` lets the box be drawn as a track; the knob is a radial
+   * gradient that slides with `background-position`, so no pseudo-element is
+   * needed (inputs cannot reliably carry one across browsers). The element, its
+   * `checked` state, its label binding and its keyboard behaviour are the
+   * browser's own — only the paint changes.
+   */
+  .switch {
+    appearance: none;
+    flex-shrink: 0;
+    width: 2.5rem;
+    height: 1.5rem;
+    border-radius: 9999px;
+    background-color: var(--color-border-strong);
+    background-image: radial-gradient(circle, #fff 0 0.5rem, transparent calc(0.5rem + 0.5px));
+    background-size: 1.5rem 1.5rem;
+    background-repeat: no-repeat;
+    background-position: left center;
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      background-position 150ms ease;
+  }
+
+  .switch:checked {
+    background-color: var(--color-brand-600);
+    background-position: right center;
+  }
+
+  .switch:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+
+  /**
+   * Breadcrumbs. Every one in the app is `<nav aria-label="Breadcrumb">` with
+   * links and " / " separators; this lays them out as one wrapping row with
+   * bold links and quiet separators, without touching their markup.
+   */
+  nav[aria-label='Breadcrumb'] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
+  }
+
+  nav[aria-label='Breadcrumb'] a {
+    font-weight: 600;
+  }
+
+  nav[aria-label='Breadcrumb'] > span[aria-hidden='true'] {
+    color: var(--color-border-strong);
+  }
+
+  /** Horizontal scroller for chip rows: scrolls inside itself, never the page. */
+  .scroll-row {
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+
+  .scroll-row::-webkit-scrollbar {
+    display: none;
   }
 }

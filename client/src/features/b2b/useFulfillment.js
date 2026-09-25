@@ -142,6 +142,14 @@ export const useAddTrackingEvent = () =>
 export const useCancelB2BOrder = (scope = 'customer') =>
   useB2BMutation(({ orderId, reason }) => api.post(routes(scope).cancelOrder(orderId), { reason }));
 
+/**
+ * Cash on delivery: the seller records that the courier collected the cash.
+ * The server checks the order is theirs, is COD, has been dispatched and is
+ * still unpaid — the button showing is a hint, not the permission.
+ */
+export const useCollectCash = () =>
+  useB2BMutation(({ orderId }) => api.post(ENDPOINTS.vendor.b2b.collectCash(orderId), {}));
+
 export const useConfirmDelivery = (scope = 'customer') =>
   useB2BMutation(({ orderId, note }) => api.post(routes(scope).confirmDelivery(orderId), { note }));
 

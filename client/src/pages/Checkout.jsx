@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
+import { CheckoutSteps } from '@/components/layout/CheckoutSteps';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
@@ -11,6 +12,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useCheckoutSummary, usePlaceOrder } from '@/features/orders/useOrders';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { StockBadge } from '@/features/catalog/StockLabel';
+import { useCart } from '@/features/cart/useCart';
 
 /**
  * Checkout.
@@ -23,6 +26,12 @@ import { ProductImage } from '@/features/catalog/ProductImage';
  * Placing the order and paying for it are two steps on purpose. Placement
  * reserves the stock and fixes the price; payment happens on the next screen
  * against the provider, and the page says exactly that.
+ *
+ * STOCK. Each item carries the band the cart reports. When placement is refused
+ * — most often because stock ran out after the page loaded — the server's own
+ * reason is shown as it was sent, and the cart and catalogue are refetched
+ * (`usePlaceOrder`), so the item that ran out is labelled here without a
+ * reload and the product page stops offering it.
  */
 export function Checkout() {
   useDocumentTitle('Checkout');
@@ -30,6 +39,10 @@ export function Checkout() {
   const navigate = useNavigate();
   const { data, isPending, isError, error, refetch } = useCheckoutSummary();
   const placeOrder = usePlaceOrder();
+  const { data: cart } = useCart();
+  const stockByProduct = new Map(
+    (cart?.lines ?? []).map((line) => [line.productId, line.availability]),
+  );
 
   // null means "the customer has not chosen yet", not "no address". The
   // preselection is DERIVED during render rather than pushed into state by an
@@ -88,10 +101,18 @@ export function Checkout() {
   const { lines, totals, sellerCount } = data;
 
   const handlePlaceOrder = async () => {
-    const order = await placeOrder.mutateAsync({
-      shippingAddressId: selectedAddressId,
-      note: note.trim() || undefined,
-    });
+    let order;
+    try {
+      order = await placeOrder.mutateAsync({
+        shippingAddressId: selectedAddressId,
+        note: note.trim() || undefined,
+      });
+    } catch {
+      // Not swallowed: the refusal stays on the mutation and is shown above,
+      // word for word. Without this catch it ALSO escaped as an unhandled
+      // promise rejection on every refused order — a stock refusal included.
+      return;
+    }
     // Straight to payment, and `replace` so the back button cannot return to a
     // checkout whose cart the server has already emptied.
     navigate(`/orders/${order.order.id}/pay`, { replace: true });
@@ -99,23 +120,35 @@ export function Checkout() {
 
   return (
     <Container className="flex flex-col gap-6">
+      <CheckoutSteps current={1} />
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Checkout</h1>
-        <p className="mt-1 text-sm text-muted">
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+          Checkout
+        </h1>
+        <p className="mt-1.5 text-sm text-muted">
           {lines.length} {lines.length === 1 ? 'item' : 'items'}
           {sellerCount > 1 ? ` from ${sellerCount} sellers` : ''}
         </p>
       </header>
 
-      {placeOrder.isError && <Alert tone="danger">{placeOrder.error.message}</Alert>}
+      {placeOrder.isError && (
+        <Alert tone="danger">
+          <p>{placeOrder.error.message}</p>
+          {placeOrder.error.fieldErrors?.quantity && (
+            <p className="mt-1">
+              <Link to="/cart">Review your cart</Link>
+            </p>
+          )}
+        </Alert>
+      )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-8">
         <div className="flex flex-col gap-5">
           <Card>
             <Card.Header
               title="Delivery address"
               action={
-                <Link to="/account/addresses" className="text-sm">
+                <Link to="/account/addresses" className="text-sm font-semibold">
                   Manage
                 </Link>
               }
@@ -131,15 +164,15 @@ export function Checkout() {
                   </Link>
                 </div>
               ) : (
-                <fieldset className="flex flex-col gap-2">
+                <fieldset className="grid gap-3 sm:grid-cols-2">
                   <legend className="sr-only">Choose a delivery address</legend>
                   {addresses.map((address) => (
                     <label
                       key={address.id}
-                      className={`flex cursor-pointer gap-3 rounded-lg border p-3 transition-colors ${
+                      className={`flex cursor-pointer gap-3 rounded-xl border p-4 transition-[border-color,background-color,box-shadow] ${
                         selectedAddressId === address.id
-                          ? 'border-brand-600 bg-brand-50'
-                          : 'border-border-subtle hover:bg-surface-muted'
+                          ? 'border-brand-600 bg-brand-50/70 shadow-[0_0_0_1px_var(--color-brand-600)]'
+                          : 'border-border-strong hover:border-ink/35 hover:bg-surface-muted'
                       }`}
                     >
                       <input
@@ -148,14 +181,14 @@ export function Checkout() {
                         value={address.id}
                         checked={selectedAddressId === address.id}
                         onChange={() => setChosenAddressId(address.id)}
-                        className="mt-1"
+                        className="mt-0.5 size-[1.125rem] shrink-0 cursor-pointer accent-brand-600"
                       />
                       <span className="text-sm">
-                        <span className="flex flex-wrap items-center gap-2 font-medium text-ink">
+                        <span className="flex flex-wrap items-center gap-2 font-semibold text-ink">
                           {address.recipientName}
                           {address.isDefault && <Badge tone="brand">Default</Badge>}
                         </span>
-                        <span className="block text-muted">{address.singleLine}</span>
+                        <span className="mt-1 block leading-relaxed text-muted">{address.singleLine}</span>
                         <span className="block text-muted">{address.recipientPhone}</span>
                       </span>
                     </label>
@@ -170,19 +203,23 @@ export function Checkout() {
             <Card.Body>
               <ul className="flex flex-col divide-y divide-border-subtle">
                 {lines.map((line) => (
-                  <li key={line.productId} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="size-14 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <li key={line.productId} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+                    <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5">
                       <ProductImage src={line.image} alt={line.name} compact />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <p className="text-sm font-medium text-ink">{line.name}</p>
+                      <p className="text-sm font-semibold text-ink">{line.name}</p>
                       <p className="text-xs text-muted">
                         {line.quantity} × {formatMoney(line.unitPrice)}
                         {line.taxRateBasisPoints > 0 &&
                           ` · ${formatRate(line.taxRateBasisPoints)} tax`}
                       </p>
+                      <StockBadge
+                        availability={stockByProduct.get(line.productId)}
+                        className="mt-1"
+                      />
                     </div>
-                    <p className="text-sm font-medium tabular-nums text-ink">
+                    <p className="text-sm font-bold tabular-nums text-ink">
                       {formatMoney(line.lineTotal)}
                     </p>
                   </li>
@@ -200,16 +237,16 @@ export function Checkout() {
                 maxLength={1000}
                 rows={3}
                 aria-label="Order note"
-                className="w-full rounded-lg border border-border-subtle bg-white px-3 py-2 text-sm text-ink"
+                className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
               />
             </Card.Body>
           </Card>
         </div>
 
-        <aside className="lg:sticky lg:top-20 lg:self-start">
-          <Card>
+        <aside className="lg:sticky lg:top-24 lg:self-start">
+          <Card className="overflow-hidden">
             <Card.Header title="Order summary" />
-            <Card.Body className="flex flex-col gap-2 text-sm">
+            <Card.Body className="flex flex-col gap-2.5 text-sm">
               <Row label="Subtotal" value={formatMoney(totals.subtotal)} />
               <Row label="Tax" value={formatMoney(totals.taxTotal)} />
               <Row
@@ -219,23 +256,24 @@ export function Checkout() {
               {totals.discountTotal > 0 && (
                 <Row label="Discount" value={`− ${formatMoney(totals.discountTotal)}`} />
               )}
-              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-4">
                 <span className="font-semibold text-ink">Total</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-2xl font-semibold tabular-nums text-ink">
                   {formatMoney(totals.grandTotal)}
                 </span>
               </div>
             </Card.Body>
-            <Card.Footer className="flex flex-col gap-2">
+            <Card.Footer className="flex flex-col gap-3">
               <Button
                 fullWidth
+                size="lg"
                 onClick={handlePlaceOrder}
                 isLoading={placeOrder.isPending}
                 disabled={!selectedAddressId || addresses.length === 0}
               >
                 Place order
               </Button>
-              <p className="text-center text-xs text-muted">
+              <p className="text-center text-xs leading-relaxed text-muted">
                 Your order is created and its stock reserved at this step; you pay on the next
                 one. Nothing is charged until the payment provider confirms it.
               </p>

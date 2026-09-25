@@ -85,8 +85,11 @@ export const getVerification = asyncHandler(async (req, res) => {
       documents: documents.map((document) => ({
         ...document.toSellerJSON(),
         // Short-lived, per-request, after the permission check.
+        // The asset's own resource type AND format: a private URL that names
+        // either one wrongly points at an asset that is not there.
         url: signPrivateUrl(document.storage.publicId, {
           resourceType: document.storage.resourceType,
+          format: document.storage.format,
         }),
       })),
     },

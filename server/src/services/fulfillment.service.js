@@ -12,6 +12,7 @@ import { withTransaction } from '../utils/withTransaction.js';
 import {
   CHANNELS,
   ORDER_STATUS,
+  PAYMENT_METHOD,
   PAYMENT_STATUS,
   PAYMENT_TXN_STATUS,
   SHIPMENT_STATUS,
@@ -251,19 +252,38 @@ function assertSingleSellerOrder(order) {
   return order;
 }
 
-export async function getForSeller(orderId, sellerId) {
+/**
+ * The order, for a seller who has lines on it.
+ *
+ * `requireSoleSeller` IS THE SEAM BETWEEN TWO CORRECT ANSWERS.
+ *
+ * A shared order used to be refused here for every seller operation, on the
+ * stated grounds that a per-seller view "cannot be made correct". For reading
+ * and for shipping it since has been: `createShipment` filters to the caller's
+ * own lines, refuses a line naming another seller, and the read paths project
+ * only the caller's items (`sharedOrderSellerOwnership.api.test.js`). Blocking
+ * those would now throw away a working feature.
+ *
+ * What is still NOT per-seller is the ORDER-LEVEL status transitions —
+ * start processing, ready to ship, confirm delivery, cancel. Each moves the
+ * whole order, so on a shared order one seller would be moving another
+ * seller's sale. Those pass `requireSoleSeller` and keep refusing, which is
+ * exactly the containment the blanket check was added for.
+ *
+ * `markShipped` is deliberately absent from that list: it acts on a SHIPMENT,
+ * which already belongs to one seller.
+ *
+ * The BUYER paths load the order through `getForBuyerOrThrow` instead and are
+ * untouched: a customer's own multi-seller order is theirs to see and to
+ * cancel exactly as before.
+ */
+export async function getForSeller(orderId, sellerId, { requireSoleSeller = false } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
   const order = await Order.findOne({ _id: orderId, sellers: sellerId });
   if (!order) throw ApiError.notFound('Order not found');
 
-  // Every seller-side mutation reaches the order through this function -
-  // process, ready-to-ship, create shipment, mark shipped, cancel, confirm
-  // delivery - so the containment belongs here rather than in six handlers.
-  // The BUYER paths load the order through `getForBuyerOrThrow` instead and
-  // are deliberately untouched: a customer's own multi-seller order is theirs
-  // to see and to cancel exactly as before.
-  return assertSingleSellerOrder(order);
+  return requireSoleSeller ? assertSingleSellerOrder(order) : order;
 }
 
 export async function listForSeller(
@@ -272,17 +292,16 @@ export async function listForSeller(
 ) {
   const filter = {
     sellers: sellerId,
-    /**
-     * The same containment as `getForSeller`, and it is needed here too.
+    /*
+     * NO multi-seller exclusion here any more.
      *
-     * This listing serialises each order with `toCustomerJSON()`, which carries
-     * every line's unit price and total. Refusing only the DETAIL route would
-     * still hand a vendor their competitor's prices through the list.
-     *
-     * `sellers.1` absent means the array holds at most one entry - the
-     * index-friendly way to ask for it, rather than an unindexable $size.
+     * This filter used to drop shared orders from the listing, because it
+     * serialised each order with `toCustomerJSON()` — every line's unit price
+     * and total, a competitor's included. The controller now renders the list
+     * with `Order.toSellerJSON(sellerId)`, which projects only the caller's own
+     * lines, so the leak the exclusion existed to stop cannot happen and
+     * hiding the order merely lost the seller a sale they have to fulfil.
      */
-    'sellers.1': { $exists: false },
   };
   if (channel) filter.channel = channel;
   if (status) filter.status = status;
@@ -345,7 +364,7 @@ export async function listShipments(orderId, { sellerId, buyerId } = {}) {
  * the message says which state it is actually in rather than a bare refusal.
  */
 export async function startProcessing(orderId, sellerId, { actorId, note, req } = {}) {
-  const order = await getForSeller(orderId, sellerId);
+  const order = await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.PROCESSING) {
     return { order, changed: false };
@@ -400,7 +419,7 @@ export async function startProcessing(orderId, sellerId, { actorId, note, req } 
  * leaves the table unchanged for the B2C flow that also reads it.
  */
 export async function markReadyToShip(orderId, sellerId, { actorId, note, req } = {}) {
-  const order = await getForSeller(orderId, sellerId);
+  const order = await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.READY_TO_SHIP) {
     return { order, changed: false };
@@ -497,10 +516,27 @@ export async function createShipment(orderId, sellerId, input, { actorId, req } 
     }
   }
 
+  /**
+   * A CONSIGNMENT CARRIES ONLY THE CALLER'S OWN LINES.
+   *
+   * An order can hold lines from several sellers, and `getForSeller` admits
+   * any seller ON the order — membership, which is the right test for "may I
+   * see this order at all" and the wrong one for "whose goods are these".
+   * Every line names the seller that owes it (`Order.items[].seller`), and
+   * shipments are already read back per seller (`listShipments`), so the
+   * boundary exists; creation is where it was missing. Left unscoped, a
+   * default shipment swept up every unshipped line on the order — a
+   * competitor's goods included — and stamped the consignment with THIS
+   * seller's id, and an explicit line naming another seller's item was
+   * accepted just as readily.
+   */
+  const ownLines = order.items.filter((item) => String(item.seller) === String(sellerId));
+  const ownItemIds = new Set(ownLines.map((item) => item._id.toString()));
+
   const requested =
     Array.isArray(input.lines) && input.lines.length > 0
       ? input.lines
-      : order.items
+      : ownLines
           .map((item) => ({
             orderItemId: item._id.toString(),
             quantity: item.quantity - (alreadyShipped.get(item._id.toString()) ?? 0),
@@ -508,13 +544,20 @@ export async function createShipment(orderId, sellerId, input, { actorId, req } 
           .filter((line) => line.quantity > 0);
 
   if (requested.length === 0) {
-    throw ApiError.conflict('Every line on this order has already been shipped.');
+    throw ApiError.conflict('Every line you fulfil on this order has already been shipped.');
   }
 
   const lines = [];
   for (const line of requested) {
     const item = order.items.id(line.orderItemId);
-    if (!item) throw ApiError.badRequest('A shipment line names an item that is not on this order');
+    /**
+     * Another seller's line is refused with the SAME message as a line that is
+     * not on the order at all: a supplier learns nothing about what else the
+     * basket holds from the way their mistake is rejected.
+     */
+    if (!item || !ownItemIds.has(item._id.toString())) {
+      throw ApiError.badRequest('A shipment line names an item that is not on this order');
+    }
 
     const remaining = item.quantity - (alreadyShipped.get(item._id.toString()) ?? 0);
     if (!Number.isInteger(line.quantity) || line.quantity < 1) {
@@ -783,7 +826,7 @@ export async function loadShipmentForBuyer(shipmentId, buyerId) {
 export async function confirmDelivery(orderId, { buyerId, sellerId, actorId, note, req } = {}) {
   const order = buyerId
     ? await getForBuyerOrThrow(orderId, buyerId)
-    : await getForSeller(orderId, sellerId);
+    : await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.DELIVERED || order.fulfillment?.deliveredAt) {
     return { order, changed: false };
@@ -883,9 +926,28 @@ export async function confirmDelivery(orderId, { buyerId, sellerId, actorId, not
  * Phase E for the same refund and Phase E returns the one it already made.
  */
 export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actorId, req } = {}) {
+  /**
+   * A BUYER CANCELLING HERE MUST BE CANCELLING A WHOLESALE ORDER.
+   *
+   * The two channels cancel by deliberately different rules
+   * (docs/B2B_FULFILLMENT.md): retail stops at PAYMENT_PENDING, wholesale runs
+   * to PROCESSING, because a negotiated order carries a commitment a basket
+   * does not. This lookup filtered on the id and the owner alone, so a buyer
+   * holding B2B permissions could take a CONFIRMED retail order that
+   * `/customer/orders/:id/cancel` had just refused, send it to
+   * `/customer/b2b/orders/:id/cancel`, and have it cancelled AND REFUNDED under
+   * the wider rule. One order, two routes, two answers, and real money moved on
+   * the wrong one.
+   *
+   * Only the BUYER side is scoped. A seller reaches this through
+   * `/vendor/b2b/orders`, which Phase O deliberately opened to retail orders so
+   * one desk fulfils both channels — and the seller's window
+   * (`SELLER_CANCELLABLE`) is the same either way, so there is no rule to
+   * escape. Scoping that side would take away working behaviour to fix nothing.
+   */
   const order = buyerId
-    ? await getForBuyerOrThrow(orderId, buyerId)
-    : await getForSeller(orderId, sellerId);
+    ? await getForBuyerOrThrow(orderId, buyerId, { channel: CHANNELS.B2B })
+    : await getForSeller(orderId, sellerId, { requireSoleSeller: true });
 
   if (order.status === ORDER_STATUS.CANCELLED) {
     return { order, changed: false, refund: null };
@@ -903,6 +965,17 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
 
   const from = order.status;
   const wasPaid = order.paymentStatus === PAYMENT_STATUS.VERIFIED;
+  /**
+   * Whether the units were already taken off the shelf.
+   *
+   * A paid order committed its stock when it was paid. A cash-on-delivery order
+   * committed it when it was CONFIRMED, before any money — so "paid" is not the
+   * test for "committed" any more. Asking the paid question of an unpaid COD
+   * order sent it down the release branch, which does nothing to committed
+   * stock: the units would have been lost for good.
+   */
+  const cashOnDelivery = order.payment?.method === PAYMENT_METHOD.COD;
+  const committed = wasPaid || cashOnDelivery;
 
   const claimed = await withTransaction(async (session) => {
     // 1. Claim it. Two concurrent cancellations cannot both proceed.
@@ -930,7 +1003,7 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
 
     // 2. Give the stock back through the correct operation.
     if (order.reservationId) {
-      if (wasPaid) {
+      if (committed) {
         // The commit already took the units off the shelf; put them back.
         await inventoryService.restockForOrder({
           reservationId: order.reservationId,
@@ -945,6 +1018,35 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
         });
       }
       await Order.updateOne({ _id: order._id }, { $set: { stockReserved: false } }, { session });
+    }
+
+    /**
+     * 3. Cash on delivery that was never collected: close the payment.
+     *
+     * No money moved, so there is nothing to refund — the payment is CANCELLED,
+     * never PAID, and stops showing as due. A COD order whose cash WAS
+     * collected is VERIFIED and takes the refund path below like any paid order.
+     */
+    if (cashOnDelivery && !wasPaid) {
+      await Payment.updateOne(
+        { order: order._id, method: PAYMENT_METHOD.COD, status: PAYMENT_TXN_STATUS.PENDING },
+        {
+          $set: {
+            status: PAYMENT_TXN_STATUS.CANCELLED,
+            cancelledAt: new Date(),
+            failure: { code: 'ORDER_CANCELLED', message: 'The order was cancelled before delivery.', at: new Date() },
+          },
+          $push: {
+            statusHistory: {
+              status: PAYMENT_TXN_STATUS.CANCELLED,
+              at: new Date(),
+              source: 'SYSTEM',
+              note: 'Order cancelled before the cash was collected',
+            },
+          },
+        },
+        { session },
+      );
     }
 
     return true;
@@ -1001,7 +1103,13 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
  * the cheapest way to steal a pallet.
  */
 export async function requestRefund(orderId, buyerId, { reason, amount, req } = {}) {
-  const order = await getForBuyerOrThrow(orderId, buyerId);
+  /**
+   * Wholesale only, for the same reason `cancelB2BOrder` is: this is reached
+   * solely through `/customer/b2b/orders/:id/refund-request`, the retail side
+   * has no equivalent, and it marks the order REFUND_REQUESTED — a mutation a
+   * retail order should not acquire through a wholesale route.
+   */
+  const order = await getForBuyerOrThrow(orderId, buyerId, { channel: CHANNELS.B2B });
 
   if (order.status === ORDER_STATUS.REFUND_REQUESTED) {
     return { order, changed: false };
@@ -1057,6 +1165,32 @@ export async function refundOrder(order, { amount, reason, actorId, req, keySuff
     return { refunded: false, reason: 'NO_SETTLED_PAYMENT' };
   }
 
+  /**
+   * CASH TAKES THE CASH PATH.
+   *
+   * A collected cash-on-delivery order has a PAID payment like any other, so it
+   * used to fall straight through to `paymentService.refund` — which refuses a
+   * COD payment outright, because there is no gateway transfer to reverse. The
+   * 409 that came back was swallowed by `cancelB2BOrder` and aborted
+   * `dispute.resolve` outright, so the buyer's cash was never returned and
+   * nothing recorded that it was owed.
+   *
+   * Recording it as OWED is the honest answer here: no money has moved yet, and
+   * it moves when somebody hands the notes over and says so
+   * (`paymentService.confirmCashRefund`). The seller's entitlement is unwound
+   * separately by the cancellation's own settlement reversal.
+   */
+  if (payment.method === PAYMENT_METHOD.COD) {
+    return paymentService.recordCashRefundDue({
+      paymentId: payment._id,
+      amount,
+      reason,
+      idempotencyKey: `order:${order._id.toString()}:${keySuffix}`,
+      actorId,
+      req,
+    });
+  }
+
   const result = await paymentService.refund({
     paymentId: payment._id,
     amount,
@@ -1087,9 +1221,25 @@ export async function refundOrder(order, { amount, reason, actorId, req, keySuff
  * Shared read for the buyer side
  * ========================================================================== */
 
-export async function getForBuyerOrThrow(orderId, buyerId) {
+/**
+ * Load one of the buyer's orders.
+ *
+ * DELIBERATELY NOT CHANNEL-SCOPED BY DEFAULT. Phase O mounted the retail
+ * confirm-delivery route onto this same lookup (see
+ * `modules/customer/orders/orders.routes.js`), because DELIVERED is what
+ * triggers settlement and a B2C order had no way to reach it. Defaulting this
+ * to B2B would silently take retail settlement away again.
+ *
+ * Callers that ARE channel-specific pass `channel` themselves — see
+ * `cancelB2BOrder`.
+ */
+export async function getForBuyerOrThrow(orderId, buyerId, { channel = null } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
-  const order = await Order.findOne({ _id: orderId, user: buyerId });
+  const order = await Order.findOne({
+    _id: orderId,
+    user: buyerId,
+    ...(channel ? { channel } : {}),
+  });
   if (!order) throw ApiError.notFound('Order not found');
   return order;
 }

@@ -3,6 +3,7 @@ import apiClient, { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 import { useAuth } from '@/features/auth/useAuth';
 import { cartKeys } from '@/features/cart/useCart';
+import { catalogKeys } from '@/features/catalog/useCatalog';
 
 /**
  * Checkout and order hooks.
@@ -18,6 +19,7 @@ export const orderKeys = {
   list: (params) => ['orders', 'list', params],
   detail: (orderId) => ['orders', 'detail', orderId],
   checkoutSummary: ['orders', 'checkout-summary'],
+  paymentOptions: (orderId) => ['orders', 'payment-options', orderId],
 };
 
 /** Priced by the server, recomputed on every open. */
@@ -69,6 +71,16 @@ export function usePlaceOrder() {
 
   return useMutation({
     mutationFn: (payload) => api.post(ENDPOINTS.customer.orders.base, payload),
+    /**
+     * A refusal means something the page was showing is no longer true —
+     * usually stock that ran out after it loaded. Refetch the cart and the
+     * catalogue so the item is labelled as it now stands. The error itself is
+     * left untouched for the page to show: the server's reason is the answer.
+     */
+    onError: () => {
+      queryClient.invalidateQueries({ queryKey: cartKeys.all });
+      queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+    },
     onSuccess: () => {
       // The cart was emptied server-side in the same transaction, and the
       // order list now has one more entry.
@@ -84,6 +96,42 @@ export function usePlaceOrder() {
         queryKey: orderKeys.all,
         predicate: (query) => query.queryKey[1] !== orderKeys.checkoutSummary[1],
       });
+    },
+  });
+}
+
+/**
+ * How this order can be paid, as the SERVER sees it.
+ *
+ * The payment page renders this list and nothing else — in particular it never
+ * decides for itself that cash on delivery is allowed. `staleTime: 0`: the
+ * answer depends on settings an administrator can change at any moment.
+ */
+export function usePaymentOptions(orderId, { enabled = true } = {}) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: orderKeys.paymentOptions(orderId),
+    queryFn: () => api.get(ENDPOINTS.customer.orders.paymentOptions(orderId)),
+    enabled: isAuthenticated && Boolean(orderId) && enabled,
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * Choose cash on delivery for an order. No body: the server reads the amount,
+ * the stock and the eligibility from the order itself.
+ */
+export function useConfirmCashOnDelivery() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    retry: false,
+    mutationFn: (orderId) => api.post(ENDPOINTS.customer.orders.cashOnDelivery(orderId), {}),
+    onSuccess: (data, orderId) => {
+      queryClient.setQueryData(orderKeys.detail(orderId), (previous) => ({ ...previous, order: data.order }));
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
     },
   });
 }

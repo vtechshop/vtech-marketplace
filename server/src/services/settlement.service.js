@@ -4,6 +4,7 @@ import SellerBalance from '../models/SellerBalance.js';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
 import logger from '../config/logger.js';
+import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
@@ -16,6 +17,7 @@ import {
   LEDGER_STATE,
   ORDER_STATUS,
   PAYEE_TYPE,
+  PAYMENT_METHOD,
 } from '../constants/status.js';
 
 /**
@@ -116,6 +118,14 @@ export const referenceKeys = Object.freeze({
     `settlement:order:${orderId}:seller:${sellerId}:reversal:${refundedTotal}`,
   feeReversal: (orderId, sellerId, refundedTotal) =>
     `settlement:order:${orderId}:seller:${sellerId}:fee-reversal:${refundedTotal}`,
+  /**
+   * One debit per billable ad event, anchored on the SAME identity the ad
+   * domain already treats as unique: `AdEvent`'s `{campaign, eventId}`, where
+   * `eventId` is derived server-side from the signed placement. Re-deriving it
+   * here rather than inventing a second idempotency key means a replay that the
+   * ad side refuses cannot get past this one either.
+   */
+  adSpend: (campaignId, eventId) => `settlement:campaign:${campaignId}:ad-event:${eventId}`,
 });
 
 /** MongoDB's duplicate-key error. The expected outcome of a replay, not a fault. */
@@ -361,6 +371,44 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   const shares = computeSellerShares(order, feeBasisPoints);
   if (shares.length === 0) return { created: false, reason: 'NO_LINES' };
 
+  /**
+   * CASH ON DELIVERY THAT THE SELLER COLLECTED — THE SELLER ALREADY HAS IT.
+   *
+   * Everywhere else, the platform captured the customer's money and this
+   * function allocates it: it CREDITS the seller their share (SELLER_EARNING)
+   * and DEBITS the platform's commission (PLATFORM_FEE), and the seller is paid
+   * the difference.
+   *
+   * When a seller records a COD order's cash as collected, the platform never
+   * received that money — the seller did, and kept it. Crediting SELLER_EARNING
+   * would pay them their sale proceeds a second time. So only the commission is
+   * written: the same PLATFORM_FEE, computed by the same `computeSellerShares`,
+   * as a DEBIT. The seller's balance goes down by the fee — money they owe the
+   * platform out of cash already in their hands — and a negative balance is
+   * this ledger's existing representation of a recoverable debt (see
+   * SellerBalance): payouts claim debits too, so it nets against their next
+   * earnings.
+   *
+   * No entry is invented to make this work, and none is removed from the
+   * online path: the fee entry is the genuine commission, and an order whose
+   * cash the PLATFORM holds (recorded by an administrator) settles exactly as a
+   * card or UPI order does.
+   *
+   * One seller only. A seller cannot hold another seller's proceeds, so
+   * collection by a seller is refused on multi-seller orders
+   * (cashOnDelivery.service); this is the backstop if one ever arrives here.
+   */
+  const sellerHoldsCash =
+    order.payment?.method === PAYMENT_METHOD.COD && order.payment?.cashHeldBy === 'SELLER';
+
+  if (sellerHoldsCash && shares.length !== 1) {
+    logger.error('Seller-held COD cash on a multi-seller order; not settling', {
+      orderId: String(order._id),
+      sellers: shares.length,
+    });
+    return { created: false, reason: 'COD_SELLER_HELD_MULTI_SELLER' };
+  }
+
   const now = new Date();
   const releaseAt = new Date(now.getTime() + config.sellerHoldDays * 24 * 60 * 60 * 1000);
 
@@ -414,22 +462,25 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
       // eslint-disable-next-line no-await-in-loop
       await withTransaction(
         async (session) => {
+          const earningEntry = {
+            ...common,
+            referenceKey: referenceKeys.earning(order._id, share.sellerId),
+            type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
+            direction: LEDGER_DIRECTION.CREDIT,
+            amount: share.feeBase,
+            metadata: {
+              gross: share.gross,
+              discountShare: share.discountShare,
+              quantity: share.quantity,
+              // Carried, never credited. See the header.
+              taxCollected: share.tax,
+            },
+          };
+
           await SettlementLedgerEntry.create(
             [
-              {
-                ...common,
-                referenceKey: referenceKeys.earning(order._id, share.sellerId),
-                type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
-                direction: LEDGER_DIRECTION.CREDIT,
-                amount: share.feeBase,
-                metadata: {
-                  gross: share.gross,
-                  discountShare: share.discountShare,
-                  quantity: share.quantity,
-                  // Carried, never credited. See the header.
-                  taxCollected: share.tax,
-                },
-              },
+              // Not for seller-held COD cash: they already have the proceeds.
+              ...(sellerHoldsCash ? [] : [earningEntry]),
               /**
                * The fee sits on the SELLER's ledger as a DEBIT, not on a
                * separate platform ledger.
@@ -448,7 +499,14 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
                 type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
                 direction: LEDGER_DIRECTION.DEBIT,
                 amount: share.platformFee,
-                metadata: { feeBase: share.feeBase },
+                metadata: sellerHoldsCash
+                  ? {
+                      feeBase: share.feeBase,
+                      // Why no SELLER_EARNING stands beside this entry.
+                      cashHeldBy: 'SELLER',
+                      collectedBySellerAmount: order.totals.grandTotal,
+                    }
+                  : { feeBase: share.feeBase },
               },
             ],
             { session, ordered: true },
@@ -463,18 +521,29 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
            */
           await applyBalanceDelta(
             sellerId,
-            {
-              [immediatelyPayable ? 'payable' : 'held']: share.net,
-              lifetimeGross: share.feeBase,
-              lifetimeFees: share.platformFee,
-            },
+            sellerHoldsCash
+              ? {
+                  // The one row written: the fee, as a debit.
+                  [immediatelyPayable ? 'payable' : 'held']: -share.platformFee,
+                  lifetimeFees: share.platformFee,
+                }
+              : {
+                  [immediatelyPayable ? 'payable' : 'held']: share.net,
+                  lifetimeGross: share.feeBase,
+                  lifetimeFees: share.platformFee,
+                },
             session,
           );
         },
         { label: 'settlement.recordEarnings' },
       );
 
-      created.push({ sellerId: share.sellerId, net: share.net, fee: share.platformFee });
+      created.push({
+        sellerId: share.sellerId,
+        net: sellerHoldsCash ? -share.platformFee : share.net,
+        fee: share.platformFee,
+        ...(sellerHoldsCash && { cashHeldBy: 'SELLER' }),
+      });
     } catch (error) {
       // The expected outcome of a replay. Not a fault, and not worth a log line
       // at error level — the entry is already there and says the same thing.
@@ -506,6 +575,97 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   });
 
   return { created: true, entries: created, shares };
+}
+
+/* ========================================================================== *
+ * Advertising — postpaid spend
+ * ========================================================================== */
+
+/**
+ * Book advertising a seller has run and owes for.
+ *
+ * ADVERTISING IS POSTPAID HERE. A campaign declares a budget and pays nothing
+ * up front, so every billable click is credit extended to the seller. Until
+ * this existed the charge stopped at two counters — `SponsoredCampaign.spend`
+ * and `AdEvent.charge` — and the seller's financial position never moved: the
+ * platform served the advertising and had no way to collect for it.
+ *
+ * WHY A DEBIT, AND WHY NOTHING ELSE CHANGES. `PLATFORM_FEE` is the precedent
+ * and the shape is deliberately identical: a DEBIT against the seller, in
+ * PAYABLE, which `recomputeBalance` nets by STATE without looking at the type
+ * and `payout.claimSellerEntries` claims alongside the credits. So the payout
+ * arithmetic needed no change at all — a seller owed 10,000 who spent 500 on
+ * advertising is paid 9,500, and one who spent more than they earned carries
+ * the same recoverable negative balance a claw-back produces.
+ *
+ * PAYABLE rather than HELD because a debt must bite immediately; parking it
+ * behind a release window would let a seller collect money they already owe.
+ */
+export async function recordAdSpend({
+  sellerId,
+  campaignId,
+  adEventId,
+  eventId,
+  amount,
+  currency = 'INR',
+  req,
+} = {}) {
+  if (!sellerId || !campaignId || !eventId) {
+    throw ApiError.internal('An advertising charge must name its seller, campaign and event.');
+  }
+
+  assertMinor(amount, 'ad spend');
+  if (amount <= 0) return { changed: false, reason: 'NOTHING_TO_CHARGE' };
+
+  const referenceKey = referenceKeys.adSpend(campaignId, eventId);
+
+  try {
+    await withTransaction(
+      async (session) => {
+        await SettlementLedgerEntry.create(
+          [
+            {
+              referenceKey,
+              type: LEDGER_ENTRY_TYPE.AD_SPEND,
+              direction: LEDGER_DIRECTION.DEBIT,
+              payeeType: PAYEE_TYPE.SELLER,
+              seller: sellerId,
+              amount,
+              currency,
+              state: LEDGER_STATE.PAYABLE,
+              payableAt: new Date(),
+              campaign: campaignId,
+              adEvent: adEventId ?? null,
+              sourceEvent: 'ads.charged',
+              metadata: { eventId },
+            },
+          ],
+          { session, ordered: true },
+        );
+
+        await applyBalanceDelta(sellerId, { payable: -amount }, session);
+      },
+      { label: 'settlement.recordAdSpend' },
+    );
+  } catch (error) {
+    // The unique reference key already held this charge. A replay, not a fault.
+    if (isDuplicateKey(error)) {
+      return { changed: false, reason: 'ALREADY_RECORDED', referenceKey };
+    }
+    throw error;
+  }
+
+  await recordAudit({
+    req,
+    actor: null,
+    action: AUDIT_ACTIONS.CAMPAIGN_CHARGED,
+    resourceType: 'SponsoredCampaign',
+    resourceId: campaignId,
+    message: `Advertising charge of ${amount} booked against the seller`,
+    after: { amount, eventId, referenceKey },
+  }).catch(() => {});
+
+  return { changed: true, referenceKey, amount };
 }
 
 /* ========================================================================== *
@@ -556,12 +716,41 @@ export async function reverseForOrder(
 
   // What did this order originally settle to? Read from the ledger, not
   // recomputed — recomputing could use a fee rate that has since changed.
-  const originals = await SettlementLedgerEntry.find({
-    order: order._id,
-    type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
-  });
+  const [earnings, fees] = await Promise.all([
+    SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.SELLER_EARNING }),
+    SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.PLATFORM_FEE }),
+  ]);
 
-  if (originals.length === 0) return { changed: false, reason: 'NOT_SETTLED' };
+  /**
+   * ONE POSITION PER SELLER, WHICH MAY BE A FEE WITH NO EARNING BESIDE IT.
+   *
+   * `recordEarningsForOrder` writes both rows for an ordinary sale, but for a
+   * COD order whose cash the SELLER collected it deliberately writes only the
+   * PLATFORM_FEE debit — the seller already holds the proceeds, so crediting
+   * them an earning would pay them twice.
+   *
+   * Reversal used to look for SELLER_EARNING rows alone and answer
+   * `NOT_SETTLED` when it found none, which is exactly the shape of every
+   * seller-held COD order. The commission debit then survived the sale being
+   * undone: the platform kept its fee on a cancelled order and the seller went
+   * on owing it, permanently, with the caller seeing a reason indistinguishable
+   * from "this order never settled".
+   *
+   * Keyed by seller so each side is found whether or not the other exists.
+   */
+  const positions = new Map();
+
+  for (const earning of earnings) {
+    positions.set(String(earning.seller), { seller: earning.seller, earning, fee: null });
+  }
+  for (const fee of fees) {
+    const key = String(fee.seller);
+    const existing = positions.get(key);
+    if (existing) existing.fee = fee;
+    else positions.set(key, { seller: fee.seller, earning: null, fee });
+  }
+
+  if (positions.size === 0) return { changed: false, reason: 'NOT_SETTLED' };
 
   /**
    * How much of the order came back.
@@ -592,8 +781,9 @@ export async function reverseForOrder(
 
   const reversed = [];
 
-  for (const original of originals) {
-    const sellerId = original.seller;
+  for (const position of positions.values()) {
+    const sellerId = position.seller;
+    const { earning, fee: feeEntry } = position;
 
     // Already-reversed total for this seller on this order.
     // eslint-disable-next-line no-await-in-loop
@@ -610,34 +800,69 @@ export async function reverseForOrder(
 
     const alreadyReversed = priorReversals[0]?.total ?? 0;
 
-    // Net = the seller's credit; the fee entry is the platform's.
-    const originalNet = original.amount;
+    // Net = the seller's credit; the fee entry is the platform's. A seller-held
+    // COD position has no earning, so there is nothing to take back from them —
+    // only a commission to give up.
+    const originalNet = earning?.amount ?? 0;
     const target = full ? originalNet : applyRate(originalNet, fractionBp);
 
     // CUMULATIVE, and capped so cumulative reversal can never exceed the
     // original. Both bounds matter: the first makes partials accumulate, the
     // second makes over-refund attempts impossible.
-    const delta = Math.min(target - alreadyReversed, originalNet - alreadyReversed);
-    if (delta <= 0) continue;
+    const delta = earning ? Math.min(target - alreadyReversed, originalNet - alreadyReversed) : 0;
+    const sellerDelta = delta > 0 ? delta : 0;
 
-    assertMinor(delta, 'reversal amount');
+    if (sellerDelta > 0) assertMinor(sellerDelta, 'reversal amount');
 
-    // The platform gives back its fee in the same proportion. Keeping a
-    // commission on goods that came back would be charging for a sale that
-    // did not happen.
-    const feeEntry = await SettlementLedgerEntry.findOne({
-      order: order._id,
-      seller: sellerId,
-      type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
-    });
+    /**
+     * The platform gives back its fee in the same proportion. Keeping a
+     * commission on goods that came back would be charging for a sale that did
+     * not happen.
+     *
+     * With an earning present the proportion is taken from THIS reversal's
+     * share of it, exactly as before. With no earning — seller-held COD — there
+     * is no share to take it from, so the refunded fraction of the order is
+     * used directly, which for a cancellation is all of it.
+     */
+    let feeDelta = 0;
+    if (feeEntry) {
+      /**
+       * How much of the fee has already gone back, on any earlier reversal of
+       * this order.
+       *
+       * The seller side gets its cumulative safety from `alreadyReversed`
+       * capping `delta`. A fee with no earning beside it has no such anchor, so
+       * without this a cancellation (`full`, key `…:full`) followed by a
+       * refund (key `…:<refundedTotal>`) would write two fee reversals under
+       * two different reference keys and hand the commission back twice.
+       */
+      // eslint-disable-next-line no-await-in-loop
+      const priorFeeReversals = await SettlementLedgerEntry.aggregate([
+        {
+          $match: {
+            order: order._id,
+            seller: sellerId,
+            type: LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$amount' } } },
+      ]);
+      const alreadyFeeReversed = priorFeeReversals[0]?.total ?? 0;
 
-    const feeDelta =
-      feeEntry && original.amount > 0
-        ? Math.min(
-            applyRate(feeEntry.amount, Math.round((delta * 10_000) / originalNet)),
-            feeEntry.amount,
-          )
-        : 0;
+      const feeTarget =
+        earning && originalNet > 0
+          ? alreadyFeeReversed +
+            applyRate(feeEntry.amount, Math.round((sellerDelta * 10_000) / originalNet))
+          : applyRate(feeEntry.amount, fractionBp);
+
+      feeDelta = Math.max(
+        0,
+        Math.min(feeTarget - alreadyFeeReversed, feeEntry.amount - alreadyFeeReversed),
+      );
+    }
+
+    // Nothing left to write for this seller: both sides are already reversed.
+    if (sellerDelta <= 0 && feeDelta <= 0) continue;
 
     const keySuffix = full ? 'full' : refundedTotal;
 
@@ -650,7 +875,7 @@ export async function reverseForOrder(
             seller: sellerId,
             order: order._id,
             orderNumber: order.orderNumber,
-            currency: original.currency,
+            currency: (earning ?? feeEntry).currency,
             /**
              * A reversal is IMMEDIATELY PAYABLE, whatever state the original is
              * in -- and writing it is the ONLY thing that happens. The original
@@ -668,20 +893,22 @@ export async function reverseForOrder(
              */
             state: LEDGER_STATE.PAYABLE,
             payableAt: new Date(),
-            reverses: original._id,
             sourceEvent,
           };
 
-          const documents = [
-            {
+          const documents = [];
+
+          if (sellerDelta > 0) {
+            documents.push({
               ...common,
               referenceKey: referenceKeys.reversal(order._id, sellerId, keySuffix),
               type: LEDGER_ENTRY_TYPE.SELLER_REVERSAL,
               direction: LEDGER_DIRECTION.DEBIT,
-              amount: delta,
+              amount: sellerDelta,
+              reverses: earning._id,
               metadata: { reason, fractionBasisPoints: fractionBp, originalNet },
-            },
-          ];
+            });
+          }
 
           if (feeDelta > 0) {
             documents.push({
@@ -710,8 +937,8 @@ export async function reverseForOrder(
           await applyBalanceDelta(
             sellerId,
             {
-              payable: -(delta - feeDelta),
-              lifetimeReversed: delta,
+              payable: -(sellerDelta - feeDelta),
+              lifetimeReversed: sellerDelta,
               lifetimeFees: -feeDelta,
             },
             session,
@@ -721,7 +948,7 @@ export async function reverseForOrder(
         { label: 'settlement.reverse' },
       );
 
-      reversed.push({ sellerId: sellerId.toString(), amount: delta, feeReturned: feeDelta });
+      reversed.push({ sellerId: sellerId.toString(), amount: sellerDelta, feeReturned: feeDelta });
     } catch (error) {
       if (isDuplicateKey(error)) continue;
       throw error;
@@ -744,8 +971,12 @@ export async function reverseForOrder(
     },
   }).catch(() => {});
 
-  // After the commit. Tells each affected seller what was deducted and why.
-  for (const entry of reversed) {
+  /**
+   * After the commit. Tells each affected seller what was DEDUCTED and why —
+   * so a position where only the platform gave a fee back, and nothing was
+   * taken from the seller, is not announced as a deduction of zero.
+   */
+  for (const entry of reversed.filter((row) => row.amount > 0)) {
     // eslint-disable-next-line no-await-in-loop
     await emit(DOMAIN_EVENTS.SETTLEMENT_REVERSED, {
       sellerId: entry.sellerId,
@@ -1013,6 +1244,7 @@ export const settlementService = Object.freeze({
   referenceKeys,
   computeSellerShares,
   recordEarningsForOrder,
+  recordAdSpend,
   reverseForOrder,
   releaseDueEntries,
   balanceFor,

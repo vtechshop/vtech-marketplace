@@ -27,6 +27,8 @@ import Home from '@/pages/Home';
 
 const Login = lazy(() => import('@/pages/Login'));
 const Register = lazy(() => import('@/pages/Register'));
+const ForgotPassword = lazy(() => import('@/pages/ForgotPassword'));
+const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Forbidden = lazy(() => import('@/pages/Forbidden'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
@@ -146,6 +148,16 @@ export const router = createBrowserRouter([
         children: [
           { path: 'login', element: withSuspense(Login) },
           { path: 'register', element: withSuspense(Register) },
+          /**
+           * Password recovery sits behind GuestRoute with the other two: a
+           * signed-in person who wants a new password has `/change-password`,
+           * which asks for the current one. Someone who reaches these pages
+           * with a live session is a signed-in browser following a link from
+           * an inbox, and sending them to the authenticated flow is both more
+           * useful and one fewer way to spend a reset token by accident.
+           */
+          { path: 'forgot-password', element: withSuspense(ForgotPassword) },
+          { path: 'reset-password', element: withSuspense(ResetPassword) },
         ],
       },
 
@@ -219,16 +231,43 @@ export const router = createBrowserRouter([
           // not on the seller-profile group it sits beside. Both are on the
           // vendor bundle today, but the client gate should say what the API
           // will enforce, or the two drift apart silently.
-          // Phase F — B2B procurement, buyer side. Gated on the permission the
-          // server actually checks, so the client gate says what the API enforces.
+          /**
+           * Phase F — B2B procurement, buyer side.
+           *
+           * TWO GATES, because browsing and transacting are two rights.
+           *
+           * The wing used to sit behind one `B2B_QUOTE_REQUEST` gate, which
+           * meant a retail customer, a seller or an affiliate clicking "B2B"
+           * in the mode switch landed on /forbidden. The switch offers the
+           * wholesale area to every signed-in account, so the area has to open
+           * for them — and the marketplace has every reason to let someone see
+           * what they would be signing up for.
+           *
+           * Each gate names the permission the matching API enforces, so the
+           * UI and the server cannot drift: the catalogue answers to
+           * `b2b:catalog:read` and everything below it to `b2b:quote:request`.
+           * The server remains the authority either way.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_CATALOG_READ]} />,
+            children: [
+              // The wholesale landing page and catalogue — the shop window.
+              // Every authenticated account holds B2B_CATALOG_READ, so this is
+              // effectively "any signed-in visitor", including roles that do
+              // not exist yet.
+              { path: 'b2b', element: withSuspense(Procurement) },
+              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
+              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
+            ],
+          },
+          /**
+           * Doing business, not looking at it. Unchanged: B2B_QUOTE_REQUEST
+           * belongs to B2B_BUYER and ADMIN, and every endpoint behind these
+           * screens still demands it.
+           */
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
-              { path: 'b2b', element: withSuspense(Procurement) },
-              // The wholesale catalogue — discovery and the way into an RFQ. Same
-              // gate as the RFQ routes it feeds, because it is what they need.
-              { path: 'b2b/products', element: withSuspense(WholesaleCatalogue) },
-              { path: 'b2b/products/:productId', element: withSuspense(WholesaleProductDetail) },
               { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },
@@ -367,6 +406,28 @@ export const router = createBrowserRouter([
             ],
           },
 
+          /**
+           * The three review queues, each behind the permission its OWN first
+           * request needs — not behind "admin" in general.
+           *
+           * `GET /admin/sellers/verifications` requires SELLER_APPROVE,
+           * `GET /admin/products/pending` requires PRODUCT_APPROVE and
+           * `GET /admin/ads/campaigns` requires SPONSORSHIP_MODERATE. Gated on
+           * ADMIN_PANEL_ACCESS alone, a console account holding that and
+           * nothing else would have rendered all three and then been refused by
+           * the server on load. Every other admin route here already names its
+           * own permission, and `AdminNav` already hides these three links on
+           * exactly these permissions — the router was the one place that
+           * disagreed with both the navigation and the API.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.SELLER_APPROVE]} />,
+            children: [{ path: 'admin/sellers', element: withSuspense(AdminSellerReview) }],
+          },
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_APPROVE]} />,
+            children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
+          },
           {
             element: <RoleRoute permissions={[PERMISSIONS.USER_READ_ANY]} />,
             children: [{ path: 'admin/users', element: withSuspense(AdminUsers) }],

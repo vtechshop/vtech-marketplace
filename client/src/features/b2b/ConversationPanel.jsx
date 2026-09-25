@@ -88,13 +88,15 @@ export function ConversationPanel({ scope, conversationId }) {
                 }
               >
                 {message.senderType === 'SYSTEM' ? (
-                  <p className="rounded-full bg-surface-muted px-3 py-1 text-xs text-muted">
+                  <p className="rounded-full border border-border-subtle bg-surface px-3 py-1 text-xs text-muted">
                     {message.body}
                   </p>
                 ) : (
                   <div
-                    className={`max-w-md rounded-lg px-3 py-2 text-sm ${
-                      message.mine ? 'bg-brand-50 text-brand-900' : 'bg-surface-muted text-ink'
+                    className={`max-w-md rounded-2xl px-3.5 py-2.5 text-sm ${
+                      message.mine
+                        ? 'rounded-br-md bg-brand-600 text-white'
+                        : 'rounded-bl-md bg-surface-sunken text-ink'
                     }`}
                   >
                     {message.body && <p className="whitespace-pre-line">{message.body}</p>}
@@ -107,7 +109,7 @@ export function ConversationPanel({ scope, conversationId }) {
                         ))}
                       </ul>
                     )}
-                    <p className="mt-0.5 text-[11px] text-muted">
+                    <p className={`mt-1 text-[11px] ${message.mine ? 'text-brand-100' : 'text-muted'}`}>
                       {new Date(message.createdAt).toLocaleString()}
                     </p>
                   </div>

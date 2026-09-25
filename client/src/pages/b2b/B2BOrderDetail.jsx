@@ -53,7 +53,7 @@ export function B2BOrderDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -82,7 +82,7 @@ export function B2BOrderDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{order.orderNumber}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{order.orderNumber}</h1>
             <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
           </div>
           <p className="mt-1 text-sm text-muted">
@@ -209,7 +209,7 @@ export function B2BOrderDetail() {
               )}
               <div className="mt-1 flex items-baseline justify-between border-t border-border-subtle pt-2">
                 <span className="font-medium text-ink">Total</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-xl font-semibold tabular-nums text-ink">
                   {formatMoney(order.totals.grandTotal)}
                 </span>
               </div>
@@ -289,7 +289,7 @@ function Term({ label, value }) {
   if (!value) return null;
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value}</dd>
     </div>
   );

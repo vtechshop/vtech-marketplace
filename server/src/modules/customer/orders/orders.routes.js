@@ -70,6 +70,24 @@ router.post(
   ordersController.confirmDelivery,
 );
 
+/**
+ * Cash on delivery. Reading the options needs only ORDER_READ_OWN (this router);
+ * choosing COD is starting a payment, so it also needs PAYMENT_INITIATE — the
+ * same permission an online attempt takes.
+ */
+router.get(
+  '/:orderId/payment-options',
+  validate({ params: orderIdSchema }),
+  ordersController.getPaymentOptions,
+);
+
+router.post(
+  '/:orderId/cod',
+  authorize(PERMISSIONS.PAYMENT_INITIATE),
+  validate({ params: orderIdSchema }),
+  ordersController.confirmCashOnDelivery,
+);
+
 // Person 2's payment module owns the schema; this route reuses it rather than
 // declaring a second copy that could accept a field the other rejects.
 router.post(

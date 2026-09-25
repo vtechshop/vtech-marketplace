@@ -369,6 +369,20 @@ orders.get(
   adminOps.getOrder,
 );
 
+orders.post(
+  '/:orderId/cod/collect',
+  authorize(PERMISSIONS.PAYMENT_COD_COLLECT),
+  validate({ params: orderIdSchema }),
+  adminOps.collectCash,
+);
+
+orders.post(
+  '/:orderId/cod/refund/confirm',
+  authorize(PERMISSIONS.PAYMENT_COD_COLLECT),
+  validate({ params: orderIdSchema }),
+  adminOps.confirmCashRefund,
+);
+
 /**
  * THERE IS NO `PATCH /admin/orders/:id`.
  *

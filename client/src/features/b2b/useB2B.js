@@ -103,9 +103,22 @@ export function useWholesaleProduct(productId) {
   });
 }
 
-export function useMyRfqs(params = { page: 1, limit: 20 }) {
+/**
+ * The buyer's own requests.
+ *
+ * `enabled` exists because `/b2b` is open to every signed-in account while
+ * this endpoint still requires `b2b:quote:request`. A browse-only visitor must
+ * not fire it: the answer would be a 403 they can do nothing about, drawn as a
+ * broken panel and logged as a failed request on every page load.
+ */
+export function useMyRfqs(params = { page: 1, limit: 20 }, { enabled = true } = {}) {
   const { isAuthenticated } = useAuth();
-  return usePaginated(b2bKeys.rfqs(params), ENDPOINTS.customer.b2b.rfqs, params, isAuthenticated);
+  return usePaginated(
+    b2bKeys.rfqs(params),
+    ENDPOINTS.customer.b2b.rfqs,
+    params,
+    isAuthenticated && enabled,
+  );
 }
 
 export function useRfq(rfqId) {
@@ -147,13 +160,14 @@ export function useAnswerClarification() {
   });
 }
 
-export function useMyQuotations(params = { page: 1, limit: 20 }) {
+/** Quotations received. `enabled` for the same reason as `useMyRfqs` above. */
+export function useMyQuotations(params = { page: 1, limit: 20 }, { enabled = true } = {}) {
   const { isAuthenticated } = useAuth();
   return usePaginated(
     b2bKeys.quotations(params),
     ENDPOINTS.customer.b2b.quotations,
     params,
-    isAuthenticated,
+    isAuthenticated && enabled,
   );
 }
 

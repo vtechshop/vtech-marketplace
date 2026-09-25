@@ -118,7 +118,7 @@ export function AdminNotificationDeliveries() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Notification delivery</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Notification delivery</h1>
           <p className="mt-1 text-sm text-muted">
             Why a message did or did not reach somebody. In-app notifications always arrive; this is
             about email.
@@ -168,6 +168,27 @@ export function AdminNotificationDeliveries() {
         </Alert>
       )}
 
+      {/*
+        A failed health check must not read as health. With only the `data`
+        branches above, an exceptions call that 500s rendered NOTHING — and a
+        page with no warning on it looks exactly like a platform with no
+        problems, which is the one conclusion an operator must not draw here.
+      */}
+      {exceptions.isError && (
+        <Alert tone="danger" title="Could not check delivery health">
+          {exceptions.error.message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => exceptions.refetch()}
+            isLoading={exceptions.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
+
       {retry.isError && <Alert tone="danger">{retry.error.message}</Alert>}
 
       <Select
@@ -182,6 +203,22 @@ export function AdminNotificationDeliveries() {
       />
 
       {deliveries.isPending && <Spinner size="sm" />}
+
+      {/* "The list could not be loaded" is not the same as "there is nothing". */}
+      {deliveries.isError && (
+        <Alert tone="danger" title="Could not load deliveries">
+          {deliveries.error.message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => deliveries.refetch()}
+            isLoading={deliveries.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
 
       {deliveries.data?.items.length === 0 && (
         <EmptyState
@@ -376,7 +413,7 @@ function TemplateEditor({ catalogue, template, onClose }) {
 
         {/* The allowlist, shown rather than discovered by being refused. */}
         {definition && (
-          <div className="rounded-lg bg-surface-muted p-3">
+          <div className="rounded-xl bg-surface-muted p-4">
             <p className="text-xs font-medium text-ink">Available variables</p>
             <p className="mt-1 font-mono text-xs text-muted">
               {(definition.variables ?? []).map((name) => `{{${name}}}`).join('  ') || 'none'}
@@ -397,14 +434,14 @@ function TemplateEditor({ catalogue, template, onClose }) {
         <label className="flex flex-col gap-1.5">
           <span className="text-sm font-medium text-ink">Body</span>
           <textarea
-            className="min-h-28 rounded-lg border border-border-subtle bg-surface px-3 py-2 text-sm text-ink"
+            className="min-h-28 rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
             value={body}
             onChange={(event) => setBody(event.target.value)}
           />
         </label>
 
         {preview && (
-          <div className="rounded-lg border border-border-subtle p-3">
+          <div className="rounded-xl border border-border-subtle p-4">
             <p className="text-xs font-medium text-muted">Preview</p>
             {preview.subject && <p className="mt-1 text-sm text-ink">Subject: {preview.subject}</p>}
             <p className="mt-1 font-medium text-ink">{preview.title}</p>
@@ -454,7 +491,7 @@ export function AdminNotificationTemplates() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Notification templates</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Notification templates</h1>
           <p className="mt-1 text-sm text-muted">
             The wording that goes out under the platform&apos;s name. Every change is a new version;
             nothing already sent is rewritten.
@@ -464,6 +501,29 @@ export function AdminNotificationTemplates() {
       </header>
 
       {(catalogue.isPending || templates.isPending) && <Spinner size="sm" />}
+
+      {/*
+        Silence here would be read as "nothing has been published", which is a
+        statement about the platform's wording. A page that could not ask must
+        say so rather than imply the defaults are in use.
+      */}
+      {(templates.isError || catalogue.isError) && (
+        <Alert tone="danger" title="Could not load the published templates">
+          {(templates.error ?? catalogue.error).message}
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mt-2"
+            onClick={() => {
+              if (templates.isError) templates.refetch();
+              if (catalogue.isError) catalogue.refetch();
+            }}
+            isLoading={templates.isFetching || catalogue.isFetching}
+          >
+            Try again
+          </Button>
+        </Alert>
+      )}
 
       {templates.data?.items.length === 0 && (
         <EmptyState

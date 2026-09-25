@@ -60,7 +60,7 @@ export function AffiliateCommissions() {
       </nav>
 
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Commissions</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Commissions</h1>
         <p className="mt-1 text-sm text-muted">
           Every commission you have earned, and what happened to it.
         </p>
@@ -104,10 +104,10 @@ export function AffiliateCommissions() {
       )}
 
       {data?.items.length > 0 && (
-        <div className="overflow-x-auto rounded-card border border-border-subtle bg-surface">
+        <div className="overflow-x-auto rounded-card border border-border-subtle bg-surface shadow-soft">
           <table className="w-full min-w-[640px] text-sm">
             <thead>
-              <tr className="border-b border-border-subtle text-left text-xs uppercase tracking-wide text-muted">
+              <tr className="border-b border-border-subtle bg-surface-muted text-left text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                 <th className="px-4 py-3">Order</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">Goods value</th>
@@ -204,7 +204,7 @@ export function AffiliateCommissionDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Commission not found' : 'Could not load this commission'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -232,7 +232,7 @@ export function AffiliateCommissionDetail() {
 
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">{commission.orderNumber}</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{commission.orderNumber}</h1>
           <p className="mt-1 text-sm text-muted">
             {new Date(commission.createdAt).toLocaleString()} · {commission.channel}
           </p>
@@ -260,7 +260,7 @@ export function AffiliateCommissionDetail() {
           )}
           <div className="mt-1 flex items-baseline justify-between border-t border-border-subtle pt-2">
             <span className="font-medium text-ink">You earn</span>
-            <span className="text-lg font-semibold tabular-nums text-ink">
+            <span className="font-display text-xl font-semibold tabular-nums text-ink">
               {formatMoney(commission.netAmount)}
             </span>
           </div>

@@ -551,8 +551,32 @@ export async function setSuspension(sellerId, suspended, { reason, adminUserId, 
 }
 
 /** The admin review queue. */
+/**
+ * THE definition of "a seller application awaiting verification review".
+ *
+ * A submission the admin has not yet decided on. Note what it is NOT: a seller
+ * whose PROFILE is PENDING. That seller registered and has not sent any
+ * documents, so there is nothing for a reviewer to look at and the next move is
+ * theirs, not the platform's. Submitting is what creates the row this matches,
+ * and it is what moves the profile PENDING -> UNDER_REVIEW.
+ *
+ * The admin dashboard used to count profiles in PENDING or UNDER_REVIEW for its
+ * "Seller applications — awaiting verification review" card, which counted the
+ * first group as though it were the second: the card read 8 while the queue it
+ * links to held 0, because all eight had registered and never submitted. One
+ * definition, used by the count and by the list, is what stops that recurring.
+ */
+export const AWAITING_VERIFICATION_REVIEW = Object.freeze({
+  decision: VERIFICATION_DECISION.PENDING,
+});
+
+/** How many applications are waiting for a reviewer — the same set `listPendingVerifications` pages through. */
+export async function countAwaitingVerificationReview() {
+  return SellerVerification.countDocuments({ ...AWAITING_VERIFICATION_REVIEW });
+}
+
 export async function listPendingVerifications({ page = 1, limit = 20 } = {}) {
-  const filter = { decision: VERIFICATION_DECISION.PENDING };
+  const filter = { ...AWAITING_VERIFICATION_REVIEW };
 
   const [items, total] = await Promise.all([
     SellerVerification.find(filter)
@@ -664,6 +688,8 @@ export const sellerService = Object.freeze({
   reviewVerification,
   setSuspension,
   listPendingVerifications,
+  countAwaitingVerificationReview,
+  AWAITING_VERIFICATION_REVIEW,
   listSellers,
   toPublicProfile,
   toOwnerProfile,

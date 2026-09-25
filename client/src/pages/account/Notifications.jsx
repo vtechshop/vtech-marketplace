@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
+import { Checkbox, ToggleRow } from '@/components/ui/Checkbox';
 import { Select } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
@@ -105,20 +106,15 @@ function PreferencesCard({ scope }) {
         description="In-app notifications always appear here. Email is optional for most things."
       />
       <Card.Body className="flex flex-col gap-4">
-        <label className="flex items-center justify-between gap-3 border-b border-border-subtle pb-3 text-sm text-ink">
-          <span>
-            Email me at all
-            <span className="block text-xs text-muted">
-              Turning this off stops every optional email. Security and money alerts still arrive.
-            </span>
-          </span>
-          <input
-            type="checkbox"
+        <div className="border-b border-border-subtle pb-1">
+          <ToggleRow
+            label="Email me at all"
+            description="Turning this off stops every optional email. Security and money alerts still arrive."
             checked={preferences.emailEnabled}
             disabled={update.isPending}
             onChange={(event) => update.mutate({ emailEnabled: event.target.checked })}
           />
-        </label>
+        </div>
 
         <div className="grid gap-3">
           <div className="hidden grid-cols-[1fr_auto_auto] gap-4 text-xs font-medium text-muted sm:grid">
@@ -147,17 +143,20 @@ function PreferencesCard({ scope }) {
                 )}
               </div>
 
-              <input
-                type="checkbox"
-                className="w-12"
+              {/*
+                The two columns of this grid. `justify-center` keeps each box
+                under its own heading — a bare checkbox in a `w-12` cell sat
+                hard against the left edge of a column whose label was centred.
+              */}
+              <Checkbox
+                containerClassName="w-12 justify-center"
                 checked={value.inApp}
                 disabled={value.critical || update.isPending}
                 onChange={(event) => setCategory(category, 'inApp', event.target.checked)}
                 aria-label={`${categoryLabel(category)} in app`}
               />
-              <input
-                type="checkbox"
-                className="w-12"
+              <Checkbox
+                containerClassName="w-12 justify-center"
                 checked={value.email}
                 disabled={value.critical || update.isPending}
                 onChange={(event) => setCategory(category, 'email', event.target.checked)}
@@ -210,7 +209,7 @@ export function Notifications() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Notifications</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Notifications</h1>
           <p className="mt-1 text-sm text-muted">
             {unread.data > 0
               ? `${unread.data} unread`
@@ -244,17 +243,15 @@ export function Notifications() {
           />
         )}
 
-        <label className="flex items-center gap-2 pb-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={unreadOnly}
-            onChange={(event) => {
-              setUnreadOnly(event.target.checked);
-              setPage(1);
-            }}
-          />
-          Unread only
-        </label>
+        <Checkbox
+          label="Unread only"
+          containerClassName="pb-2"
+          checked={unreadOnly}
+          onChange={(event) => {
+            setUnreadOnly(event.target.checked);
+            setPage(1);
+          }}
+        />
       </div>
 
       {list.isPending && (

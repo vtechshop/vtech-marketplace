@@ -112,6 +112,8 @@ export async function update(patch = {}, { actorId, req } = {}) {
     minimumPayoutAmount: settings.settlement?.minimumPayoutAmount ?? 10_000,
     sellerPayoutRequestsOpen: settings.settlement?.sellerPayoutRequestsOpen ?? true,
     suspendedSellerPayoutsAllowed: settings.settlement?.suspendedSellerPayoutsAllowed ?? false,
+    codEnabled: settings.cod?.enabled ?? false,
+    codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
   };
 
   if (patch.platformName !== undefined) settings.platformName = patch.platformName;
@@ -182,6 +184,14 @@ export async function update(patch = {}, { actorId, req } = {}) {
       patch.settlement.suspendedSellerPayoutsAllowed;
   }
 
+  /**
+   * Cash on delivery. Named fields, like everything above. `maxOrderAmount:
+   * null` is a real value — it lifts the ceiling — so the check is
+   * `!== undefined` and null passes through.
+   */
+  if (patch.cod?.enabled !== undefined) settings.cod.enabled = patch.cod.enabled;
+  if (patch.cod?.maxOrderAmount !== undefined) settings.cod.maxOrderAmount = patch.cod.maxOrderAmount;
+
   settings.updatedBy = actorId ?? null;
   await settings.save();
 
@@ -199,6 +209,8 @@ export async function update(patch = {}, { actorId, req } = {}) {
     minimumPayoutAmount: settings.settlement.minimumPayoutAmount,
     sellerPayoutRequestsOpen: settings.settlement.sellerPayoutRequestsOpen,
     suspendedSellerPayoutsAllowed: settings.settlement.suspendedSellerPayoutsAllowed,
+    codEnabled: settings.cod?.enabled ?? false,
+    codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
   };
 
   await recordAudit({
@@ -265,6 +277,21 @@ export async function settlementConfig({ fresh = false } = {}) {
 }
 
 /**
+ * Cash-on-delivery policy, as the checkout reads it.
+ *
+ * Read through the same cached `current()` as everything else, so a change an
+ * administrator saves reaches the next checkout — `update` invalidates it.
+ */
+export async function codConfig({ fresh = false } = {}) {
+  const settings = await current({ fresh });
+
+  return Object.freeze({
+    enabled: settings.cod?.enabled ?? false,
+    maxOrderAmount: settings.cod?.maxOrderAmount ?? null,
+  });
+}
+
+/**
  * The commission rate that applies to a sale on this channel.
  *
  * ---------------------------------------------------------------------------
@@ -300,6 +327,7 @@ export function feeBasisPointsForChannel(config, channel) {
 
 export const platformSettingsService = Object.freeze({
   settlementConfig,
+  codConfig,
   feeBasisPointsForChannel,
   current,
   invalidate,

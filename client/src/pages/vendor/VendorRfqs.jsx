@@ -28,14 +28,14 @@ export function VendorRfqs() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Quotation requests</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Quotation requests</h1>
         <p className="mt-1 text-sm text-muted">
           Requests from business buyers, and the quotations you have sent back.
         </p>
       </header>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">Inbox</h2>
+        <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Inbox</h2>
 
         {rfqs.isPending && (
           <div className="flex items-center gap-2 py-4 text-sm text-muted">
@@ -91,7 +91,7 @@ export function VendorRfqs() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
           Quotations you have sent
         </h2>
 

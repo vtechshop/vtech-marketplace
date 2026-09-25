@@ -268,6 +268,14 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['orderNumber', 'amount'],
     link: (data) => `/orders/${data.orderId}`,
   },
+  /** Cash on delivery accepted: confirmed, with the amount still to pay. */
+  ORDER_COD_CONFIRMED: {
+    category: C.ORDER,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'amount'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
   ORDER_SHIPPED: {
     category: C.ORDER,
     audience: R.CUSTOMER,

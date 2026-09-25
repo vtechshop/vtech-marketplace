@@ -2,6 +2,12 @@ import mongoose from 'mongoose';
 import Inventory from '../models/Inventory.js';
 import InventoryReservation, { RESERVATION_STATUS } from '../models/InventoryReservation.js';
 import Product from '../models/Product.js';
+/**
+ * The ORDER model, for one narrow conditional write: clearing a stock-hold flag
+ * when the hold it names is given back. Imported as a MODEL rather than through
+ * `order.service`, which already imports this file — that way round is a cycle.
+ */
+import Order from '../models/Order.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 import { FAILURE } from '../constants/observability.js';
@@ -464,6 +470,34 @@ export async function releaseReservation({ reservationId, session, reason, statu
   reservation.releasedAt = new Date();
   reservation.releaseReason = reason ?? null;
   await reservation.save(session ? { session } : {});
+
+  /**
+   * THE ORDER MUST STOP CLAIMING A HOLD THAT NO LONGER EXISTS.
+   *
+   * Every caller that cancels or fails an order clears these two fields itself.
+   * The EXPIRY SWEEP has no such caller — `releaseExpired` gave the units back
+   * and marked the reservation EXPIRED, and the order went on saying
+   * `stockReserved: true` against a reservation that had been returned to the
+   * shelf. Downstream that is not a cosmetic flag: the paid path sees a hold it
+   * believes in, skips re-reserving, and commits stock the order no longer
+   * holds — an order paid on units somebody else has since bought.
+   *
+   * MATCHED ON THE RESERVATION ID, not just the order. A release that arrives
+   * late — a sweep for an old hold landing after the buyer has already retried
+   * and taken a NEW one — must not clear the new hold's flags. The conditional
+   * makes the stale release a no-op, which is exactly what it should be.
+   *
+   * Two stock-hold fields, conditionally, and nothing else about the order:
+   * no status, no payment, no totals. The same narrow write
+   * `fulfillment.service.js` already makes when it releases a hold.
+   */
+  if (reservation.order) {
+    await Order.updateOne(
+      { _id: reservation.order, reservationId: reservation._id },
+      { $set: { stockReserved: false, reservationId: null } },
+      session ? { session } : {},
+    );
+  }
 
   return { released: true, status: reservation.status };
 }

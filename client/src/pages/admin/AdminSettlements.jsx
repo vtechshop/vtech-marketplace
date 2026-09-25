@@ -109,7 +109,7 @@ export function AdminSettlementOverview() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Settlement</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Settlement</h1>
         <p className="mt-1 text-sm text-muted">
           What sellers have earned, what the platform has taken, and what has been paid out.
         </p>
@@ -291,7 +291,7 @@ export function AdminPayouts() {
     <Container className="flex flex-col gap-6">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Payouts</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Payouts</h1>
           <p className="mt-1 text-sm text-muted">
             Money leaving the business. Amounts are computed from the payable balance — nobody
             types one.
@@ -564,7 +564,7 @@ export function AdminReconciliation() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Reconciliation</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Reconciliation</h1>
         <p className="mt-1 text-sm text-muted">
           Payouts whose outcome we are not sure about, and any disagreement between a cached balance
           and the ledger behind it.

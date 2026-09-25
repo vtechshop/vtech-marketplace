@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 import { moneyField } from '../utils/money.js';
-import { ORDER_STATUS, ORDER_STATUS_VALUES, PAYMENT_STATUS, PAYMENT_STATUS_VALUES } from '../constants/status.js';
+import {
+  ORDER_STATUS,
+  ORDER_STATUS_VALUES,
+  PAYMENT_STATUS,
+  PAYMENT_STATUS_VALUES,
+  PAYMENT_METHOD_VALUES,
+} from '../constants/status.js';
 
 /**
  * A placed order. Person 1 owns the model and the core service — the BUYER
@@ -145,6 +151,27 @@ const orderSchema = new Schema(
       provider: { type: String, default: null },
       reference: { type: String, default: null },
       verifiedAt: { type: Date, default: null },
+      /**
+       * How the buyer chose to pay, once they have. Written for cash on
+       * delivery, which is decided on the order rather than on a gateway
+       * attempt; online orders leave it null and their method stays on the
+       * Payment record, exactly as before.
+       */
+      method: { type: String, enum: [...PAYMENT_METHOD_VALUES, null], default: null },
+      /** Cash on delivery: when the cash was recorded as collected, and by whom. */
+      collectedAt: { type: Date, default: null },
+      collectedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      /**
+       * Cash on delivery: who is holding the buyer's cash.
+       *
+       *   SELLER    the seller collected it and keeps it
+       *   PLATFORM  the platform received it (recorded by an administrator)
+       *
+       * Settlement reads this: a seller already holding the sale proceeds must
+       * not be credited them again, but still owes the platform its fee. Set
+       * once, in the same transaction that marks the payment PAID.
+       */
+      cashHeldBy: { type: String, enum: ['SELLER', 'PLATFORM', null], default: null },
     },
 
     /**
@@ -289,6 +316,14 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
     channel: this.channel,
     status: this.status,
     paymentStatus: this.paymentStatus,
+    /**
+     * The buyer's own payment facts: which method, and for cash on delivery
+     * whether the cash is still due. No provider ids, references or keys.
+     */
+    payment: {
+      method: this.payment?.method ?? null,
+      collectedAt: this.payment?.collectedAt ?? null,
+    },
     placedAt: this.placedAt,
     cancelledAt: this.cancelledAt,
     cancellationReason: this.cancellationReason,
@@ -366,6 +401,52 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
 };
 
 /**
+ * The view ONE SELLER may have of an order.
+ *
+ * An order can carry lines from several sellers (`sellers[]`, and every item
+ * names the seller that owes it). Until this existed the vendor console was
+ * served `toCustomerJSON()` — the BUYER's view, which itemises every line on
+ * the order. On a shared basket that handed each seller their competitors'
+ * product names, SKUs, quantities and unit prices, for no reason other than
+ * that both appear on the same order.
+ *
+ * So the seller sees the order, and their own lines within it. Everything a
+ * seller needs to fulfil is kept: the delivery address, the buyer's note, the
+ * status and its history, the payment method (a COD line must be collectable),
+ * the consignment timestamps.
+ *
+ * `totals` stays the ORDER's totals, unchanged, because that is what it has
+ * always meant and what the buyer is charged; `sellerTotals` is added beside it
+ * for what THIS seller's own lines come to. Both are sums of figures already
+ * on the document — no share of delivery or discount is apportioned here, as
+ * that is settlement's decision and it makes it from the same lines.
+ *
+ * On a single-seller order — every wholesale order, and most retail ones —
+ * this is `toCustomerJSON()` plus `sellerTotals`, so nothing a seller sees
+ * today changes.
+ */
+orderSchema.methods.toSellerJSON = function toSellerJSON(sellerId) {
+  const customerView = this.toCustomerJSON();
+  const owns = (item) => String(item.seller) === String(sellerId);
+  const mine = this.items.filter(owns);
+  const mineIds = new Set(mine.map((item) => item._id.toString()));
+
+  return {
+    ...customerView,
+    items: customerView.items.filter((item) => mineIds.has(item.id)),
+    itemCount: mine.length,
+    totalQuantity: mine.reduce((sum, item) => sum + item.quantity, 0),
+    sellerTotals: {
+      subtotal: mine.reduce((sum, item) => sum + (item.lineSubtotal ?? 0), 0),
+      taxTotal: mine.reduce((sum, item) => sum + (item.taxAmount ?? 0), 0),
+      lineTotal: mine.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
+    },
+    /** Whether other sellers are on this order — not who they are. */
+    sharedWithOtherSellers: (this.sellers?.length ?? 0) > 1,
+  };
+};
+
+/**
  * The administrative view (Phase J).
  *
  * The customer's shape PLUS the operational handles a console needs: who the
@@ -379,8 +460,12 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
  * what the customer already sees on their own order.
  */
 orderSchema.methods.toAdminJSON = function toAdminJSON() {
+  const customerView = this.toCustomerJSON();
   return {
-    ...this.toCustomerJSON(),
+    ...customerView,
+    // Cash on delivery: who holds the cash — how the sale settles. An
+    // operator's fact, so it is here and not in the buyer's own view.
+    payment: { ...customerView.payment, cashHeldBy: this.payment?.cashHeldBy ?? null },
     userId: this.user?.toString?.() ?? String(this.user),
     sellerIds: (this.sellers ?? []).map((id) => id.toString()),
     reservationId: this.reservationId?.toString?.() ?? null,

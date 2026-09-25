@@ -2,7 +2,9 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import disputeService from '../../../services/dispute.service.js';
-import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
+import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
+import { CHANNELS, ORDER_STATUS, PAYMENT_STATUS } from '../../../constants/status.js';
+import { PERMISSIONS, hasPermission } from '../../../constants/permissions.js';
 
 /**
  * Supplier-side B2B fulfilment. Person 2.
@@ -53,7 +55,10 @@ export const listOrders = asyncHandler(async (req, res) => {
   });
 
   return sendPaginated(res, {
-    items: items.map((order) => order.toCustomerJSON()),
+    // The SELLER's view: the order, and this seller's own lines within it.
+    // A shared basket must not itemise a competitor's goods to whoever else
+    // happens to be on it (Order.toSellerJSON).
+    items: items.map((order) => order.toSellerJSON(req.sellerId)),
     page,
     limit,
     total,
@@ -75,7 +80,7 @@ export const getOrder = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: 'Order fetched',
     data: {
-      order: order.toCustomerJSON(),
+      order: order.toSellerJSON(req.sellerId),
       shipments: shipments.map((shipment) => shipment.toSellerJSON()),
       sellerNote: order.fulfillment?.sellerNote ?? null,
       canProcess: order.status === ORDER_STATUS.CONFIRMED,
@@ -87,6 +92,17 @@ export const getOrder = asyncHandler(async (req, res) => {
         ORDER_STATUS.SHIPPED,
       ].includes(order.status),
       canCancel: fulfillmentService.SELLER_CANCELLABLE.includes(order.status),
+      /**
+       * Whether "Cash collected" would succeed — the same checks the collect
+       * route makes, so the button is offered only where it can work. A hint
+       * for the page, never a permission: the route re-checks all of it.
+       */
+      canCollectCash:
+        cashOnDeliveryService.isCod(order) &&
+        order.paymentStatus !== PAYMENT_STATUS.VERIFIED &&
+        cashOnDeliveryService.COD_COLLECTIBLE.includes(order.status) &&
+        (order.sellers?.length ?? 0) <= 1 &&
+        hasPermission(req.auth.roles ?? [], PERMISSIONS.PAYMENT_COD_COLLECT),
     },
   });
 });
@@ -100,7 +116,7 @@ export const startProcessing = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: changed ? 'Order moved into processing' : 'This order is already being processed',
-    data: { order: order.toCustomerJSON() },
+    data: { order: order.toSellerJSON(req.sellerId) },
   });
 });
 
@@ -113,7 +129,7 @@ export const markReadyToShip = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: changed ? 'Order is ready to ship' : 'This order is already ready to ship',
-    data: { order: order.toCustomerJSON() },
+    data: { order: order.toSellerJSON(req.sellerId) },
   });
 });
 
@@ -130,7 +146,37 @@ export const cancelOrder = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: changed ? 'Order cancelled' : 'This order was already cancelled',
-    data: { order: order.toCustomerJSON(), refunded: Boolean(refund?.refunded) },
+    data: { order: order.toSellerJSON(req.sellerId), refunded: Boolean(refund?.refunded) },
+  });
+});
+
+/**
+ * POST /vendor/b2b/orders/:orderId/cod/collect
+ *
+ * The seller records that the courier collected the cash. Scoped to the
+ * seller: another seller's order resolves to 404 inside the service.
+ */
+export const collectCash = asyncHandler(async (req, res) => {
+  const { order } = await cashOnDeliveryService.collect(req.validated.params.orderId, {
+    actorId: req.auth.userId,
+    sellerId: req.sellerId,
+    req,
+  });
+  return sendSuccess(res, {
+    message: 'Cash collected recorded',
+    data: { order: order.toSellerJSON(req.sellerId) },
+  });
+});
+
+/** The seller states they have handed the buyer's cash back. */
+export const confirmCashRefund = asyncHandler(async (req, res) => {
+  const { order, refund } = await cashOnDeliveryService.confirmRefund(
+    req.validated.params.orderId,
+    { actorId: req.auth.userId, sellerId: req.sellerId, req },
+  );
+  return sendSuccess(res, {
+    message: 'Cash refund confirmed returned',
+    data: { order: order.toCustomerJSON(), refundedAmount: refund.refundedAmount },
   });
 });
 
@@ -142,7 +188,7 @@ export const confirmDelivery = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: changed ? 'Delivery recorded' : 'Delivery was already recorded',
-    data: { order: order.toCustomerJSON() },
+    data: { order: order.toSellerJSON(req.sellerId) },
   });
 });
 
@@ -166,7 +212,7 @@ export const createShipment = asyncHandler(async (req, res) => {
 
   const body = {
     message: created ? 'Shipment created' : 'This shipment already exists',
-    data: { shipment: shipment.toSellerJSON(), order: order.toCustomerJSON() },
+    data: { shipment: shipment.toSellerJSON(), order: order.toSellerJSON(req.sellerId) },
   };
 
   return created ? sendCreated(res, body) : sendSuccess(res, body);
@@ -184,7 +230,7 @@ export const markShipped = asyncHandler(async (req, res) => {
     message: changed ? 'Shipment dispatched' : 'This shipment was already dispatched',
     data: {
       shipment: shipment.toSellerJSON(),
-      ...(order && { order: order.toCustomerJSON() }),
+      ...(order && { order: order.toSellerJSON(req.sellerId) }),
     },
   });
 });

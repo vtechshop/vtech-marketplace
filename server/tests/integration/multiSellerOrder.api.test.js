@@ -190,19 +190,29 @@ describe('a sole-seller order is unaffected', () => {
  * 2. A shared order is refused on every seller fulfilment route
  * ========================================================================== */
 
+/**
+ * WHAT CHANGED, AND WHAT DID NOT.
+ *
+ * These routes were once refused wholesale, because a per-seller view of a
+ * shared order did not exist. It does now - `Order.toSellerJSON(sellerId)`
+ * projects only the caller's lines and `createShipment` filters to them - so
+ * reading and shipping are no longer refused, they are SCOPED, and the
+ * assertions below check the scoping instead of the refusal.
+ *
+ * The ORDER-LEVEL transitions are unchanged and still refuse: each moves the
+ * whole order, so on a shared order one seller would be moving another's sale.
+ * That containment is the part that has no per-seller answer, and it keeps the
+ * blanket 409.
+ */
 describe('a shared multi-seller order is refused by the seller fulfilment routes', () => {
-  it('refuses every seller route with 409, naming the reason', async () => {
+  it('refuses every ORDER-LEVEL route with 409, naming the reason', async () => {
     const { alice, orderId } = await sharedOrder();
 
     const attempts = {
-      read: await authed(alice.token).get(`${VENDOR_ORDERS}/${orderId}`),
       process: await authed(alice.token).post(`${VENDOR_ORDERS}/${orderId}/process`).send({}),
       readyToShip: await authed(alice.token)
         .post(`${VENDOR_ORDERS}/${orderId}/ready-to-ship`)
         .send({}),
-      shipment: await authed(alice.token)
-        .post(`${VENDOR_ORDERS}/${orderId}/shipments`)
-        .send({ idempotencyKey: `shared-${orderId}` }),
       cancel: await authed(alice.token)
         .post(`${VENDOR_ORDERS}/${orderId}/cancel`)
         .send({ reason: 'changed my mind' }),
@@ -217,13 +227,28 @@ describe('a shared multi-seller order is refused by the seller fulfilment routes
     }
   });
 
-  it('keeps the shared order out of the seller order list entirely', async () => {
-    const { alice, orderId } = await sharedOrder();
+  it('lists the shared order, carrying only the seller own line', async () => {
+    const { alice, aliceProduct, bobProduct, orderId } = await sharedOrder();
 
     const list = await authed(alice.token).get(VENDOR_ORDERS).query({ channel: CHANNELS.B2C });
 
     expect(list.status).toBe(200);
-    expect(list.body.data.map((order) => order.id)).not.toContain(orderId);
+
+    /**
+     * It APPEARS now, where it used to be hidden. Hiding it was the old
+     * containment against `toCustomerJSON` leaking a competitor's prices
+     * through the list; the list is rendered per seller now, so hiding the
+     * order only cost Alice a sale she still has to fulfil.
+     */
+    const listed = list.body.data.find((order) => order.id === orderId);
+    expect(listed, 'the shared order should be visible to a seller on it').toBeTruthy();
+    expect(listed.items).toHaveLength(1);
+    expect(listed.items[0].name).toBe(aliceProduct.name);
+
+    // The containment that matters, unchanged.
+    const body = JSON.stringify(list.body);
+    expect(body).not.toContain(bobProduct.sku);
+    expect(body).not.toContain(bobProduct.name);
   });
 });
 
@@ -232,19 +257,25 @@ describe('a shared multi-seller order is refused by the seller fulfilment routes
  * ========================================================================== */
 
 describe('a vendor cannot read another vendor SKU or price through a shared order', () => {
-  it('discloses no item, price or total from the refused detail response', async () => {
-    const { alice, bobProduct, orderId } = await sharedOrder();
+  it('discloses no item, price or total through the detail response', async () => {
+    const { alice, aliceProduct, bobProduct, orderId } = await sharedOrder();
 
     const detail = await authed(alice.token).get(`${VENDOR_ORDERS}/${orderId}`);
 
-    expect(detail.status).toBe(409);
+    /**
+     * 200 where this once demanded 409. The refusal was never the promise -
+     * the promise is that a competitor's goods are not in the response, and
+     * that is now kept by projection rather than by refusing the read.
+     */
+    expect(detail.status).toBe(200);
+    expect(detail.body.data.order.items).toHaveLength(1);
+    expect(detail.body.data.order.items[0].name).toBe(aliceProduct.name);
 
     // The WHOLE response, not just one field: a competitor's SKU and name must
-    // not appear anywhere in it, an error payload included.
+    // not appear anywhere in it.
     const body = JSON.stringify(detail.body);
     expect(body).not.toContain(bobProduct.sku);
     expect(body).not.toContain(bobProduct.name);
-    expect(detail.body.data).toBeUndefined();
   });
 
   it('discloses nothing through the order list either', async () => {
@@ -264,7 +295,7 @@ describe('a vendor cannot read another vendor SKU or price through a shared orde
 
 describe('a vendor cannot ship, cancel or refund another vendor line', () => {
   it('creates no shipment over the other vendor goods', async () => {
-    const { alice, orderId } = await sharedOrder();
+    const { alice, bobProduct, orderId } = await sharedOrder();
 
     /**
      * Put the order into a state a shipment COULD be created from.
@@ -281,9 +312,27 @@ describe('a vendor cannot ship, cancel or refund another vendor line', () => {
       .post(`${VENDOR_ORDERS}/${orderId}/shipments`)
       .send({ idempotencyKey: `intruder-${orderId}`, carrier: 'X', trackingReference: 'Y' });
 
-    expect(attempt.status).toBe(409);
-    expect(attempt.body.errors?.[0]?.message).toBe('MULTI_SELLER_ORDER');
-    expect(await Shipment.countDocuments({ order: orderId })).toBe(0);
+    /**
+     * Alice may now ship - but only what is hers. The old assertion was "no
+     * shipment at all", which protected Bob by stopping Alice working; the
+     * protection that survives is that the consignment cannot REACH Bob's
+     * line, which is what this asserts.
+     */
+    expect(attempt.status).toBe(201);
+
+    const shipments = await Shipment.find({ order: orderId });
+    expect(shipments).toHaveLength(1);
+    expect(shipments[0].lines).toHaveLength(1);
+
+    const order = await Order.findById(orderId);
+    const aliceLine = order.items.find(
+      (item) => String(item.seller) === String(alice.seller._id),
+    );
+    expect(String(shipments[0].lines[0].orderItem)).toBe(String(aliceLine._id));
+
+    const body = JSON.stringify(attempt.body);
+    expect(body).not.toContain(bobProduct.sku);
+    expect(body).not.toContain(bobProduct.name);
   });
 
   it('leaves the order status and the shared fulfilment note untouched', async () => {

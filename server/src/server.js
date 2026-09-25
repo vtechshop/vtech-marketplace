@@ -5,6 +5,7 @@ import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { registerProcessErrorHandlers } from './middleware/errorHandler.js';
 import { flushTelemetry } from './observability/index.js';
 import { beginShutdown, isShuttingDown } from './middleware/shutdown.js';
+import { startMaintenance, stopMaintenance } from './maintenance/index.js';
 
 /**
  * Process entry point: connect the database, start listening, and shut down
@@ -73,6 +74,13 @@ async function shutdown(signal, exitCode = 0) {
     process.exit(1);
   }, FORCE_EXIT_MS);
   forceExit.unref();
+
+  /**
+   * Stop scheduling sweeps before anything else. A tick that fired during the
+   * drain would open a transaction against a database this function is about
+   * to close, and it has nothing to do with the requests we are waiting for.
+   */
+  stopMaintenance();
 
   try {
     if (server) {
@@ -146,6 +154,13 @@ async function start() {
       logger.info(`Health check at http://localhost:${env.PORT}/health`);
       logger.info(`API base at http://localhost:${env.PORT}${env.API_PREFIX}/v1`);
       logger.info(`Readiness at http://localhost:${env.PORT}/health/ready`);
+
+      /**
+       * Background sweeps start only once the instance is actually serving.
+       * Starting them earlier would have a maintenance transaction racing the
+       * first request on a database connection that just opened.
+       */
+      startMaintenance();
     });
 
     server.requestTimeout = REQUEST_TIMEOUT_MS;

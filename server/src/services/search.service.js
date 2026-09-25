@@ -4,7 +4,8 @@ import Category from '../models/Category.js';
 import Inventory from '../models/Inventory.js';
 import productService from './product.service.js';
 import escapeRegex from '../utils/escapeRegex.js';
-import { CHANNELS } from '../constants/status.js';
+import { CHANNELS, INVENTORY_MODE } from '../constants/status.js';
+import { withAvailability } from './storefrontAvailability.service.js';
 
 /**
  * ==========================================================================
@@ -246,6 +247,20 @@ const DISCOUNT_BP = {
  * ========================================================================== */
 
 /**
+ * The prefix every descendant's path starts with: the category's own path,
+ * ending in exactly one `/`.
+ *
+ * The category service stores paths WITH a trailing slash (`/kitchen/`, and a
+ * child `/kitchen/mixers/`). Appending another `/` produced `/kitchen//`, which
+ * no real path starts with — so a parent category matched none of its
+ * children. A path without the slash (`/kitchen`) still gets one, so `/audio`
+ * can never match `/audio-cables` in either form.
+ */
+function descendantPrefix(path) {
+  return path.endsWith('/') ? path : `${path}/`;
+}
+
+/**
  * Resolve a category to itself and everything beneath it.
  *
  * Uses the MATERIALISED PATH the Category model already maintains, so "show me
@@ -253,8 +268,8 @@ const DISCOUNT_BP = {
  * recursive walk. The path is anchored and the category's own path is escaped —
  * an unescaped path containing a regex character would match siblings.
  *
- * The trailing `/` on the descendant pattern is what stops `/audio` matching
- * `/audio-cables`.
+ * The trailing `/` on the descendant prefix is what stops `/audio` matching
+ * `/audio-cables`. See `descendantPrefix`.
  */
 export async function resolveCategoryScope(categoryId) {
   if (!categoryId || !mongoose.isValidObjectId(categoryId)) return null;
@@ -263,7 +278,8 @@ export async function resolveCategoryScope(categoryId) {
   if (!category || category.isActive === false) return null;
 
   const descendants = await Category.find({
-    path: new RegExp(`^${escapeRegex(category.path)}/`),
+    // `.+`: at least one more segment, so the category is not its own descendant.
+    path: new RegExp(`^${escapeRegex(descendantPrefix(category.path))}.+`),
     isActive: true,
   })
     .select('_id name slug path depth')
@@ -392,12 +408,27 @@ export async function searchProducts({
   }
 
   /**
-   * M8/M13 — availability.
+   * M8/M13 — availability, by the SAME rules checkout enforces.
    *
-   * A LEFT JOIN, and the `$or` on a missing inventory record is the important
-   * half: a product whose inventory row has not been created yet, or which does
-   * not track stock at all, is available. Treating "no row" as "out of stock"
-   * would hide a seller's entire catalogue the day they list it.
+   * "In stock only" must agree with what the shopper is shown and with what
+   * checkout will actually sell, so this mirrors `Inventory.availabilityFor`:
+   *
+   *   · untracked stock                  -> available
+   *   · SHARED mode (or no mode stored)  -> the ALL bucket
+   *   · SPLIT mode                       -> this channel's own bucket
+   *   · NO inventory record              -> NOT available
+   *
+   * The last line reverses this filter's earlier rule, which treated a missing
+   * record as available on the grounds that "no row = out of stock" would hide
+   * a new seller's catalogue. That no longer holds, and did not match checkout:
+   * reservation calls `ensureFor`, which creates the record AT ZERO, and the
+   * atomic `available >= quantity` update then refuses — so a product with no
+   * record was listed under "In stock only" and could not be bought. New
+   * products get their record at creation, so they are unaffected.
+   *
+   * The earlier filter also read the ALL bucket whatever the mode, so a SPLIT
+   * product with retail stock at zero still passed. Now it reads the bucket the
+   * storefront's channel actually draws from.
    */
   if (inStockOnly) {
     pipeline.push(
@@ -407,16 +438,39 @@ export async function searchProducts({
           localField: '_id',
           foreignField: 'product',
           as: 'inventoryRecord',
-          pipeline: [{ $project: { trackInventory: 1, 'buckets.ALL.available': 1 } }],
+          pipeline: [
+            {
+              $project: {
+                trackInventory: 1,
+                mode: 1,
+                'buckets.ALL.available': 1,
+                [`buckets.${CHANNEL}.available`]: 1,
+              },
+            },
+          ],
         },
       },
       {
+        // `$elemMatch` on the joined array: an empty array (no record) cannot
+        // match, which is the "no record is not in stock" rule above.
         $match: {
-          $or: [
-            { inventoryRecord: { $size: 0 } },
-            { 'inventoryRecord.trackInventory': false },
-            { 'inventoryRecord.buckets.ALL.available': { $gt: 0 } },
-          ],
+          inventoryRecord: {
+            $elemMatch: {
+              $or: [
+                { trackInventory: false },
+                // `null` in `$in` also matches a record with no `mode` stored,
+                // which the model reads as its SHARED default.
+                {
+                  mode: { $in: [INVENTORY_MODE.SHARED, null] },
+                  'buckets.ALL.available': { $gt: 0 },
+                },
+                {
+                  mode: INVENTORY_MODE.SPLIT,
+                  [`buckets.${CHANNEL}.available`]: { $gt: 0 },
+                },
+              ],
+            },
+          },
         },
       },
       { $project: { inventoryRecord: 0 } },
@@ -465,8 +519,11 @@ export async function searchProducts({
 
   return {
     // Channel-scoped DTOs: a retail shopper receives `b2b: null`, so no
-    // wholesale price can leave through search however it was reached.
-    items: productService.toContractShapeList(docs, { channel: CHANNEL }),
+    // wholesale price can leave through search however it was reached. Each
+    // item carries its stock band — see storefrontAvailability.service.
+    items: await withAvailability(productService.toContractShapeList(docs, { channel: CHANNEL }), {
+      channel: CHANNEL,
+    }),
     total: result?.total?.[0]?.value ?? 0,
     page,
     limit,
@@ -646,7 +703,9 @@ export async function relatedProducts(productId, { limit = 8 } = {}) {
     { $limit: limit },
   ]);
 
-  return productService.toContractShapeList(docs, { channel: CHANNEL });
+  return withAvailability(productService.toContractShapeList(docs, { channel: CHANNEL }), {
+    channel: CHANNEL,
+  });
 }
 
 /* ========================================================================== *
@@ -709,7 +768,7 @@ export async function categoryTree({ parent = null, withCounts = true } = {}) {
     const productCount = counts.reduce((sum, row) => {
       const leafPath = pathById.get(row._id?.toString());
       if (!leafPath) return sum;
-      const inScope = leafPath === category.path || leafPath.startsWith(`${category.path}/`);
+      const inScope = leafPath === category.path || leafPath.startsWith(descendantPrefix(category.path));
       return inScope ? sum + row.count : sum;
     }, 0);
 

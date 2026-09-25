@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Badge } from '@/components/ui/Badge';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -151,20 +152,12 @@ function ResolvePanel({ dispute, open, onClose }) {
           damaged do not go back on the shelf; a default of "yes" would quietly
           put them back on sale.
         */}
-        <label className="flex items-start gap-2 text-sm text-ink">
-          <input
-            type="checkbox"
-            checked={restock}
-            onChange={(event) => setRestock(event.target.checked)}
-            className="mt-1"
-          />
-          <span>
-            Return the goods to stock
-            <span className="block text-xs text-muted">
-              Only if the items came back and can be resold.
-            </span>
-          </span>
-        </label>
+        <Checkbox
+          label="Return the goods to stock"
+          description="Only if the items came back and can be resold."
+          checked={restock}
+          onChange={(event) => setRestock(event.target.checked)}
+        />
 
         {resolve.isError && <Alert tone="danger">{resolve.error.message}</Alert>}
       </div>
@@ -260,7 +253,7 @@ function DisputeDetail({ disputeId, onClose }) {
               <h3 className="font-medium text-ink">Correspondence</h3>
               <ul className="mt-2 flex flex-col gap-2">
                 {dispute.responses.map((response) => (
-                  <li key={response.id} className="rounded-lg bg-surface-muted p-3">
+                  <li key={response.id} className="rounded-xl bg-surface-muted p-4">
                     <p className="text-xs font-medium text-ink">
                       {response.authorType === 'BUYER' ? 'Buyer' : 'Seller'} ·{' '}
                       {new Date(response.at).toLocaleString()}
@@ -326,7 +319,7 @@ export function AdminDisputes() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Disputes</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Disputes</h1>
         <p className="mt-1 text-sm text-muted">
           Deciding a case in the buyer&apos;s favour issues a real refund. Read both sides before
           you decide.

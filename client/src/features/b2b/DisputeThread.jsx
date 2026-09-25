@@ -111,7 +111,7 @@ export function DisputeThread({ scope, disputeId }) {
 
           {dispute.evidence.length > 0 && (
             <div className="border-t border-border-subtle pt-3">
-              <h3 className="text-xs uppercase tracking-wide text-muted">Evidence</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Evidence</h3>
               <ul className="mt-1 flex flex-col gap-1">
                 {dispute.evidence.map((item) => (
                   <li key={item.id} className="text-sm text-ink">

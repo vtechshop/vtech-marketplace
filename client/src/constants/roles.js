@@ -93,6 +93,9 @@ export const PERMISSIONS = Object.freeze({
   ORDER_MANAGE: 'order:manage',
   INVENTORY_READ: 'inventory:read',
   INVENTORY_MANAGE: 'inventory:manage',
+  // Seeing the wholesale marketplace. Held by every authenticated account;
+  // acting on what is there still needs B2B_QUOTE_REQUEST below.
+  B2B_CATALOG_READ: 'b2b:catalog:read',
   B2B_QUOTE_REQUEST: 'b2b:quote:request',
   B2B_ORDER_PLACE: 'b2b:order:place',
   B2B_RFQ_READ: 'b2b:rfq:read',
@@ -118,6 +121,8 @@ export const PERMISSIONS = Object.freeze({
   USER_MANAGE: 'user:manage',
   ROLE_MANAGE: 'role:manage',
   PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
+  /** Record a cash-on-delivery order's cash as collected. Sellers (own orders) and admins. */
+  PAYMENT_COD_COLLECT: 'payment:cod:collect',
 
   /* Phase J — the Super Admin console.
    *

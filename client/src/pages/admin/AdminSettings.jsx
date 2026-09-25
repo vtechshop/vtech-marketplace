@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { ToggleRow } from '@/components/ui/Checkbox';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { formatMoney, fromMinor, toMinor } from '@/lib/money';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useAdminSettings, useUpdateSettings } from '@/features/admin/useAdmin';
@@ -54,8 +57,15 @@ function SettingsForm({ settings, canEdit }) {
     settings.maintenance?.message ?? '',
   );
   const [confirmingMaintenance, setConfirmingMaintenance] = useState(false);
+  // Cash on delivery ceiling, as typed, in rupees. Empty means no ceiling.
+  const [codMax, setCodMax] = useState(fromMinor(settings.cod?.maxOrderAmount ?? null));
 
   const maintenanceOn = settings.maintenance?.enabled ?? false;
+
+  /** Has anything in the General card actually been edited? */
+  const dirty =
+    platformName !== (settings.platformName ?? '') ||
+    supportEmail !== (settings.supportEmail ?? '');
 
   const saveGeneral = () =>
     update.mutate({
@@ -75,6 +85,17 @@ function SettingsForm({ settings, canEdit }) {
 
   const setLimit = (key, value) => update.mutate({ limits: { [key]: value } });
 
+  const codEnabled = settings.cod?.enabled ?? false;
+  const codMaxTyped = codMax.trim();
+  const codMaxMinor = codMaxTyped === '' ? null : toMinor(codMaxTyped);
+  /** A typed ceiling that is not a positive amount of money is explained, not sent. */
+  const codMaxProblem =
+    codMaxTyped !== '' && (codMaxMinor === null || codMaxMinor <= 0)
+      ? 'Enter an amount in rupees, like 5000 or 4999.50 — or leave it empty for no maximum.'
+      : null;
+  const codMaxDirty = codMaxMinor !== (settings.cod?.maxOrderAmount ?? null);
+  const saveCodMax = () => update.mutate({ cod: { maxOrderAmount: codMaxMinor } });
+
   return (
     <>
       {maintenanceOn && (
@@ -86,13 +107,17 @@ function SettingsForm({ settings, canEdit }) {
       {update.isError && <Alert tone="danger">{update.error.message}</Alert>}
 
       <Card>
-        <Card.Header title="General" />
-        <Card.Body className="flex flex-col gap-4">
+        <Card.Header
+          title="General"
+          description="How the platform introduces itself to customers."
+        />
+        <Card.Body className="grid gap-4 sm:max-w-xl">
           <Input
             label="Platform name"
             value={platformName}
             onChange={(event) => setPlatformName(event.target.value)}
             disabled={!canEdit}
+            hint="Used in the browser tab, in emails, and anywhere the platform is named."
           />
           <Input
             label="Support email"
@@ -104,8 +129,17 @@ function SettingsForm({ settings, canEdit }) {
           />
         </Card.Body>
         {canEdit && (
-          <Card.Footer>
-            <Button onClick={saveGeneral} isLoading={update.isPending}>
+          <Card.Footer className="flex items-center justify-end gap-3">
+            {/*
+              Disabled until something actually changed. A Save that is always
+              live invites a click that writes the same values back and looks,
+              from the outside, exactly like a click that did nothing.
+
+              Success feedback is raised by the PAGE, not here: a save remounts
+              this form with the stored values (see the `key` below), which
+              would take any "Saved" state in this component with it.
+            */}
+            <Button onClick={saveGeneral} isLoading={update.isPending} disabled={!dirty}>
               Save
             </Button>
           </Card.Footer>
@@ -113,48 +147,90 @@ function SettingsForm({ settings, canEdit }) {
       </Card>
 
       <Card>
-        <Card.Header title="Registration" />
-        <Card.Body className="flex flex-col gap-3">
-          <label className="flex items-center justify-between gap-3 text-sm text-ink">
-            <span>
-              Seller registration open
-              <span className="block text-xs text-muted">
-                When closed, new sellers cannot apply. Existing sellers are unaffected.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.limits?.sellerRegistrationOpen ?? true}
-              disabled={!canEdit || update.isPending}
-              onChange={(event) => setLimit('sellerRegistrationOpen', event.target.checked)}
-            />
-          </label>
+        <Card.Header
+          title="Registration"
+          description="Who may apply to join the platform. Each switch saves as you change it."
+        />
+        <Card.Body className="divide-y divide-border-subtle py-1">
+          <ToggleRow
+            label="Seller registration open"
+            description="When closed, new sellers cannot apply. Existing sellers are unaffected."
+            checked={settings.limits?.sellerRegistrationOpen ?? true}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => setLimit('sellerRegistrationOpen', event.target.checked)}
+          />
 
-          <label className="flex items-center justify-between gap-3 text-sm text-ink">
-            <span>
-              Affiliate registration open
-              <span className="block text-xs text-muted">
-                When closed, new affiliate applications are not accepted.
-              </span>
-            </span>
-            <input
-              type="checkbox"
-              checked={settings.limits?.affiliateRegistrationOpen ?? true}
-              disabled={!canEdit || update.isPending}
-              onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
-            />
-          </label>
+          <ToggleRow
+            label="Affiliate registration open"
+            description="When closed, new affiliate applications are not accepted."
+            checked={settings.limits?.affiliateRegistrationOpen ?? true}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
+          />
         </Card.Body>
       </Card>
 
-      <Card className={maintenanceOn ? 'border-danger' : undefined}>
-        <Card.Header title="Maintenance mode" />
+      {/*
+        Cash on delivery. The switch saves as it changes, like Registration;
+        the ceiling is typed, so it has a Save of its own. Both are enforced by
+        the server on every order — this card only sets them.
+      */}
+      <Card>
+        <Card.Header
+          title="Cash on delivery"
+          description="Let retail buyers pay the courier in cash. Online payments are unaffected."
+        />
         <Card.Body className="flex flex-col gap-4">
-          <p className="text-sm text-muted">
-            Blocks every write across the API and returns 503 with the message below. Reads,
-            sign-in and the admin console stay open — otherwise nobody could turn it back off.
-          </p>
+          <div className="divide-y divide-border-subtle">
+            <ToggleRow
+              label="Cash on delivery available"
+              description="When off, the option is not offered and any request for it is refused."
+              checked={codEnabled}
+              disabled={!canEdit || update.isPending}
+              onChange={(event) => update.mutate({ cod: { enabled: event.target.checked } })}
+            />
+          </div>
+          <div className="grid gap-4 sm:max-w-xl">
+            <Input
+              label="Maximum order value for cash on delivery (₹)"
+              inputMode="decimal"
+              value={codMax}
+              onChange={(event) => setCodMax(event.target.value)}
+              disabled={!canEdit}
+              error={codMaxProblem}
+              hint={
+                settings.cod?.maxOrderAmount
+                  ? `Now ${formatMoney(settings.cod.maxOrderAmount)}. Leave empty for no maximum.`
+                  : 'No maximum is set. Leave empty to keep it that way.'
+              }
+            />
+          </div>
+        </Card.Body>
+        {canEdit && (
+          <Card.Footer className="flex items-center justify-end gap-3">
+            <Button
+              onClick={saveCodMax}
+              isLoading={update.isPending}
+              disabled={!codMaxDirty || Boolean(codMaxProblem)}
+            >
+              Save
+            </Button>
+          </Card.Footer>
+        )}
+      </Card>
 
+      {/*
+        Laid out like the two cards above it: the explanation in the header,
+        fields capped at the same width, the action at the right of the footer.
+        This card had kept its explanation in the body, a full-width input and a
+        left-aligned button — three differences from its neighbours on one page.
+      */}
+      <Card className={maintenanceOn ? 'border-danger' : undefined}>
+        <Card.Header
+          title="Maintenance mode"
+          description="Blocks every write across the API and returns 503 with the message below. Reads, sign-in and the admin console stay open — otherwise nobody could turn it back off."
+        />
+        <Card.Body className="grid gap-4 sm:max-w-xl">
           <Input
             label="Message shown to customers"
             value={maintenanceMessage}
@@ -170,7 +246,7 @@ function SettingsForm({ settings, canEdit }) {
           )}
         </Card.Body>
         {canEdit && (
-          <Card.Footer>
+          <Card.Footer className="flex items-center justify-end gap-3">
             <Button
               variant={maintenanceOn ? 'secondary' : 'danger'}
               onClick={() => (maintenanceOn ? toggleMaintenance() : setConfirmingMaintenance(true))}
@@ -218,6 +294,36 @@ export function AdminSettings() {
 
   const { hasPermission } = useAuth();
   const { data: settings, isPending, isError, error } = useAdminSettings();
+  const canManage = hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE);
+
+  /**
+   * "Saved" comes from the record changing, not from a mutation's own state.
+   *
+   * A save invalidates the query, the refetch brings a new `updatedAt`, and
+   * that new value remounts the form. Watching the record means the receipt
+   * survives the remount and — more importantly — it is only shown once the
+   * SERVER has confirmed, never merely because a request was sent.
+   *
+   * Hooks run before the loading and error returns below, because they must run
+   * on every render of this component regardless of which branch it takes.
+   */
+  const savedAt = settings?.updatedAt ?? null;
+  const knownSavedAt = useRef(savedAt);
+  const [justSaved, setJustSaved] = useState(false);
+
+  useEffect(() => {
+    if (!savedAt) return undefined;
+    if (knownSavedAt.current === null) {
+      knownSavedAt.current = savedAt;
+      return undefined;
+    }
+    if (savedAt === knownSavedAt.current) return undefined;
+
+    knownSavedAt.current = savedAt;
+    setJustSaved(true);
+    const clear = setTimeout(() => setJustSaved(false), 5_000);
+    return () => clearTimeout(clear);
+  }, [savedAt]);
 
   if (isPending) {
     return (
@@ -241,18 +347,33 @@ export function AdminSettings() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Platform settings</h1>
-        <p className="mt-1 text-sm text-muted">
-          Operational policy that changes without a deploy. Infrastructure credentials are not
-          editable here by design.
-        </p>
-      </header>
+      <PageHeader
+        title="Platform settings"
+        description="Operational policy that changes without a deploy. Infrastructure credentials are not editable here by design."
+      />
+
+      {/*
+        The save confirmation lives here because a successful save changes
+        `updatedAt`, which remounts the form below — taking any state the form
+        held with it. The remount IS the receipt, so it is what this watches.
+      */}
+      {justSaved && (
+        <Alert tone="success" title="Settings saved">
+          The change is live for everyone from now.
+        </Alert>
+      )}
+
+      {!canManage && (
+        <Alert tone="info" title="Read only">
+          You can see these settings but not change them. That needs the
+          platform-settings management permission.
+        </Alert>
+      )}
 
       <SettingsForm
         key={settings.updatedAt ?? 'settings'}
         settings={settings}
-        canEdit={hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE)}
+        canEdit={canManage}
       />
     </Container>
   );

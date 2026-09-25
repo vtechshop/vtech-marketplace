@@ -1,17 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
+import { CheckoutSteps } from '@/components/layout/CheckoutSteps';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
-import { useOrder } from '@/features/orders/useOrders';
+import { cn } from '@/lib/cn';
+import { useOrder, usePaymentOptions, useConfirmCashOnDelivery } from '@/features/orders/useOrders';
+import {
+  paymentBadge,
+  failureHeading,
+  failureGuidance,
+} from '@/features/payments/paymentStatus';
 import {
   useInitiatePayment,
-  useVerifyPayment,
   useCancelPayment,
   usePayment,
   newIdempotencyKey,
@@ -43,16 +51,56 @@ import {
  * generated per visit and reused for every attempt from this page: the server
  * resolves a resend to the same payment rather than opening a second.
  *
- * WHAT THE "SIMULATE" CONTROLS ARE
- * --------------------------------
- * They appear only against the mock provider and only when it hands back no
- * hosted checkout URL, which is the development configuration. They do not
- * confirm anything: they ask the server to verify, and the server refuses
- * without a valid provider signature. Against a real gateway the customer is
- * redirected instead and these never render.
+ * CHOOSING HOW TO PAY
+ * --------------------
+ * The list of methods comes from the SERVER (`GET …/payment-options`): the
+ * online methods the configured provider accepts, and cash on delivery only
+ * when the server says this order may use it. The page never decides COD
+ * eligibility for itself.
+ *
+ * UPI and card open an attempt at the gateway, and only the gateway's signed
+ * confirmation can mark it paid. Cash on delivery opens no attempt at all: the
+ * order is confirmed with the amount due, and it becomes paid only when a
+ * seller or an administrator records the cash as collected.
+ *
+ * "CHECK PAYMENT STATUS" READS. IT NEVER CLAIMS.
+ * ----------------------------------------------
+ * When the provider hands back no hosted checkout URL (the mock provider in
+ * development), the page offers two controls while an attempt is open: check
+ * its status, or cancel it.
+ *
+ * Checking used to POST `{ outcome: 'PAID' }` to the verify endpoint. The
+ * browser holds no provider signature, so the server rightly refused that
+ * claim — and a refused verification is a terminal FAILED that releases the
+ * stock. A customer pressing the one button that promised to LOOK at their
+ * payment therefore failed it, every time: "Payment failed — the payment result
+ * could not be verified", with nothing wrong at the provider at all. That is
+ * the failure observed on a real order (PENDING -> FAILED via CLIENT_VERIFY,
+ * SIGNATURE_MISMATCH).
+ *
+ * Now the button refetches the payment from the server, which is what its label
+ * says. Only the provider's signed confirmation settles an attempt, and the
+ * server still refuses an unsigned claim from anyone who sends one — that
+ * guarantee lives server-side and is tested there, not in this page.
  */
 
 const SETTLED = ['PAID', 'FAILED', 'CANCELLED', 'REFUNDED'];
+
+/**
+ * What the buyer can choose, and the value the API takes for it.
+ *
+ * Both providers in this project (mock and Razorpay) accept CARD, UPI,
+ * NETBANKING and WALLET. The two below are the ones a retail buyer recognises;
+ * adding another is one entry here, with no other change.
+ */
+const METHODS = [
+  { value: 'UPI', label: 'UPI / GPay', hint: 'Pay from any UPI app on your phone.' },
+  { value: 'CARD', label: 'Credit / Debit Card', hint: 'Visa, Mastercard, RuPay and others.' },
+  { value: 'COD', label: 'Cash on Delivery', hint: 'Pay in cash when your order is delivered.' },
+];
+
+/** The online methods, offered if the options request itself fails. */
+const ONLINE_FALLBACK = ['UPI', 'CARD'];
 
 export function Payment() {
   const { orderId } = useParams();
@@ -66,18 +114,34 @@ export function Payment() {
   const idempotencyKey = useRef(newIdempotencyKey());
 
   const [paymentId, setPaymentId] = useState(null);
+  // No default: nothing is chosen until the buyer chooses it.
+  const [method, setMethod] = useState(null);
 
   const initiate = useInitiatePayment();
-  const verify = useVerifyPayment();
   const cancel = useCancelPayment();
+  const confirmCod = useConfirmCashOnDelivery();
 
   // Poll while an attempt is live: a webhook may settle it before the customer
   // ever comes back to this tab.
-  const { data: paymentData } = usePayment(paymentId, { poll: true });
+  const { data: paymentData, refetch: refetchPayment } = usePayment(paymentId, { poll: true });
+
+  // A check the customer asked for, told apart from the background poll so the
+  // button does not flicker every three seconds.
+  const [checking, setChecking] = useState(false);
+  const [checkedAt, setCheckedAt] = useState(null);
   const payment = paymentData?.payment ?? null;
 
   const order = orderData?.order ?? null;
   const alreadyPaid = order?.paymentStatus === 'VERIFIED';
+  const isCod = order?.payment?.method === 'COD';
+
+  // The server's list of ways to pay — asked for only while the buyer is choosing.
+  const choosing =
+    Boolean(order) && !isCod && !alreadyPaid && !paymentId && order.status === 'PAYMENT_PENDING';
+  const options = usePaymentOptions(orderId, { enabled: choosing });
+  const offered = options.isError
+    ? ONLINE_FALLBACK
+    : (options.data?.methods ?? []).filter((m) => m.available).map((m) => m.method);
 
   // A gateway with a hosted page: send the customer there, once.
   const redirectedTo = useRef(null);
@@ -91,19 +155,19 @@ export function Payment() {
 
   const settled = payment && SETTLED.includes(payment.status);
 
-  const busy = initiate.isPending || verify.isPending || cancel.isPending;
+  const busy = initiate.isPending || cancel.isPending || confirmCod.isPending || checking;
 
   const failure = useMemo(
-    () => initiate.error ?? verify.error ?? cancel.error ?? null,
-    [initiate.error, verify.error, cancel.error],
+    () => initiate.error ?? cancel.error ?? confirmCod.error ?? null,
+    [initiate.error, cancel.error, confirmCod.error],
   );
 
   if (orderPending) return <PageLoader label="Loading your order…" />;
 
   if (isError) {
     return (
-      <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+      <Container className="flex flex-col items-center gap-4 py-20 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -116,34 +180,74 @@ export function Payment() {
     );
   }
 
-  const startPayment = async () => {
-    const result = await initiate.mutateAsync({
-      orderId,
-      method: 'UPI',
-      idempotencyKey: idempotencyKey.current,
-    });
-    setPaymentId(result.payment.paymentId);
+  /**
+   * `mutate`, not `mutateAsync`: a refused attempt — the stock a retry must
+   * re-reserve may be gone — is shown above from `initiate.error`, verbatim.
+   * Awaiting `mutateAsync` with nothing to catch it ALSO threw that refusal
+   * as an unhandled promise rejection.
+   */
+  const startPayment = () => {
+    if (!method) return;
+    // Cash on delivery opens no gateway attempt: the server confirms the order.
+    if (method === 'COD') {
+      confirmCod.mutate(orderId);
+      return;
+    }
+    setCheckedAt(null);
+    initiate.mutate(
+      { orderId, method, idempotencyKey: idempotencyKey.current },
+      { onSuccess: (result) => setPaymentId(result.payment.paymentId) },
+    );
+  };
+
+  /** Ask the server what this attempt's status is now. Changes nothing. */
+  const checkStatus = async () => {
+    setChecking(true);
+    // `refetch` resolves with the query result, error included; it never rejects.
+    await refetchPayment();
+    setChecking(false);
+    setCheckedAt(new Date());
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6 py-8">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Payment</h1>
-        <p className="mt-1 text-sm text-muted">
-          Order {order.orderNumber} · {formatMoney(order.totals.grandTotal)}
-        </p>
-      </header>
+    <Container size="form" className="flex flex-col gap-6">
+      <CheckoutSteps current={2} />
+      <PageHeader
+        title="Payment"
+        description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
+        actions={
+          isCod ? (
+            <Badge tone={alreadyPaid ? 'success' : 'warning'}>
+              {alreadyPaid ? 'Paid' : 'Due on delivery'}
+            </Badge>
+          ) : (
+            payment && (
+              <Badge tone={paymentBadge(payment).tone}>{paymentBadge(payment).label}</Badge>
+            )
+          )
+        }
+      />
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
 
-      {alreadyPaid ? (
+      {isCod ? (
+        <CashOnDeliveryPanel order={order} collected={alreadyPaid} />
+      ) : alreadyPaid ? (
         <PaidPanel order={order} />
       ) : (
         <Card>
           <Card.Body className="flex flex-col gap-4">
-            {!payment && <IdlePanel total={order.totals.grandTotal} />}
+            {!payment && (
+              <IdlePanel
+                total={order.totals.grandTotal}
+                methods={offered}
+                loading={options.isPending && choosing}
+                method={method}
+                onChoose={setMethod}
+              />
+            )}
 
-            {payment && !settled && <PendingPanel payment={payment} />}
+            {payment && !settled && <PendingPanel payment={payment} checkedAt={checkedAt} />}
 
             {payment?.status === 'PAID' && <PaidPanel order={order} payment={payment} />}
 
@@ -152,21 +256,26 @@ export function Payment() {
             )}
           </Card.Body>
 
-          <Card.Footer className="flex flex-col gap-2">
+          <Card.Footer className="flex flex-col gap-3">
             {!payment && (
-              <Button fullWidth onClick={startPayment} isLoading={initiate.isPending} disabled={busy}>
-                Pay {formatMoney(order.totals.grandTotal)}
+              <Button
+                fullWidth
+                size="lg"
+                onClick={startPayment}
+                isLoading={initiate.isPending || confirmCod.isPending}
+                disabled={busy || !method || !offered.includes(method)}
+              >
+                Continue
               </Button>
             )}
 
             {payment && !settled && (
-              <SimulateControls
+              <PendingControls
                 payment={payment}
                 busy={busy}
-                onVerify={(providerPayload) =>
-                  verify.mutateAsync({ paymentId: payment.id, providerPayload })
-                }
-                onCancel={() => cancel.mutateAsync({ paymentId: payment.id })}
+                checking={checking}
+                onCheck={checkStatus}
+                onCancel={() => cancel.mutate({ paymentId: payment.id })}
               />
             )}
 
@@ -194,7 +303,10 @@ export function Payment() {
               </Button>
             )}
 
-            <Link to={`/orders/${orderId}`} className="text-center text-xs text-muted underline">
+            <Link
+              to={`/orders/${orderId}`}
+              className="text-center text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink"
+            >
               Back to the order
             </Link>
           </Card.Footer>
@@ -204,12 +316,65 @@ export function Payment() {
   );
 }
 
-function IdlePanel({ total }) {
+function IdlePanel({ total, methods, loading, method, onChoose }) {
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm text-ink">
-        You are about to pay <strong className="tabular-nums">{formatMoney(total)}</strong>.
+    <div className="flex flex-col gap-4">
+      <p className="text-sm text-ink-soft">
+        You are about to pay{' '}
+        <strong className="font-display text-2xl font-semibold tracking-tight text-ink tabular-nums">
+          {formatMoney(total)}
+        </strong>
+        .
       </p>
+
+      {/*
+        A real radio group: one `fieldset`, one `legend`, and a `label` around
+        each input. Arrow keys move between the options and the whole row is a
+        hit target, which is what makes this usable on a phone — none of which
+        survives if the radio is replaced with a styled div.
+      */}
+      <fieldset className="flex flex-col gap-2.5 border-0 p-0">
+        <legend className="mb-2.5 text-sm font-semibold text-ink">Payment method</legend>
+
+        {loading && (
+          <p className="flex items-center gap-2 text-sm text-muted">
+            <Spinner size="sm" /> Loading payment methods…
+          </p>
+        )}
+
+        {METHODS.filter((option) => methods.includes(option.value)).map((option) => {
+          const chosen = method === option.value;
+
+          return (
+            <label
+              key={option.value}
+              className={cn(
+                'flex cursor-pointer items-center gap-3.5 rounded-xl border p-4 transition-[border-color,background-color,box-shadow]',
+                chosen
+                  ? 'border-brand-600 bg-brand-50/70 shadow-[0_0_0_1px_var(--color-brand-600)]'
+                  : 'border-border-strong hover:border-ink/35 hover:bg-surface-muted',
+              )}
+            >
+              <input
+                type="radio"
+                name="paymentMethod"
+                value={option.value}
+                checked={chosen}
+                onChange={() => onChoose(option.value)}
+                className="size-[1.125rem] shrink-0 cursor-pointer accent-brand-600"
+              />
+              <MethodIcon method={option.value} chosen={chosen} />
+              <span className="min-w-0 text-sm">
+                <span className={cn('block font-semibold', chosen ? 'text-brand-800' : 'text-ink')}>
+                  {option.label}
+                </span>
+                <span className="block text-xs text-muted">{option.hint}</span>
+              </span>
+            </label>
+          );
+        })}
+      </fieldset>
+
       <p className="text-xs text-muted">
         The amount is taken from your order on the server. Nothing on this page can change it.
       </p>
@@ -217,21 +382,96 @@ function IdlePanel({ total }) {
   );
 }
 
-function PendingPanel({ payment }) {
+/**
+ * A cash-on-delivery order: confirmed, with the amount still to pay — or paid,
+ * once the cash has been collected.
+ *
+ * No gateway controls anywhere on it: no "Pay", no "Check payment status", no
+ * retry. There is no online attempt to act on, and nothing the buyer does here
+ * can mark it paid — a seller or an administrator records the cash.
+ */
+function CashOnDeliveryPanel({ order, collected }) {
+  return (
+    <Card>
+      <Card.Body className="flex flex-col gap-4">
+        <Alert tone={collected ? 'success' : 'info'} title={collected ? 'Payment received' : 'Order confirmed'}>
+          <p className="text-sm">
+            {collected
+              ? `The cash for order ${order.orderNumber} was collected on delivery.`
+              : `Order ${order.orderNumber} is confirmed. You pay in cash when it is delivered.`}
+          </p>
+        </Alert>
+
+        <dl className="grid grid-cols-1 gap-4 rounded-xl bg-surface-muted p-4 text-sm sm:grid-cols-3">
+          <Detail label="Payment method" value="Cash on Delivery" />
+          <Detail label="Payment status" value={collected ? 'Paid' : 'Due on delivery'} />
+          <Detail
+            label={collected ? 'Amount paid' : 'Amount due on delivery'}
+            value={formatMoney(order.totals.grandTotal)}
+          />
+        </dl>
+
+        {!collected && (
+          <p className="text-xs text-muted">
+            Please keep the amount ready. The payment is recorded when the cash is collected — nothing
+            on this page can mark it paid.
+          </p>
+        )}
+      </Card.Body>
+
+      <Card.Footer>
+        <Link to={`/orders/${order.id}`}>
+          <Button fullWidth size="lg">View your order</Button>
+        </Link>
+      </Card.Footer>
+    </Card>
+  );
+}
+
+function PendingPanel({ payment, checkedAt }) {
+  /**
+   * The attempt's own deadline, when the server sent one.
+   *
+   * "Waiting…" with no end in sight is the state this page was criticised for:
+   * it looks identical whether confirmation is seconds away or the window shut
+   * ten minutes ago. The server stamps every attempt with an expiry and sweeps
+   * the expired ones, so the page can say when the waiting stops.
+   */
+  const expiresAt = payment.expiresAt ? new Date(payment.expiresAt) : null;
+  const expiryIsReal = expiresAt && !Number.isNaN(expiresAt.getTime());
+
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2 text-sm text-ink">
-        <Spinner size="sm" />
+      <div className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-ink">
+        <Spinner size="sm" className="text-brand-600" />
         Waiting for your payment to be confirmed…
       </div>
       <p className="text-xs text-muted">
         You can safely leave this page open. If you completed the payment elsewhere, this will
         update on its own — confirmation comes from the payment provider, not from this browser.
       </p>
-      <dl className="grid grid-cols-2 gap-2 rounded-lg bg-surface-muted p-3 text-sm">
+      {checkedAt && (
+        <p role="status" className="text-xs text-muted">
+          Checked at{' '}
+          <time dateTime={checkedAt.toISOString()} className="text-ink">
+            {checkedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+          </time>
+          {' '}— the payment provider has not confirmed this payment yet.
+        </p>
+      )}
+      <dl className="grid grid-cols-2 gap-3 rounded-xl bg-surface-muted p-4 text-sm">
         <Detail label="Amount" value={formatMoney(payment.amount)} />
         <Detail label="Method" value={payment.method} />
       </dl>
+      {expiryIsReal && (
+        <p className="text-xs text-muted">
+          This attempt is held until{' '}
+          <time dateTime={expiresAt.toISOString()} className="text-ink">
+            {expiresAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </time>
+          . If nothing has confirmed it by then it is closed, and you can start a new one.
+        </p>
+      )}
     </div>
   );
 }
@@ -247,27 +487,50 @@ function PaidPanel({ order, payment }) {
   );
 }
 
+/**
+ * How an attempt ended, and what that means for the order.
+ *
+ * Three outcomes arrive here wearing almost the same shape — a refusal, a
+ * cancellation, and an attempt that simply timed out — and they used to read
+ * identically: "Payment failed", in red. An expired attempt is not a refusal,
+ * nobody declined anything, and telling a customer their payment "failed" when
+ * the window merely closed invites them to go and check their bank.
+ *
+ * The server's own message is still shown verbatim underneath. This only adds
+ * the heading and the "so what do I do now" line above it.
+ */
 function FailedPanel({ payment }) {
+  const expired = payment.failure?.code === 'EXPIRED';
+  const cancelled = payment.status === 'CANCELLED';
+
+  /**
+   * Three tones for three different stories: a cancellation the customer
+   * chose (info), a window that simply closed (warning), and a refusal
+   * (danger). Cancelled and failed were both red until this, which made the one
+   * the customer did on purpose look exactly like the one that went wrong.
+   */
+  const tone = cancelled ? 'info' : expired ? 'warning' : 'danger';
+
   return (
-    <Alert tone="danger" title={payment.status === 'CANCELLED' ? 'Payment cancelled' : 'Payment failed'}>
-      <p className="text-sm">
-        {payment.failure?.message ??
-          'The payment did not go through. Nothing has been charged and your order is still waiting.'}
-      </p>
+    <Alert tone={tone} title={failureHeading(payment)}>
+      <p className="text-sm">{failureGuidance(payment)}</p>
+      {payment.failure?.message && (
+        <p className="mt-1 text-xs text-muted">{payment.failure.message}</p>
+      )}
     </Alert>
   );
 }
 
 /**
- * Development-only controls, shown when the configured provider hands back no
- * hosted checkout page.
+ * The controls beside an open attempt when the provider hands back no hosted
+ * checkout page.
  *
- * They post an UNSIGNED payload, which the server rejects — that is the point.
- * There is no way for this page to produce a valid result, because producing
- * one requires the provider's secret. A tester who wants a successful payment
- * has to drive the signed webhook, exactly as the real gateway would.
+ * Neither can make a payment succeed. "Check payment status" only reads, and
+ * "Cancel payment" is the customer abandoning the attempt on purpose. A tester
+ * who wants a successful payment has to drive the signed webhook, exactly as
+ * the real gateway would.
  */
-function SimulateControls({ payment, busy, onVerify, onCancel }) {
+function PendingControls({ payment, busy, checking, onCheck, onCancel }) {
   if (payment.redirectUrl) {
     return (
       <p className="text-center text-xs text-muted">
@@ -283,7 +546,8 @@ function SimulateControls({ payment, busy, onVerify, onCancel }) {
           variant="secondary"
           className="flex-1"
           disabled={busy}
-          onClick={() => onVerify({ outcome: 'PAID' })}
+          isLoading={checking}
+          onClick={onCheck}
         >
           Check payment status
         </Button>
@@ -293,18 +557,60 @@ function SimulateControls({ payment, busy, onVerify, onCancel }) {
       </div>
       <p className="text-center text-xs text-muted">
         No hosted checkout is configured for the <strong>{payment.provider}</strong> provider.
-        Checking asks the server to verify with the provider; the server confirms nothing this
-        page claims.
+        Checking asks the server for this payment&rsquo;s current status. Only the payment
+        provider&rsquo;s signed confirmation can change it.
       </p>
     </div>
   );
 }
 
+/** A small picture for each payment method. Decorative: the label names it. */
+function MethodIcon({ method, chosen }) {
+  const paths = {
+    UPI: <path d="M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5ZM10.5 17.5h3" />,
+    CARD: (
+      <>
+        <rect x="3" y="5.5" width="18" height="13" rx="2" />
+        <path d="M3 10h18M7 14.5h3" />
+      </>
+    ),
+    COD: (
+      <>
+        <rect x="2.5" y="6.5" width="19" height="11" rx="1.5" />
+        <circle cx="12" cy="12" r="2.5" />
+        <path d="M6 9.5v5M18 9.5v5" />
+      </>
+    ),
+  };
+
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        'grid size-10 shrink-0 place-items-center rounded-full transition-colors',
+        chosen ? 'bg-brand-600 text-white' : 'bg-surface-sunken text-ink-soft',
+      )}
+    >
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="size-5"
+      >
+        {paths[method]}
+      </svg>
+    </span>
+  );
+}
+
 function Detail({ label, value }) {
   return (
-    <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
-      <dd className="mt-0.5 tabular-nums text-ink">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
+      <dd className="mt-1 font-semibold tabular-nums text-ink">{value}</dd>
     </div>
   );
 }

@@ -69,6 +69,26 @@ export const PROVIDER_OUTCOME = Object.freeze({
   PENDING: 'PENDING',
   FAILED: 'FAILED',
   CANCELLED: 'CANCELLED',
+  /**
+   * Money the gateway has sent BACK — a chargeback, or a refund issued in the
+   * provider's own dashboard rather than through our admin endpoint.
+   *
+   * It is not a payment outcome and never reaches `applyOutcome`: the payment
+   * was and remains paid, and what changed is how much of it has since been
+   * returned. `parseWebhookEvent` reports it, and `handleWebhook` routes it to
+   * the refund recorder instead.
+   *
+   * An event carrying this status MUST also carry:
+   *   refund: { providerRefundId: string, amount: integer minor units }
+   * `providerRefundId` is the gateway's own id for the refund and is what
+   * makes recording it idempotent — a redelivered callback, or a callback
+   * about a refund we ourselves issued, resolves to the same row.
+   *
+   * Reporting it as PAID — which is what this used to do — sent it to
+   * `applyOutcome`, which found the payment already terminal and discarded it.
+   * The money was gone and the ledger never heard.
+   */
+  REFUNDED: 'REFUNDED',
 });
 
 export const PROVIDER_OUTCOME_VALUES = Object.freeze(Object.values(PROVIDER_OUTCOME));

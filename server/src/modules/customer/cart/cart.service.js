@@ -3,6 +3,7 @@ import Cart from '../../../models/Cart.js';
 import Product from '../../../models/Product.js';
 import ApiError from '../../../utils/ApiError.js';
 import productService from '../../../services/product.service.js';
+import { availabilityById } from '../../../services/storefrontAvailability.service.js';
 import { addMoney } from '../../../utils/money.js';
 import { CHANNELS } from '../../../constants/status.js';
 import { withTransaction } from '../../../utils/withTransaction.js';
@@ -86,7 +87,7 @@ async function loadCartProducts(items) {
  * Every price here is computed now, from the live product, via the contract's
  * own `resolveUnitPrice`. The client is never asked what anything costs.
  */
-export function buildCartView(cart, productsById) {
+export function buildCartView(cart, productsById, availabilityByProduct = new Map()) {
   const lines = cart.items.map((item) => {
     const product = productsById.get(item.product.toString()) ?? null;
 
@@ -119,6 +120,12 @@ export function buildCartView(cart, productsById) {
       minimumQuantity: minimum,
       status: belowMinimum ? LINE_STATUS.BELOW_MINIMUM : LINE_STATUS.AVAILABLE,
       reason: belowMinimum ? `This product sells in minimums of ${minimum}` : null,
+      /**
+       * The stock BAND, for the shopper to see before checkout. Informational
+       * only: it deliberately does not change `status` or block anything —
+       * reservation at checkout stays the one place stock decides a sale.
+       */
+      availability: availabilityByProduct.get(product.id) ?? null,
       product: {
         id: product.id,
         name: product.name,
@@ -157,7 +164,8 @@ export function buildCartView(cart, productsById) {
 export async function getCart(userId) {
   const cart = await getOrCreateCart(userId);
   const products = await loadCartProducts(cart.items);
-  return buildCartView(cart, products);
+  const availability = await availabilityById([...products.keys()], { channel: CHANNEL });
+  return buildCartView(cart, products, availability);
 }
 
 /**

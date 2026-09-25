@@ -12,6 +12,7 @@ import { formatMoney, formatRate } from '@/lib/money';
 import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { OrderTracking } from '@/features/orders/OrderTracking';
 
 /**
  * Order detail and tracking.
@@ -40,7 +41,7 @@ export function OrderDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -59,16 +60,20 @@ export function OrderDetail() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/orders">Your orders</Link>
-        <span aria-hidden="true"> / </span>
+      <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-muted">
+        <Link to="/orders" className="font-semibold">
+          Your orders
+        </Link>
+        <span aria-hidden="true" className="text-border-strong">
+          /
+        </span>
         <span className="font-mono text-ink">{order.orderNumber}</span>
       </nav>
 
-      <header className="flex flex-wrap items-start justify-between gap-3">
+      <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-mono text-xl font-semibold text-ink">{order.orderNumber}</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
+          <h1 className="font-mono text-2xl font-semibold tracking-tight text-ink">{order.orderNumber}</h1>
+          <p className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted">
             Placed{' '}
             {new Date(order.placedAt).toLocaleString('en-IN', {
               day: 'numeric',
@@ -126,6 +131,21 @@ export function OrderDetail() {
         </Alert>
       )}
 
+      {/*
+        Cash on delivery: confirmed, with money still to pay. Said plainly,
+        because nothing else on the page asks for payment — there is no gateway
+        step, and the amount is paid to whoever delivers the order.
+      */}
+      {order.payment?.method === 'COD' &&
+        order.paymentStatus !== 'VERIFIED' &&
+        order.status !== 'CANCELLED' && (
+          <Alert tone="info" title="Cash on delivery">
+            <p>
+              {formatMoney(order.totals.grandTotal)} is due in cash when this order is delivered.
+            </p>
+          </Alert>
+        )}
+
       {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
         <Alert tone="danger" title="The last payment did not go through">
           <p>Nothing was charged. You can try again from the payment page.</p>
@@ -139,21 +159,24 @@ export function OrderDetail() {
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+      {/* Where the order is, from its own status and history. */}
+      <OrderTracking order={order} />
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem] lg:gap-8">
         <div className="flex flex-col gap-5">
           <Card>
             <Card.Header title="Items" description="Prices as charged at the time you ordered." />
             <Card.Body>
               <ul className="flex flex-col divide-y divide-border-subtle">
                 {order.items.map((item) => (
-                  <li key={item.id} className="flex gap-3 py-3 first:pt-0 last:pb-0">
-                    <div className="size-16 shrink-0 overflow-hidden rounded-md bg-surface-muted">
+                  <li key={item.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+                    <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5">
                       <ProductImage src={item.image} alt={item.name} compact />
                     </div>
                     <div className="min-w-0 flex-1">
                       <Link
                         to={`/products/${item.productId}`}
-                        className="text-sm font-medium text-ink no-underline hover:underline"
+                        className="text-sm font-semibold text-ink no-underline hover:underline"
                       >
                         {item.name}
                       </Link>
@@ -164,7 +187,7 @@ export function OrderDetail() {
                           ` · ${formatRate(item.taxRateBasisPoints)} tax ${formatMoney(item.taxAmount)}`}
                       </p>
                     </div>
-                    <p className="text-sm font-medium tabular-nums text-ink">
+                    <p className="text-sm font-bold tabular-nums text-ink">
                       {formatMoney(item.lineTotal)}
                     </p>
                   </li>
@@ -172,35 +195,12 @@ export function OrderDetail() {
               </ul>
             </Card.Body>
           </Card>
-
-          <Card>
-            <Card.Header title="Tracking" description="Every status change on this order." />
-            <Card.Body>
-              <ol className="flex flex-col gap-3">
-                {order.timeline.map((event, index) => (
-                  <li key={`${event.status}-${index}`} className="flex gap-3">
-                    <span
-                      aria-hidden="true"
-                      className="mt-1.5 size-2 shrink-0 rounded-full bg-brand-600"
-                    />
-                    <div>
-                      <p className="text-sm font-medium text-ink">{statusLabel(event.status)}</p>
-                      <p className="text-xs text-muted">
-                        {new Date(event.at).toLocaleString('en-IN')}
-                        {event.note ? ` · ${event.note}` : ''}
-                      </p>
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </Card.Body>
-          </Card>
         </div>
 
         <div className="flex flex-col gap-4">
           <Card>
             <Card.Header title="Payment summary" />
-            <Card.Body className="flex flex-col gap-2 text-sm">
+            <Card.Body className="flex flex-col gap-2.5 text-sm">
               <Row label="Subtotal" value={formatMoney(order.totals.subtotal)} />
               <Row label="Tax" value={formatMoney(order.totals.taxTotal)} />
               <Row
@@ -211,23 +211,42 @@ export function OrderDetail() {
                     : formatMoney(order.totals.deliveryTotal)
                 }
               />
-              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-3">
+              <div className="mt-2 flex items-baseline justify-between border-t border-border-subtle pt-4">
                 <span className="font-semibold text-ink">Total</span>
-                <span className="text-lg font-semibold tabular-nums text-ink">
+                <span className="font-display text-xl font-semibold tabular-nums text-ink">
                   {formatMoney(order.totals.grandTotal)}
                 </span>
               </div>
-              <p className="mt-1 text-xs text-muted">
-                Payment status: {statusLabel(order.paymentStatus)}
-              </p>
+              {order.payment?.method === 'COD' ? (
+                <dl className="mt-1 flex flex-col gap-0.5 text-xs text-muted">
+                  <div>
+                    <dt className="inline">Payment method: </dt>
+                    <dd className="inline text-ink">Cash on Delivery</dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Payment status: </dt>
+                    <dd className="inline text-ink">
+                      {order.paymentStatus === 'VERIFIED'
+                        ? 'Paid'
+                        : order.status === 'CANCELLED'
+                          ? 'Not due — order cancelled'
+                          : 'Due on delivery'}
+                    </dd>
+                  </div>
+                </dl>
+              ) : (
+                <p className="mt-1 text-xs text-muted">
+                  Payment status: {statusLabel(order.paymentStatus)}
+                </p>
+              )}
             </Card.Body>
           </Card>
 
           <Card>
             <Card.Header title="Delivery address" />
             <Card.Body>
-              <address className="not-italic text-sm text-muted">
-                <span className="block text-ink">{order.shippingAddress.recipientName}</span>
+              <address className="not-italic text-sm leading-relaxed text-muted">
+                <span className="block font-semibold text-ink">{order.shippingAddress.recipientName}</span>
                 <span className="block">
                   {[
                     order.shippingAddress.line1,

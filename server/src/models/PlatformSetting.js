@@ -250,6 +250,32 @@ const platformSettingSchema = new Schema(
       suspendedSellerPayoutsAllowed: { type: Boolean, default: false },
     },
 
+    /* --- Cash on delivery ------------------------------------------------- */
+    /**
+     * Whether retail buyers may choose to pay the courier in cash, and up to
+     * what order value.
+     *
+     * OFF by default: turning COD on commits the platform to handing goods
+     * over before it has any money, so it is a decision an administrator makes
+     * on purpose rather than one a deploy makes for them.
+     *
+     * `maxOrderAmount` is integer paise, like every amount on this platform.
+     * `null` means no ceiling — an absence, not zero, so an administrator can
+     * lift a limit without having to invent a large number.
+     */
+    cod: {
+      enabled: { type: Boolean, default: false },
+      maxOrderAmount: {
+        type: Number,
+        default: null,
+        min: 1,
+        validate: {
+          validator: (value) => value === null || Number.isInteger(value),
+          message: '{PATH} must be an integer number of paise',
+        },
+      },
+    },
+
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   {
@@ -321,6 +347,10 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
       destinationChangeCoolingHours: this.settlement?.destinationChangeCoolingHours ?? 24,
       sellerPayoutRequestsOpen: this.settlement?.sellerPayoutRequestsOpen ?? true,
       suspendedSellerPayoutsAllowed: this.settlement?.suspendedSellerPayoutsAllowed ?? false,
+    },
+    cod: {
+      enabled: this.cod?.enabled ?? false,
+      maxOrderAmount: this.cod?.maxOrderAmount ?? null,
     },
     updatedAt: this.updatedAt,
   };

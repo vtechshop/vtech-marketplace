@@ -4,7 +4,7 @@ import { Card } from '@/components/ui/Card';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
+import { SkeletonRows } from '@/components/ui/Skeleton';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -76,7 +76,7 @@ export function Addresses() {
     <Container className="flex flex-col gap-6">
       <section className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold text-ink">Delivery addresses</h1>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Delivery addresses</h1>
           <p className="mt-1 text-sm text-muted">
             Where your orders are sent. The default is preselected at checkout.
           </p>
@@ -95,9 +95,7 @@ export function Addresses() {
       {actionError && <Alert tone="danger">{actionError}</Alert>}
 
       {isPending && (
-        <div className="flex items-center gap-2 text-sm text-muted">
-          <Spinner size="sm" /> Loading your addresses…
-        </div>
+        <SkeletonRows rows={3} label="Loading your addresses…" />
       )}
 
       {isError && (

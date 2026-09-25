@@ -66,7 +66,7 @@ test.describe('the ephemeral stack', () => {
         await expect(email, 'the login form never rendered').toBeVisible({ timeout: 30_000 });
 
         await email.fill(ACCOUNTS[role]);
-        await page.getByLabel(/password/i).fill(PASSWORD);
+        await page.locator('input[name="password"]').fill(PASSWORD);
         await page.locator('form').getByRole('button', { name: /sign in/i }).click();
 
         await expect(page).not.toHaveURL(/\/login/, { timeout: 20_000 });

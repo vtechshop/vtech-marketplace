@@ -1,14 +1,16 @@
-import { useLayoutEffect, useRef, useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
 import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { useCartCount } from '@/features/cart/useCart';
 import { cn } from '@/lib/cn';
 import env from '@/config/env';
+import { BrandMark } from './BrandMark';
+import { ShoppingModeSwitch } from './ShoppingMode';
+import { useShoppingMode } from './useShoppingMode';
 
 /**
  * Top navigation.
@@ -18,29 +20,67 @@ import env from '@/config/env';
  * it needs — no per-role copies of the nav bar.
  */
 
+/**
+ * SHOPPING FIRST, WORKSPACES BEHIND ONE BUTTON
+ * --------------------------------------------
+ * The row a shopper sees is the storefront's: Home, Products, Orders, Saved,
+ * Account. Everything that is a WORKSPACE rather than shopping — the account
+ * dashboard, procurement, selling, the affiliate programme, earnings, the
+ * console — sits in the "Workspaces" menu at the end of the row. Nothing was
+ * removed and no gate changed: each link keeps exactly the permission and
+ * seller checks it had, and the menu only appears when at least one of them
+ * passes. What changed is that a retail header no longer reads like an admin
+ * dashboard's.
+ */
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/products', label: 'Products' },
-  { to: '/dashboard', label: 'Dashboard', requiresAuth: true },
   // Gated on the permission the customer orders API requires (ORDER_READ_OWN,
   // held by CUSTOMER and B2B_BUYER). An account that cannot buy — an affiliate
   // who never signed up as a customer, a legacy VENDOR-only account — was
   // offered this link and then shown a 403.
   { to: '/orders', label: 'Orders', requiresAuth: true, permission: PERMISSIONS.ORDER_READ_OWN },
-  // Phase F. Shown only to accounts that can actually raise an RFQ, so a retail
-  // shopper is not offered a page that would refuse them.
-  { to: '/b2b', label: 'Procurement', requiresAuth: true, permission: PERMISSIONS.B2B_QUOTE_REQUEST },
   { to: '/wishlist', label: 'Saved', requiresAuth: true },
   { to: '/account/profile', label: 'Account', requiresAuth: true },
-  { to: '/vendor', label: 'Sell', requiresAuth: true },
+];
+
+/**
+ * The Workspaces menu. Same shape, same gates, as the links above.
+ *
+ * Two optional keys serve only the menu's trigger, which names the workspace
+ * the current page belongs to: `activeLabel` when the trigger should say
+ * something other than the item (the item invites — "Sell"; the trigger
+ * locates — "Seller"), and `section` when the workspace covers more than the
+ * item's own path (the console item opens /admin/dashboard, the console is
+ * all of /admin).
+ */
+const WORKSPACE_LINKS = [
+  { to: '/dashboard', label: 'Dashboard', requiresAuth: true, description: 'Your account at a glance' },
+  // Phase F. Shown only to accounts that can actually raise an RFQ, so a retail
+  // shopper is not offered a page that would refuse them.
+  {
+    to: '/b2b',
+    label: 'Procurement',
+    requiresAuth: true,
+    permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    description: 'Wholesale RFQs, quotations and orders',
+  },
+  {
+    to: '/vendor',
+    label: 'Sell',
+    activeLabel: 'Seller',
+    requiresAuth: true,
+    description: 'Sell on this marketplace',
+  },
   // Phase H. Shown to everyone signed in, because this is also where you join
   // the programme — a permission gate here would hide the way in.
-  { to: '/affiliate', label: 'Affiliate', requiresAuth: true },
+  { to: '/affiliate', label: 'Affiliate', requiresAuth: true, description: 'Referrals and commission' },
   // Phase K. A seller's earnings sit beside their catalogue rather than inside
   // the vendor dashboard: money is what a seller opens the app to check.
   {
     to: '/vendor/settlements',
     label: 'Earnings',
+    description: 'Balance, statements and payouts',
     requiresAuth: true,
     permission: PERMISSIONS.SETTLEMENT_READ_OWN,
     // ...and only once the account actually IS a seller. The permission comes
@@ -55,10 +95,133 @@ const NAV_LINKS = [
   {
     to: '/admin/dashboard',
     label: 'Console',
+    section: '/admin',
+    description: 'Platform administration',
     requiresAuth: true,
     permission: PERMISSIONS.ADMIN_PANEL_ACCESS,
   },
 ];
+
+function SearchIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  );
+}
+
+function CartIcon({ className }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M3 4h2l2.4 11.2a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.1L21 8H6.2" />
+      <circle cx="9.5" cy="20" r="1.2" />
+      <circle cx="17" cy="20" r="1.2" />
+    </svg>
+  );
+}
+
+/**
+ * Storefront search, in the header.
+ *
+ * The same search the home page has always had: it goes to the catalogue with
+ * `?q=` and nothing else, so the listing page does the searching exactly as it
+ * does for a term typed there.
+ *
+ * The field needs a laptop's row. Below that it is a link to the catalogue,
+ * whose own search box is the first thing on it; below 360px it is left out,
+ * because the account controls need every pixel of a 320px row and Products,
+ * one row down, already goes to the same place.
+ *
+ * Named "Search products" — not "Search" — so it never collides with a page's
+ * own Search button.
+ */
+function HeaderSearch() {
+  const navigate = useNavigate();
+  /**
+   * In B2B mode the same box searches the WHOLESALE catalogue — the page a
+   * buyer is sourcing from — by name, brand or SKU, which is exactly what that
+   * listing's search matches. Everywhere else it searches the storefront.
+   * Still named "Search products" in both, so it never collides with a
+   * page's own, more specific search field.
+   */
+  const { mode, visible: canSwitch } = useShoppingMode();
+  const wholesale = canSwitch && mode === 'b2b';
+  const target = wholesale ? '/b2b/products' : '/products';
+
+  const handleSearch = (event) => {
+    event.preventDefault();
+    const term = new FormData(event.currentTarget).get('q')?.toString().trim();
+    navigate(term ? `${target}?q=${encodeURIComponent(term)}` : target);
+  };
+
+  return (
+    <>
+      <form role="search" onSubmit={handleSearch} className="relative hidden lg:block">
+        <label htmlFor="header-search" className="sr-only">
+          Search products
+        </label>
+        <input
+          id="header-search"
+          name="q"
+          type="search"
+          placeholder={wholesale ? 'Search wholesale: name, brand, SKU' : 'Search products, brands, SKUs'}
+          className={cn(
+            'h-10 w-56 rounded-full border bg-surface-muted pl-4 pr-11 text-sm text-ink xl:w-80',
+            wholesale ? 'border-trade-300' : 'border-border-strong',
+            'placeholder:text-muted transition-[border-color,box-shadow,background-color]',
+            'hover:border-ink/30 focus:border-brand-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-brand-600/15',
+          )}
+        />
+        {/*
+          `type="button"`, submitting the form itself. Enter in the field still
+          submits (a form with one text field submits implicitly), but the
+          header then carries no SUBMIT button of its own — so on any page, the
+          form with a submit button is that page's own form, as it was before
+          the header had a search in it. The affiliate join test finds its form
+          exactly that way.
+        */}
+        <button
+          type="button"
+          aria-label="Search products"
+          onClick={(event) => event.currentTarget.form?.requestSubmit()}
+          className={cn(
+            'absolute right-1 top-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-white transition-colors hover:bg-brand-700',
+            wholesale ? 'bg-trade-800' : 'bg-ink',
+          )}
+        >
+          <SearchIcon className="size-4" />
+        </button>
+      </form>
+
+      <Link
+        to={target}
+        aria-label="Search products"
+        className="hidden size-9 items-center justify-center rounded-full text-ink-soft no-underline transition-colors hover:bg-ink/5 hover:text-ink hover:no-underline min-[22.5rem]:inline-flex lg:hidden"
+      >
+        <SearchIcon className="size-5" />
+      </Link>
+    </>
+  );
+}
 
 /** Room kept spare on a one-row header, so sub-pixel layout cannot tuck the last link under the controls. */
 const ROW_SLACK = 8;
@@ -146,6 +309,70 @@ function useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey)
   return fits;
 }
 
+/**
+ * Open/closed state for the Workspaces menu, and where its panel goes.
+ *
+ * Escape closes it and hands focus back to the button; so does a click outside
+ * it. Choosing a link, or any change of page, closes it. The panel is placed
+ * under the button and kept inside the header's width, so on a phone it can
+ * never push the page sideways.
+ */
+function useWorkspaceMenu() {
+  // Open FOR a page: moving to another page closes it without an effect.
+  const { pathname } = useLocation();
+  const [openOn, setOpenOn] = useState(null);
+  const open = openOn === pathname;
+  const setOpen = (next) => setOpenOn(next ? pathname : null);
+  const [left, setLeft] = useState(16);
+  const panelId = useId();
+  const headerRef = useRef(null);
+  const buttonRef = useRef(null);
+  const panelRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const header = headerRef.current?.getBoundingClientRect();
+    const button = buttonRef.current?.getBoundingClientRect();
+    const width = panelRef.current?.offsetWidth ?? 288;
+    if (!header || !button) return;
+    const gutter = 16;
+    setLeft(Math.max(gutter, Math.min(button.left - header.left, header.width - width - gutter)));
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (event) => {
+      if (panelRef.current?.contains(event.target) || buttonRef.current?.contains(event.target)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpen(false);
+        buttonRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+    // `setOpen` is rebuilt each render but only ever closes; `open` is what matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  return {
+    open,
+    left,
+    panelId,
+    headerRef,
+    buttonRef,
+    panelRef,
+    toggle: () => setOpen(!open),
+    close: () => setOpen(false),
+  };
+}
+
 export function Navbar() {
   const { isAuthenticated, isLoading, user, logout, hasPermission } = useAuth();
   const navigate = useNavigate();
@@ -165,12 +392,38 @@ export function Navbar() {
   const { data: sellerState } = useMySeller();
   const isSeller = sellerState?.isSeller ?? Boolean(sellerState?.seller);
 
-  const visibleLinks = NAV_LINKS.filter(
-    (link) =>
-      (!link.requiresAuth || isAuthenticated) &&
-      (!link.permission || hasPermission(link.permission)) &&
-      (!link.requiresSeller || isSeller),
-  );
+  const allowed = (link) =>
+    (!link.requiresAuth || isAuthenticated) &&
+    (!link.permission || hasPermission(link.permission)) &&
+    (!link.requiresSeller || isSeller);
+  const visibleLinks = NAV_LINKS.filter(allowed);
+  const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
+
+  const { visible: canSwitch, mode } = useShoppingMode();
+  const inB2B = canSwitch && mode === 'b2b';
+  const {
+    headerRef: workspaceHeaderRef,
+    buttonRef: workspaceButtonRef,
+    panelRef: workspacePanelRef,
+    ...workspaces
+  } = useWorkspaceMenu();
+  const { pathname } = useLocation();
+  /**
+   * The workspace this page belongs to, read from the URL alone — so a deep
+   * link or a refresh names it too, not only a click in the menu. Only
+   * workspaces this account is offered count, and the most specific match
+   * wins: /vendor/settlements is Earnings, not Seller.
+   */
+  const activeWorkspace = workspaceLinks
+    .filter((link) => {
+      const base = link.section ?? link.to;
+      return pathname === base || pathname.startsWith(`${base}/`);
+    })
+    .sort((a, b) => (b.section ?? b.to).length - (a.section ?? a.to).length)[0];
+  const inWorkspace = Boolean(activeWorkspace);
+  const workspaceLabel = activeWorkspace
+    ? (activeWorkspace.activeLabel ?? activeWorkspace.label)
+    : 'Workspaces';
 
   const navRef = useRef(null);
   const brandRef = useRef(null);
@@ -183,11 +436,17 @@ export function Navbar() {
     user?.fullName,
     user?.roles?.join(','),
     ...visibleLinks.map((link) => link.to),
+    workspaceLinks.length,
+    workspaceLabel,
+    inB2B ? 'b2b' : 'retail',
   ].join('|');
   const oneRow = useFitsOnOneRow({ navRef, brandRef, linksRef, controlsRef }, layoutKey);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border-subtle bg-surface/90 backdrop-blur">
+    <header
+      ref={workspaceHeaderRef}
+      className="sticky top-0 z-40 border-b border-border-subtle bg-surface/95 backdrop-blur-md"
+    >
       {/*
         THE ROW'S FIXED PARTS HAVE TO FIT A PHONE.
 
@@ -232,15 +491,28 @@ export function Navbar() {
           their own; `py-4` with `leading-6` gives that row the same 56px height
           `h-14` gives the single row above `sm`.
         */}
+        {/*
+          The mark is 32px, so `py-3` keeps this row the same 56px `py-4` with a
+          24px line used to give it. The name itself truncates, not the mark.
+        */}
         <Link
           ref={brandRef}
           to="/"
           className={cn(
-            'min-w-0 flex-1 truncate py-4 text-base leading-6 font-semibold text-ink no-underline hover:no-underline sm:flex-initial',
+            'flex min-w-0 flex-1 items-center gap-2 py-3 text-ink no-underline hover:no-underline sm:flex-initial sm:gap-2.5',
             oneRow && 'sm:py-0',
           )}
         >
-          {env.APP_NAME}
+          <BrandMark />
+          <span className="truncate font-display text-lg leading-6 font-bold tracking-tight">
+            {env.APP_NAME}
+          </span>
+          {/* Which side of the marketplace this is, beside the name: said in words, not only in colour. */}
+          {inB2B && (
+            <span className="hidden shrink-0 rounded-md bg-trade-900 px-1.5 py-0.5 text-[0.6875rem] leading-4 font-bold uppercase tracking-[0.08em] text-white sm:inline">
+              B2B
+            </span>
+          )}
         </Link>
 
         {/*
@@ -283,8 +555,8 @@ export function Navbar() {
                 end={link.end}
                 className={({ isActive }) =>
                   cn(
-                    'whitespace-nowrap rounded-md px-3 py-1.5 text-sm no-underline transition-colors hover:no-underline',
-                    isActive ? 'bg-brand-50 text-brand-700' : 'text-muted hover:bg-surface-muted',
+                    'inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
+                    isActive ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
                   )
                 }
               >
@@ -292,6 +564,40 @@ export function Navbar() {
               </NavLink>
             </li>
           ))}
+          {workspaceLinks.length > 0 && (
+            <li className="shrink-0">
+              <button
+                ref={workspaceButtonRef}
+                type="button"
+                aria-expanded={workspaces.open}
+                aria-controls={workspaces.panelId}
+                // Still a "Workspaces" control to a screen reader, and the name
+                // carries the visible label, so voice control can say it.
+                aria-label={inWorkspace ? `Workspaces: ${workspaceLabel}` : undefined}
+                onClick={workspaces.toggle}
+                className={cn(
+                  'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
+                  workspaces.open || inWorkspace
+                    ? 'bg-ink/[0.07] text-ink'
+                    : 'text-muted hover:bg-ink/5 hover:text-ink',
+                )}
+              >
+                <span className="max-w-[9rem] truncate">{workspaceLabel}</span>
+                <svg
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                  className={cn('size-3.5 transition-transform', workspaces.open && 'rotate-180')}
+                >
+                  <path d="m6 9 6 6 6-6" />
+                </svg>
+              </button>
+            </li>
+          )}
         </ul>
 
         {/* `ml-auto` holds the controls at the right-hand edge when the brand
@@ -301,15 +607,36 @@ export function Navbar() {
             Loading…
           </span>
         ) : isAuthenticated ? (
-          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2 sm:gap-3">
-            <div className="hidden text-right sm:block">
-              <p className="text-sm font-medium text-ink">{user.fullName}</p>
-              <div className="flex justify-end gap-1">
-                {user.roles.map((role) => (
-                  <Badge key={role} tone="brand">
-                    {ROLE_LABELS[role] ?? role}
-                  </Badge>
-                ))}
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Retail or B2B, for a buyer who can shop both ways. From `xl` up. */}
+            <ShoppingModeSwitch />
+            <HeaderSearch />
+            {/*
+              Who is signed in, and as what. From `lg` up only: on a tablet the
+              row is better spent on the links, and the account page still says
+              it at every width.
+            */}
+            <div className="hidden items-center gap-2.5 pl-1 lg:flex">
+              <span
+                aria-hidden="true"
+                className="grid size-9 shrink-0 place-items-center rounded-full bg-brand-50 font-display text-sm font-bold text-brand-800"
+              >
+                {(user.fullName ?? '?').trim().charAt(0).toUpperCase()}
+              </span>
+              <div className="text-left">
+                <p className="max-w-[11rem] truncate text-sm leading-5 font-semibold text-ink">
+                  {user.fullName}
+                </p>
+                <div className="flex gap-1">
+                  {user.roles.map((role) => (
+                    <span
+                      key={role}
+                      className="inline-flex items-center rounded-full bg-brand-50 px-1.5 text-[0.6875rem] leading-4 font-semibold text-brand-800"
+                    >
+                      {ROLE_LABELS[role] ?? role}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
             {/*
@@ -319,24 +646,81 @@ export function Navbar() {
               have notifications on the current surface.
             */}
             <NotificationBell />
-            <Button variant="secondary" size="sm" onClick={() => navigate('/cart')}>
-              Cart{cartCount > 0 ? ` (${cartCount})` : ''}
+            {/*
+              The count is a pill, but the button's accessible name is still
+              "Cart (3)" — the sr-only brackets keep it reading as it always has.
+            */}
+            <Button variant="secondary" size="sm" onClick={() => navigate('/cart')} className="max-sm:px-2.5">
+              <CartIcon className="size-[1.125rem]" />
+              {/* Visible from `sm` up; below it the icon and count carry it, and the name stays. */}
+              <span className="max-sm:sr-only">Cart</span>
+              {cartCount > 0 && (
+                <>
+                  <span className="sr-only"> (</span>
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[0.6875rem] leading-5 font-bold text-white tabular-nums">
+                    {cartCount}
+                  </span>
+                  <span className="sr-only">)</span>
+                </>
+              )}
             </Button>
-            <Button variant="ghost" size="sm" onClick={handleLogout}>
+            <Button variant="ghost" size="sm" onClick={handleLogout} className="max-sm:px-2.5">
               Sign out
             </Button>
           </div>
         ) : (
-          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={() => navigate('/login')}>
+          <div ref={controlsRef} className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <HeaderSearch />
+            <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="max-sm:px-2.5">
               Sign in
             </Button>
-            <Button size="sm" onClick={() => navigate('/register')}>
+            <Button size="sm" onClick={() => navigate('/register')} className="max-sm:px-3">
               Create account
             </Button>
           </div>
         )}
       </nav>
+
+      {/*
+        The Workspaces panel sits OUTSIDE the link row: on a phone that row
+        scrolls sideways inside itself, and a panel inside it would be clipped
+        to it. It is a labelled navigation of its own, placed under its button.
+      */}
+      {workspaces.open && workspaceLinks.length > 0 && (
+        <nav
+          ref={workspacePanelRef}
+          id={workspaces.panelId}
+          aria-label="Workspaces"
+          style={{ left: workspaces.left }}
+          className="absolute top-full z-50 mt-1 w-72 max-w-[calc(100vw-2rem)] rounded-2xl border border-border-subtle bg-surface p-1.5 shadow-lift"
+        >
+          <ul className="flex flex-col gap-0.5">
+            {workspaceLinks.map((link, index) => (
+              <li key={link.to}>
+                {/* The name is the label alone; the line under it describes. */}
+                <NavLink
+                  to={link.to}
+                  onClick={workspaces.close}
+                  aria-describedby={link.description ? `${workspaces.panelId}-${index}` : undefined}
+                  className={({ isActive }) =>
+                    cn(
+                      'flex flex-col rounded-xl px-3 py-2 no-underline transition-colors hover:no-underline',
+                      isActive ? 'bg-brand-50' : 'hover:bg-surface-muted',
+                    )
+                  }
+                >
+                  <span className="text-sm font-semibold text-ink">{link.label}</span>
+                  {link.description && (
+                    <span id={`${workspaces.panelId}-${index}`} aria-hidden="true" className="text-xs text-muted">
+                      {link.description}
+                    </span>
+                  )}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </header>
   );
 }

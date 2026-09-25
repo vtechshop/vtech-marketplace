@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -36,10 +37,10 @@ import { WholesaleProductPicker } from '@/features/b2b/WholesaleProductPicker';
  * the quantity that was actually agreed.
  */
 
-const emptyLine = (productId = '') => ({
+const emptyLine = (productId = '', quantity = '') => ({
   productId,
   sellerId: null,
-  quantity: '',
+  quantity,
   targetPrice: '',
   notes: '',
 });
@@ -51,8 +52,13 @@ export function CreateRfq() {
   const [searchParams] = useSearchParams();
   const createRfq = useCreateRfq();
 
-  // `?productId=` still prefills the first line — the product page links here.
-  const [lines, setLines] = useState([emptyLine(searchParams.get('productId') ?? '')]);
+  // `?productId=` still prefills the first line — the product page links here,
+  // with `&quantity=` when the buyer already chose one there. Only a whole
+  // number above zero is carried over; anything else leaves the box empty.
+  const [lines, setLines] = useState(() => {
+    const quantity = searchParams.get('quantity') ?? '';
+    return [emptyLine(searchParams.get('productId') ?? '', /^[1-9]\d{0,6}$/.test(quantity) ? quantity : '')];
+  });
   const [requirements, setRequirements] = useState('');
   const [delivery, setDelivery] = useState({ city: '', state: '', pincode: '' });
   const [fieldErrors, setFieldErrors] = useState({});
@@ -105,17 +111,16 @@ export function CreateRfq() {
   };
 
   return (
-    <Container size="narrow" className="flex flex-col gap-6 py-6">
-      <header>
-        <h1 className="text-2xl font-semibold text-ink">Request a quotation</h1>
-        <p className="mt-1 text-sm text-muted">
-          Your request goes to one supplier. Send a separate request for each supplier you want to
-          hear from — they negotiate independently and never see each other.
-        </p>
+    <Container size="form" className="flex flex-col gap-6">
+      <PageHeader
+        eyebrow="Wholesale"
+        title="Request a quotation"
+        description="Your request goes to one supplier. Send a separate request for each supplier you want to hear from — they negotiate independently and never see each other."
+      >
         <p className="mt-2 text-sm">
           <Link to="/b2b/products">Browse the wholesale catalogue</Link>
         </p>
-      </header>
+      </PageHeader>
 
       {createRfq.isError && <Alert tone="danger">{createRfq.error.message}</Alert>}
 
@@ -130,8 +135,8 @@ export function CreateRfq() {
 
             {lines.map((line, index) => (
               // eslint-disable-next-line react/no-array-index-key
-              <fieldset key={index} className="flex flex-col gap-3 rounded-lg border border-border-subtle p-3">
-                <legend className="px-1 text-xs uppercase tracking-wide text-muted">
+              <fieldset key={index} className="flex flex-col gap-3 rounded-xl border border-border-subtle p-4">
+                <legend className="px-1 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                   Item {index + 1}
                 </legend>
 

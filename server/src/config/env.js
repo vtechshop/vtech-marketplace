@@ -83,6 +83,10 @@ const envSchema = z.object({
   JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
   JWT_ACCESS_EXPIRES_IN: z.string().default('15m'),
   JWT_REFRESH_EXPIRES_IN: z.string().default('30d'),
+  // How long a password reset link stays usable. Deliberately short: the token
+  // is a bearer credential sitting in an inbox, and an inbox outlives a
+  // session. Thirty minutes is long enough to read the mail and act on it.
+  PASSWORD_RESET_EXPIRES_IN: z.string().default('30m'),
   BCRYPT_SALT_ROUNDS: z.coerce.number().int().min(10).max(15).default(12),
 
   // --- Cookies ---------------------------------------------------------
@@ -103,6 +107,10 @@ const envSchema = z.object({
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(300),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(20),
+  // Lower than AUTH_RATE_LIMIT_MAX because every request counts, not just the
+  // failures — see `passwordResetLimiter`. Somebody who needs a reset link
+  // needs one or two of them.
+  PASSWORD_RESET_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(5),
   // Phase N6. A BURST ceiling for the expensive public read surface, over a
   // one-minute window rather than fifteen.
   //
@@ -154,6 +162,15 @@ const envSchema = z.object({
   PAYMENT_KEY_SECRET: z.string().min(8).optional(),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
+  /**
+   * How often the server sweeps for attempts that passed the TTL above.
+   *
+   * The TTL only writes an `expiresAt`; something has to come back and act on
+   * it, or an abandoned attempt stays PENDING for ever and holds its stock with
+   * it. `0` turns the sweep off — for a deployment that drives maintenance from
+   * outside the process, and for nothing else.
+   */
+  PAYMENT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
 
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
@@ -272,6 +289,17 @@ const env = Object.freeze({
     .filter((value) => Number.isInteger(value) && value >= 1),
   /** Whether this deployment can actually send email. */
   emailLive: parsed.data.EMAIL_PROVIDER !== 'mock' && Boolean(parsed.data.EMAIL_FROM),
+  /**
+   * Where the browser app lives, for links that leave the API and land in a
+   * person's inbox.
+   *
+   * Derived from the FIRST configured CORS origin rather than a variable of its
+   * own. Those two values can never legitimately disagree — an origin the app
+   * is not served from is an origin the API would refuse anyway — and a second
+   * variable is a second thing to get wrong in a deployment, with a
+   * password-reset link pointing at the wrong host as the symptom.
+   */
+  appUrl: (parsed.data.CORS_ORIGINS[0] ?? 'http://localhost:5173').replace(/\/+$/, ''),
   /** Whether this deployment can actually send money out. */
   payoutsLive: parsed.data.PAYOUT_PROVIDER !== 'mock',
   /** Whether this deployment can actually deliver a push. */

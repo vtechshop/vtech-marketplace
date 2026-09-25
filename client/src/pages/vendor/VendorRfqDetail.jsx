@@ -56,7 +56,7 @@ export function VendorRfqDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Request not found' : 'Could not load this request'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -86,7 +86,7 @@ export function VendorRfqDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{rfq.rfqNumber}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{rfq.rfqNumber}</h1>
             <Badge tone={rfqTone(rfq.status)}>{rfqLabel(rfq.status)}</Badge>
           </div>
           <p className="mt-1 text-sm text-muted">
@@ -142,14 +142,14 @@ export function VendorRfqDetail() {
 
           {rfq.requirements && (
             <div className="mt-4 border-t border-border-subtle pt-3">
-              <h3 className="text-xs uppercase tracking-wide text-muted">Requirements</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Requirements</h3>
               <p className="mt-1 whitespace-pre-line text-sm text-ink">{rfq.requirements}</p>
             </div>
           )}
 
           {(rfq.delivery.city || rfq.delivery.pincode) && (
             <div className="mt-4 border-t border-border-subtle pt-3">
-              <h3 className="text-xs uppercase tracking-wide text-muted">Deliver to</h3>
+              <h3 className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Deliver to</h3>
               <p className="mt-1 text-sm text-ink">
                 {[rfq.delivery.city, rfq.delivery.state, rfq.delivery.pincode]
                   .filter(Boolean)
@@ -199,10 +199,10 @@ export function VendorRfqDetail() {
           <Card.Header title="Questions and answers" />
           <Card.Body className="flex flex-col gap-3">
             {rfq.clarifications.map((entry) => (
-              <div key={entry.id} className="rounded-lg border border-border-subtle p-3">
+              <div key={entry.id} className="rounded-xl border border-border-subtle p-4">
                 <p className="text-sm text-ink">{entry.question}</p>
                 {entry.answer ? (
-                  <p className="mt-2 rounded-md bg-surface-muted p-2 text-sm text-ink">
+                  <p className="mt-2 rounded-lg bg-surface-muted p-3 text-sm text-ink">
                     {entry.answer}
                   </p>
                 ) : (
@@ -462,7 +462,7 @@ function QuotationDialog({ open, onClose, rfq, quotationId, current }) {
               type="checkbox"
               checked={final}
               onChange={(event) => setFinal(event.target.checked)}
-              className="mt-1"
+              className="mt-0.5 size-[1.125rem] shrink-0 cursor-pointer accent-brand-600"
             />
             <span>
               This is my final offer.

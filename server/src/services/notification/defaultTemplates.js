@@ -103,6 +103,11 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'We have received {{amount}} for order {{orderNumber}}. Your order is confirmed.',
     'Payment received for {{orderNumber}}',
   ),
+  ORDER_COD_CONFIRMED: both(
+    'Order confirmed — pay on delivery',
+    'Order {{orderNumber}} is confirmed. Please keep {{amount}} ready to pay in cash when it is delivered.',
+    'Order {{orderNumber}} confirmed — cash on delivery',
+  ),
   ORDER_SHIPPED: both(
     'Your order is on its way',
     'Order {{orderNumber}} has been dispatched with {{carrier}}. Tracking reference: {{trackingReference}}.',

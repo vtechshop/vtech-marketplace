@@ -79,7 +79,7 @@ export function Profile() {
   return (
     <Container className="flex flex-col gap-6">
       <header>
-        <h1 className="text-2xl font-semibold text-ink">Your profile</h1>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Your profile</h1>
         <p className="mt-1 text-sm text-muted">Your account details and how we reach you.</p>
       </header>
 
@@ -144,7 +144,7 @@ export function Profile() {
             <Card.Header title="Account" />
             <Card.Body className="flex flex-col gap-3 text-sm">
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">Status</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Status</p>
                 <p className="mt-1">
                   <Badge tone={user?.status === 'ACTIVE' ? 'success' : 'warning'}>
                     {user?.status}
@@ -152,7 +152,7 @@ export function Profile() {
                 </p>
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">Roles</p>
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Roles</p>
                 <div className="mt-1 flex flex-wrap gap-1.5">
                   {roles.map((role) => (
                     <Badge key={role} tone="brand">
@@ -162,7 +162,7 @@ export function Profile() {
                 </div>
               </div>
               <div>
-                <p className="text-xs font-medium uppercase tracking-wide text-muted">
+                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                   Email verified
                 </p>
                 <p className="mt-0.5 text-ink">{user?.emailVerified ? 'Yes' : 'Not yet'}</p>

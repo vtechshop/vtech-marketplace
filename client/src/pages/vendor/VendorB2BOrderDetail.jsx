@@ -20,6 +20,7 @@ import {
   useMarkShipped,
   useCancelB2BOrder,
   useConfirmDelivery,
+  useCollectCash,
 } from '@/features/b2b/useFulfillment';
 
 /**
@@ -48,6 +49,8 @@ export function VendorB2BOrderDetail() {
   const markShipped = useMarkShipped();
   const cancelOrder = useCancelB2BOrder('vendor');
   const confirmDelivery = useConfirmDelivery('vendor');
+  const collectCash = useCollectCash();
+  const [confirmCollect, setConfirmCollect] = useState(false);
 
   const [showShipment, setShowShipment] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -59,7 +62,7 @@ export function VendorB2BOrderDetail() {
   if (isError) {
     return (
       <Container className="flex flex-col items-center gap-4 py-16 text-center">
-        <h1 className="text-xl font-semibold text-ink">
+        <h1 className="text-2xl font-semibold tracking-tight text-ink">
           {error.status === 404 ? 'Order not found' : 'Could not load this order'}
         </h1>
         <p className="max-w-md text-sm text-muted">
@@ -74,16 +77,25 @@ export function VendorB2BOrderDetail() {
     );
   }
 
-  const { order, shipments, sellerNote, canProcess, canReadyToShip, canShip, canCancel } = data;
+  const { order, shipments, sellerNote, canProcess, canReadyToShip, canShip, canCancel, canCollectCash } =
+    data;
+  const cashOnDelivery = order.payment?.method === 'COD';
+  const cashCollected = cashOnDelivery && order.paymentStatus === 'VERIFIED';
   const busy =
     startProcessing.isPending ||
     markReady.isPending ||
     markShipped.isPending ||
     cancelOrder.isPending ||
-    confirmDelivery.isPending;
+    confirmDelivery.isPending ||
+    collectCash.isPending;
 
   const failure =
-    startProcessing.error ?? markReady.error ?? markShipped.error ?? cancelOrder.error ?? confirmDelivery.error;
+    startProcessing.error ??
+    markReady.error ??
+    markShipped.error ??
+    cancelOrder.error ??
+    confirmDelivery.error ??
+    collectCash.error;
 
   const undispatched = shipments.filter((shipment) => !shipment.dispatchedAt);
 
@@ -99,13 +111,22 @@ export function VendorB2BOrderDetail() {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold text-ink">{order.orderNumber}</h1>
+            <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">{order.orderNumber}</h1>
             <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
             {order.disputeId && <Badge tone="danger">Disputed</Badge>}
           </div>
           <p className="mt-1 text-sm text-muted">
-            {formatMoney(order.totals.grandTotal)} · paid{' '}
-            {statusLabel(order.paymentStatus).toLowerCase()}
+            {formatMoney(order.totals.grandTotal)} ·{' '}
+            {cashOnDelivery ? (
+              <>
+                Cash on delivery ·{' '}
+                <span className={cashCollected ? 'text-success' : 'text-ink'}>
+                  {cashCollected ? 'cash collected' : 'cash due on delivery'}
+                </span>
+              </>
+            ) : (
+              <>paid {statusLabel(order.paymentStatus).toLowerCase()}</>
+            )}
             {order.b2b?.quotationNumber && ` · quotation ${order.b2b.quotationNumber}`}
           </p>
         </div>
@@ -144,6 +165,11 @@ export function VendorB2BOrderDetail() {
               Record delivery
             </Button>
           )}
+          {canCollectCash && (
+            <Button onClick={() => setConfirmCollect(true)} disabled={busy}>
+              Cash collected
+            </Button>
+          )}
           {canCancel && (
             <Button variant="danger" onClick={() => setConfirmCancel(true)} disabled={busy}>
               Cancel
@@ -171,7 +197,14 @@ export function VendorB2BOrderDetail() {
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+      {/*
+        `minmax(0,1fr)`, not the implicit `auto` column. A one-column grid sizes
+        its column to the widest child's MINIMUM width, and a truncated history
+        note still reports its full text there — so one long note ("Confirmed
+        for cash on delivery") pushed the page past a 320px screen. The desktop
+        tracks are unchanged; each gets the same zero minimum.
+      */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="flex flex-col gap-6">
           <Card>
             <Card.Header title="To fulfil" />
@@ -193,7 +226,7 @@ export function VendorB2BOrderDetail() {
                 ))}
               </ul>
               {sellerNote && (
-                <p className="mt-3 rounded-md bg-surface-muted p-2 text-sm text-ink">
+                <p className="mt-3 rounded-lg bg-surface-muted p-3 text-sm text-ink">
                   Your note: {sellerNote}
                 </p>
               )}
@@ -279,9 +312,29 @@ export function VendorB2BOrderDetail() {
           setConfirmCancel(false);
         }}
         title="Cancel this order?"
-        description="The stock returns to your inventory and the buyer is refunded in full. This cannot be undone."
+        description={
+          cashOnDelivery && !cashCollected
+            ? 'The stock returns to your inventory. This is cash on delivery and nothing has been paid, so there is nothing to refund. This cannot be undone.'
+            : 'The stock returns to your inventory and the buyer is refunded in full. This cannot be undone.'
+        }
         confirmLabel="Cancel the order"
         isLoading={cancelOrder.isPending}
+      />
+
+      {/*
+        Recording money received. Asked twice, like cancelling: it cannot be
+        undone from here, and it releases the seller's settlement.
+      */}
+      <ConfirmDialog
+        open={confirmCollect}
+        onCancel={() => setConfirmCollect(false)}
+        onConfirm={() =>
+          collectCash.mutate({ orderId: order.id }, { onSettled: () => setConfirmCollect(false) })
+        }
+        title="Record the cash as collected?"
+        description={`Confirm you have received ${formatMoney(order.totals.grandTotal)} in cash for order ${order.orderNumber}. You keep the cash, so nothing is paid out to you for this sale; the platform's commission on it is charged to your settlement balance instead. This cannot be undone here.`}
+        confirmLabel="Cash collected"
+        isLoading={collectCash.isPending}
       />
     </Container>
   );
@@ -291,7 +344,7 @@ function Term({ label, value }) {
   if (!value) return null;
   return (
     <div>
-      <dt className="text-xs uppercase tracking-wide text-muted">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">{label}</dt>
       <dd className="mt-0.5 text-ink">{value}</dd>
     </div>
   );
@@ -396,7 +449,7 @@ function DispatchForm({ orderId, shipment, onDispatch, isLoading }) {
 
   return (
     <form
-      className="flex flex-wrap items-end gap-2 rounded-lg bg-surface-muted p-3"
+      className="flex flex-wrap items-end gap-2 rounded-xl bg-surface-muted p-4"
       onSubmit={(event) => {
         event.preventDefault();
         onDispatch({

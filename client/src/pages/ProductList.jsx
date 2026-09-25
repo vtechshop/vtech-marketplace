@@ -3,10 +3,10 @@ import { useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { Spinner } from '@/components/ui/Spinner';
-import { Badge } from '@/components/ui/Badge';
+import { SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ProductCard } from '@/features/catalog/ProductCard';
@@ -114,8 +114,16 @@ export function ProductList() {
     params.maxPrice && { key: 'maxPrice', label: `Under ${formatMoney(Number(params.maxPrice))}` },
   ].filter(Boolean);
 
+  /** One filter option: a chip on a phone, a list row from `lg` up. */
+  const optionClass = (selected) =>
+    `flex w-full shrink-0 cursor-pointer items-center justify-between gap-3 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-left text-sm transition-colors lg:whitespace-normal lg:rounded-lg lg:border-transparent lg:px-2.5 ${
+      selected
+        ? 'border-brand-600 bg-brand-600 font-semibold text-white lg:bg-brand-50 lg:text-brand-800'
+        : 'border-border-strong bg-surface text-ink-soft hover:bg-surface-muted hover:text-ink lg:bg-transparent'
+    }`;
+
   return (
-    <Container className="flex flex-col gap-6">
+    <Container className="flex flex-col gap-8">
       {/*
         THE RESERVED SPONSORED AREA for this category, above the listing.
 
@@ -135,37 +143,25 @@ export function ProductList() {
         />
       )}
 
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold text-ink">
+      <header className="flex flex-col gap-5 border-b border-border-subtle pb-6 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
             {params.q ? `Results for “${params.q}”` : 'All products'}
           </h1>
           {pagination && (
-            <p className="mt-1 text-sm text-muted">
+            <p className="mt-1.5 text-sm text-muted tabular-nums">
               {pagination.total} {pagination.total === 1 ? 'product' : 'products'}
             </p>
           )}
         </div>
 
-        <Select
-          label="Sort by"
-          name="sort"
-          value={params.sort}
-          onChange={(event) => setParam({ sort: event.target.value })}
-          options={SORT_OPTIONS}
-          containerClassName="w-full sm:w-56"
-        />
-      </header>
-
-      <div className="grid gap-6 lg:grid-cols-[240px_1fr]">
-        {/* Filters — a plain column on desktop, stacked above the grid on mobile */}
-        <aside className="flex flex-col gap-5 lg:sticky lg:top-20 lg:self-start">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end lg:w-auto">
           {/*
             No submit handler and no button: the value is debounced into the URL
             above, so results follow typing without a round trip per keystroke.
             `onSubmit` is still prevented so pressing Enter does not reload.
           */}
-          <form onSubmit={(event) => event.preventDefault()}>
+          <form onSubmit={(event) => event.preventDefault()} className="min-w-0 sm:flex-1 lg:w-80 lg:flex-none">
             <Input
               label="Search"
               name="q"
@@ -176,14 +172,39 @@ export function ProductList() {
             />
           </form>
 
+          <Select
+            label="Sort by"
+            name="sort"
+            value={params.sort}
+            onChange={(event) => setParam({ sort: event.target.value })}
+            options={SORT_OPTIONS}
+            containerClassName="w-full sm:w-56"
+          />
+        </div>
+      </header>
+
+      <div className="grid gap-8 lg:grid-cols-[15.5rem_minmax(0,1fr)]">
+        {/*
+          Filters — a column on desktop. On a phone each group is a row of chips
+          that scrolls sideways inside itself, so the results are not pushed a
+          screen down by a long list of brands.
+        */}
+        <aside
+          aria-label="Filters"
+          className="flex min-w-0 flex-col gap-6 lg:sticky lg:top-24 lg:self-start"
+        >
           {/* Category navigation. Breadcrumb up, children down. */}
           {categoryMeta && (
-            <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                Category
-              </p>
-              <nav className="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted">
-                <button type="button" className="underline" onClick={() => setParam({ category: '' })}>
+            <FilterGroup title="Category">
+              <nav
+                aria-label="Category path"
+                className="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted"
+              >
+                <button
+                  type="button"
+                  className="cursor-pointer font-semibold text-brand-700 underline-offset-2 hover:underline"
+                  onClick={() => setParam({ category: '' })}
+                >
                   All
                 </button>
                 {categoryMeta.breadcrumb.map((crumb) => (
@@ -191,7 +212,7 @@ export function ProductList() {
                     <span aria-hidden="true">/</span>
                     <button
                       type="button"
-                      className="underline"
+                      className="cursor-pointer font-semibold text-brand-700 underline-offset-2 hover:underline"
                       onClick={() => setParam({ category: crumb.id })}
                     >
                       {crumb.name}
@@ -199,79 +220,70 @@ export function ProductList() {
                   </span>
                 ))}
               </nav>
-              <ul className="flex flex-col gap-1">
+              <ul className="scroll-row -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
                 {categoryMeta.children.map((child) => (
-                  <li key={child.id}>
+                  <li key={child.id} className="shrink-0 lg:shrink">
                     <button
                       type="button"
                       onClick={() => setParam({ category: child.id })}
-                      className="w-full rounded-md px-2 py-1 text-left text-sm text-muted hover:bg-surface-muted"
+                      className={optionClass(false)}
                     >
                       {child.name}
                     </button>
                   </li>
                 ))}
               </ul>
-            </div>
+            </FilterGroup>
           )}
 
           {!categoryMeta && categoryData?.categories?.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
-                Browse
-              </p>
-              <ul className="flex flex-col gap-1">
+            <FilterGroup title="Browse">
+              <ul className="scroll-row -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
                 {categoryData.categories.map((category) => (
-                  <li key={category.id}>
+                  <li key={category.id} className="shrink-0 lg:shrink">
                     <button
                       type="button"
                       onClick={() => setParam({ category: category.id })}
-                      className="flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-sm text-muted hover:bg-surface-muted"
+                      className={optionClass(false)}
                     >
                       <span>{category.name}</span>
                       {category.productCount != null && (
-                        <span className="text-xs">{category.productCount}</span>
+                        <span className="text-xs text-muted tabular-nums">{category.productCount}</span>
                       )}
                     </button>
                   </li>
                 ))}
               </ul>
-            </div>
+            </FilterGroup>
           )}
 
-          <label className="flex items-center gap-2 text-sm text-ink">
-            <input
-              type="checkbox"
+          <div className="rounded-xl border border-border-subtle bg-surface-muted px-3.5 py-3">
+            <Checkbox
+              label="In stock only"
               checked={params.inStockOnly}
               onChange={(event) => setParam({ inStockOnly: event.target.checked || '' })}
             />
-            In stock only
-          </label>
+          </div>
 
           {facets?.brands?.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">Brand</p>
-              <ul className="flex flex-col gap-1">
+            <FilterGroup title="Brand">
+              <ul className="scroll-row -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:gap-0.5 lg:overflow-visible lg:px-0">
                 {facets.brands.map((brand) => (
-                  <li key={brand.name}>
+                  <li key={brand.name} className="shrink-0 lg:shrink">
                     <button
                       type="button"
                       onClick={() =>
                         setParam({ brand: params.brand === brand.name ? '' : brand.name })
                       }
-                      className={`flex w-full items-center justify-between rounded-md px-2 py-1 text-left text-sm transition-colors ${
-                        params.brand === brand.name
-                          ? 'bg-brand-50 font-medium text-brand-700'
-                          : 'text-muted hover:bg-surface-muted'
-                      }`}
+                      className={optionClass(params.brand === brand.name)}
                     >
-                      <span className="truncate">{brand.name}</span>
-                      <span className="ml-2 text-xs tabular-nums">{brand.count}</span>
+                      <span className="lg:truncate">{brand.name}</span>
+                      <span className="text-xs tabular-nums opacity-80">{brand.count}</span>
                     </button>
                   </li>
                 ))}
               </ul>
-            </div>
+            </FilterGroup>
           )}
 
           <form
@@ -285,9 +297,9 @@ export function ProductList() {
               });
             }}
           >
-            <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+            <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
               Price {facets?.priceRange?.min != null && (
-                <span className="normal-case">
+                <span className="font-medium normal-case tracking-normal">
                   ({formatMoney(facets.priceRange.min)} – {formatMoney(facets.priceRange.max)})
                 </span>
               )}
@@ -306,13 +318,13 @@ export function ProductList() {
                 defaultValue={params.maxPrice ? fromMinor(Number(params.maxPrice)) : ''}
               />
             </div>
-            <Button type="submit" variant="secondary" size="sm" className="mt-2" fullWidth>
+            <Button type="submit" variant="secondary" size="sm" className="mt-3" fullWidth>
               Apply price
             </Button>
           </form>
         </aside>
 
-        <section className="flex flex-col gap-4">
+        <section className="flex min-w-0 flex-col gap-5">
           {activeFilters.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {activeFilters.map((filter) => (
@@ -320,10 +332,21 @@ export function ProductList() {
                   key={filter.key}
                   type="button"
                   onClick={() => setParam({ [filter.key]: '' })}
-                  className="cursor-pointer border-0 bg-transparent p-0"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-2 text-sm font-semibold text-brand-800 transition-colors hover:border-brand-400"
                   aria-label={`Remove filter ${filter.label}`}
                 >
-                  <Badge tone="brand">{filter.label} ×</Badge>
+                  {filter.label}
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    className="size-3.5"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
                 </button>
               ))}
               <Button
@@ -337,9 +360,10 @@ export function ProductList() {
           )}
 
           {isPending && (
-            <div className="flex items-center gap-2 py-12 text-sm text-muted">
-              <Spinner size="sm" /> Loading products…
-            </div>
+            <SkeletonProductGrid
+              items={12}
+              className="gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4"
+            />
           )}
 
           {isError && (
@@ -376,9 +400,9 @@ export function ProductList() {
             A dead end is worse than a smaller answer.
           */}
           {!isPending && products.length === 0 && suggestions?.products?.length > 0 && (
-            <section className="mt-2 flex flex-col gap-3">
-              <h2 className="text-sm font-semibold text-ink">You might like these instead</h2>
-              <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-4">
+            <section className="mt-2 flex flex-col gap-4">
+              <h2 className="text-lg font-semibold text-ink">You might like these instead</h2>
+              <ul className="grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 xl:grid-cols-4">
                 {suggestions.products.map((product) => (
                   <li key={product.id}>
                     <ProductCard product={product} />
@@ -388,7 +412,7 @@ export function ProductList() {
 
               {suggestions.categories?.length > 0 && (
                 <div>
-                  <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted">
+                  <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">
                     Or browse a category
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -410,7 +434,7 @@ export function ProductList() {
 
           {products.length > 0 && (
             <ul
-              className={`grid gap-4 sm:grid-cols-2 xl:grid-cols-3 ${
+              className={`grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 lg:grid-cols-3 xl:grid-cols-4 ${
                 isFetching ? 'opacity-60 transition-opacity' : ''
               }`}
             >
@@ -425,7 +449,7 @@ export function ProductList() {
           {pagination && pagination.totalPages > 1 && (
             <nav
               aria-label="Pagination"
-              className="flex items-center justify-between gap-3 border-t border-border-subtle pt-4"
+              className="mt-4 flex items-center justify-between gap-3 border-t border-border-subtle pt-6"
             >
               <Button
                 variant="secondary"
@@ -433,9 +457,9 @@ export function ProductList() {
                 disabled={!pagination.hasPrevPage}
                 onClick={() => setParam({ page: pagination.page - 1 }, { resetPage: false })}
               >
-                Previous
+                <span aria-hidden="true">←</span> Previous
               </Button>
-              <span className="text-sm tabular-nums text-muted">
+              <span className="rounded-full bg-surface-muted px-4 py-1.5 text-sm font-semibold tabular-nums text-ink-soft">
                 Page {pagination.page} of {pagination.totalPages}
               </span>
               <Button
@@ -444,13 +468,23 @@ export function ProductList() {
                 disabled={!pagination.hasNextPage}
                 onClick={() => setParam({ page: pagination.page + 1 }, { resetPage: false })}
               >
-                Next
+                Next <span aria-hidden="true">→</span>
               </Button>
             </nav>
           )}
         </section>
       </div>
     </Container>
+  );
+}
+
+/** A labelled group of filter options. */
+function FilterGroup({ title, children }) {
+  return (
+    <div className="min-w-0">
+      <p className="mb-2.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{title}</p>
+      {children}
+    </div>
   );
 }
 

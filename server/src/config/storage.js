@@ -43,6 +43,18 @@ export const VISIBILITY = Object.freeze({
 /** How long a minted private URL stays valid. Short by design. */
 const PRIVATE_URL_TTL_SECONDS = 300;
 
+/**
+ * The Cloudinary DELIVERY TYPE every private asset is stored under.
+ *
+ * Uploading, signing and deleting all have to name the same one: an asset is
+ * found by the triple (resource_type, delivery type, public_id), so a signed
+ * request that omits the type asks for the default `upload` and is answered
+ * "Resource not found" for an asset that is sitting there under
+ * `authenticated`. It lives here as one constant precisely so those three call
+ * sites cannot drift apart again.
+ */
+const PRIVATE_DELIVERY_TYPE = 'authenticated';
+
 /** Folder layout keeps private material in its own tree, never mixed in. */
 export const FOLDERS = Object.freeze({
   PRODUCT_MEDIA: 'products',
@@ -113,7 +125,7 @@ export function uploadAsset(
         public_id: publicId,
         resource_type: resourceType,
         // 'authenticated' means the asset is NOT reachable without a signature.
-        type: isPrivate ? 'authenticated' : 'upload',
+        type: isPrivate ? PRIVATE_DELIVERY_TYPE : 'upload',
         overwrite: false,
         // Private business documents must not be indexed or transformed by
         // anonymous requests.
@@ -159,20 +171,22 @@ export function uploadAsset(
  * authorised request — never used to decorate a list response, because that
  * would hand out access to every row the caller can see the id of.
  */
-export function signPrivateUrl(publicId, { resourceType = 'image', ttlSeconds } = {}) {
+export function signPrivateUrl(publicId, { resourceType = 'image', format = null, ttlSeconds } = {}) {
   assertConfigured();
   if (!publicId) throw new TypeError('signPrivateUrl requires a publicId');
 
   const expiresAt = Math.floor(Date.now() / 1000) + (ttlSeconds ?? PRIVATE_URL_TTL_SECONDS);
 
   return cloudinary.utils.private_download_url
-    ? cloudinary.utils.private_download_url(publicId, undefined, {
+    ? cloudinary.utils.private_download_url(publicId, format ?? undefined, {
         resource_type: resourceType,
+        type: PRIVATE_DELIVERY_TYPE,
         expires_at: expiresAt,
       })
     : cloudinary.url(publicId, {
         resource_type: resourceType,
-        type: 'authenticated',
+        type: PRIVATE_DELIVERY_TYPE,
+        format: format ?? undefined,
         sign_url: true,
         secure: true,
         expires_at: expiresAt,
@@ -184,7 +198,7 @@ export async function deleteAsset(publicId, { resourceType = 'image', visibility
   try {
     return await cloudinary.uploader.destroy(publicId, {
       resource_type: resourceType,
-      type: visibility === VISIBILITY.PRIVATE ? 'authenticated' : 'upload',
+      type: visibility === VISIBILITY.PRIVATE ? PRIVATE_DELIVERY_TYPE : 'upload',
     });
   } catch (error) {
     logger.error('Asset delete failed', { publicId, message: error.message });

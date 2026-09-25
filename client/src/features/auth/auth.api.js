@@ -1,4 +1,4 @@
-import apiClient, { api, setAccessToken } from '@/api/client';
+import apiClient, { api, setAccessToken, refreshSession } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 
 /**
@@ -32,7 +32,13 @@ export function login(credentials) {
  * ever exposing a long-lived token to JavaScript.
  */
 export function restoreSession() {
-  return withTokenCapture(apiClient.post(ENDPOINTS.auth.refresh));
+  /**
+   * Through the client's single-flight refresh, not a post of its own: the
+   * refresh cookie is single-use, and a 401 arriving while this restore was in
+   * flight used to start a second, competing refresh against the same cookie.
+   * It also stores the token, so `withTokenCapture` is not needed here.
+   */
+  return refreshSession();
 }
 
 export async function logout() {
@@ -50,4 +56,20 @@ export function getCurrentUser() {
 
 export function changePassword(payload) {
   return api.patch(ENDPOINTS.auth.changePassword, payload);
+}
+
+/**
+ * Ask for a reset link.
+ *
+ * Resolves the same way whether or not the address has an account — that is
+ * the server's enumeration protection, and the UI must not try to be more
+ * informative than it. There is nothing useful in the response to read.
+ */
+export function forgotPassword(payload) {
+  return api.post(ENDPOINTS.auth.forgotPassword, payload);
+}
+
+/** Redeem a reset link. No session is returned; the user signs in afterwards. */
+export function resetPassword(payload) {
+  return api.post(ENDPOINTS.auth.resetPassword, payload);
 }
