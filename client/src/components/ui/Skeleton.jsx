@@ -69,10 +69,17 @@ export function SkeletonProductGrid({ items = 8, className, label = 'Loading pro
       <span className="sr-only">{label}</span>
       <ul className={cn('grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4', className)}>
         {Array.from({ length: items }, (_, index) => (
-          <li key={index} aria-hidden="true" className="flex flex-col gap-2">
-            <Skeleton className="aspect-square w-full rounded-2xl" />
-            <Skeleton className="h-3.5 w-3/4" />
-            <Skeleton className="h-3.5 w-1/3" />
+          <li
+            key={index}
+            aria-hidden="true"
+            className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-2 sm:p-2.5"
+          >
+            <Skeleton className="aspect-square w-full rounded-xl" />
+            <div className="flex flex-col gap-2 px-1 pb-1">
+              <Skeleton className="h-3 w-1/3" />
+              <Skeleton className="h-3.5 w-4/5" />
+              <Skeleton className="mt-2 h-5 w-2/5" />
+            </div>
           </li>
         ))}
       </ul>
