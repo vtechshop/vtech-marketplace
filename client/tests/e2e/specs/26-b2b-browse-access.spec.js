@@ -63,13 +63,12 @@ test.describe('the B2B area opens', () => {
       await expect(page).not.toHaveURL(/\/forbidden/);
 
       /**
-       * The page actually rendered, rather than an empty shell.
-       *
-       * By id, not `getByRole('search')`: the admin shell carries a search
-       * landmark of its own, so the role matches twice and Playwright refuses
-       * the ambiguity. This names the B2B home's own sourcing search.
+       * The page actually rendered, rather than an empty shell: the B2B home's
+       * own heading, inside the page rather than the shell around it.
        */
-      await expect(page.locator('#b2b-home-search')).toBeVisible();
+      await expect(
+        page.locator('#main-content').getByRole('heading', { level: 1, name: /source in bulk/i }),
+      ).toBeVisible();
       page.expectClean();
     });
 

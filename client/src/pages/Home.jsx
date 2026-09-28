@@ -1,4 +1,4 @@
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
 import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
@@ -31,7 +31,6 @@ import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
  */
 export function Home() {
   useDocumentTitle();
-  const navigate = useNavigate();
   const { isAuthenticated, hasPermission } = useAuth();
   const { data, isPending, isError, error, refetch } = useHome(8);
   const { data: categoryData } = useCategoryTree(null);
@@ -58,12 +57,6 @@ export function Home() {
     if (pictured.length === 4) break;
   }
   const showWall = pictured.length === 4;
-
-  const handleSearch = (event) => {
-    event.preventDefault();
-    const term = new FormData(event.currentTarget).get('q')?.toString().trim();
-    navigate(term ? `/products?q=${encodeURIComponent(term)}` : '/products');
-  };
 
   /**
    * The trade band points where the header would: a buyer who can raise an RFQ
@@ -105,47 +98,11 @@ export function Home() {
               arrivals and every category — and tax and delivery shown before you pay.
             </p>
 
-            <form
-              onSubmit={handleSearch}
-              className="flex w-full max-w-xl flex-col gap-2 text-left"
-              role="search"
-            >
-              <label htmlFor="home-search" className="text-sm font-semibold text-ink">
-                Search products
-              </label>
-              <div className="relative">
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  className="pointer-events-none absolute left-5 top-1/2 size-5 -translate-y-1/2 text-muted"
-                >
-                  <circle cx="11" cy="11" r="7" />
-                  <path d="m20 20-3.5-3.5" />
-                </svg>
-                <input
-                  id="home-search"
-                  name="q"
-                  type="search"
-                  placeholder="Search for a product, brand or SKU"
-                  className="h-14 w-full rounded-full border border-border-strong bg-surface pl-13 pr-32 text-[0.9375rem] text-ink shadow-soft placeholder:text-muted/80 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
-                />
-                <button
-                  type="submit"
-                  className="absolute right-1.5 top-1.5 inline-flex h-11 cursor-pointer items-center justify-center rounded-full bg-ink px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-700"
-                >
-                  Search
-                </button>
-              </div>
-            </form>
-
+            {/* Searching lives in the header alone; the hero points at the catalogue. */}
             {data?.totalPublished > 0 && (
               <Link
                 to="/products"
-                className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700"
+                className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700"
               >
                 Browse all {data.totalPublished} products
                 <span aria-hidden="true">→</span>

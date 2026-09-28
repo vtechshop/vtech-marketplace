@@ -76,15 +76,17 @@ test.describe('retail: a customer storefront', () => {
     await expect(page.getByRole('heading', { name: 'Shop by category' })).toBeVisible();
     await expect(page.locator('#main-content a[href^="/products/"]').first()).toBeVisible();
 
-    await page.getByLabel('Search products', { exact: true }).last().fill('Drill');
-    await page.getByRole('button', { name: /^search$/i }).click();
+    // The hero carries no search of its own: the header's is the one search.
+    await expect(page.locator('#main-content').getByRole('search')).toHaveCount(0);
+    await page.locator('header #header-search').fill('Drill');
+    await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();
     await expect(page).toHaveURL(/\/products\?q=Drill$/);
     page.expectClean();
   });
 });
 
 test.describe('B2B: a wholesale procurement portal', () => {
-  test('/b2b is a sourcing home, and its search goes to the wholesale catalogue', async ({ page, signIn }) => {
+  test('/b2b is a sourcing home, and the header search goes to the wholesale catalogue', async ({ page, signIn }) => {
     await signIn('b2bBuyer');
     await page.setViewportSize({ width: 1366, height: 900 });
     await open(page, '/b2b');
@@ -97,8 +99,10 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await expect(page.getByRole('heading', { name: 'Wholesale listings' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Wholesale categories' })).toBeVisible();
 
-    await page.getByLabel('Search wholesale products').fill('Heavy Grinder');
-    await page.locator('#main-content').getByRole('button', { name: 'Search', exact: true }).click();
+    // The hero carries no search of its own; in B2B mode the header's searches wholesale.
+    await expect(page.locator('#main-content').getByRole('search')).toHaveCount(0);
+    await page.locator('header #header-search').fill('Heavy Grinder');
+    await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();
     await expect(page).toHaveURL(/\/b2b\/products\?q=Heavy(\+|%20)Grinder$/);
     await settled(page);
     await expect(page.getByRole('link', { name: WHOLESALE_PRODUCT })).toBeVisible();

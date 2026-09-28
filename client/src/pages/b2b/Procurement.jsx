@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -116,7 +116,6 @@ function WorkspaceUnavailable() {
 
 function B2BHome() {
   useDocumentTitle('B2B procurement');
-  const navigate = useNavigate();
 
   /**
    * WHO IS LOOKING, AND WHAT THEY MAY ASK FOR.
@@ -151,12 +150,6 @@ function B2BHome() {
   const complete = Boolean(products.data?.pagination) && products.data.pagination.totalPages <= 1;
   const groups = useMemo(() => groupWholesaleCategories(listings, categories), [listings, categories]);
 
-  const handleSearch = (event) => {
-    event.preventDefault();
-    const term = new FormData(event.currentTarget).get('q')?.toString().trim();
-    navigate(term ? `/b2b/products?q=${encodeURIComponent(term)}` : '/b2b/products');
-  };
-
   const counts = [
     { key: 'rfqs', label: 'Requests', query: rfqs },
     { key: 'quotations', label: 'Quotations', query: quotations },
@@ -185,28 +178,8 @@ function B2BHome() {
               then send a request for quotation and agree the price before you order.
             </p>
 
-            <form role="search" onSubmit={handleSearch} className="flex w-full max-w-xl flex-col gap-2">
-              <label htmlFor="b2b-home-search" className="text-sm font-semibold text-white">
-                Search wholesale products
-              </label>
-              <div className="flex flex-col gap-2 sm:relative sm:block">
-                <input
-                  id="b2b-home-search"
-                  name="q"
-                  type="search"
-                  placeholder="Product name, brand or SKU"
-                  className="h-13 w-full rounded-full border border-white/20 bg-white px-5 text-[0.9375rem] text-ink placeholder:text-muted focus:outline-none focus:ring-4 focus:ring-brand-300/40 sm:pr-32"
-                />
-                <button
-                  type="submit"
-                  className="inline-flex h-11 cursor-pointer items-center justify-center rounded-full bg-trade-950 px-6 text-sm font-semibold text-white transition-colors hover:bg-brand-700 sm:absolute sm:right-1 sm:top-1"
-                >
-                  Search
-                </button>
-              </div>
-            </form>
-
-            <div className="flex flex-wrap gap-2">
+            {/* Searching lives in the header alone, which searches wholesale in this mode. */}
+            <div className="mt-1 flex flex-wrap gap-2">
               {/*
                 Offered only to an account that can actually raise one. A
                 browse-only visitor following this link would reach a form
