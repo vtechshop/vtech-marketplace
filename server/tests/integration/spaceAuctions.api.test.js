@@ -769,6 +769,129 @@ describe('who may bid, and who may watch', () => {
  * Housekeeping
  * ========================================================================== */
 
+/* ========================================================================== *
+ * Generation at any point in the month
+ *
+ * The month-end defect: generating in the last `bidCloseLeadDays` of a month
+ * used to create next month's auction with its bidding window already over, so
+ * it could never open and that month could never be sold. Every case below
+ * passes an explicit `now` to the service — a test fixture, not production
+ * logic — so each lands on the calendar edge it is about, whatever the date the
+ * suite happens to run on.
+ * ========================================================================== */
+
+describe('auctions are generated for a biddable window, at any point in the month', () => {
+  const LEAD_DAYS = 7; // the platform default, which these specs do not change
+
+  /** Generate at `now`, then open at `now`: what a single housekeeping pass does. */
+  async function generateAndOpenAt(now) {
+    const space = await makeSpace();
+    const generated = await spaceAuctionService.generateUpcoming({ monthsAhead: 3, now });
+    const opened = await spaceAuctionService.openDue({ now });
+    const auctions = await SpaceAuction.find({ space: space._id }).sort({ period: 1 });
+    return { generated, opened, auctions };
+  }
+
+  function expectBiddableAt(auctions, now) {
+    for (const auction of auctions) {
+      const { periodStart } = spaceAuctionService.periodBounds(auction.period);
+      // Closes exactly LEAD_DAYS before its month begins...
+      expect(auction.bidsCloseAt.getTime()).toBe(periodStart.getTime() - LEAD_DAYS * DAY);
+      // ...and that is still in the future: never born closed.
+      expect(auction.bidsCloseAt.getTime()).toBeGreaterThan(now.getTime());
+      expect(auction.status).toBe(AUCTION_STATUS.OPEN);
+    }
+  }
+
+  it('mid-month: the next three months, all open for bidding', async () => {
+    const now = new Date('2026-03-10T06:00:00.000Z');
+    const { generated, opened, auctions } = await generateAndOpenAt(now);
+
+    expect(auctions.map((a) => a.period)).toEqual(['2026-04', '2026-05', '2026-06']);
+    expect(generated.created).toBe(3);
+    expect(opened.opened).toBe(3);
+    expectBiddableAt(auctions, now);
+  });
+
+  it('in the last seven days of a month: skips the month already past its close, still yields three', async () => {
+    // 28 March: April's bidding closed on 25 March (1 April minus 7 days, IST).
+    const now = new Date('2026-03-28T06:00:00.000Z');
+    const { generated, opened, auctions } = await generateAndOpenAt(now);
+
+    expect(auctions.map((a) => a.period)).toEqual(['2026-05', '2026-06', '2026-07']);
+    expect(auctions.some((a) => a.period === '2026-04')).toBe(false);
+    expect(generated.created).toBe(3);
+    expect(opened.opened).toBe(3);
+    expectBiddableAt(auctions, now);
+  });
+
+  it('one moment before a close, that month is still generated and opens', async () => {
+    const aprilClose = spaceAuctionService.bidsCloseFor('2026-04', LEAD_DAYS);
+    const now = new Date(aprilClose.getTime() - 60_000);
+    const { auctions } = await generateAndOpenAt(now);
+
+    expect(auctions[0].period).toBe('2026-04');
+    expectBiddableAt(auctions, now);
+  });
+
+  it('at the close itself, that month is no longer generated', async () => {
+    const now = spaceAuctionService.bidsCloseFor('2026-04', LEAD_DAYS);
+    const { auctions } = await generateAndOpenAt(now);
+
+    expect(auctions.map((a) => a.period)).toEqual(['2026-05', '2026-06', '2026-07']);
+    expectBiddableAt(auctions, now);
+  });
+
+  it('a generated auction closes at its intended time — not a moment before', async () => {
+    const now = new Date('2026-03-28T06:00:00.000Z');
+    const { auctions } = await generateAndOpenAt(now);
+    const first = auctions[0];
+
+    const early = await spaceAuctionService.closeDue({
+      now: new Date(first.bidsCloseAt.getTime() - 1),
+    });
+    expect(early.closed).toBe(0);
+    expect((await SpaceAuction.findById(first._id)).status).toBe(AUCTION_STATUS.OPEN);
+
+    await spaceAuctionService.closeDue({ now: first.bidsCloseAt });
+    expect([AUCTION_STATUS.CLOSED, AUCTION_STATUS.UNSOLD]).toContain(
+      (await SpaceAuction.findById(first._id)).status,
+    );
+  });
+
+  it('across the year boundary in early December: January of the next year leads', async () => {
+    const now = new Date('2026-12-10T06:00:00.000Z');
+    const { auctions } = await generateAndOpenAt(now);
+
+    expect(auctions.map((a) => a.period)).toEqual(['2027-01', '2027-02', '2027-03']);
+    // January 2027 begins at midnight IST — 18:30 UTC on 31 December 2026.
+    expect(auctions[0].periodStart.toISOString()).toBe('2026-12-31T18:30:00.000Z');
+    expectBiddableAt(auctions, now);
+  });
+
+  it('across the year boundary in the last days of December: skips January, starts at February', async () => {
+    const now = new Date('2026-12-27T06:00:00.000Z');
+    const { auctions } = await generateAndOpenAt(now);
+
+    expect(auctions.map((a) => a.period)).toEqual(['2027-02', '2027-03', '2027-04']);
+    expectBiddableAt(auctions, now);
+  });
+
+  it('the period list honours a configured lead time', () => {
+    const now = new Date('2026-03-28T06:00:00.000Z');
+    expect(spaceAuctionService.upcomingPeriods(3, now, { bidCloseLeadDays: 0 })).toEqual([
+      '2026-04',
+      '2026-05',
+      '2026-06',
+    ]);
+    expect(spaceAuctionService.upcomingPeriods(3, now, { bidCloseLeadDays: 7 })).toEqual([
+      '2026-05',
+      '2026-06',
+      '2026-07',
+    ]);
+  });
+});
+
 describe('the auction housekeeping script', () => {
   it('is importable without running or connecting to anything', () => {
     expect(typeof runAuctionHousekeeping).toBe('function');

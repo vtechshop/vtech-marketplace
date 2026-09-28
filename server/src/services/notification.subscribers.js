@@ -6,14 +6,15 @@ import Payment from '../models/Payment.js';
 import Commission from '../models/Commission.js';
 import Payout from '../models/Payout.js';
 import Dispute from '../models/Dispute.js';
-import RFQ from '../models/RFQ.js';
-import Quotation from '../models/Quotation.js';
-import Product from '../models/Product.js';
 import SpaceAuction from '../models/SpaceAuction.js';
 import SpaceBid from '../models/SpaceBid.js';
 import SpaceBooking from '../models/SpaceBooking.js';
 import SpacePayment from '../models/SpacePayment.js';
 import SponsoredSpace from '../models/SponsoredSpace.js';
+import RFQ from '../models/RFQ.js';
+import Quotation from '../models/Quotation.js';
+import Product from '../models/Product.js';
+import SponsoredCampaign from '../models/SponsoredCampaign.js';
 import logger from '../config/logger.js';
 import notificationService from './notification.service.js';
 import { formatMoney } from '../utils/money.js';
@@ -90,7 +91,6 @@ async function affiliateUser(affiliateId) {
   if (!affiliateId) return null;
   return AffiliateProfile.findById(affiliateId).select('user displayName').catch(() => null);
 }
-
 /* ========================================================================== *
  * Sponsored placement helpers
  * ========================================================================== */
@@ -170,6 +170,7 @@ function lastDecisionAt(booking, axis, to) {
   const last = entries[entries.length - 1];
   return last?.at ? new Date(last.at).getTime() : null;
 }
+
 
 /** Fire-and-log. A notification that fails must never reach the emitter. */
 async function notify(payload) {
@@ -900,6 +901,55 @@ export function registerNotificationSubscribers() {
       });
     }),
 
+    /* ==================================================================== *
+     * Sponsored ads
+     *
+     * Never a customer. Bid amounts and spend are the seller's commercial
+     * information and appear nowhere a buyer can see (L41).
+     * ==================================================================== */
+
+    on(DOMAIN_EVENTS.CAMPAIGN_SUBMITTED, async ({ campaignId }) => {
+      const campaign = await SponsoredCampaign.findById(campaignId).catch(() => null);
+      if (!campaign) return;
+
+      await notifyAdmins({
+        type: 'ADMIN_CAMPAIGN_AWAITING_REVIEW',
+        scope: 'campaign',
+        scopeId: campaign._id,
+        sourceEvent: DOMAIN_EVENTS.CAMPAIGN_SUBMITTED,
+        data: { campaignName: campaign.name },
+      });
+    }),
+
+    ...[
+      ['CAMPAIGN_APPROVED', 'AD_CAMPAIGN_APPROVED'],
+      ['CAMPAIGN_REJECTED', 'AD_CAMPAIGN_REJECTED'],
+      ['CAMPAIGN_PAUSED', 'AD_CAMPAIGN_PAUSED'],
+      ['CAMPAIGN_ENDED', 'AD_CAMPAIGN_ENDED'],
+      ['CAMPAIGN_BUDGET_EXHAUSTED', 'AD_BUDGET_EXHAUSTED'],
+    ].map(([event, type]) =>
+      on(DOMAIN_EVENTS[event], async ({ campaignId, reason }) => {
+        const campaign = await SponsoredCampaign.findById(campaignId).catch(() => null);
+        if (!campaign) return;
+
+        const seller = await sellerUser(campaign.seller);
+        if (!seller?.user) return;
+
+        await notify({
+          type,
+          recipientId: seller.user,
+          recipientType: RECIPIENT_TYPE.VENDOR,
+          scope: 'campaign',
+          scopeId: campaign._id,
+          sourceEvent: DOMAIN_EVENTS[event],
+          data: {
+            campaignName: campaign.name,
+            reason: reason ?? 'No further detail was given.',
+            campaignId: campaign._id.toString(),
+          },
+        });
+      }),
+    ),
 
     /* ==================================================================== *
      * Sponsored placements — the fixed-placement monthly auction
@@ -1163,7 +1213,6 @@ export function registerNotificationSubscribers() {
         },
       });
     }),
-
   ];
 
   registered = true;

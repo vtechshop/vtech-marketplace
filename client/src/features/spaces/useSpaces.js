@@ -175,23 +175,22 @@ export const useRunAuctionHousekeeping = () =>
  * ========================================================================== */
 
 /* ========================================================================== *
- * Auctions — the VENDOR side (bidding)
- * ========================================================================== *
- *
- * Separate from `auctionKeys` above, which is the administrator's oversight of
- * the same auctions. The two read different endpoints and get different shapes:
- * a moderator sees who bid, a vendor sees only the leading AMOUNT. Sharing a
- * cache key between them would let one view serve the other's data.
- */
+ * Vendor — bidding in the monthly auctions
+ * ========================================================================== */
 
+/**
+ * Separate keys from the administrator's `auctionKeys`: the two surfaces read
+ * different endpoints with different fields (the vendor's never names a
+ * bidder), and an account holding both roles must not see one served from the
+ * other's cache.
+ */
 export const vendorAuctionKeys = {
-  all: ['vendor-auctions'],
-  list: (params) => ['vendor-auctions', 'list', params],
-  detail: (auctionId) => ['vendor-auctions', 'detail', auctionId],
-  myBids: (params) => ['vendor-auctions', 'my-bids', params],
+  all: ['vendor-ad-auctions'],
+  list: (params) => ['vendor-ad-auctions', 'list', params],
+  detail: (auctionId) => ['vendor-ad-auctions', 'detail', auctionId],
+  myBids: (params) => ['vendor-ad-auctions', 'my-bids', params],
 };
 
-/** Auctions this vendor can bid on, or has just seen decided. */
 export function useVendorAuctions(params = { page: 1, limit: 20 }) {
   const { isAuthenticated } = useAuth();
 
@@ -209,11 +208,9 @@ export function useVendorAuctions(params = { page: 1, limit: 20 }) {
 }
 
 /**
- * One auction, with this vendor's own standing in it.
- *
- * `minimumNextBid` and `yourHighestBid` come from the server. The bid form
- * displays them rather than computing them, so the figure offered and the figure
- * enforced are the same number.
+ * One auction, as this vendor may see it: the amounts, the server-computed
+ * `minimumNextBid`, and this vendor's own standing and highest bid — never who
+ * else is bidding.
  */
 export function useVendorAuction(auctionId) {
   const { isAuthenticated } = useAuth();
@@ -226,8 +223,8 @@ export function useVendorAuction(auctionId) {
   });
 }
 
-/** This vendor's own bidding history. The API exposes no other seller's. */
-export function useMyBids(params = { page: 1, limit: 20 }, enabled = true) {
+/** This vendor's own bids, and nobody else's — the server scopes it to the session. */
+export function useMyAdBids(params = { page: 1, limit: 50 }) {
   const { isAuthenticated } = useAuth();
 
   return useQuery({
@@ -239,32 +236,27 @@ export function useMyBids(params = { page: 1, limit: 20 }, enabled = true) {
         pagination: response.data?.meta?.pagination ?? null,
       };
     },
-    enabled: isAuthenticated && enabled,
+    enabled: isAuthenticated,
   });
 }
 
 /**
- * Place a bid.
- *
- * SENDS AN AMOUNT AND NOTHING ELSE. The auction is the path and the bidder is
- * the session; the reserve, the increment, the bidding window and the seller's
- * standing are all applied server-side. A rejected bid comes back as a 400 or a
- * 409 carrying a field error the form renders — including `OUTBID`, which is a
- * race this screen cannot prevent and must therefore report honestly.
- *
- * `retry: false` deliberately. Re-sending a bid that failed would be re-sending
- * a financial commitment.
+ * Place a bid. The amount — integer paise — is all the request carries; the
+ * reserve, the increment, the window and the seller's standing are the
+ * server's to apply, and its refusal is shown as it gives it.
  */
-export const usePlaceBid = () => {
+export function usePlaceAdBid() {
   const queryClient = useQueryClient();
 
   return useMutation({
+    // A bid is money offered. Never re-send one the server did not confirm.
     retry: false,
     mutationFn: ({ auctionId, amount }) =>
       api.post(ENDPOINTS.vendor.placeAdBid(auctionId), { amount }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: vendorAuctionKeys.all }),
+    // The list (highest amount, your standing) and your bid history both move.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: vendorAuctionKeys.all }),
   });
-};
+}
 
 export const bookingKeys = {
   all: ['ad-bookings'],

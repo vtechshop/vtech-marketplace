@@ -3,7 +3,7 @@
  *
  *   node -r dotenv/config scripts/audit/run-platform.mjs
  *
- * Affiliate (18), seller payout (20), affiliate payout (21), notifications
+ * Affiliate (18), seller payout (20), affiliate payout (21), sponsored ads
  * (22), notifications and the delivery worker (23, 24), the admin control
  * plane (25), maintenance mode (26) and API hardening (28).
  *
@@ -26,6 +26,8 @@ import AffiliateProfile from '../../src/models/AffiliateProfile.js';
 import Payout from '../../src/models/Payout.js';
 import PayoutProfile from '../../src/models/PayoutProfile.js';
 import SettlementLedgerEntry from '../../src/models/SettlementLedgerEntry.js';
+import SponsoredCampaign from '../../src/models/SponsoredCampaign.js';
+import AdEvent from '../../src/models/AdEvent.js';
 import Notification from '../../src/models/Notification.js';
 import NotificationDelivery from '../../src/models/NotificationDelivery.js';
 import AuditLog from '../../src/models/AuditLog.js';
@@ -345,6 +347,120 @@ async function main() {
   );
 
   /* ================================================================ */
+  step('STEP 22 - Sponsored ads');
+
+  const adProduct = await Product.findOne({ sku: 'AUD-A-GRIND-01', status: 'PUBLISHED' }).lean();
+  const now = Date.now();
+  const campaignCreate = await a.vendorA.post('/vendor/ads/campaigns', {
+    name: 'Audit grinder push',
+    targetType: 'PRODUCT',
+    productId: String(adProduct._id),
+    budget: 5000000,
+    bidAmount: 2500,
+    startAt: new Date(now - 60_000).toISOString(),
+    endAt: new Date(now + 7 * 24 * 3600_000).toISOString(),
+  });
+  record('vendor can create a campaign', campaignCreate.ok, `HTTP ${campaignCreate.status} ${campaignCreate.code ?? ''} - ${campaignCreate.body?.message} ${JSON.stringify(campaignCreate.body?.errors ?? '')}`, { severityIfFail: 'P1' });
+
+  const campaignData = campaignCreate.body?.data?.campaign ?? campaignCreate.body?.data;
+  const campaignId = campaignData?.id ?? campaignData?._id;
+
+  if (!campaignId) {
+    blocked('sponsored ads', `campaign not created: HTTP ${campaignCreate.status}`);
+  } else {
+    const campaignDoc = await SponsoredCampaign.findById(campaignId).lean();
+    record(
+      'campaign budget, bid and spend are integer minor units',
+      isInt(campaignDoc.budget) && isInt(campaignDoc.bidAmount) && isInt(campaignDoc.spend ?? 0),
+      `budget=${campaignDoc.budget} bid=${campaignDoc.bidAmount} spend=${campaignDoc.spend} remaining=${campaignDoc.remainingBudget}`,
+      { severityIfFail: 'P0' },
+    );
+    record(
+      'budget = spend + remainingBudget on creation',
+      (campaignDoc.spend ?? 0) + (campaignDoc.remainingBudget ?? 0) === campaignDoc.budget,
+      `${campaignDoc.spend} + ${campaignDoc.remainingBudget} =? ${campaignDoc.budget}`,
+      { severityIfFail: 'P0' },
+    );
+
+    const foreignCampaign = await a.vendorB.get(`/vendor/ads/campaigns/${campaignId}`);
+    record(
+      'a different seller cannot read the campaign',
+      foreignCampaign.status === 403 || foreignCampaign.status === 404,
+      `HTTP ${foreignCampaign.status} ${foreignCampaign.code ?? ''}`,
+      { severityIfFail: 'P0' },
+    );
+
+    await a.vendorA.post(`/vendor/ads/campaigns/${campaignId}/submit`, {});
+    const approved = await a.admin.post(`/admin/ads/campaigns/${campaignId}/approve`, {});
+    record('admin can approve a campaign', approved.ok, `HTTP ${approved.status} ${approved.code ?? ''} - ${approved.body?.message}`, { severityIfFail: 'P1' });
+
+    const budgetTamper = await a.admin.post(`/admin/ads/campaigns/${campaignId}/approve`, {
+      budget: 99999999,
+      spend: 0,
+      bidAmount: 1,
+    });
+    const afterTamper = await SponsoredCampaign.findById(campaignId).lean();
+    record(
+      'a moderator cannot change budget, bid or spend through the approval',
+      afterTamper.budget === campaignDoc.budget && afterTamper.bidAmount === campaignDoc.bidAmount,
+      `after an approve carrying budget/bid/spend: budget=${afterTamper.budget} bid=${afterTamper.bidAmount} spend=${afterTamper.spend} (HTTP ${budgetTamper.status})`,
+      { severityIfFail: 'P0' },
+    );
+
+    const placements = await anon.get('/ads/sponsored', { query: { limit: 5 } });
+    const served = placements.body?.data ?? [];
+    const items = Array.isArray(served) ? served : (served.sponsored ?? served.placements ?? served.items ?? []);
+    record('sponsored placements are served publicly', placements.ok, `HTTP ${placements.status}; ${items.length} placement(s)`, { severityIfFail: 'P2' });
+    record(
+      'placements are capped by ADS_MAX_SLOTS',
+      items.length <= Number(process.env.ADS_MAX_SLOTS ?? 3),
+      `${items.length} placements served, cap=${process.env.ADS_MAX_SLOTS ?? 3}`,
+      { severityIfFail: 'P1' },
+    );
+
+    const placement = items[0]?.placement ?? items[0];
+    if (!placement?.signature) {
+      blocked('ad click reporting', `no signed placement token was served (items=${JSON.stringify(items).slice(0, 300)})`);
+    } else {
+      const noToken = await anon.post('/ads/events', { type: 'CLICK' });
+      record('a click without a placement token is rejected', !noToken.ok, `HTTP ${noToken.status} ${noToken.code ?? ''}`, { severityIfFail: 'P0' });
+
+      const tampered = await anon.post('/ads/events', {
+        type: 'CLICK',
+        placement: { ...placement, signature: '0'.repeat(64) },
+      });
+      record('a click with a forged signature is rejected', !tampered.ok, `HTTP ${tampered.status} ${tampered.code ?? ''}`, { severityIfFail: 'P0' });
+
+      const expired = await anon.post('/ads/events', {
+        type: 'CLICK',
+        placement: { ...placement, expiresAt: Math.floor(Date.now() / 1000) - 10 },
+      });
+      record('a click with an expired token is rejected', !expired.ok, `HTTP ${expired.status} ${expired.code ?? ''}`, { severityIfFail: 'P1' });
+
+      const beforeSpend = await SponsoredCampaign.findById(placement.campaignId).lean();
+      const click1 = await anon.post('/ads/events', { type: 'CLICK', placement });
+      const click2 = await anon.post('/ads/events', { type: 'CLICK', placement });
+      const afterSpend = await SponsoredCampaign.findById(placement.campaignId).lean();
+      const eventCount = await AdEvent.countDocuments({ campaign: placement.campaignId });
+
+      record('a genuine signed click is accepted', click1.ok, `HTTP ${click1.status} ${click1.code ?? ''}`, { severityIfFail: 'P1' });
+      record(
+        'the click is charged atomically and the budget identity holds',
+        (afterSpend.spend ?? 0) + (afterSpend.remainingBudget ?? 0) === afterSpend.budget && (afterSpend.remainingBudget ?? 0) >= 0,
+        `spend ${beforeSpend.spend} -> ${afterSpend.spend}, remaining ${beforeSpend.remainingBudget} -> ${afterSpend.remainingBudget}, budget ${afterSpend.budget}`,
+        { severityIfFail: 'P0' },
+      );
+      record(
+        'replaying the same placement token does not charge twice',
+        (afterSpend.spend ?? 0) - (beforeSpend.spend ?? 0) <= (afterSpend.bidAmount ?? 0),
+        `HTTP ${click1.status}/${click2.status}; spend moved by ${(afterSpend.spend ?? 0) - (beforeSpend.spend ?? 0)} against a bid of ${afterSpend.bidAmount}; AdEvents=${eventCount}`,
+        { severityIfFail: 'P0' },
+      );
+      record('AdEvent rows are recorded', eventCount > 0, `${eventCount} AdEvent(s) for the campaign`, { severityIfFail: 'P2' });
+    }
+  }
+
+  /* ================================================================ */
   step('STEP 23 - Notifications');
 
   const notifications = await Notification.find({}).lean();
@@ -465,6 +581,7 @@ async function main() {
     ['b2b quotations', '/admin/b2b/quotations'],
     ['disputes', '/admin/disputes'],
     ['affiliates', '/admin/affiliates'],
+    ['ads campaigns', '/admin/ads/campaigns'],
     ['audit log', '/admin/audit'],
     ['settlements', '/admin/settlements'],
     ['settlement balances', '/admin/settlements/balances'],
@@ -592,7 +709,7 @@ async function main() {
     ['oversized limit is refused', () => anon.get('/catalog/products', { query: { limit: 100000 } }), (r) => r.status === 422],
     ['negative limit is refused', () => anon.get('/catalog/products', { query: { limit: -5 } }), (r) => r.status === 422],
     ['unknown sort key is refused', () => anon.get('/catalog/products', { query: { sort: 'price; drop database' } }), (r) => r.status === 422],
-    ['javascript: URL is refused where a URL is accepted', () => a.vendorA.patch(`/vendor/products/${someProduct._id}`, { videoUrl: 'javascript:alert(1)' }), (r) => r.status !== 500],
+    ['javascript: URL is refused where a URL is accepted', () => a.vendorA.post('/vendor/ads/campaigns', { name: 'x', targetType: 'PRODUCT', productId: String(someProduct._id), budget: 1000, bidAmount: 100, startAt: new Date().toISOString(), endAt: new Date(Date.now() + 86400000).toISOString(), trackingUrl: 'javascript:alert(1)' }), (r) => r.status !== 500],
     ['a client-supplied request id cannot be injected into the trace', () => anon.get('/health', { headers: { 'X-Request-Id': '<script>alert(1)</script>' } }), (r) => r.ok],
     ['unknown route answers 404 with the standard envelope', () => anon.get('/no-such-endpoint'), (r) => r.status === 404 && r.code === 'NOT_FOUND'],
     ['a customer cannot reach a seller-only write', () => a.customer.post(`/vendor/inventory/${someProduct._id}/adjust`, { setTo: 0 }), (r) => r.status === 403 || r.status === 404],

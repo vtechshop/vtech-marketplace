@@ -6,12 +6,12 @@ import { Alert } from '@/components/ui/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { ProductImage } from '@/features/catalog/ProductImage';
-import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { useHome, useCategoryTree, useSearchFacets } from '@/features/catalog/useCatalog';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
+import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 
 /**
  * Storefront homepage.
@@ -170,14 +170,12 @@ export function Home() {
 
       <Container className="flex flex-col gap-14 sm:gap-16">
         {/*
-          THE RESERVED SPONSORED AREA — re-applied over Person 1's redesign.
+          THE RESERVED SPONSORED AREA: hero above, catalogue below.
 
-          A vendor won this exact space for this exact month at auction, and this
-          is where what they paid for is shown; without it the whole placement
-          system sells something that never appears. It renders nothing at all
-          when the month did not sell, and it reorders nothing beneath it —
-          categories, deals and new arrivals are the ordinary catalogue and are
-          exactly as Person 1 redesigned them.
+          A vendor won this exact space for this exact month at auction. It
+          renders nothing at all when the month did not sell, and it never
+          touches the sections beneath it — categories, deals and new arrivals
+          are the ordinary catalogue and stay exactly as they were.
         */}
         <SponsoredSpaceArea placement="HOME" className="flex flex-col gap-3" />
 

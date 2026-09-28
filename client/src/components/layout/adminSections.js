@@ -9,7 +9,7 @@ import { PERMISSIONS } from '@/constants/roles';
  * GROUPS ARE PRESENTATION ONLY
  * ----------------------------
  * `group` files each screen under a heading in the console navigation, so
- * seventeen links read as six areas. It gates nothing and changes no
+ * twenty links read as six areas. It gates nothing and changes no
  * destination; a group whose links are all hidden simply does not appear.
  */
 
@@ -31,6 +31,9 @@ export const ADMIN_SECTIONS = [
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },
   { to: '/admin/disputes', label: 'Disputes', group: 'commerce', permission: PERMISSIONS.DISPUTE_MANAGE },
+  { to: '/admin/ads', label: 'Ads', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
+  // The fixed-placement monthly auction system, beside campaign moderation
+  // and on the same permission the server checks for all three.
   {
     to: '/admin/sponsored-spaces',
     label: 'Ad spaces',
@@ -94,10 +97,11 @@ export const ADMIN_ICON_PATHS = {
   '/admin/orders': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   '/admin/b2b': 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 20h16',
   '/admin/disputes': 'M12 3 3 20h18zM12 10v4M12 17h.01',
-  '/admin/sponsored-spaces': 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6',
-  '/admin/ad-auctions': 'M4 20h16M7 17V9l5-5 5 5v8M9 17v-5h6v5',
-  '/admin/ad-content': 'M4 5h16v11H4zM8 20h8M12 16v4M9 9h6M9 12h4',
+  '/admin/ads': 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6',
   '/admin/affiliates': 'M3 11l4-4 5 3 5-3 4 4-9 8zM12 10v9',
+  '/admin/sponsored-spaces': 'M3 4h18v6H3zM3 14h8v6H3zM15 14h6v6h-6z',
+  '/admin/ad-auctions': 'M14 4l6 6M11 7l6 6M4 20l8-8M9 5l10 10',
+  '/admin/ad-content': 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
   '/admin/settlements': 'M4 7h16v12H4zM4 11h16M8 15h3',
   '/admin/payouts': 'M12 3v12M7 10l5 5 5-5M5 21h14',
   '/admin/reconciliation': 'M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4',

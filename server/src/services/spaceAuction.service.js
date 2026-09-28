@@ -64,15 +64,48 @@ export function periodBounds(period) {
   return { periodStart: new Date(startUtc), periodEnd: new Date(endUtc) };
 }
 
-/** `count` periods starting with the one AFTER the month containing `from`. */
-export function upcomingPeriods(count, from = new Date()) {
+/** Days before a month begins that its bidding closes, unless settings say otherwise. */
+export const DEFAULT_BID_CLOSE_LEAD_DAYS = 7;
+
+/**
+ * When bidding for `period` closes: `leadDays` before the month begins, so a
+ * winner has time to pay before their placement is due to go live.
+ */
+export function bidsCloseFor(period, leadDays = DEFAULT_BID_CLOSE_LEAD_DAYS) {
+  const { periodStart } = periodBounds(period);
+  return new Date(periodStart.getTime() - leadDays * 24 * 60 * 60 * 1000);
+}
+
+/**
+ * The next `count` months that can still be BID ON at `from`.
+ *
+ * Counted from the month AFTER the one containing `from`, skipping any month
+ * whose bidding would already have closed. That skip is the whole point: in the
+ * last `leadDays` of a month, next month's close is already in the past, and
+ * generating its auction then produced one that could never open — so that
+ * month could never be sold, and the generator filled one of its `count` slots
+ * with it. Skipping it keeps every generated auction biddable and still yields
+ * `count` sellable months. Month and year boundaries are `Date.UTC`'s own
+ * overflow (December + 1 is January of the next year), in Asia/Kolkata months.
+ */
+export function upcomingPeriods(
+  count,
+  from = new Date(),
+  { bidCloseLeadDays = DEFAULT_BID_CLOSE_LEAD_DAYS } = {},
+) {
   const ist = new Date(from.getTime() + IST_OFFSET_MINUTES * 60_000);
   const periods = [];
 
-  for (let offset = 1; offset <= count; offset += 1) {
+  // Bounded: the lead is at most a few months (the setting caps it at 60 days),
+  // so a sellable month is always found well inside this range.
+  for (let offset = 1; periods.length < count && offset <= count + 24; offset += 1) {
     const target = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + offset, 1));
     const month = String(target.getUTCMonth() + 1).padStart(2, '0');
-    periods.push(`${target.getUTCFullYear()}-${month}`);
+    const period = `${target.getUTCFullYear()}-${month}`;
+
+    if (bidsCloseFor(period, bidCloseLeadDays).getTime() > from.getTime()) {
+      periods.push(period);
+    }
   }
 
   return periods;
@@ -87,7 +120,7 @@ export async function auctionConfig({ fresh = false } = {}) {
 
   return Object.freeze({
     minimumBidIncrement: settings.spaceAuctions?.minimumBidIncrement ?? 10_000,
-    bidCloseLeadDays: settings.spaceAuctions?.bidCloseLeadDays ?? 7,
+    bidCloseLeadDays: settings.spaceAuctions?.bidCloseLeadDays ?? DEFAULT_BID_CLOSE_LEAD_DAYS,
     winnerPaymentHours: settings.spaceAuctions?.winnerPaymentHours ?? 48,
     monthsAhead: settings.spaceAuctions?.monthsAhead ?? 3,
   });
@@ -139,7 +172,7 @@ export async function generateUpcoming({ monthsAhead, now = new Date() } = {}) {
   const months = monthsAhead ?? config.monthsAhead;
 
   const spaces = await SponsoredSpace.find({ isActive: true });
-  const periods = upcomingPeriods(months, now);
+  const periods = upcomingPeriods(months, now, { bidCloseLeadDays: config.bidCloseLeadDays });
 
   let created = 0;
   let existing = 0;
@@ -149,9 +182,8 @@ export async function generateUpcoming({ monthsAhead, now = new Date() } = {}) {
       const { periodStart, periodEnd } = periodBounds(period);
 
       // Bidding closes before the month begins, leaving the winner time to pay.
-      const bidsCloseAt = new Date(
-        periodStart.getTime() - config.bidCloseLeadDays * 24 * 60 * 60 * 1000,
-      );
+      // `upcomingPeriods` already left out any month whose close has passed.
+      const bidsCloseAt = bidsCloseFor(period, config.bidCloseLeadDays);
 
       try {
         // eslint-disable-next-line no-await-in-loop
@@ -998,6 +1030,7 @@ export const spaceAuctionService = Object.freeze({
   periodOf,
   periodBounds,
   upcomingPeriods,
+  bidsCloseFor,
   auctionConfig,
   requiredBidFor,
   loadById,

@@ -43,6 +43,7 @@ const GOOD = {
   EMAIL_API_KEY: 'e'.repeat(32),
   PUSH_PROVIDER: 'expo',
   PUSH_PROVIDER_SECRET: 'f'.repeat(32),
+  ADS_PLACEMENT_SECRET: 'g'.repeat(32),
 };
 
 /** Layer 1 and layer 3 are source facts, so read them rather than guess. */
@@ -101,6 +102,7 @@ const SCENARIOS = [
     patch: { PAYOUT_FINGERPRINT_SECRET: '' },
     expect: 'warned',
   },
+  { name: 'ads enabled with no placement secret', patch: { ADS_PLACEMENT_SECRET: '' }, expect: 'warned' },
   { name: 'email configured with no From address', patch: { EMAIL_FROM: '' }, expect: 'degrades' },
 ];
 

@@ -288,6 +288,82 @@ export const REFERRAL_STATUS = Object.freeze({
   SUPERSEDED: 'SUPERSEDED',
 });
 
+/**
+ * Phase I — sponsored campaign lifecycle.
+ *
+ * APPROVED and ACTIVE are deliberately different states. APPROVED means an
+ * administrator said yes; ACTIVE means the campaign is actually serving. A
+ * campaign approved on Monday for a Friday start is APPROVED all week, and
+ * collapsing the two would mean either serving it early or having no way to
+ * say "yes, but not yet".
+ *
+ * There is no separate BUDGET_EXHAUSTED state. A campaign that runs out of
+ * money is ENDED with `endReason: 'BUDGET_EXHAUSTED'` — the outcome is the
+ * same (it stops serving, it stays readable for reporting) and a second
+ * terminal state would double every "is this finished?" check in the codebase.
+ */
+export const CAMPAIGN_STATUS = Object.freeze({
+  DRAFT: 'DRAFT',
+  SUBMITTED: 'SUBMITTED',
+  APPROVED: 'APPROVED',
+  ACTIVE: 'ACTIVE',
+  PAUSED: 'PAUSED',
+  ENDED: 'ENDED',
+  REJECTED: 'REJECTED',
+});
+
+/** What a campaign points at. Deliberately two options, not a targeting engine. */
+export const CAMPAIGN_TARGET = Object.freeze({
+  PRODUCT: 'PRODUCT',
+  CATEGORY: 'CATEGORY',
+});
+
+/**
+ * How a campaign is charged.
+ *
+ * CPC only in this phase. CPM is declared so the field is not a boolean that
+ * has to be widened later, and so the pricing branch exists in one place; the
+ * service refuses anything it cannot actually charge.
+ */
+export const AD_PRICING_MODEL = Object.freeze({
+  CPC: 'CPC',
+  CPM: 'CPM',
+});
+
+/**
+ * The models the service can actually take money for.
+ *
+ * The refusal promised just above was never written down anywhere, so a CPM
+ * campaign was accepted, approved, served and clicked — and charged nothing,
+ * because `chargeFor` has no CPM branch to charge with. Its budget never fell,
+ * so it never exhausted, so it never ended: advertising delivered free, for
+ * ever, with the spend counter reading zero the whole time.
+ *
+ * Declared here, beside the vocabulary it constrains, so the serving side and
+ * the campaign side cannot disagree about what is billable. Adding a real CPM
+ * accumulator later means adding CPM here, in one place, next to the branch
+ * that charges it.
+ */
+export const CHARGEABLE_AD_PRICING_MODELS = Object.freeze([AD_PRICING_MODEL.CPC]);
+
+/** Can this campaign be charged for what it delivers? */
+export const isChargeablePricingModel = (pricingModel) =>
+  CHARGEABLE_AD_PRICING_MODELS.includes(pricingModel);
+
+/** What was recorded against a placement. */
+export const AD_EVENT_TYPE = Object.freeze({
+  IMPRESSION: 'IMPRESSION',
+  CLICK: 'CLICK',
+});
+
+/** Why a campaign stopped. Kept separately from the status, which is just ENDED. */
+export const CAMPAIGN_END_REASON = Object.freeze({
+  BUDGET_EXHAUSTED: 'BUDGET_EXHAUSTED',
+  SCHEDULE_ELAPSED: 'SCHEDULE_ELAPSED',
+  SELLER_ENDED: 'SELLER_ENDED',
+  ADMIN_ENDED: 'ADMIN_ENDED',
+});
+
 /* -------------------------------------------------------------------------- *
  * FIXED-PLACEMENT SPONSORED SPACES — the monthly auction system.
  *
@@ -552,6 +628,11 @@ export const DISPUTE_STATUS_VALUES = values(DISPUTE_STATUS);
 export const DISPUTE_REASON_VALUES = values(DISPUTE_REASON);
 export const DISPUTE_OUTCOME_VALUES = values(DISPUTE_OUTCOME);
 export const SHIPMENT_STATUS_VALUES = values(SHIPMENT_STATUS);
+export const CAMPAIGN_STATUS_VALUES = values(CAMPAIGN_STATUS);
+export const CAMPAIGN_TARGET_VALUES = values(CAMPAIGN_TARGET);
+export const AD_PRICING_MODEL_VALUES = values(AD_PRICING_MODEL);
+export const AD_EVENT_TYPE_VALUES = values(AD_EVENT_TYPE);
+export const CAMPAIGN_END_REASON_VALUES = values(CAMPAIGN_END_REASON);
 export const SPACE_PLACEMENT_VALUES = values(SPACE_PLACEMENT);
 export const AUCTION_STATUS_VALUES = values(AUCTION_STATUS);
 export const SPACE_BID_STATUS_VALUES = values(SPACE_BID_STATUS);

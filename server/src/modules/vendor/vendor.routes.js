@@ -14,6 +14,7 @@ import * as vendorController from './vendor.controller.js';
 import productRoutes from './products/vendorProducts.routes.js';
 import inventoryRoutes from './inventory/vendorInventory.routes.js';
 import b2bRoutes from './b2b/vendorB2B.routes.js';
+import adsRoutes from './ads/vendorAds.routes.js';
 import auctionRoutes from './spaces/vendorAuctions.routes.js';
 import bookingRoutes from './spaces/vendorBookings.routes.js';
 import settlementRoutes from './settlements/vendorSettlements.routes.js';
@@ -153,16 +154,14 @@ router.use('/b2b', b2bRoutes);
 // Phase I. Sponsored placement for products the seller already lists. There is
 // no sponsor role: a campaign belongs to this SellerProfile and is managed by
 // an authorised vendor user holding SPONSORSHIP_MANAGE.
+router.use('/ads', adsRoutes);
 
 /**
- * Monthly placement auctions — the fixed-placement sponsored system.
- *
- * The pay-per-click product that used to sit at `/ads` has been retired; this
- * is now the only sponsored surface a vendor has.
+ * Monthly sponsored-space auctions — the fixed-placement product, beside the
+ * pay-per-click campaigns above rather than instead of them. A vendor bids for
+ * a space-month here and manages what they won under `/ad-bookings`.
  */
 router.use('/ad-auctions', auctionRoutes);
-
-/** What this vendor won. Read only until payment exists. */
 router.use('/ad-bookings', bookingRoutes);
 
 /**

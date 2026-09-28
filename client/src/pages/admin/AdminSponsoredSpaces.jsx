@@ -69,7 +69,9 @@ export function AdminSponsoredSpaces() {
 
   const categoryOptions = [
     { value: '', label: 'Select a category' },
-    ...(categories.data ?? []).map((category) => ({
+    // The category tree answers `{ categories: [...] }`, like every other
+    // caller of `useCategoryTree` unwraps.
+    ...(categories.data?.categories ?? []).map((category) => ({
       value: category.id,
       label: category.name,
     })),

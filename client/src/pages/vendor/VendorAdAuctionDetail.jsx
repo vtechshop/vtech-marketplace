@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, fromMinor, toMinor } from '@/lib/money';
-import { useVendorAuction, usePlaceBid } from '@/features/spaces/useSpaces';
+import { useVendorAuction, usePlaceAdBid } from '@/features/spaces/useSpaces';
 
 /**
  * ==========================================================================
@@ -46,6 +46,16 @@ import { useVendorAuction, usePlaceBid } from '@/features/spaces/useSpaces';
  * NO RIVAL IS EVER NAMED. The payload carries `highestBidAmount` and no bidder,
  * so there is nothing here to leak even by accident.
  */
+
+/** The same words the auctions list uses for each status. */
+const STATUS_LABELS = {
+  SCHEDULED: 'Not open yet',
+  OPEN: 'Open for bidding',
+  CLOSED: 'Bidding closed',
+  AWARDED: 'Awarded',
+  UNSOLD: 'Unsold',
+  CANCELLED: 'Cancelled',
+};
 
 const STATUS_TONES = {
   OPEN: 'success',
@@ -103,7 +113,7 @@ function Figure({ label, children, testId }) {
 export function VendorAdAuctionDetail() {
   const { auctionId } = useParams();
   const { data: auction, isPending, isError, error, refetch } = useVendorAuction(auctionId);
-  const placeBid = usePlaceBid();
+  const placeBid = usePlaceAdBid();
 
   useDocumentTitle(auction ? `Auction — ${auction.space?.name ?? 'placement'}` : 'Auction');
 
@@ -145,16 +155,14 @@ export function VendorAdAuctionDetail() {
     setPlaced(null);
 
     /**
-     * The ONLY client-side check: is this a figure at all.
+     * The ONLY client-side check: is this a positive figure at all.
      *
-     * `toMinor` throws on anything that is not a clean amount, which is a
+     * `toMinor` answers null for anything that is not a clean amount — a
      * formatting question rather than a pricing rule. Whether the amount is
      * high enough is the server's to answer.
      */
-    let minor;
-    try {
-      minor = toMinor(amount);
-    } catch {
+    const minor = toMinor(amount);
+    if (minor === null || minor <= 0) {
       setFieldError('Enter an amount, for example 2500.00');
       return;
     }
@@ -181,8 +189,17 @@ export function VendorAdAuctionDetail() {
         <h1 className="text-2xl font-semibold text-ink">
           {auction.space?.name ?? 'Sponsored placement'}
         </h1>
-        <Badge tone={STATUS_TONES[auction.status] ?? 'neutral'}>{auction.status}</Badge>
-        {auction.youAreHighestBidder && <Badge tone="success">You are the highest bidder</Badge>}
+        <Badge tone={STATUS_TONES[auction.status] ?? 'neutral'}>
+          {STATUS_LABELS[auction.status] ?? auction.status}
+        </Badge>
+        {/* The same wording as the auctions list: this vendor's own standing, never anybody else's. */}
+        {auction.status === 'OPEN' && auction.youAreHighestBidder && <Badge tone="success">You&apos;re leading</Badge>}
+        {auction.status === 'OPEN' && !auction.youAreHighestBidder && auction.yourHighestBid != null && (
+          <Badge tone="warning">You&apos;ve been outbid</Badge>
+        )}
+        {auction.status === 'AWARDED' && !auction.youWon && auction.yourHighestBid != null && (
+          <Badge tone="neutral">You did not win</Badge>
+        )}
       </header>
 
       <Card>
@@ -205,7 +222,7 @@ export function VendorAdAuctionDetail() {
               {minimum === null ? '—' : formatMoney(minimum)}
             </Figure>
             <Figure label="Your highest bid" testId="your-highest-bid">
-              {auction.yourHighestBid ? formatMoney(auction.yourHighestBid.amount) : 'None yet'}
+              {auction.yourHighestBid != null ? formatMoney(auction.yourHighestBid) : 'None yet'}
             </Figure>
           </dl>
 

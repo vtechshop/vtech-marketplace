@@ -42,7 +42,7 @@ export async function listProducts(params = {}) {
  * The Phase M search.
  *
  * Reads the RAW envelope for the same reason `listProducts` does — and one
- * more: `meta.suggestions` and `meta.category` are siblings
+ * more: `meta.sponsored`, `meta.suggestions` and `meta.category` are siblings
  * of `data`, and the shared interceptor would unwrap them away. Sponsored
  * placements arriving in a separate field is the whole point; losing them to a
  * convenience helper would quietly merge paid and organic.
@@ -55,6 +55,7 @@ export async function search(params = {}) {
     items: response.data?.data ?? [],
     pagination: meta.pagination ?? null,
     // Kept SEPARATE from `items`, all the way to the component.
+    sponsored: meta.sponsored ?? [],
     suggestions: meta.suggestions ?? null,
     category: meta.category ?? null,
     sort: meta.sort ?? null,

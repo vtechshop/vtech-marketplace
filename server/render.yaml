@@ -25,21 +25,21 @@
 #    them. A missing cron there is not degraded reporting, it is money
 #    that never moves.
 #
-#    `marketplace-auction-housekeeping` runs the sponsored-placement
+#    `marketplace-auction-housekeeping` runs the sponsored-space auction
 #    sweep, and is declared for the same kind of reason: the monthly
 #    auction has no fallback path. Nothing generates, opens, closes,
 #    awards, expires or goes live unless something advances the clock, so
 #    without it vendors bid on auctions that never close and no placement
-#    ever runs. The pay-per-click system it replaced did have a fallback —
-#    it served approved campaigns whether or not its sweep had run — which
-#    is why an earlier version of this note left the ads sweep to an
-#    operator. That is no longer true.
+#    ever runs. (The pay-per-click campaigns, which run beside it, serve
+#    approved campaigns whether or not their own sweep has run.)
 #
-#    The notification delivery sweep
-#    (`POST /api/v1/admin/notification-deliveries/process`) remains an
-#    operator decision, unchanged; see §4 of docs/RELEASE_READINESS.md.
-#    Any scheduler works for it: a Render cron, a GitHub Actions schedule,
-#    or an external uptime pinger.
+#    The OTHER sweeps remain an operator decision, unchanged — the
+#    notification delivery sweep
+#    (`POST /api/v1/admin/notification-deliveries/process`) and the
+#    sponsored-ads (campaign) housekeeping script still need a periodic
+#    caller; see §4 of docs/RELEASE_READINESS.md. Any scheduler works for
+#    those: a Render cron, a GitHub Actions schedule, or an external uptime
+#    pinger.
 #
 #    NOTE ON COST: a Render cron is a separate billable service and is not
 #    available on the free plan, which is why the web service above is
@@ -219,6 +219,11 @@ services:
       # notification payload.
       - key: EMAIL_API_KEY
         sync: false
+      # Signs the placement token that makes a click attributable. Must be
+      # STABLE across instances — a per-process value would mean a token minted
+      # by one instance is rejected by another.
+      - key: ADS_PLACEMENT_SECRET
+        sync: false
 
       # --- Push notifications --------------------------------------------
       # `mock` is refused in production with no override, so this must name a
@@ -304,9 +309,9 @@ services:
   # ---------------------------------------------------------------------------
   # Placement auction housekeeping.
   #
-  # UNLIKE THE OTHER SWEEPS, THIS ONE IS NOT OPTIONAL. The pay-per-click system
-  # served approved campaigns whether or not its sweep had run, so a missed cron
-  # only delayed a status. The monthly auction has no such fallback: nothing
+  # UNLIKE THE OTHER SWEEPS, THIS ONE IS NOT OPTIONAL. The pay-per-click
+  # campaigns serve whether or not their sweep has run, so a missed cron there
+  # only delays a status. The monthly auction has no such fallback: nothing
   # opens, closes, awards or expires unless something advances the clock, so
   # without this the whole system is inert - vendors bid on auctions that never
   # close, and no winner is ever chosen.

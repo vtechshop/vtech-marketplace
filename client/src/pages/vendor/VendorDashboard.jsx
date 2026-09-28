@@ -203,25 +203,23 @@ export function VendorDashboard() {
           </Link>
         </HubCard>
 
-        {/*
-          Person 1's HubCard presentation, carrying the entry point the auction
-          system needs. `/vendor/ads` was the pay-per-click console and no longer
-          exists; before these three links a vendor could see placements they had
-          won but had no route to an auction to win one.
-        */}
         <HubCard
           title="Advertising"
-          description="Storefront placements are sold one month at a time, by auction. Bid on a month, and if you win you pay for it and choose what it shows."
+          description="Pay for placement on the storefront for products you already list."
           icon={<path d="M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6" />}
         >
+          <Link to="/vendor/ads">
+            <Button variant="secondary">Sponsored ads</Button>
+          </Link>
+          {/* The monthly fixed-placement product, beside the campaigns. */}
+          <Link to="/vendor/ad-bookings">
+            <Button variant="secondary">Sponsored placements</Button>
+          </Link>
           <Link to="/vendor/ad-auctions">
-            <Button variant="primary">Available auctions</Button>
+            <Button variant="secondary">Placement auctions</Button>
           </Link>
           <Link to="/vendor/ad-auctions?tab=bids">
             <Button variant="secondary">My bids</Button>
-          </Link>
-          <Link to="/vendor/ad-bookings">
-            <Button variant="secondary">Won placements</Button>
           </Link>
         </HubCard>
       </div>

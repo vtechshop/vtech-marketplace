@@ -142,6 +142,19 @@ export const ENDPOINTS = Object.freeze({
 
   // --- SUPPLY and PLATFORM side, Person 2 ---
   // Phase H — the affiliate programme. Person 2.
+  // Phase I — sponsored placement. Public serving and event reporting; campaign
+  // management lives under vendor.ads and admin.ads and is never public.
+  ads: {
+    sponsored: '/ads/sponsored',
+    events: '/ads/events',
+  },
+
+  // The fixed-placement sponsored spaces — public and read only. A separate
+  // system from the campaign placements above; see useSpaces.js.
+  spaces: {
+    home: '/spaces/home',
+    category: (categoryId) => `/spaces/category/${categoryId}`,
+  },
 
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
@@ -166,22 +179,19 @@ export const ENDPOINTS = Object.freeze({
     notifications: notificationPaths('/vendor/notifications'),
 
     // Phase I — the supplier's advertising desk.
-    /**
-     * Fixed-placement monthly auction, BIDDING side.
-     *
-     * These have existed on the server since the auction shipped; nothing on the
-     * client called them, which is why a vendor could see placements they had
-     * won and had no way to win one.
-     *
-     * There is no admin path here. Reading who bid is `SPONSORSHIP_MODERATE`,
-     * which the vendor bundle does not carry.
-     */
-    adAuctions: '/vendor/ad-auctions',
-    adAuctionById: (id) => `/vendor/ad-auctions/${id}`,
-    placeAdBid: (id) => `/vendor/ad-auctions/${id}/bids`,
-    myAdBids: '/vendor/ad-auctions/bids',
+    ads: {
+      campaigns: '/vendor/ads/campaigns',
+      campaignById: (id) => `/vendor/ads/campaigns/${id}`,
+      submit: (id) => `/vendor/ads/campaigns/${id}/submit`,
+      pause: (id) => `/vendor/ads/campaigns/${id}/pause`,
+      resume: (id) => `/vendor/ads/campaigns/${id}/resume`,
+      end: (id) => `/vendor/ads/campaigns/${id}/end`,
+      reopen: (id) => `/vendor/ads/campaigns/${id}/reopen`,
+      report: (id) => `/vendor/ads/campaigns/${id}/report`,
+    },
 
-    // ...and what this vendor won, and paying for it.
+    // Fixed-placement monthly auction, beside the campaigns above: what this
+    // vendor won, and paying for it.
     adBookings: '/vendor/ad-bookings',
     adBookingById: (id) => `/vendor/ad-bookings/${id}`,
     payAdBooking: (id) => `/vendor/ad-bookings/${id}/payments`,
@@ -190,6 +200,12 @@ export const ENDPOINTS = Object.freeze({
     adBookingContent: (id) => `/vendor/ad-bookings/${id}/content`,
     submitAdContent: (id) => `/vendor/ad-bookings/${id}/content/submit`,
 
+    // The monthly auctions themselves: what is open, and bidding on it. Bidder
+    // identity never appears on these — the amount only.
+    adAuctions: '/vendor/ad-auctions',
+    adAuctionById: (id) => `/vendor/ad-auctions/${id}`,
+    placeAdBid: (id) => `/vendor/ad-auctions/${id}/bids`,
+    myAdBids: '/vendor/ad-auctions/bids',
 
     // Phase F — the supplier's procurement desk.
     b2b: {
@@ -342,6 +358,15 @@ export const ENDPOINTS = Object.freeze({
     templateCatalogue: '/admin/notification-templates/catalogue',
     previewTemplate: '/admin/notification-templates/preview',
     userPreferences: (userId) => `/admin/notification-preferences/${userId}`,
+
+    // Phase I — sponsored campaign moderation.
+    adCampaigns: '/admin/ads/campaigns',
+    adCampaignById: (id) => `/admin/ads/campaigns/${id}`,
+    approveCampaign: (id) => `/admin/ads/campaigns/${id}/approve`,
+    rejectCampaign: (id) => `/admin/ads/campaigns/${id}/reject`,
+    pauseCampaign: (id) => `/admin/ads/campaigns/${id}/pause`,
+    resumeCampaign: (id) => `/admin/ads/campaigns/${id}/resume`,
+    endCampaign: (id) => `/admin/ads/campaigns/${id}/end`,
 
     // Fixed-placement sponsored SPACES — the advertising inventory.
     // A separate system from the campaign routes above; see useSpaces.js.

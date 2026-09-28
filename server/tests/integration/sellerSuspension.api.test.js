@@ -228,11 +228,7 @@ describe('a suspended seller reaches no live business surface', () => {
     ['B2B RFQ inbox', 'get', `${VENDOR}/b2b/rfqs`],
     ['settlement balance', 'get', `${VENDOR}/settlements/balance`],
     ['settlement statement', 'get', `${VENDOR}/settlements`],
-    // The pay-per-click campaign console was retired; buying placement now
-    // happens at the monthly auction. Person 1's assertion is unchanged —
-    // a suspended seller reaches no live business surface — and this is
-    // the surface that still exists.
-    ['placement auctions', 'get', `${VENDOR}/ad-auctions`],
+    ['ad campaigns', 'get', `${VENDOR}/ads/campaigns`],
   ];
 
   for (const [name, method, path] of liveSurfaces) {

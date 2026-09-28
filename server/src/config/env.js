@@ -256,7 +256,14 @@ const envSchema = z.object({
   // what makes a click report attributable: without it, anyone could POST
   // clicks at a competitor's campaign and drain its budget. Required in
   // production; an ephemeral per-process value is generated in development.
-
+  ADS_PLACEMENT_SECRET: z.string().min(16).optional(),
+  // How long a served placement may be reported against. Long enough for a
+  // shopper to read a page and click; short enough that a captured token is
+  // not a standing licence to spend somebody's budget.
+  ADS_PLACEMENT_TTL_SECONDS: z.coerce.number().int().positive().max(3600).default(900),
+  // How many sponsored slots a listing page may carry. A hard ceiling, so a
+  // configuration mistake cannot turn a catalogue page into an ad board.
+  ADS_MAX_SLOTS: z.coerce.number().int().min(1).max(10).default(3),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -6,9 +6,10 @@ import catalogRoutes from '../../modules/catalog/catalog.routes.js';
 import vendorRoutes from '../../modules/vendor/vendor.routes.js';
 import adminRoutes from '../../modules/admin/admin.routes.js';
 import paymentWebhookRoutes from '../../modules/payments/webhook.routes.js';
+import affiliateRoutes from '../../modules/affiliate/affiliate.routes.js';
+import publicAdsRoutes from '../../modules/ads/publicAds.routes.js';
 import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymentWebhook.routes.js';
 import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
-import affiliateRoutes from '../../modules/affiliate/affiliate.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -67,13 +68,8 @@ router.use('/catalog', catalogRoutes);   // public storefront, read-only via pro
 router.use('/vendor', vendorRoutes);
 router.use('/admin', adminRoutes);
 
-// --- Gateway callbacks. NOT a user surface, so not under /customer. ---
-// Unauthenticated by necessity (the caller is a payment provider) and
-// authenticated by signature instead. See modules/payments/webhook.routes.js.
-router.use('/payments', paymentWebhookRoutes);
-
 /**
- * The placement payment webhook, for the monthly auction system.
+ * The placement payment webhook, for the monthly sponsored-space auctions.
  *
  * The path keeps `/payments/webhook/` in it on purpose: `app.js` captures the
  * raw body only for URLs matching that, and mounting inside the existing rule
@@ -82,10 +78,16 @@ router.use('/payments', paymentWebhookRoutes);
 router.use('/ad-space/payments', spacePaymentWebhookRoutes);
 
 /**
- * The public sponsored placements. Read only, and charged for months ago —
- * there is no event surface beside it because nothing is billed per view.
+ * The public sponsored spaces — fixed monthly placements, read only. Paid for
+ * up front at auction, so, unlike the campaign placements under `/ads`, there
+ * is no event surface: nothing is billed per view or per click.
  */
 router.use('/spaces', publicSpacesRoutes);
+
+// --- Gateway callbacks. NOT a user surface, so not under /customer. ---
+// Unauthenticated by necessity (the caller is a payment provider) and
+// authenticated by signature instead. See modules/payments/webhook.routes.js.
+router.use('/payments', paymentWebhookRoutes);
 
 // --- Affiliate programme (Phase H, Person 2) ---
 router.use('/affiliate', affiliateRoutes);
@@ -97,6 +99,7 @@ router.use('/affiliate', affiliateRoutes);
  * report that takes a SIGNED placement rather than a campaign id. Campaign
  * management is under /vendor/ads and /admin/ads and is never public.
  */
+router.use('/ads', publicAdsRoutes);
 
 /**
  * The public referral link: /api/v1/r/:code

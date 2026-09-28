@@ -63,25 +63,11 @@
  *   AuditLog admin list              SORT -> COLLSCAN           LIMIT -> FETCH -> IXSCAN
  *   Conversation inbox               SORT -> FETCH -> IXSCAN    LIMIT -> FETCH -> IXSCAN
  *   SponsoredCampaign serving        SORT -> FETCH -> IXSCAN    LIMIT -> FETCH -> SORT_MERGE
- *                                    [RETIRED — see below]
  *
- * SORT_MERGE on the last line is NOT a blocking sort. The campaign filter used
- * `status: { $in: [ACTIVE, APPROVED] }`, so the planner walked the index once
- * per branch and merged the two already-ordered streams — an "explode for
- * sort" plan. No sorting occurred; the merge was streaming.
- *
- * THE SponsoredCampaign ROW IS HISTORY, NOT WORK
- * ----------------------------------------------
- * That measurement stands, but the collection does not. The pay-per-click
- * product was retired: `SponsoredCampaign.js` is deleted and migration 021
- * drops `sponsoredcampaigns` once it confirms the collection is empty. This
- * migration imported the model by name, so on a FRESH database it threw
- * ERR_MODULE_NOT_FOUND and stopped the whole run before 018–021 could apply.
- *
- * It has been removed from `COLLECTIONS` and from nowhere else. The other
- * eleven collections, their indexes and the measurements above are unchanged —
- * this migration's reason for existing is those eleven, and every one of them
- * is still live.
+ * SORT_MERGE on the last line is NOT a blocking sort. The campaign filter uses
+ * `status: { $in: [ACTIVE, APPROVED] }`, so the planner walks the index once per
+ * branch and merges the two already-ordered streams — an "explode for sort"
+ * plan. No sorting occurs; the merge is streaming.
  *
  * WHAT WAS CONSIDERED AND REJECTED
  * --------------------------------
@@ -158,6 +144,7 @@ const COLLECTIONS = [
   'User',
   'AuditLog',
   'Conversation',
+  'SponsoredCampaign',
 ];
 
 export async function up({ logger }) {

@@ -72,6 +72,8 @@ const platformSettingSchema = new Schema(
       sellerRegistrationOpen: { type: Boolean, default: true },
       /** Whether the affiliate programme accepts applications. */
       affiliateRegistrationOpen: { type: Boolean, default: true },
+      /** Sponsored slots on a listing page. Capped by ADS_MAX_SLOTS in env. */
+      maxSponsoredSlots: { type: Number, min: 0, max: 10, default: 3 },
     },
 
     /* --- Sponsored space auctions ----------------------------------------- */
@@ -332,6 +334,7 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
     limits: {
       sellerRegistrationOpen: this.limits?.sellerRegistrationOpen ?? true,
       affiliateRegistrationOpen: this.limits?.affiliateRegistrationOpen ?? true,
+      maxSponsoredSlots: this.limits?.maxSponsoredSlots ?? 3,
     },
     /**
      * Phase K. Commercial policy, not a secret — see the schema note. An

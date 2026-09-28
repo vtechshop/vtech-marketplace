@@ -21,7 +21,7 @@ import SpaceBooking from '../../src/models/SpaceBooking.js';
 import SpacePayment from '../../src/models/SpacePayment.js';
 import spaceAuctionService from '../../src/services/spaceAuction.service.js';
 import spaceBookingService from '../../src/services/spaceBooking.service.js';
-import { DOMAIN_EVENTS, DOMAIN_EVENT_VALUES, on } from '../../src/domain/events.js';
+import { DOMAIN_EVENTS, on } from '../../src/domain/events.js';
 import { NOTIFICATION_TYPES } from '../../src/constants/notifications.js';
 import { signWebhookBody } from '../../src/services/payment/providers/mock.provider.js';
 
@@ -628,17 +628,18 @@ describe('notification failure leaves the core state correct', () => {
 });
 
 /* ========================================================================== *
- * 8. The retired pay-per-click vocabulary stays retired
+ * 8. Two ad products, two vocabularies
+ *
+ * On this branch the pay-per-click campaigns run BESIDE the monthly
+ * placements, each with its own events and notifications. The checks below
+ * hold the line between them: a placement never speaks in the campaign
+ * vocabulary, and every placement notification is a vendor's and leads to a
+ * placement screen. (Whether campaign events exist is the campaign suite's
+ * business, not this one's.)
  * ========================================================================== */
 
-describe('ARCHITECTURE: the old campaign notifications are not revived', () => {
-  it('declares no campaign domain event', () => {
-    for (const value of DOMAIN_EVENT_VALUES) {
-      expect(value).not.toMatch(/campaign/i);
-    }
-  });
-
-  it('emits nothing from the retired AD_CAMPAIGN vocabulary during a full placement lifecycle', async () => {
+describe('placement notifications stay in their own vocabulary', () => {
+  it('a full placement lifecycle emits nothing from the campaign (AD_) vocabulary', async () => {
     const { winner, booking, periodStart, periodEnd } = await submittedCreative();
     const token = await adminToken();
     await authed(token).post(`${ADMIN}/${booking._id}/content/approve`).send({});

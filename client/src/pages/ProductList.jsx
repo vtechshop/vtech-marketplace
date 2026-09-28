@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
+import { SponsoredStrip } from '@/features/ads/SponsoredStrip';
 import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
@@ -92,6 +93,7 @@ export function ProductList() {
 
   const products = data?.items ?? [];
   const pagination = data?.pagination;
+  const sponsored = data?.sponsored ?? [];
   const suggestions = data?.suggestions;
   const categoryMeta = data?.category;
 
@@ -125,15 +127,11 @@ export function ProductList() {
   return (
     <Container className="flex flex-col gap-8">
       {/*
-        THE RESERVED SPONSORED AREA for this category, above the listing.
-
-        Only on a category page: a space is bought for one category, and the
-        unfiltered "All products" view is nobody's category. It renders nothing
-        when the month did not sell, and it does not filter, reorder or reduce
-        the results below — those are the ordinary catalogue.
-
-        It is the only sponsored surface here: the pay-per-click strip that used
-        to sit below it has been retired with that system.
+        THE RESERVED SPONSORED SPACE for this category — a month won at
+        auction. Only on a category page: a space is bought for one category,
+        and the unfiltered "All products" view is nobody's category. It renders
+        nothing when the month did not sell, and it does not filter, reorder or
+        reduce anything below.
       */}
       {params.category && (
         <SponsoredSpaceArea
@@ -142,6 +140,17 @@ export function ProductList() {
           className="flex flex-col gap-3"
         />
       )}
+
+      {/*
+        Phase I. Its own labelled row, ABOVE the organic listing and separate
+        from it. Nothing here filters or reorders the results below — a
+        sponsored placement is a payment, not a ranking, and mixing the two
+        would be a dark pattern rather than a feature.
+      */}
+      <SponsoredStrip
+        categoryId={params.category || undefined}
+        placements={sponsored}
+      />
 
       <header className="flex flex-col gap-5 border-b border-border-subtle pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">

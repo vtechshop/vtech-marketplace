@@ -828,10 +828,7 @@ function QuickActions({ access }) {
     access.orders && { to: '/vendor/b2b/orders', label: 'Orders', icon: ICONS.orders },
     access.quotations && { to: '/vendor/b2b/rfqs', label: 'Quotation requests', icon: ICONS.quote },
     access.payments && { to: '/vendor/settlements', label: 'Payments', icon: ICONS.wallet },
-    // `/vendor/ads` was the pay-per-click console and no longer exists; the
-    // auction list is where a seller buys placement now. The gate is
-    // unchanged — SPONSORSHIP_MANAGE, exactly as Person 1 wrote it.
-    access.ads && { to: '/vendor/ad-auctions', label: 'Advertising', icon: ICONS.megaphone },
+    access.ads && { to: '/vendor/ads', label: 'Advertising', icon: ICONS.megaphone },
     { href: '#selling-channels', label: 'Selling channels', icon: ICONS.channels },
     { href: '#verification', label: 'Documents', icon: ICONS.shield },
   ].filter(Boolean);

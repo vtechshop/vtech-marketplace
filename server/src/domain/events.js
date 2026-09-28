@@ -142,6 +142,14 @@ export const DOMAIN_EVENTS = Object.freeze({
   PAYOUT_FAILED: 'payout.failed',
   PAYOUT_UNKNOWN: 'payout.unknown',
 
+  // --- Sponsored ads --------------------------------------------------------
+  CAMPAIGN_SUBMITTED: 'campaign.submitted',
+  CAMPAIGN_APPROVED: 'campaign.approved',
+  CAMPAIGN_REJECTED: 'campaign.rejected',
+  CAMPAIGN_PAUSED: 'campaign.paused',
+  CAMPAIGN_ENDED: 'campaign.ended',
+  CAMPAIGN_BUDGET_EXHAUSTED: 'campaign.budget_exhausted',
+
   /**
    * --- Sponsored placements (fixed-placement monthly auction) ---------------
    *

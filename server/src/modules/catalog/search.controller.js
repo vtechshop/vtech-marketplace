@@ -1,6 +1,8 @@
 import asyncHandler from '../../utils/asyncHandler.js';
 import { sendSuccess, sendPaginated } from '../../utils/ApiResponse.js';
 import searchService from '../../services/search.service.js';
+import adServingService from '../../services/adServing.service.js';
+import logger from '../../config/logger.js';
 
 /**
  * ==========================================================================
@@ -13,29 +15,47 @@ import searchService from '../../services/search.service.js';
  * endpoint forgets.
  *
  * -------------------------------------------------------------------------
- * THIS ENDPOINT CARRIES NO SPONSORED CONTENT AT ALL
+ * SPONSORED AND ORGANIC ARE SEPARATE FIELDS, NOT A MERGED LIST
  * -------------------------------------------------------------------------
- * It used to return a `sponsored` array beside the organic results, for the
- * pay-per-click system that has now been retired. The fixed-placement system
- * that replaced it is served from its OWN endpoint (`/spaces/...`), fetched by
- * the client as an independent request.
+ * The response carries `sponsored` and `data` as distinct arrays. That is the
+ * whole of the M14/M15 requirement, expressed in the response shape rather than
+ * in a flag somebody has to notice:
  *
- * That is a stronger version of the same guarantee. Sponsorship cannot
- * contaminate relevance here because this controller no longer knows that
- * advertising exists — there is nothing to merge, mislabel or accidentally
- * rank, rather than a separation that has to be maintained.
+ *   - A paid placement can never be mistaken for an organic result, by the UI
+ *     or by anyone reading the API.
+ *   - Sponsorship cannot contaminate relevance, because the organic ranking
+ *     never sees the campaigns.
+ *   - A client that ignores `sponsored` renders a correct, unpaid page rather
+ *     than silently dropping the label off a paid one.
+ *
+ * Merging them with an `isSponsored: true` field would put one boolean between
+ * an advertiser's money and a shopper being misled.
  */
 
 /**
  * GET /catalog/search
  *
- * The main discovery endpoint, and purely organic. Sponsored placements are a
- * separate request to a separate endpoint; nothing here waits on advertising.
+ * The main discovery endpoint. Sponsored placements are fetched CONCURRENTLY
+ * with the organic results — they are independent queries and running them in
+ * series would make every search wait for the ad selection.
+ *
+ * A failure in the ad selection is swallowed. Advertising is not worth a broken
+ * search page, and a shopper who sees no sponsored strip has lost nothing.
  */
 export const searchProducts = asyncHandler(async (req, res) => {
   const query = req.validated.query;
 
-  const results = await searchService.searchProducts(query);
+  const [results, sponsored] = await Promise.all([
+    searchService.searchProducts(query),
+    adServingService
+      .selectForListing({ categoryId: query.category })
+      .catch((error) => {
+        logger.warn('Sponsored selection failed; serving organic only', {
+          message: error.message,
+        });
+        return [];
+      }),
+  ]);
 
   /**
    * Suggestions ONLY when the search genuinely found nothing.
@@ -54,6 +74,15 @@ export const searchProducts = asyncHandler(async (req, res) => {
     total: results.total,
     message: 'Search results',
     meta: {
+      /**
+       * A SEPARATE array. Never merged into the organic results.
+       *
+       * The placement token and its expiry are carried so a click can be
+       * attributed; the bid, the spend and the remaining budget are the
+       * seller's commercial information and are not in this shape at all — see
+       * `adServing.service.js`.
+       */
+      sponsored,
       sort: results.sort,
       appliedQuery: results.appliedQuery,
       category: results.category,
@@ -117,10 +146,11 @@ export const getRelated = asyncHandler(async (req, res) => {
 export const discover = asyncHandler(async (req, res) => {
   const { limit } = req.validated.query;
 
-  const [newest, deals, categories] = await Promise.all([
+  const [newest, deals, categories, sponsored] = await Promise.all([
     searchService.searchProducts({ sort: 'newest', page: 1, limit }),
     searchService.searchProducts({ sort: 'discount', page: 1, limit }),
     searchService.categoryTree({ parent: null, withCounts: true }),
+    adServingService.selectForListing({}).catch(() => []),
   ]);
 
   return sendSuccess(res, {
@@ -135,6 +165,7 @@ export const discover = asyncHandler(async (req, res) => {
           product.b2c?.offerPrice != null && product.b2c.offerPrice < product.b2c.mrp,
       ),
       categories: categories.filter((category) => (category.productCount ?? 0) > 0),
+      sponsored,
       totalPublished: newest.total,
     },
   });

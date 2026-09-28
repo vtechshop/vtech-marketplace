@@ -10,6 +10,7 @@ import * as adminSellers from './sellers/adminSellers.controller.js';
 import * as adminProducts from './products/adminProducts.controller.js';
 import * as adminPayments from './payments/adminPayments.controller.js';
 import * as adminAffiliates from './affiliates/adminAffiliates.controller.js';
+import * as adminAds from './ads/adminAds.controller.js';
 import * as adminSpaces from './spaces/adminSpaces.controller.js';
 import * as adminAuctions from './auctions/adminAuctions.controller.js';
 import * as adminBookings from './bookings/adminBookings.controller.js';
@@ -47,6 +48,13 @@ import {
   reviewAffiliateSchema,
   configureAffiliateSchema,
 } from '../affiliate/affiliate.validation.js';
+import {
+  campaignIdSchema,
+  listAdminCampaignsSchema,
+  approveCampaignSchema,
+  rejectCampaignSchema,
+  pauseCampaignSchema,
+} from '../ads/ads.validation.js';
 import {
   spaceIdSchema,
   listSpacesSchema,
@@ -563,6 +571,67 @@ affiliates.get(
 );
 
 router.use('/affiliates', affiliates);
+
+/* ========================================================================== *
+ * Sponsored ads — moderation
+ * ========================================================================== */
+
+const ads = Router();
+
+ads.get(
+  '/campaigns',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ query: listAdminCampaignsSchema }),
+  adminAds.listCampaigns,
+);
+
+ads.get(
+  '/campaigns/:campaignId',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema }),
+  adminAds.getCampaign,
+);
+
+ads.post(
+  '/campaigns/:campaignId/approve',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema, body: approveCampaignSchema }),
+  adminAds.approveCampaign,
+);
+
+ads.post(
+  '/campaigns/:campaignId/reject',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema, body: rejectCampaignSchema }),
+  adminAds.rejectCampaign,
+);
+
+ads.post(
+  '/campaigns/:campaignId/pause',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema, body: pauseCampaignSchema }),
+  adminAds.pauseCampaign,
+);
+
+/**
+ * Declared after `/pause` and before `/end`, mirroring the lifecycle rather
+ * than the alphabet. Same permission as every other moderation action.
+ */
+ads.post(
+  '/campaigns/:campaignId/resume',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema }),
+  adminAds.resumeCampaign,
+);
+
+ads.post(
+  '/campaigns/:campaignId/end',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE),
+  validate({ params: campaignIdSchema }),
+  adminAds.endCampaign,
+);
+
+router.use('/ads', ads);
 
 /* ========================================================================== *
  * Sponsored spaces — the fixed-placement advertising INVENTORY

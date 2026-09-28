@@ -93,6 +93,8 @@ const VendorRfqs = lazy(() => import('@/pages/vendor/VendorRfqs'));
 const VendorRfqDetail = lazy(() => import('@/pages/vendor/VendorRfqDetail'));
 const VendorB2BOrders = lazy(() => import('@/pages/vendor/VendorB2BOrders'));
 const VendorB2BOrderDetail = lazy(() => import('@/pages/vendor/VendorB2BOrderDetail'));
+const VendorCampaigns = lazy(() => import('@/pages/vendor/VendorCampaigns'));
+const VendorCampaignDetail = lazy(() => import('@/pages/vendor/VendorCampaignDetail'));
 const VendorAdBookings = lazy(() => import('@/pages/vendor/VendorAdBookings'));
 const VendorAdAuctions = lazy(() => import('@/pages/vendor/VendorAdAuctions'));
 const VendorAdAuctionDetail = lazy(() => import('@/pages/vendor/VendorAdAuctionDetail'));
@@ -121,6 +123,7 @@ const AdminAudit = lazy(() =>
 );
 const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
+const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
 const AdminSponsoredSpaces = lazy(() => import('@/pages/admin/AdminSponsoredSpaces'));
 const AdminSpaceAuctions = lazy(() => import('@/pages/admin/AdminSpaceAuctions'));
 const AdminSpaceContentReview = lazy(() => import('@/pages/admin/AdminSpaceContentReview'));
@@ -325,27 +328,18 @@ export const router = createBrowserRouter([
           },
 
           // Phase F — B2B procurement, supplier side.
-          /**
-           * Sponsored placements, seller side.
-           *
-           * Gated on the permission the server actually checks, so the client
-           * gate says what the API enforces. The pay-per-click campaign screens
-           * that used to sit here were retired with that system.
-           */
+          // Phase I — sponsored ads, seller side. Gated on the permission the
+          // server actually checks, so the client gate says what the API enforces.
           {
             element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MANAGE]} />,
             children: [
-              /**
-               * Bidding. This path used to render the BOOKINGS page - an alias
-               * left behind when the pay-per-click screens were retired, which
-               * is why a vendor had no way to reach an auction and saw "you
-               * have not won a placement yet" wherever they clicked.
-               */
+              { path: 'vendor/ads', element: withSuspense(VendorCampaigns) },
+              { path: 'vendor/ads/:campaignId', element: withSuspense(VendorCampaignDetail) },
+              // Monthly sponsored-space auctions, beside the campaigns: bidding
+              // and what this vendor won. Same gate, because the same API
+              // permission guards both.
               { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
-              {
-                path: 'vendor/ad-auctions/:auctionId',
-                element: withSuspense(VendorAdAuctionDetail),
-              },
+              { path: 'vendor/ad-auctions/:auctionId', element: withSuspense(VendorAdAuctionDetail) },
               { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
             ],
           },
@@ -393,16 +387,6 @@ export const router = createBrowserRouter([
             children: [
               { path: 'admin', element: <Navigate to="/admin/dashboard" replace /> },
               { path: 'admin/dashboard', element: withSuspense(AdminDashboard) },
-              { path: 'admin/sellers', element: withSuspense(AdminSellerReview) },
-              { path: 'admin/products', element: withSuspense(AdminProductReview) },
-              // Step 1 of the fixed-placement monthly auction system: the
-              // advertising INVENTORY an administrator defines. Sells
-              // nothing yet - there is no auction or booking behind it.
-              { path: 'admin/sponsored-spaces', element: withSuspense(AdminSponsoredSpaces) },
-              // Step 2. Bidding oversight - the one surface that shows WHO bid.
-              { path: 'admin/ad-auctions', element: withSuspense(AdminSpaceAuctions) },
-              // Step 5. Moderating what a paid winner wants to show.
-              { path: 'admin/ad-content', element: withSuspense(AdminSpaceContentReview) },
             ],
           },
 
@@ -428,6 +412,21 @@ export const router = createBrowserRouter([
             element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_APPROVE]} />,
             children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
           },
+          {
+            // Phase I. SPONSORSHIP_MODERATE appears only in the ADMIN row — the
+            // comment here used to claim this gate existed; now it does.
+            element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MODERATE]} />,
+            children: [
+              { path: 'admin/ads', element: withSuspense(AdminCampaignReview) },
+              // The fixed-placement monthly auction system, beside campaign
+              // moderation and on the same permission: the inventory an
+              // administrator defines, the bidding, and the creative review.
+              { path: 'admin/sponsored-spaces', element: withSuspense(AdminSponsoredSpaces) },
+              { path: 'admin/ad-auctions', element: withSuspense(AdminSpaceAuctions) },
+              { path: 'admin/ad-content', element: withSuspense(AdminSpaceContentReview) },
+            ],
+          },
+
           {
             element: <RoleRoute permissions={[PERMISSIONS.USER_READ_ANY]} />,
             children: [{ path: 'admin/users', element: withSuspense(AdminUsers) }],

@@ -57,6 +57,7 @@ const SAFE_PRODUCTION = {
   PAYOUT_KEY_SECRET: 'rzpx_live_key_secret',
   PAYOUT_ACCOUNT_NUMBER: '2323230000000001',
   PAYOUT_FINGERPRINT_SECRET: 'a-fingerprint-secret-32-characters!!',
+  ADS_PLACEMENT_SECRET: 'an-ads-placement-secret-32-chars!!!!',
   EMAIL_PROVIDER: 'resend',
   EMAIL_API_KEY: 're_live_key_value',
   EMAIL_FROM: 'no-reply@example.com',

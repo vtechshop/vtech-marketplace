@@ -708,25 +708,17 @@ describe('nested categories created through the category service', () => {
 });
 
 describe('sponsored and organic', () => {
-  /**
-   * STRONGER THAN IT USED TO BE.
-   *
-   * Search once returned a `sponsored` array beside the results, kept separate
-   * by discipline. The pay-per-click system that filled it has been retired and
-   * the fixed-placement system that replaced it is served from its own
-   * endpoint, so this controller no longer knows advertising exists. There is
-   * nothing to merge, mislabel or accidentally rank.
-   */
-  it('carries no sponsored content at all — it is a separate endpoint now', async () => {
+  it('keeps sponsored placements in a separate field from the results', async () => {
     const seller = await approvedSellerAccount();
     await publishedProduct(seller.seller, { name: 'Organic Item' });
 
     const response = await api().get(`${CATALOG}/search`);
 
     expect(response.status).toBe(200);
+    // Separate arrays. A client that ignores `sponsored` renders an honest,
+    // unpaid page rather than silently dropping the label off a paid one.
     expect(Array.isArray(response.body.data)).toBe(true);
-    expect(response.body.meta).not.toHaveProperty('sponsored');
-    expect(JSON.stringify(response.body)).not.toContain('isSponsored');
+    expect(Array.isArray(response.body.meta.sponsored)).toBe(true);
   });
 
   it('never exposes bid or spend internals in discovery', async () => {
@@ -965,11 +957,17 @@ describe('vendor pickers', () => {
     const theirs = await approvedSellerAccount();
     const foreign = await publishedProduct(theirs.seller, { name: 'Foreign Product' });
 
-    // The campaign endpoint this used to post to was retired with the
-    // pay-per-click system; the point it was making is unchanged, so it is made
-    // against a route that still exists. A competitor's product is not theirs
-    // to read, whatever the picker did or did not list.
-    const response = await authed(mine.token).get(`${VENDOR}/products/${foreign.id}`);
+    const response = await authed(mine.token)
+      .post(`${VENDOR}/ads/campaigns`)
+      .send({
+        name: 'Attempted campaign',
+        targetType: 'PRODUCT',
+        productId: foreign.id,
+        budget: toMinor('1000.00'),
+        bidAmount: toMinor('10.00'),
+        startAt: new Date(Date.now() + 86_400_000).toISOString(),
+        endAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      });
 
     expect(response.status).toBeGreaterThanOrEqual(400);
   });
