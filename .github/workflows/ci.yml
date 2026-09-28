@@ -150,9 +150,11 @@ jobs:
   e2e:
     name: Browser E2E
     runs-on: ubuntu-latest
-    # A cold run is roughly six minutes of tests behind a minute of stack boot,
-    # plus the browser download when the cache misses.
-    timeout-minutes: 30
+    # The suite runs serially (one worker, one seeded database): 262 tests took
+    # about 31 minutes on a hosted runner, behind well under a minute of setup
+    # and stack boot. 30 minutes cancelled passing runs before the last specs;
+    # 45 leaves room for the suite to grow and for a cache-miss browser download.
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
