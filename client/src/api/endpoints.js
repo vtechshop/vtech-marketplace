@@ -56,6 +56,8 @@ export const ENDPOINTS = Object.freeze({
     categoryTree: '/catalog/categories/tree',
     discover: '/catalog/discover',
     related: (productId) => `/catalog/products/${productId}/related`,
+    // A product's reviews and rating summary — public, like the product.
+    productReviews: (productId) => `/catalog/products/${productId}/reviews`,
   },
 
   customer: {
@@ -125,6 +127,11 @@ export const ENDPOINTS = Object.freeze({
       base: '/customer/cart',
       items: '/customer/cart/items',
       itemById: (itemId) => `/customer/cart/items/${itemId}`,
+    },
+    // Writing a review, and whether this customer may.
+    reviews: {
+      eligibility: (productId) => `/customer/reviews/products/${productId}/eligibility`,
+      create: (productId) => `/customer/reviews/products/${productId}`,
     },
     wishlist: {
       base: '/customer/wishlist',

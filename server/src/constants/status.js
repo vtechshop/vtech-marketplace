@@ -645,6 +645,16 @@ export const REFERRAL_STATUS_VALUES = values(REFERRAL_STATUS);
 export const CONVERSATION_STATUS_VALUES = values(CONVERSATION_STATUS);
 export const MESSAGE_STATUS_VALUES = values(MESSAGE_STATUS);
 export const INVENTORY_MODE_VALUES = values(INVENTORY_MODE);
+
+/**
+ * Who stands behind a product's warranty: the brand that made it, or the
+ * seller who sold it. Recorded by the seller; the marketplace only displays it.
+ */
+export const WARRANTY_PROVIDER = Object.freeze({
+  MANUFACTURER: 'MANUFACTURER',
+  SELLER: 'SELLER',
+});
+export const WARRANTY_PROVIDER_VALUES = values(WARRANTY_PROVIDER);
 export const PAYEE_TYPE_VALUES = values(PAYEE_TYPE);
 export const LEDGER_ENTRY_TYPE_VALUES = values(LEDGER_ENTRY_TYPE);
 export const LEDGER_DIRECTION_VALUES = values(LEDGER_DIRECTION);

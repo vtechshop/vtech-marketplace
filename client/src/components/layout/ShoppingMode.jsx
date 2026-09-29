@@ -104,7 +104,7 @@ export function ShoppingModeSwitch() {
       </span>
       <div className="flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-muted p-0.5">
         {segment('retail', 'Retail', RetailIcon)}
-        {segment('b2b', 'B2B', WholesaleIcon)}
+        {segment('b2b', 'Wholesale', WholesaleIcon)}
       </div>
     </div>
   );
@@ -199,7 +199,7 @@ function ModeDisclosure({ mode }) {
           <RetailIcon className="size-4 text-brand-700" />
         )}
         <span className="text-muted">Shopping:</span>
-        <span className="font-semibold text-ink">{mode === 'b2b' ? 'B2B' : 'Retail'}</span>
+        <span className="font-semibold text-ink">{mode === 'b2b' ? 'Wholesale' : 'Retail'}</span>
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -221,7 +221,7 @@ function ModeDisclosure({ mode }) {
         >
           <ul className="flex flex-col gap-0.5">
             {option('retail', 'Retail', 'The storefront: cart, checkout and your orders', RetailIcon)}
-            {option('b2b', 'B2B Wholesale', 'Bulk pricing • RFQ • Negotiation', WholesaleIcon)}
+            {option('b2b', 'Wholesale', 'Bulk pricing • RFQ • Negotiation', WholesaleIcon)}
           </ul>
         </div>
       )}
@@ -239,7 +239,7 @@ const WORKFLOW_TABS = ['rfqs', 'quotations', 'counter', 'accepted'];
  * for any of them, and this does not invent one.
  */
 const B2B_SECTIONS = [
-  { to: '/b2b', label: 'B2B home', match: (path, tab) => path === '/b2b' && !tab },
+  { to: '/b2b', label: 'Wholesale Home', match: (path, tab) => path === '/b2b' && !tab },
   { to: '/b2b/products', label: 'Catalogue', match: (path) => path.startsWith('/b2b/products') },
   {
     to: '/b2b?tab=rfqs',
@@ -254,7 +254,7 @@ const B2B_SECTIONS = [
     label: 'Compare',
     match: (path, tab) => (path === '/b2b' && tab === 'compare') || /^\/b2b\/rfqs\/[^/]+\/compare$/.test(path),
   },
-  { to: '/b2b/orders', label: 'B2B orders', match: (path) => path.startsWith('/b2b/orders') },
+  { to: '/b2b/orders', label: 'Wholesale Orders', match: (path) => path.startsWith('/b2b/orders') },
   { to: '/b2b/disputes', label: 'Disputes', match: (path) => path.startsWith('/b2b/disputes') },
 ];
 
@@ -292,7 +292,7 @@ export function ShoppingBar() {
 
         <p className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
           <WholesaleIcon className="size-4 text-trade-300" />
-          <span className="font-semibold">B2B Wholesale</span>
+          <span className="font-semibold">Wholesale</span>
           <span className="text-trade-300">Bulk pricing • RFQ • Negotiation</span>
         </p>
         <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-trade-700 xl:block" />

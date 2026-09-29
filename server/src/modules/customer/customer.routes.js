@@ -5,6 +5,7 @@ import wishlistRoutes from './wishlist/wishlist.routes.js';
 import orderRoutes from './orders/orders.routes.js';
 import paymentRoutes from './payments/payments.routes.js';
 import b2bRoutes from './b2b/buyerB2B.routes.js';
+import reviewRoutes from '../reviews/customerReviews.routes.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 
@@ -40,5 +41,7 @@ router.use('/payments', paymentRoutes);
 // Phase F. The buyer half of /b2b; the supplier half is /vendor/b2b. One model
 // and one core service per domain, endpoints split by audience.
 router.use('/b2b', b2bRoutes);
+// Writing product reviews — reading them is public, under /catalog.
+router.use('/reviews', reviewRoutes);
 
 export default router;

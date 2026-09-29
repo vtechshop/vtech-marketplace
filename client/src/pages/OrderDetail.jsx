@@ -13,6 +13,7 @@ import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { OrderTracking } from '@/features/orders/OrderTracking';
+import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
 
 /**
  * Order detail and tracking.
@@ -181,6 +182,12 @@ export function OrderDetail() {
                         {item.name}
                       </Link>
                       <p className="text-xs text-muted">SKU {item.sku}</p>
+                      {/* The warranty recorded when this was bought. */}
+                      {warrantyLabel(item.warranty) && (
+                        <p className="text-xs text-ink-soft">
+                          {[warrantyLabel(item.warranty), warrantyProvider(item.warranty)].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
                       <p className="mt-1 text-xs text-muted">
                         {item.quantity} × {formatMoney(item.unitPrice)}
                         {item.taxRateBasisPoints > 0 &&

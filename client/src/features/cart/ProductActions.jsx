@@ -3,14 +3,13 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { useAuth } from '@/features/auth/useAuth';
-import { useAddToCart } from '@/features/cart/useCart';
+import { useAddProductToCart } from '@/features/cart/useAddProductToCart';
 import {
   useWishlistStatus,
   useAddToWishlist,
   useRemoveFromWishlist,
 } from '@/features/wishlist/useWishlist';
 import { StockStatus } from '@/features/catalog/StockLabel';
-import { isOutOfStock } from '@/features/catalog/availability';
 import { cn } from '@/lib/cn';
 
 /**
@@ -67,16 +66,15 @@ export function ProductActions({ product }) {
   const quantityErrorId = useId();
   const stockId = useId();
 
-  const minimum = product.b2c?.minimumOrderQuantity ?? 1;
+  // The one add-to-cart path: sold-out guard, sign-in redirect, the cart mutation.
+  const { add, requireAuth, soldOut, minimum, mutation: addToCart } = useAddProductToCart(product);
   // The text as typed, so an empty or half-typed box is never mistaken for 0.
   const [quantityText, setQuantityText] = useState(String(minimum));
 
-  const addToCart = useAddToCart();
   const { data: isSaved } = useWishlistStatus(product.id);
   const save = useAddToWishlist();
   const unsave = useRemoveFromWishlist();
 
-  const soldOut = isOutOfStock(product.availability);
   // Nothing can be added, so there is no quantity to explain.
   const localProblem = soldOut ? null : quantityProblem(quantityText, minimum);
   // The server still checks every add. When it refuses the quantity, its reason
@@ -87,10 +85,6 @@ export function ProductActions({ product }) {
   const error = (serverProblem ? null : addToCart.error) || save.error || unsave.error;
   const busy = addToCart.isPending || save.isPending || unsave.isPending;
 
-  const requireAuth = () => {
-    navigate('/login', { state: { from: { pathname: `/products/${product.id}` } } });
-  };
-
   const handleQuantityChange = (event) => {
     setQuantityText(event.target.value);
     // A refusal described the number that was sent, not the one now typed.
@@ -99,9 +93,8 @@ export function ProductActions({ product }) {
 
   const handleAdd = () => {
     if (soldOut) return undefined;
-    if (!isAuthenticated) return requireAuth();
-    if (localProblem) return undefined;
-    return addToCart.mutate({ productId: product.id, quantity: Number(quantityText.trim()) });
+    if (isAuthenticated && localProblem) return undefined;
+    return add(Number(quantityText.trim()));
   };
 
   const handleToggleSave = () => {

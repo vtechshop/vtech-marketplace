@@ -141,6 +141,7 @@ export const PRODUCT_DTO_FIELDS = Object.freeze([
   'shortDescription',
   'features',
   'specifications',
+  'warranty',
   'media',
   'channels',
   'b2c',
@@ -346,6 +347,13 @@ export function toContractShape(product, { channel = null } = {}) {
       value: spec.value,
       group: spec.group ?? null,
     })),
+    warranty: source.warranty?.months
+      ? {
+          months: source.warranty.months,
+          provider: source.warranty.provider ?? null,
+          coverage: source.warranty.coverage ?? null,
+        }
+      : null,
     media: (source.media ?? []).map((asset) => ({
       url: asset.url,
       publicId: asset.publicId ?? null,
@@ -956,6 +964,7 @@ const COMMON_EDITABLE = Object.freeze([
   'shortDescription',
   'features',
   'specifications',
+  'warranty',
   'inventoryMode',
 ]);
 

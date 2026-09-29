@@ -181,7 +181,7 @@ export function WholesaleCatalogue() {
       <section className="-mt-8 border-b border-trade-200 bg-trade-100/70">
         <Container className="flex flex-col gap-5 py-8">
           <nav aria-label="Breadcrumb" className="text-sm text-muted">
-            <Link to="/b2b">B2B home</Link>
+            <Link to="/b2b">Wholesale Home</Link>
             <span aria-hidden="true"> / </span>
             <span className="text-ink">Wholesale catalogue</span>
           </nav>
@@ -435,7 +435,7 @@ export function WholesaleCatalogue() {
                   </Button>
                 ) : (
                   <Link to="/b2b">
-                    <Button variant="secondary">Back to B2B home</Button>
+                    <Button variant="secondary">Back to Wholesale Home</Button>
                   </Link>
                 )
               }

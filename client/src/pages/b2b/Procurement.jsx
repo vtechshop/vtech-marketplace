@@ -85,7 +85,7 @@ function WorkspaceUnavailable() {
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
         <span className="text-ink">RFQs &amp; quotations</span>
       </nav>
@@ -250,7 +250,7 @@ function B2BHome() {
               to="/b2b/orders"
               className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"
             >
-              Track your B2B orders <span aria-hidden="true">→</span>
+              Track your wholesale orders <span aria-hidden="true">→</span>
             </Link>
           </div>
           )}
@@ -416,7 +416,7 @@ function Workspace({ tab }) {
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
         <span className="text-ink">RFQs &amp; quotations</span>
       </nav>
@@ -428,7 +428,7 @@ function Workspace({ tab }) {
         actions={
           <>
             <Link to="/b2b/orders">
-              <Button variant="secondary">B2B orders</Button>
+              <Button variant="secondary">Wholesale Orders</Button>
             </Link>
             <Link to="/b2b/rfqs/new">
               <Button>New request</Button>

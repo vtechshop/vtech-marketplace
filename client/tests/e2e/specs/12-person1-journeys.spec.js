@@ -290,8 +290,11 @@ test('the catalogue can be searched and filtered, and the filters can be cleared
     `searching "${word}" did not find the product the word came from`,
   ).toBeVisible();
 
-  await page.getByLabel(/^min$/i).fill('1');
-  await page.getByRole('button', { name: /apply price/i }).click();
+  // The filters live in a drawer: open it, set a minimum, apply.
+  await page.getByRole('button', { name: /^filters/i }).click();
+  const filters = page.getByRole('dialog', { name: /filters/i });
+  await filters.getByLabel(/^min$/i).fill('1');
+  await filters.getByRole('button', { name: /^apply filters$/i }).click();
   await expect(page).toHaveURL(/minPrice=/);
   await settled(page);
 

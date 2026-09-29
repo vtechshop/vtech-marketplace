@@ -11,6 +11,7 @@ import { formatMoney } from '@/lib/money';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { StockBadge } from '@/features/catalog/StockLabel';
 import { isOutOfStock } from '@/features/catalog/availability';
+import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
 import {
   useCart,
   useUpdateCartItem,
@@ -161,6 +162,13 @@ export function Cart() {
 
                       {line.product?.brand && (
                         <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{line.product.brand}</p>
+                      )}
+
+                      {/* The product's own warranty, shown only when it states one. */}
+                      {warrantyLabel(line.product?.warranty) && (
+                        <p className="mt-1 text-xs text-ink-soft">
+                          {[warrantyLabel(line.product.warranty), warrantyProvider(line.product.warranty)].filter(Boolean).join(' · ')}
+                        </p>
                       )}
 
                       {line.reason && (

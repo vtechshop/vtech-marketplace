@@ -49,9 +49,9 @@ export function B2BOrders() {
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
-        <span className="text-ink">B2B orders</span>
+        <span className="text-ink">Wholesale Orders</span>
       </nav>
 
       <PageHeader

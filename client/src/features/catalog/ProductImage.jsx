@@ -18,6 +18,10 @@ import { cn } from '@/lib/cn';
  *
  * The fallback is a `span`, so it is valid inside the links and spans that frame
  * product images. `compact` drops the label for thumbnails too small for text.
+ *
+ * `fit="contain"` shows the whole photograph inside the box instead of filling
+ * it — for catalogue tiles, where cropping cuts the top off a machine shot on a
+ * white background. The default stays `cover`, as every other caller expects.
  */
 export function ProductImage({
   src,
@@ -26,6 +30,7 @@ export function ProductImage({
   className,
   label = 'No image',
   compact = false,
+  fit = 'cover',
 }) {
   const [failedSrc, setFailedSrc] = useState(null);
 
@@ -58,7 +63,7 @@ export function ProductImage({
       loading={loading}
       decoding="async"
       onError={() => setFailedSrc(src)}
-      className={cn('size-full object-cover', className)}
+      className={cn('size-full', fit === 'contain' ? 'object-contain' : 'object-cover', className)}
     />
   );
 }

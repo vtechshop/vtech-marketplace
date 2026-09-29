@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { SponsoredStrip } from '@/features/ads/SponsoredStrip';
@@ -10,6 +10,8 @@ import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ProductCard } from '@/features/catalog/ProductCard';
+import { QuickView } from '@/features/catalog/QuickView';
+import { useDialog } from '@/hooks/useDialog';
 import { useSearch, useSearchFacets, useCategoryTree } from '@/features/catalog/useCatalog';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { formatMoney, toMinor, fromMinor } from '@/lib/money';
@@ -49,24 +51,15 @@ const SORT_OPTIONS = [
   { value: 'name_asc', label: 'Name: A to Z' },
 ];
 
-/** The results grid, shared by the list, its skeleton and the suggestions. */
-const GRID = 'grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 xl:grid-cols-4';
-
-/** Tailwind's `lg`: where the filters stop being a drawer and become a column. */
-const DESKTOP_QUERY = '(min-width: 64rem)';
-
-function subscribeDesktop(callback) {
-  const query = window.matchMedia(DESKTOP_QUERY);
-  query.addEventListener('change', callback);
-  return () => query.removeEventListener('change', callback);
-}
-
-const useIsDesktop = () =>
-  useSyncExternalStore(
-    subscribeDesktop,
-    () => window.matchMedia(DESKTOP_QUERY).matches,
-    () => true,
-  );
+/**
+ * The results grid, shared by the list, its skeleton and the suggestions.
+ *
+ * A commerce grid with a set number of columns per width rather than as many
+ * as fit: two on a phone and a tablet, three at 1024px, four from 1280px. The
+ * card carries an image, a name, prices and an Add to cart button, and four is
+ * the most that leaves each of those room at a laptop's width.
+ */
+const GRID = 'grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4';
 
 export function ProductList() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -139,33 +132,49 @@ export function ProductList() {
     setSearchParams(next);
   };
 
+  /**
+   * One entry per ACTIVE filter, each knowing what it clears. A price with both
+   * ends is one filter — "₹23,000.00 – ₹38,000.00" — not two.
+   */
+  const minPrice = params.minPrice && formatMoney(Number(params.minPrice));
+  const maxPrice = params.maxPrice && formatMoney(Number(params.maxPrice));
   const activeFilters = [
-    params.brand && { key: 'brand', label: params.brand },
-    params.category && categoryMeta && { key: 'category', label: categoryMeta.name },
-    params.inStockOnly && { key: 'inStockOnly', label: 'In stock' },
-    params.minPrice && { key: 'minPrice', label: `Over ${formatMoney(Number(params.minPrice))}` },
-    params.maxPrice && { key: 'maxPrice', label: `Under ${formatMoney(Number(params.maxPrice))}` },
+    params.brand && { key: 'brand', label: params.brand, clear: { brand: '' } },
+    params.category && categoryMeta && { key: 'category', label: categoryMeta.name, clear: { category: '' } },
+    params.inStockOnly && { key: 'inStockOnly', label: 'In stock', clear: { inStockOnly: '' } },
+    minPrice && maxPrice
+      ? { key: 'price', label: `${minPrice} – ${maxPrice}`, clear: { minPrice: '', maxPrice: '' } }
+      : (minPrice && { key: 'minPrice', label: `Over ${minPrice}`, clear: { minPrice: '' } }) ||
+        (maxPrice && { key: 'maxPrice', label: `Under ${maxPrice}`, clear: { maxPrice: '' } }),
   ].filter(Boolean);
 
-  const isDesktop = useIsDesktop();
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  // Growing past `lg` with the drawer open turns it into the column.
-  const showDrawer = drawerOpen && !isDesktop;
+  /** The existing "Clear all": every filter goes, the search term stays. */
+  const clearAll = () => setSearchParams(params.q ? { q: params.q } : {});
+
+  /** The product in the quick view — `null` while it is closed. */
+  const [quickView, setQuickView] = useState(null);
+
+  /**
+   * The drawer's DRAFT — `null` while it is closed. Opening copies the applied
+   * filters in; the fields change only this; "Apply filters" writes it to the
+   * URL in one step; closing any other way throws it away. The URL stays the
+   * one place the applied filters live.
+   */
+  const [draft, setDraft] = useState(null);
+  const openFilters = () => setDraft(draftFrom(params));
+  const closeFilters = () => setDraft(null);
+  const applyFilters = () => {
+    setParam(commitFilters(draft));
+    setDraft(null);
+  };
+  const clearFromDrawer = () => {
+    clearAll();
+    setDraft(NO_FILTERS);
+  };
 
   /** Which of the total this page shows — read off the page, not calculated from prices. */
   const firstShown = pagination ? (pagination.page - 1) * params.limit + 1 : 0;
   const lastShown = firstShown + products.length - 1;
-
-  const panel = (
-    <FilterPanel
-      params={params}
-      setParam={setParam}
-      categoryMeta={categoryMeta}
-      categoryData={categoryData}
-      facets={facets}
-      loading={isPending}
-    />
-  );
 
   return (
     <Container size="wide" className="flex flex-col gap-6">
@@ -195,7 +204,7 @@ export function ProductList() {
         placements={sponsored}
       />
 
-      <header className="flex flex-col gap-4 rounded-2xl border border-border-subtle bg-surface p-4 shadow-soft sm:p-5 xl:flex-row xl:items-center xl:justify-between xl:gap-8">
+      <header className="flex flex-col gap-4 border-b border-border-subtle pb-5 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
         <div className="min-w-0">
           <nav aria-label="Breadcrumb" className="mb-1.5 text-xs text-muted">
             <ol className="flex flex-wrap items-center gap-1.5">
@@ -208,7 +217,7 @@ export function ProductList() {
               <li className="font-medium text-ink-soft">Products</li>
             </ol>
           </nav>
-          <h1 className="text-[1.625rem] font-semibold leading-tight tracking-tight text-ink sm:text-[1.875rem]">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight text-ink sm:text-[1.75rem]">
             {params.q ? `Results for “${params.q}”` : 'All products'}
           </h1>
           {pagination ? (
@@ -237,7 +246,7 @@ export function ProductList() {
           )}
         </div>
 
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center xl:shrink-0">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center lg:shrink-0">
           {/*
             No submit handler and no button: the value is debounced into the URL
             above, so results follow typing without a round trip per keystroke.
@@ -245,7 +254,7 @@ export function ProductList() {
           */}
           <form
             onSubmit={(event) => event.preventDefault()}
-            className="relative min-w-0 sm:flex-1 xl:w-80 xl:flex-none"
+            className="relative min-w-0 sm:flex-1 lg:w-80 lg:flex-none"
           >
             <label htmlFor="catalog-search" className="sr-only">
               Search
@@ -269,27 +278,12 @@ export function ProductList() {
               value={term}
               onChange={(event) => setTerm(event.target.value)}
               placeholder="Search in products, brands or SKU"
-              className="h-11 w-full rounded-xl border border-border-strong bg-surface-muted pl-10 pr-3.5 text-sm text-ink placeholder:text-muted/80 transition-[border-color,box-shadow,background-color] hover:border-ink/30 focus:border-brand-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-brand-600/15"
+              className="h-10 w-full rounded-lg border border-border-strong bg-surface pl-10 pr-3.5 text-sm text-ink placeholder:text-muted/80 transition-[border-color,box-shadow,background-color] hover:border-ink/30 focus:border-brand-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-brand-600/15"
             />
           </form>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setDrawerOpen(true)}
-              aria-expanded={showDrawer}
-              aria-haspopup="dialog"
-              className="inline-flex h-11 shrink-0 cursor-pointer items-center gap-2 rounded-xl border border-border-strong bg-surface px-3.5 text-sm font-semibold text-ink transition-colors hover:border-ink/30 hover:bg-surface-muted lg:hidden"
-            >
-              <FilterIcon className="size-4" />
-              Filters
-              {activeFilters.length > 0 && (
-                <span className="grid size-5 place-items-center rounded-full bg-brand-600 text-[0.6875rem] font-bold text-white tabular-nums">
-                  {activeFilters.length}
-                </span>
-              )}
-            </button>
-
+            <FiltersButton count={activeFilters.length} open={draft !== null} onClick={openFilters} />
             <label
               htmlFor="catalog-sort"
               className="hidden shrink-0 text-sm font-medium text-muted sm:block"
@@ -302,7 +296,7 @@ export function ProductList() {
               aria-label="Sort by"
               value={params.sort}
               onChange={(event) => setParam({ sort: event.target.value })}
-              className="field-select h-11 min-w-0 flex-1 cursor-pointer rounded-xl border border-border-strong bg-surface pl-3.5 text-sm font-medium text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 sm:w-52 sm:flex-none"
+              className="field-select h-10 min-w-0 flex-1 cursor-pointer rounded-lg border border-border-strong bg-surface pl-3.5 text-sm font-medium text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 sm:w-52 sm:flex-none"
             >
               {SORT_OPTIONS.map((option) => (
                 <option key={option.value} value={option.value}>
@@ -314,58 +308,39 @@ export function ProductList() {
         </div>
       </header>
 
-      <div className="grid gap-6 lg:grid-cols-[16.5rem_minmax(0,1fr)] xl:gap-8">
-        {isDesktop && (
-          <aside aria-label="Filters" className="min-w-0 lg:sticky lg:top-24 lg:self-start">
-            {/* Scrolls inside itself when taller than the screen, so the price
-                filter at its foot is never held below the fold by the sticking. */}
-            <div className="rounded-2xl border border-border-subtle bg-surface shadow-soft lg:max-h-[calc(100dvh-7rem)] lg:overflow-y-auto">
-              <p className="flex items-center gap-2 border-b border-border-subtle px-4 py-3.5 text-sm font-semibold text-ink">
-                <FilterIcon className="size-4 text-muted" />
-                Filters
-              </p>
-              {panel}
-            </div>
-          </aside>
-        )}
+      {activeFilters.length > 0 && (
+        <div className="-mt-1 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Active</span>
+          {activeFilters.map((filter) => (
+            <button
+              key={filter.key}
+              type="button"
+              onClick={() => setParam(filter.clear)}
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 pl-3 pr-2 text-sm font-semibold text-brand-800 transition-colors hover:border-brand-400"
+              aria-label={`Remove filter ${filter.label}`}
+            >
+              {filter.label}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                className="size-3.5"
+              >
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          ))}
+          <Button variant="ghost" size="sm" onClick={clearAll}>
+            Clear all
+          </Button>
+        </div>
+      )}
 
         <section aria-label="Results" className="flex min-w-0 flex-col gap-5">
-          {activeFilters.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Active</span>
-              {activeFilters.map((filter) => (
-                <button
-                  key={filter.key}
-                  type="button"
-                  onClick={() => setParam({ [filter.key]: '' })}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-brand-200 bg-brand-50 py-1 pl-3 pr-2 text-sm font-semibold text-brand-800 transition-colors hover:border-brand-400"
-                  aria-label={`Remove filter ${filter.label}`}
-                >
-                  {filter.label}
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    className="size-3.5"
-                  >
-                    <path d="M6 6l12 12M18 6 6 18" />
-                  </svg>
-                </button>
-              ))}
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => setSearchParams(params.q ? { q: params.q } : {})}
-              >
-                Clear all
-              </Button>
-            </div>
-          )}
-
-          {isPending && <SkeletonProductGrid items={12} className={GRID} />}
+          {isPending && <SkeletonProductGrid items={12} grid={GRID} />}
 
           {isError && (
             <Alert tone="danger" title="Could not load products">
@@ -378,6 +353,7 @@ export function ProductList() {
 
           {!isPending && !isError && products.length === 0 && (
             <EmptyState
+              className="py-10"
               title="No products match"
               description={
                 params.q || activeFilters.length
@@ -406,7 +382,7 @@ export function ProductList() {
               <ul className={GRID}>
                 {suggestions.products.map((product) => (
                   <li key={product.id}>
-                    <ProductCard product={product} />
+                    <ProductCard product={product} layout="commerce" onQuickView={setQuickView} />
                   </li>
                 ))}
               </ul>
@@ -437,7 +413,7 @@ export function ProductList() {
             <ul className={cn(GRID, isFetching && 'opacity-60 transition-opacity')}>
               {products.map((product) => (
                 <li key={product.id}>
-                  <ProductCard product={product} />
+                  <ProductCard product={product} layout="commerce" onQuickView={setQuickView} />
                 </li>
               ))}
             </ul>
@@ -470,15 +446,25 @@ export function ProductList() {
             </nav>
           )}
         </section>
-      </div>
 
-      {showDrawer && (
+      {quickView && <QuickView product={quickView} onClose={() => setQuickView(null)} />}
+
+      {draft && (
         <FilterDrawer
-          onClose={() => setDrawerOpen(false)}
-          total={pagination?.total}
-          isFetching={isFetching}
+          onClose={closeFilters}
+          onApply={applyFilters}
+          onClear={clearFromDrawer}
+          canClear={activeFilters.length > 0 || JSON.stringify(draft) !== JSON.stringify(NO_FILTERS)}
         >
-          {panel}
+          <FilterPanel
+            draft={draft}
+            onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+            appliedCategory={params.category}
+            categoryMeta={categoryMeta}
+            categoryData={categoryData}
+            facets={facets}
+            loading={isPending}
+          />
         </FilterDrawer>
       )}
     </Container>
@@ -486,127 +472,94 @@ export function ProductList() {
 }
 
 /**
- * Every filter the listing has, as one panel.
- *
- * The controls and what they do are the page's own — each still writes one
- * URL parameter through `setParam`. Counts are the server's: the category
- * tree's visible-product counts and the brand facet's. Nothing is counted
- * here.
+ * The filters as the drawer edits them — plain values, prices in rupees as
+ * typed. Nothing in here touches the URL; `commitFilters` turns it back into
+ * the URL parameters the listing already reads.
  */
-function FilterPanel({ params, setParam, categoryMeta, categoryData, facets, loading }) {
-  const browse = !categoryMeta && categoryData?.categories?.length > 0;
+const NO_FILTERS = { category: '', brand: '', inStockOnly: false, minPrice: '', maxPrice: '' };
+
+function draftFrom(params) {
+  return {
+    category: params.category,
+    brand: params.brand,
+    inStockOnly: params.inStockOnly,
+    // Paise in the URL, rupees in the box — the same conversion the price
+    // fields have always made.
+    minPrice: params.minPrice ? String(fromMinor(Number(params.minPrice))) : '',
+    maxPrice: params.maxPrice ? String(fromMinor(Number(params.maxPrice))) : '',
+  };
+}
+
+function commitFilters(draft) {
+  return {
+    category: draft.category || '',
+    brand: draft.brand || '',
+    inStockOnly: draft.inStockOnly || '',
+    minPrice: toMinor(draft.minPrice) ?? '',
+    maxPrice: toMinor(draft.maxPrice) ?? '',
+  };
+}
+
+/**
+ * Every filter the listing has, editing the drawer's draft.
+ *
+ * Category and brand are single choices — the listing filters on one of each
+ * — so they are radio groups, each with an "All" option that clears it. Counts
+ * are the server's: the category tree's visible-product counts and the brand
+ * facet's. Nothing is counted here.
+ */
+function FilterPanel({ draft, onChange, appliedCategory, categoryMeta, categoryData, facets, loading }) {
+  const categoryOptions = categoryMeta
+    ? dedupe([
+        ...categoryMeta.breadcrumb.map((crumb) => ({ id: crumb.id, name: crumb.name })),
+        { id: appliedCategory, name: categoryMeta.name },
+        ...categoryMeta.children.map((child) => ({ id: child.id, name: child.name, child: true })),
+      ])
+    : (categoryData?.categories ?? []).map((category) => ({
+        id: category.id,
+        name: category.name,
+        count: category.productCount,
+      }));
 
   return (
     <div className="flex flex-col divide-y divide-border-subtle">
-      {/* Category navigation. Breadcrumb up, children down. */}
-      {categoryMeta && (
+      {categoryOptions.length > 0 ? (
         <FilterSection title="Category">
-          <nav aria-label="Category path" className="mb-2 flex flex-wrap items-center gap-1 text-xs text-muted">
-            <button
-              type="button"
-              className="cursor-pointer font-semibold text-brand-700 underline-offset-2 hover:underline"
-              onClick={() => setParam({ category: '' })}
-            >
-              All
-            </button>
-            {categoryMeta.breadcrumb.map((crumb) => (
-              <span key={crumb.id} className="flex items-center gap-1">
-                <span aria-hidden="true">/</span>
-                <button
-                  type="button"
-                  className="cursor-pointer font-semibold text-brand-700 underline-offset-2 hover:underline"
-                  onClick={() => setParam({ category: crumb.id })}
-                >
-                  {crumb.name}
-                </button>
-              </span>
-            ))}
-          </nav>
-          <ul className="flex flex-col gap-0.5">
-            <li>
-              <span
-                aria-current="true"
-                className="flex items-center gap-2.5 rounded-lg bg-brand-50 px-2 py-1.5 text-sm font-semibold text-brand-800"
-              >
-                <CategoryInitial name={categoryMeta.name} active />
-                <span className="min-w-0 break-words">{categoryMeta.name}</span>
-              </span>
-            </li>
-            {categoryMeta.children.map((child) => (
-              <li key={child.id} className="pl-3">
-                <button type="button" onClick={() => setParam({ category: child.id })} className={rowClass(false)}>
-                  <CategoryInitial name={child.name} />
-                  <span className="min-w-0 flex-1 break-words">{child.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          <RadioList
+            name="category"
+            value={draft.category}
+            onChange={(category) => onChange({ category })}
+            options={[{ id: '', name: 'All categories' }, ...categoryOptions]}
+            marker={(option) => option.id && <CategoryInitial name={option.name} active={draft.category === option.id} />}
+          />
         </FilterSection>
-      )}
-
-      {browse && (
-        <FilterSection title="Browse">
-          <ul className="flex flex-col gap-0.5">
-            {categoryData.categories.map((category) => (
-              <li key={category.id}>
-                <button type="button" onClick={() => setParam({ category: category.id })} className={rowClass(false)}>
-                  <CategoryInitial name={category.name} />
-                  <span className="min-w-0 flex-1 break-words">{category.name}</span>
-                  {category.productCount != null && <Count value={category.productCount} />}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </FilterSection>
-      )}
-
-      {!categoryMeta && !browse && loading && (
-        <FilterSection title="Browse">
-          <SkeletonList rows={5} />
-        </FilterSection>
+      ) : (
+        loading && (
+          <FilterSection title="Category">
+            <SkeletonList rows={5} />
+          </FilterSection>
+        )
       )}
 
       <FilterSection title="Availability">
         <Checkbox
           label="In stock only"
-          checked={params.inStockOnly}
-          onChange={(event) => setParam({ inStockOnly: event.target.checked || '' })}
+          checked={draft.inStockOnly}
+          onChange={(event) => onChange({ inStockOnly: event.target.checked })}
         />
       </FilterSection>
 
       {facets?.brands?.length > 0 ? (
         <FilterSection title="Brand">
-          <ul className="flex flex-col gap-0.5">
-            {facets.brands.map((brand) => {
-              const selected = params.brand === brand.name;
-              return (
-                <li key={brand.name}>
-                  <button
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => setParam({ brand: selected ? '' : brand.name })}
-                    className={rowClass(selected)}
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={cn(
-                        'grid size-4 shrink-0 place-items-center rounded border transition-colors',
-                        selected ? 'border-brand-600 bg-brand-600 text-white' : 'border-border-strong bg-surface',
-                      )}
-                    >
-                      {selected && (
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round" className="size-3">
-                          <path d="m5 12.5 4.5 4.5L19 7.5" />
-                        </svg>
-                      )}
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{brand.name}</span>
-                    <Count value={brand.count} />
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          <RadioList
+            name="brand"
+            value={draft.brand}
+            onChange={(brand) => onChange({ brand })}
+            options={[
+              { id: '', name: 'All brands' },
+              ...facets.brands.map((brand) => ({ id: brand.name, name: brand.name, count: brand.count })),
+            ]}
+          />
         </FilterSection>
       ) : (
         !facets &&
@@ -627,44 +580,61 @@ function FilterPanel({ params, setParam, categoryMeta, categoryData, facets, loa
           )
         }
       >
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            // Rupees in the box, paise on the wire — one conversion, here.
-            setParam({
-              minPrice: toMinor(formData.get('min')) ?? '',
-              maxPrice: toMinor(formData.get('max')) ?? '',
-            });
-          }}
-        >
-          <div className="flex items-end gap-2">
-            <PriceField label="Min" name="min" defaultValue={params.minPrice ? fromMinor(Number(params.minPrice)) : ''} />
-            <span aria-hidden="true" className="pb-3 text-muted">
-              –
-            </span>
-            <PriceField label="Max" name="max" defaultValue={params.maxPrice ? fromMinor(Number(params.maxPrice)) : ''} />
-          </div>
-          <Button type="submit" size="sm" className="mt-3" fullWidth>
-            Apply price
-          </Button>
-        </form>
+        <div className="flex items-end gap-2">
+          <PriceField label="Min" name="min" value={draft.minPrice} onChange={(minPrice) => onChange({ minPrice })} />
+          <span aria-hidden="true" className="pb-3 text-muted">
+            –
+          </span>
+          <PriceField label="Max" name="max" value={draft.maxPrice} onChange={(maxPrice) => onChange({ maxPrice })} />
+        </div>
       </FilterSection>
     </div>
   );
 }
 
-/** One filter row: a category or a brand. */
-const rowClass = (selected) =>
-  cn(
-    'flex w-full cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
-    selected ? 'bg-brand-50 font-semibold text-brand-800' : 'text-ink-soft hover:bg-surface-muted hover:text-ink',
+const dedupe = (options) => options.filter((option, index) => options.findIndex((o) => o.id === option.id) === index);
+
+/** A single-choice list: real radio buttons, drawn as rows with a count. */
+function RadioList({ name, value, onChange, options, marker }) {
+  const groupId = useId();
+  return (
+    <div role="radiogroup" aria-labelledby={`${groupId}-label`} className="flex flex-col gap-0.5">
+      <span id={`${groupId}-label`} className="sr-only">
+        {name === 'category' ? 'Category' : 'Brand'}
+      </span>
+      {options.map((option) => {
+        const selected = (value || '') === option.id;
+        return (
+          <label
+            key={option.id || 'all'}
+            className={cn(
+              'flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm transition-colors',
+              option.child && 'pl-5',
+              selected ? 'bg-brand-50 font-semibold text-brand-800' : 'text-ink-soft hover:bg-surface-muted hover:text-ink',
+            )}
+          >
+            <input
+              type="radio"
+              name={name}
+              value={option.id}
+              checked={selected}
+              onChange={() => onChange(option.id)}
+              className="size-4 shrink-0 cursor-pointer accent-brand-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+            />
+            {marker?.(option)}
+            <span className="min-w-0 flex-1 break-words">{option.name}</span>
+            {option.count != null && <Count value={option.count} />}
+          </label>
+        );
+      })}
+    </div>
   );
+}
 
 /** A labelled section of the panel. */
 function FilterSection({ title, aside, children }) {
   return (
-    <div className="min-w-0 px-4 py-4">
+    <div className="min-w-0 px-4 py-4 sm:px-5">
       <div className="mb-2.5 flex items-baseline justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-[0.08em] text-ink">{title}</p>
         {aside}
@@ -699,7 +669,7 @@ function CategoryInitial({ name, active = false }) {
 }
 
 /** A rupee amount box for the price filter. */
-function PriceField({ label, name, defaultValue }) {
+function PriceField({ label, name, value, onChange }) {
   const id = useId();
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -714,8 +684,9 @@ function PriceField({ label, name, defaultValue }) {
           id={id}
           name={name}
           inputMode="decimal"
-          defaultValue={defaultValue}
-          className="h-10 w-full rounded-lg border border-border-strong bg-surface pl-7 pr-2.5 text-sm text-ink tabular-nums transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-11 w-full rounded-lg border border-border-strong bg-surface pl-7 pr-2.5 text-sm text-ink tabular-nums transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
         />
       </div>
     </div>
@@ -729,6 +700,31 @@ function SkeletonList({ rows }) {
         <Skeleton key={index} className="h-5 w-full" />
       ))}
     </div>
+  );
+}
+
+/** "Filters", with the number of filters in force when there are any. */
+function FiltersButton({ count, open, onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-expanded={open}
+      aria-haspopup="dialog"
+      aria-label={count ? `Filters, ${count} active` : 'Filters'}
+      className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg border border-border-strong bg-surface px-3.5 text-sm font-semibold text-ink transition-colors hover:border-ink/30 hover:bg-surface-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
+    >
+      <FilterIcon className="size-4" />
+      Filters
+      {count > 0 && (
+        <span
+          aria-hidden="true"
+          className="grid size-5 place-items-center rounded-full bg-brand-600 text-[0.6875rem] font-bold text-white tabular-nums"
+        >
+          {count}
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -749,45 +745,24 @@ function FilterIcon({ className }) {
 }
 
 /**
- * The filters on a phone or tablet: the same panel, in a sheet over the page.
+ * The filter drawer: a modal panel from the right edge, full width on a phone.
  *
- * Choosing a filter applies it at once, exactly as in the column — the sheet
- * stays open so several can be chosen, and the results behind it update.
- * Escape, the backdrop, the close button and the results button all close it,
- * and focus returns to the "Filters" button that opened it.
+ * It is a form. Its fields edit a DRAFT; nothing reaches the results until
+ * "Apply filters" submits it (Enter in a price box does the same). Closing it
+ * any other way — the close button, Escape, the backdrop — discards the draft
+ * and leaves the applied filters as they were.
+ *
+ * Focus moves into the panel when it opens, stays inside it while it is open
+ * (Tab and Shift+Tab wrap at its ends), and returns to the "Filters" button
+ * when it closes. The page behind does not scroll while it is open.
  */
-function FilterDrawer({ onClose, total, isFetching, children }) {
+function FilterDrawer({ onClose, onApply, onClear, canClear, children }) {
   const titleId = useId();
   const panelRef = useRef(null);
-  // The latest `onClose`, so the effect below runs once per opening rather
-  // than on every render of the page behind it.
-  const closeRef = useRef(onClose);
-  useEffect(() => {
-    closeRef.current = onClose;
-  });
-
-  useEffect(() => {
-    const opener = document.activeElement;
-    panelRef.current?.focus();
-
-    const onKeyDown = (event) => {
-      if (event.key === 'Escape') closeRef.current();
-    };
-    document.addEventListener('keydown', onKeyDown);
-
-    // Keep the page behind still while the sheet scrolls.
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
-
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = overflow;
-      if (opener instanceof HTMLElement) opener.focus();
-    };
-  }, []);
+  useDialog(panelRef, onClose);
 
   return (
-    <div className="fixed inset-0 z-50 flex">
+    <div className="fixed inset-0 z-50 flex justify-end">
       <button
         type="button"
         tabIndex={-1}
@@ -795,15 +770,19 @@ function FilterDrawer({ onClose, total, isFetching, children }) {
         onClick={onClose}
         className="absolute inset-0 cursor-default bg-ink/40"
       />
-      <div
+      <form
         ref={panelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex h-full w-[min(22rem,calc(100%-2.5rem))] flex-col bg-surface shadow-lift focus:outline-none"
+        onSubmit={(event) => {
+          event.preventDefault();
+          onApply();
+        }}
+        className="relative flex h-full w-full flex-col bg-surface shadow-lift focus:outline-none sm:w-[min(26rem,calc(100%-3rem))]"
       >
-        <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3">
+        <div className="flex items-center justify-between border-b border-border-subtle px-4 py-3 sm:px-5">
           <h2 id={titleId} className="flex items-center gap-2 font-sans text-base font-semibold text-ink">
             <FilterIcon className="size-4 text-muted" />
             Filters
@@ -812,21 +791,25 @@ function FilterDrawer({ onClose, total, isFetching, children }) {
             type="button"
             onClick={onClose}
             aria-label="Close filters"
-            className="grid size-9 cursor-pointer place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-muted hover:text-ink"
+            className="grid size-10 cursor-pointer place-items-center rounded-full text-ink-soft transition-colors hover:bg-surface-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand-600"
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-5">
               <path d="M6 6l12 12M18 6 6 18" />
             </svg>
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
-        <div className="border-t border-border-subtle p-4">
-          {/* Never disabled while results refresh: it must always close the sheet. */}
-          <Button fullWidth onClick={onClose} aria-busy={isFetching || undefined}>
-            {total == null ? 'Show results' : `Show ${total} ${total === 1 ? 'product' : 'products'}`}
+
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{children}</div>
+
+        <div className="flex items-center gap-3 border-t border-border-subtle bg-surface px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
+          <Button type="button" variant="ghost" onClick={onClear} disabled={!canClear}>
+            Clear all
+          </Button>
+          <Button type="submit" className="flex-1">
+            Apply filters
           </Button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

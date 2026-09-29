@@ -135,6 +135,8 @@ export function buildCartView(cart, productsById, availabilityByProduct = new Ma
         image: product.media?.find((asset) => asset.kind === 'IMAGE')?.url ?? null,
         mrp: product.b2c?.mrp ?? null,
         unit: product.b2c?.unit ?? null,
+        // The product's own warranty, read live like every other line field.
+        warranty: product.warranty ?? null,
       },
       unitPrice: quote.unitPrice,
       lineTotal: quote.lineTotal,

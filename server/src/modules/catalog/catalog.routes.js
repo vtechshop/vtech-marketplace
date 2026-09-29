@@ -1,5 +1,7 @@
 import { Router } from 'express';
 import { optionalAuthenticate } from '../../middleware/authenticate.js';
+import * as reviewsController from '../reviews/reviews.controller.js';
+import { productParamSchema, listReviewsSchema } from '../reviews/reviews.validation.js';
 import { searchLimiter } from '../../middleware/rateLimiter.js';
 import { validate } from '../../middleware/validate.js';
 import * as catalogController from './catalog.controller.js';
@@ -89,6 +91,16 @@ router.get(
 );
 
 router.get('/home', validate({ query: homeSchema }), catalogController.getHome);
+
+/**
+ * A product's reviews and rating summary. Public, like the product itself; the
+ * product must be published. Writing a review is under /customer/reviews.
+ */
+router.get(
+  '/products/:productId/reviews',
+  validate({ params: productParamSchema, query: listReviewsSchema }),
+  reviewsController.listProductReviews,
+);
 
 router.get('/categories', catalogController.listCategories);
 

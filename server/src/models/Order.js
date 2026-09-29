@@ -70,6 +70,18 @@ const orderItemSchema = new Schema(
     brand: { type: String, default: null },
     image: { type: String, default: null },
     unit: { type: String, default: null },
+    /** The product's warranty at the moment of sale, or null when it had none. */
+    warranty: {
+      type: new Schema(
+        {
+          months: { type: Number, min: 1, max: 600 },
+          provider: { type: String, default: null },
+          coverage: { type: String, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
 
     quantity: { type: Number, required: true, min: 1 },
 
@@ -346,6 +358,7 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
       brand: item.brand,
       image: item.image,
       unit: item.unit,
+      warranty: item.warranty?.months ? item.warranty : null,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
       mrp: item.mrp,

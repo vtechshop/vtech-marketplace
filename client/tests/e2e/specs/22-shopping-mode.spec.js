@@ -57,7 +57,7 @@ test.describe('a buyer who can shop both ways', () => {
     // Both modes are offered.
     await open(page, '/products');
     await expect(segment(page, 'Retail')).toBeVisible();
-    await expect(segment(page, 'B2B')).toBeVisible();
+    await expect(segment(page, 'Wholesale')).toBeVisible();
 
     for (const path of ['/', '/products', '/cart', '/orders', '/wishlist', '/account/profile']) {
       await open(page, path);
@@ -66,7 +66,7 @@ test.describe('a buyer who can shop both ways', () => {
 
     for (const path of ['/b2b', '/b2b/products', '/b2b/rfqs/new', '/b2b/orders', '/b2b/disputes']) {
       await open(page, path);
-      expect(await currentSegment(page), `${path} should be B2B`).toEqual(['B2B']);
+      expect(await currentSegment(page), `${path} should be B2B`).toEqual(['Wholesale']);
     }
 
     // A wholesale product page, reached from the wholesale catalogue.
@@ -74,12 +74,12 @@ test.describe('a buyer who can shop both ways', () => {
     await page.locator('#main-content a[href^="/b2b/products/"]').first().click();
     await expect(page).toHaveURL(/\/b2b\/products\/[0-9a-f]{24}$/);
     await settled(page);
-    expect(await currentSegment(page)).toEqual(['B2B']);
+    expect(await currentSegment(page)).toEqual(['Wholesale']);
 
     // A refresh keeps it: the URL is the only state there is.
     await page.reload();
     await settled(page);
-    expect(await currentSegment(page)).toEqual(['B2B']);
+    expect(await currentSegment(page)).toEqual(['Wholesale']);
 
     await open(page, '/products');
     await page.locator('#main-content ul a[href^="/products/"]').first().click();
@@ -116,11 +116,11 @@ test.describe('a buyer who can shop both ways', () => {
     });
 
     // Retail -> B2B: the wholesale HOME, not a listing.
-    await segment(page, 'B2B').click();
+    await segment(page, 'Wholesale').click();
     await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
     await expect(page.getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
-    expect(await currentSegment(page)).toEqual(['B2B']);
+    expect(await currentSegment(page)).toEqual(['Wholesale']);
 
     // B2B -> Retail: the storefront home.
     await segment(page, 'Retail').click();
@@ -168,9 +168,9 @@ test.describe('a buyer who can shop both ways', () => {
     });
 
     for (const [from, to, url, mode] of [
-      [retailProduct, 'B2B', /\/b2b$/, 'B2B'],
+      [retailProduct, 'Wholesale', /\/b2b$/, 'Wholesale'],
       [wholesaleProduct, 'Retail', /\/$/, 'Retail'],
-      ['/cart', 'B2B', /\/b2b$/, 'B2B'],
+      ['/cart', 'Wholesale', /\/b2b$/, 'Wholesale'],
       ['/b2b/rfqs/new', 'Retail', /\/$/, 'Retail'],
     ]) {
       await open(page, from);
@@ -198,11 +198,11 @@ test.describe('a buyer who can shop both ways', () => {
     // RFQs, quotations and comparison are TABS of the existing /b2b page — no
     // list route of their own is invented for them.
     for (const [name, path, heading] of [
-      ['B2B home', /\/b2b$/, /source in bulk/i],
+      ['Wholesale Home', /\/b2b$/, /source in bulk/i],
       ['RFQs & quotations', /\/b2b\?tab=rfqs$/, 'Procurement'],
       ['Compare', /\/b2b\?tab=compare$/, 'Procurement'],
       ['Catalogue', /\/b2b\/products$/, 'Wholesale catalogue'],
-      ['B2B orders', /\/b2b\/orders$/, /orders/i],
+      ['Wholesale Orders', /\/b2b\/orders$/, /orders/i],
       ['Disputes', /\/b2b\/disputes$/, /disputes/i],
     ]) {
       await sections.getByRole('link', { name, exact: true }).click();
@@ -210,7 +210,7 @@ test.describe('a buyer who can shop both ways', () => {
       await settled(page);
       await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
       await expect(sections.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
-      expect(await currentSegment(page)).toEqual(['B2B']);
+      expect(await currentSegment(page)).toEqual(['Wholesale']);
       // Exactly one section is current at a time.
       await expect(sections.locator('a[aria-current="page"]')).toHaveCount(1);
     }
@@ -239,14 +239,14 @@ test.describe('a buyer who can shop both ways', () => {
     await button.click();
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const retail = page.getByRole('link', { name: /^retail/i });
-    const b2b = page.getByRole('link', { name: /^b2b wholesale/i });
+    const b2b = page.getByRole('link', { name: /^wholesale/i });
     await expect(retail).toHaveAttribute('aria-current', 'true');
     await expect(b2b).toContainText('Bulk pricing • RFQ • Negotiation');
 
     await b2b.click();
     await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
-    await expect(modeButton(page)).toHaveAccessibleName(/shopping: b2b/i);
+    await expect(modeButton(page)).toHaveAccessibleName(/shopping: wholesale/i);
     await expect(modeButton(page)).toHaveAttribute('aria-expanded', 'false');
 
     page.expectClean();
@@ -258,7 +258,7 @@ test.describe('a buyer who can shop both ways', () => {
     // Desktop: the segments are ordinary links in the tab order.
     await page.setViewportSize({ width: 1366, height: 900 });
     await open(page, '/products');
-    const b2bSegment = segment(page, 'B2B');
+    const b2bSegment = segment(page, 'Wholesale');
     await b2bSegment.focus();
     await expect(b2bSegment).toBeFocused();
     const outline = await b2bSegment.evaluate((el) => getComputedStyle(el).outlineStyle);
@@ -338,11 +338,11 @@ test.describe('every signed-in account is offered both modes', () => {
 
       await expect(modeGroup(page)).toBeVisible();
       await expect(segment(page, 'Retail')).toBeVisible();
-      await expect(segment(page, 'B2B')).toBeVisible();
+      await expect(segment(page, 'Wholesale')).toBeVisible();
 
       // Each mode's home, and the URL is what says which mode this is.
       await expect(segment(page, 'Retail')).toHaveAttribute('href', '/');
-      await expect(segment(page, 'B2B')).toHaveAttribute('href', '/b2b');
+      await expect(segment(page, 'Wholesale')).toHaveAttribute('href', '/b2b');
       expect(await currentSegment(page)).toEqual(['Retail']);
 
       // The phone form of the same control, for the same account.
@@ -375,7 +375,7 @@ test.describe('an account that cannot buy wholesale', () => {
     }
 
     await page.setViewportSize({ width: 1366, height: 900 });
-    await segment(page, 'B2B').click();
+    await segment(page, 'Wholesale').click();
     await expect(page).toHaveURL(/\/b2b$/);
     await expect(page).not.toHaveURL(/\/forbidden/);
 
