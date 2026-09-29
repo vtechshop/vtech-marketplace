@@ -20,19 +20,55 @@ import { ProductImage } from './ProductImage';
  * There is no entrance animation, so reduced motion has nothing to reduce.
  */
 export function QuickView({ product, onClose }) {
-  const panelRef = useRef(null);
-  const titleId = useId();
-  useDialog(panelRef, onClose);
-
   const { b2c } = product;
   const effective = b2c?.offerPrice ?? b2c?.retailPrice ?? null;
   const hasOffer = b2c?.offerPrice != null && b2c.offerPrice < b2c.mrp;
   // For display only, exactly as the card derives it.
   const discountPercent = hasOffer ? Math.round(((b2c.mrp - b2c.offerPrice) / b2c.mrp) * 100) : 0;
-  const image = product.media?.find((asset) => asset.kind === 'IMAGE');
   // The seller's short description when there is one, otherwise their full
   // description — shortened for the view, never written for them.
   const summary = product.shortDescription || product.description;
+
+  return (
+    <QuickViewShell product={product} onClose={onClose}>
+      <div className="flex flex-col gap-1">
+        <span className="text-2xl font-bold tabular-nums tracking-tight text-ink">{formatMoney(effective)}</span>
+        {hasOffer && (
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-sm text-muted line-through tabular-nums">MRP {formatMoney(b2c.mrp)}</span>
+            <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink">
+              {discountPercent}% off
+            </span>
+          </span>
+        )}
+      </div>
+
+      {product.sku && (
+        <p className="text-xs text-muted">
+          SKU <span className="font-mono text-ink-soft">{product.sku}</span>
+        </p>
+      )}
+
+      {summary && <p className="line-clamp-4 text-sm leading-relaxed text-ink-soft">{summary}</p>}
+
+      <ProductActions product={product} />
+
+      <QuickViewDetailsLink to={`/products/${product.id}`} />
+    </QuickViewShell>
+  );
+}
+
+/**
+ * The quick view's frame, shared by the retail and the wholesale views: the
+ * dialog, its backdrop and close button, the picture, the brand and the name.
+ * What follows the name — prices, terms, actions — is the caller's.
+ */
+export function QuickViewShell({ product, onClose, children }) {
+  const panelRef = useRef(null);
+  const titleId = useId();
+  useDialog(panelRef, onClose);
+
+  const image = product.media?.find((asset) => asset.kind === 'IMAGE');
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
@@ -80,44 +116,29 @@ export function QuickView({ product, onClose }) {
                 </h2>
               </div>
 
-              <div className="flex flex-col gap-1">
-                <span className="text-2xl font-bold tabular-nums tracking-tight text-ink">{formatMoney(effective)}</span>
-                {hasOffer && (
-                  <span className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm text-muted line-through tabular-nums">MRP {formatMoney(b2c.mrp)}</span>
-                    <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink">
-                      {discountPercent}% off
-                    </span>
-                  </span>
-                )}
-              </div>
-
-              {product.sku && (
-                <p className="text-xs text-muted">
-                  SKU <span className="font-mono text-ink-soft">{product.sku}</span>
-                </p>
-              )}
-
-              {summary && <p className="line-clamp-4 text-sm leading-relaxed text-ink-soft">{summary}</p>}
-
-              <ProductActions product={product} />
-
-              <Link
-                to={`/products/${product.id}`}
-                className={buttonClassName({
-                  variant: 'secondary',
-                  size: 'lg',
-                  fullWidth: true,
-                  className: 'no-underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
-                })}
-              >
-                View details <span aria-hidden="true">→</span>
-              </Link>
+              {children}
             </div>
           </div>
         </div>
       </div>
     </div>
+  );
+}
+
+/** "View details →", the quick view's way on to the full product page. */
+export function QuickViewDetailsLink({ to }) {
+  return (
+    <Link
+      to={to}
+      className={buttonClassName({
+        variant: 'secondary',
+        size: 'lg',
+        fullWidth: true,
+        className: 'no-underline hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
+      })}
+    >
+      View details <span aria-hidden="true">→</span>
+    </Link>
   );
 }
 

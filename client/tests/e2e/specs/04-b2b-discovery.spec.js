@@ -35,8 +35,9 @@ test.describe('B2B buyer product discovery', () => {
     await expect(page.getByText(RETAIL_ONLY)).toHaveCount(0);
     await expect(page.getByText(UNPUBLISHED)).toHaveCount(0);
 
+    // The retail listing's search box: results follow typing, no button.
     await page.getByLabel(/search wholesale products/i).fill('Heavy Grinder');
-    await page.getByRole('button', { name: /^search$/i }).click();
+    await expect(page).toHaveURL(/[?&]q=Heavy(\+|%20)Grinder/);
     await settled(page);
     await expect(page.getByRole('link', { name: BOTH })).toHaveCount(0);
 

@@ -44,17 +44,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   const image = product.media?.find((asset) => asset.kind === 'IMAGE');
   const soldOut = isOutOfStock(product.availability);
 
-  const picture = (
-    <ProductImage
-      src={image?.url}
-      alt={image?.alt || product.name}
-      fit="contain"
-      className={cn(
-        'p-2 transition-transform duration-500 ease-out group-hover:scale-[1.04] sm:p-3',
-        soldOut && 'opacity-60 grayscale-[35%]',
-      )}
-    />
-  );
+  const picture = <CardPicture image={image} name={product.name} dimmed={soldOut} />;
 
   const was = hasOffer && (
     <>
@@ -82,49 +72,17 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
           className,
         )}
       >
-        <div className="relative">
-          {/* The picture opens the product too, but it is the NAME below that
-              keyboard and screen-reader users meet: one stop per product, not
-              two identical links. */}
-          <Link to={href} tabIndex={-1} aria-hidden="true" className="block">
-            <div className="relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5">
-              {picture}
-              <StockBadge
-                availability={product.availability}
-                className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] shadow-soft"
-              />
-              {hasOffer && (
-                <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink shadow-soft sm:inline-flex">
-                  {discountPercent}% off
-                </span>
-              )}
-            </div>
-          </Link>
-
-          {onQuickView && (
-            <button
-              type="button"
-              onClick={() => onQuickView(product)}
-              aria-haspopup="dialog"
-              aria-label={`Quick view: ${product.name}`}
-              className={cn(
-                'absolute inset-x-0 bottom-2.5 mx-auto inline-flex h-9 w-max cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface/95 px-3.5 text-sm font-semibold text-ink shadow-soft backdrop-blur-sm',
-                'transition-[opacity,transform,background-color] duration-200 hover:bg-surface motion-reduce:transition-none',
-                // Revealed on hover or keyboard focus where there is a pointer to
-                // hover with; always shown on a touch screen, which has none.
-                'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100',
-                '[@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100',
-                'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
-              )}
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="size-4">
-                <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
-                <circle cx="12" cy="12" r="2.75" />
-              </svg>
-              Quick view
-            </button>
+        <CommerceCardMedia href={href} product={product} dimmed={soldOut} onQuickView={onQuickView}>
+          <StockBadge
+            availability={product.availability}
+            className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] shadow-soft"
+          />
+          {hasOffer && (
+            <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink shadow-soft sm:inline-flex">
+              {discountPercent}% off
+            </span>
           )}
-        </div>
+        </CommerceCardMedia>
 
         <div className="flex flex-1 flex-col gap-1 px-1 pt-3">
           <span className="min-h-4 truncate text-[0.6875rem] leading-4 font-semibold uppercase tracking-[0.08em] text-muted">
@@ -181,6 +139,72 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
         </div>
       </div>
     </Link>
+  );
+}
+
+/**
+ * Photographs are FITTED, never cropped — a product shot on white loses its
+ * top or its handle to `cover`.
+ */
+function CardPicture({ image, name, dimmed = false }) {
+  return (
+    <ProductImage
+      src={image?.url}
+      alt={image?.alt || name}
+      fit="contain"
+      className={cn(
+        'p-2 transition-transform duration-500 ease-out group-hover:scale-[1.04] sm:p-3',
+        dimmed && 'opacity-60 grayscale-[35%]',
+      )}
+    />
+  );
+}
+
+/**
+ * The picture half of a commerce card — the retail card's and the wholesale
+ * card's alike: the fitted photograph as a link to the product, whatever
+ * badges the caller lays over it (`children`), and the Quick view button.
+ *
+ * The card holding it must be a `group`: hovering it reveals Quick view.
+ */
+export function CommerceCardMedia({ href, product, dimmed = false, onQuickView, children }) {
+  const image = product.media?.find((asset) => asset.kind === 'IMAGE');
+  return (
+    <div className="relative">
+      {/* The picture opens the product too, but it is the NAME below that
+          keyboard and screen-reader users meet: one stop per product, not
+          two identical links. */}
+      <Link to={href} tabIndex={-1} aria-hidden="true" className="block">
+        <div className="relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5">
+          <CardPicture image={image} name={product.name} dimmed={dimmed} />
+          {children}
+        </div>
+      </Link>
+
+      {onQuickView && (
+        <button
+          type="button"
+          onClick={() => onQuickView(product)}
+          aria-haspopup="dialog"
+          aria-label={`Quick view: ${product.name}`}
+          className={cn(
+            'absolute inset-x-0 bottom-2.5 mx-auto inline-flex h-9 w-max cursor-pointer items-center gap-1.5 rounded-full border border-border-subtle bg-surface/95 px-3.5 text-sm font-semibold text-ink shadow-soft backdrop-blur-sm',
+            'transition-[opacity,transform,background-color] duration-200 hover:bg-surface motion-reduce:transition-none',
+            // Revealed on hover or keyboard focus where there is a pointer to
+            // hover with; always shown on a touch screen, which has none.
+            'translate-y-1 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 focus-visible:translate-y-0 focus-visible:opacity-100',
+            '[@media(hover:none)]:translate-y-0 [@media(hover:none)]:opacity-100',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
+          )}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" className="size-4">
+            <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z" />
+            <circle cx="12" cy="12" r="2.75" />
+          </svg>
+          Quick view
+        </button>
+      )}
+    </div>
   );
 }
 
