@@ -105,6 +105,9 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();
     await expect(page).toHaveURL(/\/b2b\/products\?q=Heavy(\+|%20)Grinder$/);
     await settled(page);
+    // The URL moves before the catalogue has rendered; wait for the page itself,
+    // not the one it replaces (which can list the same product too).
+    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale catalogue' })).toBeVisible();
     await expect(page.getByRole('link', { name: WHOLESALE_PRODUCT })).toBeVisible();
     page.expectClean();
   });

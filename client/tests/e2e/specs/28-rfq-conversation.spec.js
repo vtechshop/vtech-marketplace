@@ -196,12 +196,21 @@ test.describe('a negotiation, start to order', () => {
   });
 });
 
-test.describe('the other endings', () => {
-  test('the buyer rejects a quotation; the supplier sees it closed and is told', async ({ page, signIn, request }) => {
+/**
+ * One account per test. Switching accounts inside one test raced the app's own
+ * session refresh in CI — the refresh re-set the cookie the fixture had just
+ * cleared, and the second sign-in landed on the first account's dashboard.
+ * Serial tests sharing the request is how this suite already avoids it.
+ */
+test.describe('the buyer rejects a quotation', () => {
+  test.describe.configure({ mode: 'serial' });
+  let rfq;
+
+  test('the buyer rejects it with a reason', async ({ page, signIn, request }) => {
     const buyerToken = await tokenFor(request, 'b2bBuyer');
     const vendorToken = await tokenFor(request, 'vendor');
     const product = await helmet(request, buyerToken);
-    const rfq = await raise(request, buyerToken, product, 80);
+    rfq = await raise(request, buyerToken, product, 80);
     const quoted = await request.post(`${API}/vendor/b2b/rfqs/${rfq.id}/quotations`, {
       ...bearer(vendorToken),
       data: { lines: [{ productId: product.id, quantity: 80, unitPrice: 53000 }], submit: true },
@@ -218,7 +227,10 @@ test.describe('the other endings', () => {
     await dialog.getByRole('button', { name: 'Reject quotation' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(page.getByText('Quote rejected').first()).toBeVisible();
+    page.expectClean();
+  });
 
+  test('the supplier sees it closed and is told why', async ({ page, signIn }) => {
     await signIn('vendor');
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto('/vendor/b2b/rfqs?view=rejected');
@@ -230,10 +242,15 @@ test.describe('the other endings', () => {
     await expect(page.getByText('Found a closer supplier.').first()).toBeVisible();
     page.expectClean();
   });
+});
 
-  test('the supplier rejects a request before quoting; the buyer sees it declined', async ({ page, signIn, request }) => {
+test.describe('the supplier rejects a request before quoting', () => {
+  test.describe.configure({ mode: 'serial' });
+  let rfq;
+
+  test('the supplier rejects it', async ({ page, signIn, request }) => {
     const buyerToken = await tokenFor(request, 'b2bBuyer');
-    const rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 40);
+    rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 40);
 
     await signIn('vendor');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -244,7 +261,10 @@ test.describe('the other endings', () => {
     await dialog.getByRole('button', { name: 'Reject request' }).click();
     await expect(dialog).toHaveCount(0);
     await expect(banner(page)).toContainText(/completed/i);
+    page.expectClean();
+  });
 
+  test('the buyer sees it declined, with nothing left to accept', async ({ page, signIn }) => {
     await signIn('b2bBuyer');
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto(`/b2b/rfqs/${rfq.id}`);
@@ -253,7 +273,9 @@ test.describe('the other endings', () => {
     await expect(page.getByRole('button', { name: 'Accept quote' })).toHaveCount(0);
     page.expectClean();
   });
+});
 
+test.describe('access', () => {
   test('another supplier cannot open the request', async ({ page, signIn, request }) => {
     const buyerToken = await tokenFor(request, 'b2bBuyer');
     const rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 30);
