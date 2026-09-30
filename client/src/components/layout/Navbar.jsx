@@ -6,6 +6,8 @@ import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { Button } from '@/components/ui/Button';
 import { useCartCount } from '@/features/cart/useCart';
+import { useRfqSummary } from '@/features/b2b/useB2B';
+import { NavCount } from '@/features/b2b/rfq/RfqBits';
 import { cn } from '@/lib/cn';
 import env from '@/config/env';
 import { BrandMark } from './BrandMark';
@@ -64,6 +66,8 @@ const WORKSPACE_LINKS = [
     requiresAuth: true,
     permission: PERMISSIONS.B2B_QUOTE_REQUEST,
     description: 'Wholesale RFQs, quotations and orders',
+    // Requests waiting on this buyer, from the procurement summary.
+    counts: 'action',
   },
   {
     to: '/vendor',
@@ -399,6 +403,13 @@ export function Navbar() {
   const visibleLinks = NAV_LINKS.filter(allowed);
   const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
 
+  /** Requests waiting on this buyer — the Procurement item's badge. */
+  const rfqSummary = useRfqSummary('customer', {
+    enabled: isAuthenticated && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST),
+  });
+  const countFor = (link) => (link.counts ? rfqSummary.data?.[link.counts] ?? 0 : 0);
+  const waitingOnMe = workspaceLinks.reduce((sum, link) => sum + countFor(link), 0);
+
   const { visible: canSwitch, mode } = useShoppingMode();
   const inB2B = canSwitch && mode === 'b2b';
   const {
@@ -583,6 +594,8 @@ export function Navbar() {
                 )}
               >
                 <span className="max-w-[9rem] truncate">{workspaceLabel}</span>
+                {/* Something inside is waiting on you. The item itself says what. */}
+                {waitingOnMe > 0 && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand-600" />}
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -709,10 +722,15 @@ export function Navbar() {
                     )
                   }
                 >
-                  <span className="text-sm font-semibold text-ink">{link.label}</span>
+                  <span className="flex items-center justify-between gap-2 text-sm font-semibold text-ink">
+                    {link.label}
+                    <NavCount count={countFor(link)} />
+                  </span>
                   {link.description && (
                     <span id={`${workspaces.panelId}-${index}`} aria-hidden="true" className="text-xs text-muted">
                       {link.description}
+                      {countFor(link) > 0 &&
+                        ` · ${countFor(link)} ${countFor(link) === 1 ? 'needs' : 'need'} your action`}
                     </span>
                   )}
                 </NavLink>

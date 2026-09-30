@@ -3,16 +3,29 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
-import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
-import { SkeletonProductGrid } from '@/components/ui/Skeleton';
+import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useWholesaleProducts } from '@/features/b2b/useB2B';
 import { useCategories } from '@/features/catalog/useCatalog';
 import { WholesaleProductCard } from '@/features/b2b/WholesaleProductCard';
+import { WholesaleQuickView } from '@/features/b2b/WholesaleQuickView';
 import { groupWholesaleCategories, lowestWholesalePrice } from '@/features/b2b/wholesale';
-import { formatMoney, toMinor } from '@/lib/money';
+import {
+  ActiveFilterChips,
+  CategoryInitial,
+  FilterDrawer,
+  FilterSection,
+  FiltersButton,
+  ListingSearchField,
+  ListingSortSelect,
+  PriceField,
+  RadioList,
+  SkeletonList,
+} from '@/features/catalog/ListingControls';
+import { LISTING_GRID, useListingSearchTerm } from '@/features/catalog/listing';
+import { formatMoney, fromMinor, toMinor } from '@/lib/money';
 import { cn } from '@/lib/cn';
 
 /**
@@ -38,6 +51,15 @@ import { cn } from '@/lib/cn';
  * did.
  *
  * The URL holds every choice, so a result is shareable and survives a reload.
+ *
+ * LAYOUT
+ * ------
+ * The retail listing's, from the same shared pieces (`ListingControls`): the
+ * results take the page's full width in the retail grid; a toolbar holds the
+ * search box, "Filters" with the number in force, and — when there is an order
+ * to choose — the sort menu; the filters open in the retail drawer, whose
+ * fields edit a draft that only "Apply filters" commits. Each card opens the
+ * listing's Quick view, the retail dialog carrying wholesale terms.
  */
 
 const PAGE_SIZE = 60;
@@ -101,8 +123,8 @@ export function WholesaleCatalogue() {
     sort: searchParams.get('sort') ?? '',
   };
 
-  const [term, setTerm] = useState(q);
-  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** The search box, debounced into the URL — the retail listing's own behaviour. */
+  const [term, setTerm] = useListingSearchTerm(q, searchParams, setSearchParams);
 
   const { data, isPending, isError, error, refetch, isFetching } = useWholesaleProducts({
     q,
@@ -175,13 +197,34 @@ export function WholesaleCatalogue() {
 
   const clearAll = () => setSearchParams(q ? { q } : {});
 
+  /** The listing in the quick view — `null` while it is closed. */
+  const [quickView, setQuickView] = useState(null);
+
+  /**
+   * The drawer's DRAFT — `null` while it is closed — exactly as on the retail
+   * listing: opening copies the applied filters in, the fields change only
+   * this, "Apply filters" writes it to the URL in one step, and closing any
+   * other way throws it away.
+   */
+  const [draft, setDraft] = useState(null);
+  const openFilters = () => setDraft(draftFrom(category, refine));
+  const closeFilters = () => setDraft(null);
+  const applyFilters = () => {
+    update(commitFilters(draft));
+    setDraft(null);
+  };
+  const clearFromDrawer = () => {
+    clearAll();
+    setDraft(NO_FILTERS);
+  };
+
   return (
-    <div className="flex flex-col gap-8">
+    <div className="flex flex-col gap-6">
       {/* `-mt-8` meets the B2B bar, as the storefront's hero meets the header. */}
       <section className="-mt-8 border-b border-trade-200 bg-trade-100/70">
-        <Container className="flex flex-col gap-5 py-8">
+        <Container size="wide" className="flex flex-col gap-5 py-8">
           <nav aria-label="Breadcrumb" className="text-sm text-muted">
-            <Link to="/b2b">B2B home</Link>
+            <Link to="/b2b">Wholesale Home</Link>
             <span aria-hidden="true"> / </span>
             <span className="text-ink">Wholesale catalogue</span>
           </nav>
@@ -196,218 +239,75 @@ export function WholesaleCatalogue() {
               lead time. Request a quote to negotiate the price you pay.
             </p>
           </div>
-
-          <form
-            role="search"
-            className="flex flex-wrap items-end gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              update({ q: term.trim() });
-            }}
-          >
-            <Input
-              label="Search wholesale products"
-              containerClassName="min-w-0 flex-1 basis-64"
-              placeholder="Product name, brand or SKU"
-              value={term}
-              onChange={(event) => setTerm(event.target.value)}
-            />
-            <Button type="submit">Search</Button>
-            {q && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setTerm('');
-                  update({ q: '' });
-                }}
-              >
-                Clear
-              </Button>
-            )}
-          </form>
         </Container>
       </section>
 
-      <Container className="grid gap-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <aside aria-label="Filters" className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24 lg:self-start">
-          <button
-            type="button"
-            aria-expanded={filtersOpen}
-            aria-controls="wholesale-filters"
-            onClick={() => setFiltersOpen((open) => !open)}
-            className="inline-flex h-10 cursor-pointer items-center justify-between rounded-full border border-trade-200 bg-surface px-4 text-sm font-semibold text-ink lg:hidden"
-          >
-            <span>
-              Filters{activeFilters.length > 0 && ` (${activeFilters.length})`}
-            </span>
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={cn('size-4 transition-transform', filtersOpen && 'rotate-180')}>
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </button>
-
-          <div
-            id="wholesale-filters"
-            className={cn(
-              'flex-col gap-6 rounded-2xl border border-trade-200 bg-surface p-4 lg:flex',
-              filtersOpen ? 'flex' : 'hidden',
-            )}
-          >
-            {categoryGroups.length > 0 && (
-              <FilterGroup title="Category">
-                <ul className="flex flex-col gap-3">
-                  <li>
-                    <FilterOption selected={!category} onClick={() => update({ category: '' })}>
-                      All categories
-                    </FilterOption>
-                  </li>
-                  {categoryGroups.map((group) => (
-                    <li key={group.id ?? 'top'} className="flex flex-col gap-0.5">
-                      <p className="px-2.5 text-[0.6875rem] font-semibold uppercase tracking-[0.06em] text-trade-700">
-                        {group.name}
-                      </p>
-                      <ul className="flex flex-col gap-0.5 border-l border-trade-200 pl-2">
-                        {group.children.map((child) => (
-                          <li key={child.id}>
-                            <FilterOption
-                              selected={category === child.id}
-                              onClick={() => update({ category: category === child.id ? '' : child.id })}
-                            >
-                              <span>{child.name}</span>
-                              {countsComplete && <span className="text-xs tabular-nums text-muted">{child.count}</span>}
-                            </FilterOption>
-                          </li>
-                        ))}
-                      </ul>
-                    </li>
-                  ))}
-                </ul>
-              </FilterGroup>
-            )}
-
-            {complete ? (
-              <>
-                <Checkbox
-                  label="Ready stock only"
-                  checked={refine.ready}
-                  onChange={(event) => update({ ready: event.target.checked }, { resetPage: false })}
-                />
-                <Select
-                  label="Minimum order (MOQ)"
-                  value={refine.moq}
-                  onChange={(event) => update({ moq: event.target.value }, { resetPage: false })}
-                  options={MOQ_OPTIONS}
-                />
-                <Select
-                  label="Lead time"
-                  value={refine.lead}
-                  onChange={(event) => update({ lead: event.target.value }, { resetPage: false })}
-                  options={LEAD_OPTIONS}
-                />
-                {brands.length > 1 && (
-                  <Select
-                    label="Brand"
-                    value={refine.brand}
-                    onChange={(event) => update({ brand: event.target.value }, { resetPage: false })}
-                    options={[
-                      { value: '', label: 'All brands' },
-                      ...brands.map(([name, count]) => ({ value: name, label: `${name} (${count})` })),
-                    ]}
-                  />
-                )}
-                <form
-                  key={refine.maxPrice}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    const value = new FormData(event.currentTarget).get('maxPrice');
-                    update({ maxPrice: toMinor(value) ?? '' }, { resetPage: false });
-                  }}
-                  className="flex flex-col gap-2"
-                >
-                  <Input
-                    label="Max unit price (₹)"
-                    name="maxPrice"
-                    inputMode="decimal"
-                    hint="Lowest published price, tiers included"
-                    defaultValue={refine.maxPrice ? String(Number(refine.maxPrice) / 100) : ''}
-                  />
-                  <Button type="submit" variant="secondary" size="sm">
-                    Apply price
-                  </Button>
-                </form>
-              </>
+      <Container size="wide" className="flex flex-col gap-6">
+        <header className="flex flex-col gap-4 border-b border-border-subtle pb-5 lg:flex-row lg:items-end lg:justify-between lg:gap-8">
+          <div className="min-w-0">
+            <h2 id="wholesale-results" className="text-xl font-semibold leading-tight tracking-tight text-ink sm:text-2xl">
+              {q ? `Results for “${q}”` : categoryName ?? 'All wholesale listings'}
+            </h2>
+            {pagination ? (
+              <p className="mt-1 text-sm tabular-nums text-muted">
+                {complete && shown.length !== items.length
+                  ? `${shown.length} of ${items.length} listings`
+                  : `${pagination.total} ${pagination.total === 1 ? 'listing' : 'listings'}`}
+              </p>
             ) : (
-              pagination && (
-                <p className="text-sm leading-relaxed text-muted">
-                  MOQ, lead time, ready stock, brand and price filters work once the results fit on
-                  one page. Search or pick a category to narrow the {pagination.total} listings first.
-                </p>
-              )
+              <Skeleton className="mt-2 h-4 w-32" />
             )}
           </div>
-        </aside>
 
-        <section aria-labelledby="wholesale-results" className="flex min-w-0 flex-col gap-5">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 id="wholesale-results" className="text-lg font-semibold text-ink">
-                {q ? `Results for “${q}”` : categoryName ?? 'All wholesale listings'}
-              </h2>
-              {pagination && (
-                <p className="text-sm tabular-nums text-muted">
-                  {complete && shown.length !== items.length
-                    ? `${shown.length} of ${items.length} listings`
-                    : `${pagination.total} ${pagination.total === 1 ? 'listing' : 'listings'}`}
-                </p>
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center lg:shrink-0">
+            <ListingSearchField
+              id="wholesale-search"
+              label="Search wholesale products"
+              placeholder="Product name, brand or SKU"
+              value={term}
+              onChange={setTerm}
+              className="sm:flex-1 lg:w-80 lg:flex-none"
+            />
+
+            <div className="flex items-center gap-2">
+              <FiltersButton count={activeFilters.length} open={draft !== null} onClick={openFilters} />
+              {/*
+                Sorting is done here, on the loaded listings, so it is offered
+                only when every match is loaded — as it always was.
+              */}
+              {complete && items.length > 1 && (
+                <ListingSortSelect
+                  id="wholesale-sort"
+                  value={refine.sort}
+                  onChange={(sort) => update({ sort }, { resetPage: false })}
+                  options={SORT_OPTIONS}
+                />
               )}
             </div>
-            {complete && items.length > 1 && (
-              <Select
-                label="Sort by"
-                value={refine.sort}
-                onChange={(event) => update({ sort: event.target.value }, { resetPage: false })}
-                options={SORT_OPTIONS}
-                containerClassName="w-full sm:w-64"
-              />
-            )}
           </div>
+        </header>
 
-          {activeFilters.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {activeFilters.map((filter) => (
-                <button
-                  key={filter.key}
-                  type="button"
-                  onClick={() => update({ [filter.key]: '' })}
-                  aria-label={`Remove filter ${filter.label}`}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-trade-300 bg-trade-100 py-1 pl-3 pr-2 text-sm font-semibold text-trade-900 transition-colors hover:border-trade-600"
-                >
-                  {filter.label}
-                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="size-3.5">
-                    <path d="M6 6l12 12M18 6 6 18" />
-                  </svg>
-                </button>
-              ))}
-              <Button variant="ghost" size="sm" onClick={clearAll}>
-                Clear all
-              </Button>
-            </div>
-          )}
+        <ActiveFilterChips
+          filters={activeFilters}
+          onRemove={(filter) => update({ [filter.key]: '' })}
+          onClearAll={clearAll}
+        />
 
-          {seller && (
-            <Alert tone="info">
-              Showing one supplier&apos;s wholesale listings.{' '}
-              <button
-                type="button"
-                className="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-2"
-                onClick={() => update({ seller: '' })}
-              >
-                Show all suppliers
-              </button>
-            </Alert>
-          )}
+        {seller && (
+          <Alert tone="info">
+            Showing one supplier&apos;s wholesale listings.{' '}
+            <button
+              type="button"
+              className="cursor-pointer border-0 bg-transparent p-0 font-semibold underline underline-offset-2"
+              onClick={() => update({ seller: '' })}
+            >
+              Show all suppliers
+            </button>
+          </Alert>
+        )}
 
-          {isPending && <SkeletonProductGrid items={6} label="Loading wholesale products…" className="sm:grid-cols-2 xl:grid-cols-3" />}
+        <section aria-labelledby="wholesale-results" className="flex min-w-0 flex-col gap-5">
+          {isPending && <SkeletonProductGrid items={12} grid={LISTING_GRID} label="Loading wholesale products…" />}
 
           {isError && (
             <Alert tone="danger" title="Could not load the wholesale catalogue">
@@ -420,6 +320,7 @@ export function WholesaleCatalogue() {
 
           {!isPending && !isError && shown.length === 0 && (
             <EmptyState
+              className="py-10"
               title="No wholesale products found"
               description={
                 items.length > 0
@@ -435,7 +336,7 @@ export function WholesaleCatalogue() {
                   </Button>
                 ) : (
                   <Link to="/b2b">
-                    <Button variant="secondary">Back to B2B home</Button>
+                    <Button variant="secondary">Back to Wholesale Home</Button>
                   </Link>
                 )
               }
@@ -443,31 +344,29 @@ export function WholesaleCatalogue() {
           )}
 
           {shown.length > 0 && (
-            <ul
-              className={cn(
-                'grid gap-4 sm:grid-cols-2 xl:grid-cols-3',
-                isFetching && 'opacity-60 transition-opacity',
-              )}
-            >
+            <ul className={cn(LISTING_GRID, isFetching && 'opacity-60 transition-opacity')}>
               {shown.map((product) => (
                 <li key={product.id}>
-                  <WholesaleProductCard product={product} />
+                  <WholesaleProductCard product={product} onQuickView={setQuickView} quoteAction />
                 </li>
               ))}
             </ul>
           )}
 
           {pagination && pagination.totalPages > 1 && (
-            <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
+            <nav
+              aria-label="Pagination"
+              className="mt-2 flex items-center justify-between gap-3 rounded-2xl border border-border-subtle bg-surface px-3 py-2.5 shadow-soft"
+            >
               <Button
                 variant="secondary"
                 size="sm"
                 disabled={!pagination.hasPrevPage}
                 onClick={() => update({ page: page - 1 }, { resetPage: false })}
               >
-                Previous
+                <span aria-hidden="true">←</span> Previous
               </Button>
-              <span className="rounded-full bg-surface px-4 py-1.5 text-sm font-semibold tabular-nums text-ink-soft shadow-soft">
+              <span className="text-sm font-semibold tabular-nums text-ink-soft">
                 Page {pagination.page} of {pagination.totalPages}
               </span>
               <Button
@@ -476,38 +375,179 @@ export function WholesaleCatalogue() {
                 disabled={!pagination.hasNextPage}
                 onClick={() => update({ page: page + 1 }, { resetPage: false })}
               >
-                Next
+                Next <span aria-hidden="true">→</span>
               </Button>
             </nav>
           )}
         </section>
       </Container>
-    </div>
-  );
-}
 
-function FilterGroup({ title, children }) {
-  return (
-    <div className="min-w-0">
-      <p className="mb-2 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{title}</p>
-      {children}
-    </div>
-  );
-}
+      {quickView && <WholesaleQuickView product={quickView} onClose={() => setQuickView(null)} />}
 
-function FilterOption({ selected, onClick, children }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={selected}
-      className={cn(
-        'flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors',
-        selected ? 'bg-trade-100 font-semibold text-trade-900' : 'text-ink-soft hover:bg-trade-50 hover:text-ink',
+      {draft && (
+        <FilterDrawer
+          onClose={closeFilters}
+          onApply={applyFilters}
+          onClear={clearFromDrawer}
+          canClear={activeFilters.length > 0 || JSON.stringify(draft) !== JSON.stringify(NO_FILTERS)}
+        >
+          <WholesaleFilterPanel
+            draft={draft}
+            onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))}
+            categoryGroups={categoryGroups}
+            countsComplete={countsComplete}
+            categoriesLoading={!everything || !categories}
+            complete={complete}
+            total={pagination?.total}
+            brands={brands}
+          />
+        </FilterDrawer>
       )}
-    >
-      {children}
-    </button>
+    </div>
+  );
+}
+
+/**
+ * The filters as the drawer edits them — plain values, the price in rupees as
+ * typed. `commitFilters` turns it back into the URL parameters the page reads.
+ */
+const NO_FILTERS = { category: '', ready: false, moq: '', lead: '', brand: '', maxPrice: '' };
+
+function draftFrom(category, refine) {
+  return {
+    category,
+    ready: refine.ready,
+    moq: refine.moq,
+    lead: refine.lead,
+    brand: refine.brand,
+    // Paise in the URL, rupees in the box.
+    maxPrice: refine.maxPrice ? String(fromMinor(Number(refine.maxPrice))) : '',
+  };
+}
+
+function commitFilters(draft) {
+  return {
+    category: draft.category || '',
+    ready: draft.ready || '',
+    moq: draft.moq || '',
+    lead: draft.lead || '',
+    brand: draft.brand || '',
+    maxPrice: toMinor(draft.maxPrice) ?? '',
+  };
+}
+
+/**
+ * Every filter the wholesale catalogue has, editing the drawer's draft — the
+ * same filters it has always had, in the retail drawer's form.
+ *
+ * Category is the server's filter, over the whole catalogue. Its options are
+ * the categories wholesale listings are actually in, named from the category
+ * list and grouped under their parent (a heading, not a choice — the listing
+ * API filters on a listing's own category). A count shows only when every
+ * listing was counted.
+ *
+ * The rest are applied to the loaded listings, so — as before — they are
+ * offered only when every match is on this one page, and the panel says so
+ * when it is not.
+ */
+function WholesaleFilterPanel({ draft, onChange, categoryGroups, countsComplete, categoriesLoading, complete, total, brands }) {
+  const categoryOptions = categoryGroups.flatMap((group) => [
+    ...(group.id ? [{ heading: true, id: group.id, name: group.name }] : []),
+    ...group.children.map((child) => ({
+      id: child.id,
+      name: child.name,
+      count: countsComplete ? child.count : undefined,
+      child: Boolean(group.id),
+    })),
+  ]);
+
+  return (
+    <div className="flex flex-col divide-y divide-border-subtle">
+      {categoryOptions.length > 0 ? (
+        <FilterSection title="Category">
+          <RadioList
+            name="category"
+            label="Category"
+            value={draft.category}
+            onChange={(category) => onChange({ category })}
+            options={[{ id: '', name: 'All categories' }, ...categoryOptions]}
+            marker={(option) => option.id && <CategoryInitial name={option.name} active={draft.category === option.id} />}
+          />
+        </FilterSection>
+      ) : (
+        categoriesLoading && (
+          <FilterSection title="Category">
+            <SkeletonList rows={5} />
+          </FilterSection>
+        )
+      )}
+
+      {complete ? (
+        <>
+          <FilterSection title="Availability">
+            <Checkbox
+              label="Ready stock only"
+              checked={draft.ready}
+              onChange={(event) => onChange({ ready: event.target.checked })}
+            />
+          </FilterSection>
+
+          <FilterSection title="Minimum order (MOQ)">
+            <RadioList
+              name="moq"
+              label="Minimum order (MOQ)"
+              value={draft.moq}
+              onChange={(moq) => onChange({ moq })}
+              options={MOQ_OPTIONS.map((option) => ({ id: option.value, name: option.label }))}
+            />
+          </FilterSection>
+
+          <FilterSection title="Lead time">
+            <RadioList
+              name="lead"
+              label="Lead time"
+              value={draft.lead}
+              onChange={(lead) => onChange({ lead })}
+              options={LEAD_OPTIONS.map((option) => ({ id: option.value, name: option.label }))}
+            />
+          </FilterSection>
+
+          {brands.length > 1 && (
+            <FilterSection title="Brand">
+              <RadioList
+                name="brand"
+                label="Brand"
+                value={draft.brand}
+                onChange={(brand) => onChange({ brand })}
+                options={[
+                  { id: '', name: 'All brands' },
+                  ...brands.map(([name, count]) => ({ id: name, name, count })),
+                ]}
+              />
+            </FilterSection>
+          )}
+
+          <FilterSection title="Unit price">
+            <PriceField
+              label="Max unit price"
+              name="maxPrice"
+              value={draft.maxPrice}
+              onChange={(maxPrice) => onChange({ maxPrice })}
+            />
+            <p className="mt-1.5 text-xs text-muted">Lowest published price, tiers included</p>
+          </FilterSection>
+        </>
+      ) : (
+        total != null && (
+          <FilterSection title="More filters">
+            <p className="text-sm leading-relaxed text-muted">
+              MOQ, lead time, ready stock, brand and price filters work once the results fit on one
+              page. Search or pick a category to narrow the {total} listings first.
+            </p>
+          </FilterSection>
+        )
+      )}
+    </div>
   );
 }
 

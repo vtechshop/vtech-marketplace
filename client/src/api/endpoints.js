@@ -56,6 +56,8 @@ export const ENDPOINTS = Object.freeze({
     categoryTree: '/catalog/categories/tree',
     discover: '/catalog/discover',
     related: (productId) => `/catalog/products/${productId}/related`,
+    // A product's reviews and rating summary — public, like the product.
+    productReviews: (productId) => `/catalog/products/${productId}/reviews`,
   },
 
   customer: {
@@ -86,6 +88,7 @@ export const ENDPOINTS = Object.freeze({
       products: '/customer/b2b/products',
       productById: (id) => `/customer/b2b/products/${id}`,
       rfqs: '/customer/b2b/rfqs',
+      rfqSummary: '/customer/b2b/rfqs/summary',
       rfqById: (id) => `/customer/b2b/rfqs/${id}`,
       submitRfq: (id) => `/customer/b2b/rfqs/${id}/submit`,
       withdrawRfq: (id) => `/customer/b2b/rfqs/${id}/withdraw`,
@@ -125,6 +128,11 @@ export const ENDPOINTS = Object.freeze({
       base: '/customer/cart',
       items: '/customer/cart/items',
       itemById: (itemId) => `/customer/cart/items/${itemId}`,
+    },
+    // Writing a review, and whether this customer may.
+    reviews: {
+      eligibility: (productId) => `/customer/reviews/products/${productId}/eligibility`,
+      create: (productId) => `/customer/reviews/products/${productId}`,
     },
     wishlist: {
       base: '/customer/wishlist',
@@ -210,6 +218,7 @@ export const ENDPOINTS = Object.freeze({
     // Phase F — the supplier's procurement desk.
     b2b: {
       rfqs: '/vendor/b2b/rfqs',
+      rfqSummary: '/vendor/b2b/rfqs/summary',
       rfqById: (id) => `/vendor/b2b/rfqs/${id}`,
       clarify: (id) => `/vendor/b2b/rfqs/${id}/clarifications`,
       responding: (id) => `/vendor/b2b/rfqs/${id}/responding`,
@@ -220,6 +229,8 @@ export const ENDPOINTS = Object.freeze({
       submitQuotation: (id) => `/vendor/b2b/quotations/${id}/submit`,
       reviseQuotation: (id) => `/vendor/b2b/quotations/${id}/revise`,
       withdrawQuotation: (id) => `/vendor/b2b/quotations/${id}/withdraw`,
+      acceptCounter: (id) => `/vendor/b2b/quotations/${id}/accept-counter`,
+      declineQuotation: (id) => `/vendor/b2b/quotations/${id}/decline`,
       conversations: '/vendor/b2b/conversations',
       conversationById: (id) => `/vendor/b2b/conversations/${id}`,
       messages: (id) => `/vendor/b2b/conversations/${id}/messages`,

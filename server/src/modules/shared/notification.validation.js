@@ -60,6 +60,11 @@ export const listNotificationsSchema = z.object({
     .union([z.boolean(), z.enum(['true', 'false'])])
     .transform((value) => value === true || value === 'true')
     .default(false),
+  /** The other half of the bell's Unread / Read split. */
+  readOnly: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((value) => value === true || value === 'true')
+    .default(false),
 });
 
 /* -------------------------------------------------------------------------- *

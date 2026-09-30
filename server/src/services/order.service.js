@@ -165,6 +165,9 @@ export async function priceLines(cartLines) {
       brand: product.brand,
       image: product.media?.find((asset) => asset.kind === 'IMAGE')?.url ?? null,
       unit: product.b2c?.unit ?? null,
+      // The warranty in force when it was bought — kept with the order, so a
+      // later edit to the product never rewrites what this buyer was promised.
+      warranty: product.warranty ?? null,
       quantity: line.quantity,
       unitPrice: quote.unitPrice,
       mrp: product.b2c?.mrp ?? null,

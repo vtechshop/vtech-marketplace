@@ -443,13 +443,17 @@ export async function adminRecipients({ limit = 25 } = {}) {
  * Filters on `channels` containing IN_APP rather than on `status`, so an
  * email-only failure never hides the in-app copy.
  */
-export async function listFor(recipientId, { recipientType, page = 1, limit = 20, unreadOnly = false } = {}) {
+export async function listFor(
+  recipientId,
+  { recipientType, page = 1, limit = 20, unreadOnly = false, readOnly = false } = {},
+) {
   const filter = {
     recipient: recipientId,
     channels: NOTIFICATION_CHANNEL.IN_APP,
   };
   if (recipientType) filter.recipientType = recipientType;
   if (unreadOnly) filter.readAt = null;
+  else if (readOnly) filter.readAt = { $ne: null };
 
   const [items, total] = await Promise.all([
     Notification.find(filter)

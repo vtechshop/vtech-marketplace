@@ -1,6 +1,11 @@
 import { z } from 'zod';
 import { pageParam } from '../../shared/pagination.validation.js';
-import { CHANNEL_VALUES, INVENTORY_MODE_VALUES, PRODUCT_STATUS_VALUES } from '../../../constants/status.js';
+import {
+  CHANNEL_VALUES,
+  INVENTORY_MODE_VALUES,
+  PRODUCT_STATUS_VALUES,
+  WARRANTY_PROVIDER_VALUES,
+} from '../../../constants/status.js';
 
 /**
  * Vendor catalog validation.
@@ -194,6 +199,16 @@ const specificationSchema = z.object({
   group: optionalText(120),
 });
 
+/**
+ * A product's warranty. `null` on an update removes it; omitted leaves it as
+ * it is.
+ */
+const warrantySchema = z.object({
+  months: z.coerce.number().int('Whole months only').min(1, 'At least 1 month').max(600, 'At most 600 months'),
+  provider: z.enum(WARRANTY_PROVIDER_VALUES).default('MANUFACTURER'),
+  coverage: optionalText(1000),
+});
+
 export const createProductSchema = z
   .object({
     name: trimmed(200).min(1, 'Product name is required'),
@@ -206,6 +221,7 @@ export const createProductSchema = z
     shortDescription: optionalText(500),
     features: z.array(trimmed(300)).max(50).optional(),
     specifications: z.array(specificationSchema).max(100).optional(),
+    warranty: warrantySchema.nullable().optional(),
     inventoryMode: z.enum(INVENTORY_MODE_VALUES).default('SHARED'),
     channels: z.array(z.enum(CHANNEL_VALUES)).min(1).max(2).default(['B2C']),
     b2c: b2cConfigSchema.optional(),
@@ -240,6 +256,7 @@ export const updateProductSchema = z
     shortDescription: optionalText(500),
     features: z.array(trimmed(300)).max(50).optional(),
     specifications: z.array(specificationSchema).max(100).optional(),
+    warranty: warrantySchema.nullable().optional(),
     inventoryMode: z.enum(INVENTORY_MODE_VALUES).optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {

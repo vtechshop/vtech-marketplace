@@ -375,8 +375,23 @@ function CommonPanel({ product, categories, editable }) {
     category: product.category ?? '',
     description: product.description ?? '',
     shortDescription: product.shortDescription ?? '',
+    warrantyMonths: product.warranty?.months ? String(product.warranty.months) : '',
+    warrantyProvider: product.warranty?.provider ?? 'MANUFACTURER',
+    warrantyCoverage: product.warranty?.coverage ?? '',
   });
   const [saved, setSaved] = useState(false);
+
+  /** The details as the API takes them. No months, no warranty: it is removed, not guessed. */
+  const toPatch = ({ warrantyMonths, warrantyProvider, warrantyCoverage, ...details }) => ({
+    ...details,
+    warranty: warrantyMonths.trim()
+      ? {
+          months: Number(warrantyMonths),
+          provider: warrantyProvider,
+          ...(warrantyCoverage.trim() ? { coverage: warrantyCoverage.trim() } : {}),
+        }
+      : null,
+  });
 
   const change = (event) => {
     setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
@@ -391,7 +406,7 @@ function CommonPanel({ product, categories, editable }) {
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
-            await update.mutateAsync({ productId: product.id, patch: form });
+            await update.mutateAsync({ productId: product.id, patch: toPatch(form) });
             setSaved(true);
           }}
         >
@@ -428,6 +443,45 @@ function CommonPanel({ product, categories, editable }) {
               className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 disabled:bg-surface-muted"
             />
           </label>
+
+          <fieldset className="flex flex-col gap-4 rounded-xl border border-border-subtle p-4">
+            <legend className="px-1 text-sm font-semibold text-ink">Warranty</legend>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input
+                label="Warranty (months)"
+                name="warrantyMonths"
+                inputMode="numeric"
+                value={form.warrantyMonths}
+                onChange={change}
+                hint="12 = 1 year. Leave empty if there is none."
+                error={update.error?.fieldErrors?.['warranty.months']}
+                disabled={!editable}
+              />
+              <Select
+                label="Provided by"
+                name="warrantyProvider"
+                value={form.warrantyProvider}
+                onChange={change}
+                disabled={!editable || !form.warrantyMonths.trim()}
+                options={[
+                  { value: 'MANUFACTURER', label: 'Manufacturer' },
+                  { value: 'SELLER', label: 'Seller' },
+                ]}
+              />
+            </div>
+            <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+              What the warranty covers
+              <textarea
+                name="warrantyCoverage"
+                rows={3}
+                maxLength={1000}
+                value={form.warrantyCoverage}
+                onChange={change}
+                disabled={!editable || !form.warrantyMonths.trim()}
+                className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15 disabled:bg-surface-muted"
+              />
+            </label>
+          </fieldset>
 
           {editable && (
             <div className="flex justify-end">

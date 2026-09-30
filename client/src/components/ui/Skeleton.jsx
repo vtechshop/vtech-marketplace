@@ -63,18 +63,20 @@ export function SkeletonRows({ rows = 4, label = 'Loading…', className }) {
  * page at exactly the moment it is supposed to be steady — so the caller passes
  * its own grid rather than this guessing.
  */
-export function SkeletonProductGrid({ items = 8, className, label = 'Loading products…' }) {
+export function SkeletonProductGrid({ items = 8, className, grid, label = 'Loading products…' }) {
   return (
     <div role="status" aria-live="polite">
       <span className="sr-only">{label}</span>
-      <ul className={cn('grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4', className)}>
+      {/* `grid` REPLACES the default columns rather than adding to them — `cn`
+          only joins, so two column rules would both apply. */}
+      <ul className={cn(grid ?? 'grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4', className)}>
         {Array.from({ length: items }, (_, index) => (
           <li
             key={index}
             aria-hidden="true"
-            className="flex flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-2 sm:p-2.5"
+            className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-surface p-2 sm:p-2.5"
           >
-            <Skeleton className="aspect-square w-full rounded-xl" />
+            <Skeleton className="aspect-square w-full rounded-lg" />
             <div className="flex flex-col gap-2 px-1 pb-1">
               <Skeleton className="h-3 w-1/3" />
               <Skeleton className="h-3.5 w-4/5" />

@@ -415,7 +415,12 @@ export async function submitQuotation(quotationId, sellerId, { actorId, req } = 
  * moves the thread to REVISED, so the buyer sees that the terms changed rather
  * than finding different numbers under the same heading.
  */
-export async function reviseQuotation(quotationId, sellerId, input, { actorId, req, final = false } = {}) {
+export async function reviseQuotation(
+  quotationId,
+  sellerId,
+  input,
+  { actorId, req, final = false, agreed = false } = {},
+) {
   const quotation = await getForSeller(quotationId, sellerId);
   assertMutable(quotation);
 
@@ -462,11 +467,130 @@ export async function reviseQuotation(quotationId, sellerId, input, { actorId, r
     action: final ? AUDIT_ACTIONS.NEGOTIATION_FINALISED : AUDIT_ACTIONS.QUOTE_REVISED,
     resourceType: 'Quotation',
     resourceId: quotation._id,
-    message: `Quotation ${quotation.quotationNumber} v${quotation.versionCount} ${final ? 'finalised' : 'revised'}`,
+    message: agreed
+      ? `Quotation ${quotation.quotationNumber} v${quotation.versionCount}: buyer's counter-offer accepted`
+      : `Quotation ${quotation.quotationNumber} v${quotation.versionCount} ${final ? 'finalised' : 'revised'}`,
     after: { version: quotation.versionCount, grandTotal: totals.grandTotal },
   }).catch(() => {});
 
-  await emit(DOMAIN_EVENTS.QUOTATION_REVISED, { quotationId: quotation._id });
+  await emit(agreed ? DOMAIN_EVENTS.QUOTATION_COUNTER_ACCEPTED : DOMAIN_EVENTS.QUOTATION_REVISED, {
+    quotationId: quotation._id,
+  });
+
+  return quotation;
+}
+
+/**
+ * The supplier agrees to the buyer's counter-offer.
+ *
+ * NOT an acceptance in the order-creating sense — only the buyer accepts, because
+ * accepting creates the order against the buyer's delivery address and reserves
+ * stock in their name. What the supplier does here is make the buyer's terms
+ * their own: a SELLER version with exactly the buyer's lines, issued as a FINAL
+ * so it cannot be countered again. The buyer's next step is to accept it.
+ *
+ * Built on `reviseQuotation`, so the prices are re-validated and re-totalled by
+ * the same code as any other version, and the chain stays one chain.
+ *
+ * The commercial terms the buyer did not touch — lead time, payment terms,
+ * packaging — are the supplier's last ones, carried forward; a validity date
+ * that has already passed is dropped rather than carried into a fresh offer.
+ */
+export async function acceptCounterAsSeller(quotationId, sellerId, { actorId, message, req } = {}) {
+  const quotation = await getForSeller(quotationId, sellerId);
+  assertMutable(quotation);
+
+  if (!LIVE.includes(quotation.status)) {
+    throw ApiError.conflict(`A quotation that is ${quotation.status} cannot be negotiated.`);
+  }
+
+  const counter = quotation.currentVersion
+    ? await QuotationVersion.findById(quotation.currentVersion)
+    : null;
+  if (!counter || counter.authorType !== QUOTE_AUTHOR.BUYER) {
+    throw ApiError.conflict('There is no counter-offer from the buyer to accept.');
+  }
+
+  const lastOwn = await QuotationVersion.findOne({
+    quotation: quotation._id,
+    authorType: QUOTE_AUTHOR.SELLER,
+  }).sort({ version: -1 });
+
+  const pick = (key) => counter.terms?.[key] ?? lastOwn?.terms?.[key] ?? undefined;
+  const validUntil = pick('validUntil');
+  const terms = {
+    validUntil: validUntil && validUntil > new Date() ? validUntil : undefined,
+    deliveryTerms: pick('deliveryTerms'),
+    deliveryDays: pick('deliveryDays'),
+    paymentTerms: pick('paymentTerms'),
+    advancePercentBasisPoints: pick('advancePercentBasisPoints'),
+    packaging: pick('packaging'),
+    warranty: pick('warranty'),
+    notes: pick('notes'),
+  };
+
+  return reviseQuotation(
+    quotationId,
+    sellerId,
+    {
+      lines: counter.lines.map((line) => ({
+        productId: line.product.toString(),
+        rfqLine: line.rfqLine ?? undefined,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        notes: line.notes ?? undefined,
+      })),
+      terms,
+      message: message || 'Accepted your counter-offer.',
+      deliveryTotal: counter.totals.deliveryTotal ?? 0,
+      discountTotal: counter.totals.discountTotal ?? 0,
+    },
+    { actorId, req, final: true, agreed: true },
+  );
+}
+
+/**
+ * The supplier declines to continue.
+ *
+ * Ends the negotiation on BOTH records, in one transaction: the quotation is
+ * withdrawn and the RFQ is closed as declined. Withdrawing alone would leave the
+ * request open with nothing on the table and the buyer waiting for an answer
+ * that is never coming.
+ */
+export async function declineAsSeller(quotationId, sellerId, { reason, actorId, req } = {}) {
+  const quotation = await getForSeller(quotationId, sellerId);
+  assertMutable(quotation);
+
+  const note = reason || 'Supplier declined to continue';
+
+  await withTransaction(async (session) => {
+    // Re-read inside the session — see the note in `submitQuotation`.
+    const fresh = await Quotation.findById(quotation._id).session(session);
+    if (!fresh || Quotation.TERMINAL.includes(fresh.status)) return;
+
+    move(fresh, QUOTE_STATUS.WITHDRAWN, { by: actorId, byType: 'SELLER', note });
+    fresh.withdrawnAt = new Date();
+    await fresh.save({ session });
+
+    await rfqService.applyQuotationEvent(fresh.rfq, 'DECLINED', { session, actorId, note });
+  }, { label: 'quotation.decline' });
+
+  Object.assign(quotation, await Quotation.findById(quotation._id));
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.QUOTE_WITHDRAWN,
+    resourceType: 'Quotation',
+    resourceId: quotation._id,
+    message: `Quotation ${quotation.quotationNumber} declined by supplier`,
+    after: { reason: reason ?? null },
+  }).catch(() => {});
+
+  // The buyer is told the request is closed, exactly as for a request the
+  // supplier declined before quoting.
+  await emit(DOMAIN_EVENTS.RFQ_REJECTED, { rfqId: quotation.rfq, reason });
 
   return quotation;
 }
@@ -564,6 +688,9 @@ export async function counterAsBuyer(quotationId, buyerId, input, { req } = {}) 
     message: `Buyer countered ${quotation.quotationNumber} at v${quotation.versionCount}`,
     after: { version: quotation.versionCount, grandTotal: totals.grandTotal },
   }).catch(() => {});
+
+  // The supplier is now the one to move, and has to be told so.
+  await emit(DOMAIN_EVENTS.QUOTATION_COUNTERED, { quotationId: quotation._id });
 
   return quotation;
 }
@@ -868,6 +995,8 @@ export async function expireLapsed({ limit = 100 } = {}) {
     // eslint-disable-next-line no-await-in-loop
     await quotation.save();
     expired += 1;
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.QUOTATION_EXPIRED, { quotationId: quotation._id });
   }
 
   return { expired, examined: lapsed.length };
@@ -896,6 +1025,8 @@ export const quotationService = Object.freeze({
   submitQuotation,
   reviseQuotation,
   withdrawQuotation,
+  acceptCounterAsSeller,
+  declineAsSeller,
   counterAsBuyer,
   rejectAsBuyer,
   acceptAsBuyer,

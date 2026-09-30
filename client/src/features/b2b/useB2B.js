@@ -38,6 +38,7 @@ export const b2bKeys = {
   quotations: (params) => ['b2b', 'quotations', params],
   quotation: (id) => ['b2b', 'quotation', id],
   compare: (rfqId) => ['b2b', 'compare', rfqId],
+  summary: (scope) => ['b2b', 'summary', scope],
   conversations: (scope, params) => ['b2b', 'conversations', scope, params],
   conversation: (scope, id) => ['b2b', 'conversation', scope, id],
   messages: (scope, id) => ['b2b', 'messages', scope, id],
@@ -121,6 +122,27 @@ export function useMyRfqs(params = { page: 1, limit: 20 }, { enabled = true } = 
   );
 }
 
+/**
+ * How many requests sit in each filter, and so how many are waiting on this
+ * person — the chips' counts and the navigation badges.
+ *
+ * `scope` is 'customer' or 'vendor'. Counted by the server over the same rows
+ * the filtered list shows, never here. Refreshed on focus and every couple of
+ * minutes, like the bell, so a badge does not go stale on an open tab.
+ */
+export function useRfqSummary(scope = 'customer', { enabled = true } = {}) {
+  const { isAuthenticated } = useAuth();
+  const url = scope === 'vendor' ? ENDPOINTS.vendor.b2b.rfqSummary : ENDPOINTS.customer.b2b.rfqSummary;
+  return useQuery({
+    queryKey: b2bKeys.summary(scope),
+    queryFn: async () => (await api.get(url)).counts,
+    enabled: isAuthenticated && enabled,
+    refetchInterval: 120_000,
+    refetchOnWindowFocus: true,
+    placeholderData: (previous) => previous,
+  });
+}
+
 export function useRfq(rfqId) {
   const { isAuthenticated } = useAuth();
   return useQuery({
@@ -155,8 +177,8 @@ export function useAnswerClarification() {
     retry: false,
     mutationFn: ({ rfqId, clarificationId, answer }) =>
       api.post(ENDPOINTS.customer.b2b.answerClarification(rfqId), { clarificationId, answer }),
-    onSuccess: (_data, variables) =>
-      queryClient.invalidateQueries({ queryKey: b2bKeys.rfq(variables.rfqId) }),
+    // Everything procurement: the request, the list rows and the counts all move.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
   });
 }
 
@@ -235,13 +257,13 @@ export function useAcceptQuotation() {
  * Supplier
  * ========================================================================== */
 
-export function useVendorRfqs(params = { page: 1, limit: 20 }) {
+export function useVendorRfqs(params = { page: 1, limit: 20 }, { enabled = true } = {}) {
   const { isAuthenticated } = useAuth();
   return usePaginated(
     ['b2b', 'vendor', 'rfqs', params],
     ENDPOINTS.vendor.b2b.rfqs,
     params,
-    isAuthenticated,
+    isAuthenticated && enabled,
   );
 }
 
@@ -287,6 +309,18 @@ export const useSubmitQuotation = () =>
 export const useReviseQuotation = () =>
   useVendorRfqMutation(({ quotationId, ...payload }) =>
     api.post(ENDPOINTS.vendor.b2b.reviseQuotation(quotationId), payload),
+  );
+
+/** The supplier agrees to the buyer's counter-offer; it becomes their final offer. */
+export const useAcceptCounter = () =>
+  useVendorRfqMutation(({ quotationId, message }) =>
+    api.post(ENDPOINTS.vendor.b2b.acceptCounter(quotationId), { message }),
+  );
+
+/** The supplier ends the negotiation: quotation withdrawn, request closed. */
+export const useDeclineQuotation = () =>
+  useVendorRfqMutation(({ quotationId, reason }) =>
+    api.post(ENDPOINTS.vendor.b2b.declineQuotation(quotationId), { reason }),
   );
 
 export const useWithdrawQuotation = () =>

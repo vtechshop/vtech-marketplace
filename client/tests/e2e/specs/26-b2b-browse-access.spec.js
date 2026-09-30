@@ -56,7 +56,7 @@ test.describe('the B2B area opens', () => {
       await page.setViewportSize({ width: 1366, height: 900 });
 
       await open(page, '/products');
-      await segment(page, 'B2B').click();
+      await segment(page, 'Wholesale').click();
       await settled(page);
 
       await expect(page, `${role} was bounced away from /b2b`).toHaveURL(/\/b2b$/);
@@ -112,13 +112,13 @@ test.describe('the mode switch', () => {
     await page.setViewportSize({ width: 1366, height: 900 });
 
     await open(page, '/b2b');
-    await expect(modeGroup(page).locator('a[aria-current="true"]')).toHaveText('B2B');
+    await expect(modeGroup(page).locator('a[aria-current="true"]')).toHaveText('Wholesale');
 
     await segment(page, 'Retail').click();
     await settled(page);
     await expect(page).toHaveURL(/\/$/);
 
-    await segment(page, 'B2B').click();
+    await segment(page, 'Wholesale').click();
     await settled(page);
     await expect(page).toHaveURL(/\/b2b$/);
 

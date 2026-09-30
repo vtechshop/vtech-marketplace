@@ -8,6 +8,10 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useProduct, useRelatedProducts } from '@/features/catalog/useCatalog';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { ProductImageZoom } from '@/features/catalog/ProductImageZoom';
+import { ImageViewer } from '@/features/catalog/ImageViewer';
+import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
+import { ProductReviews } from '@/features/reviews/ProductReviews';
 import { ProductActions } from '@/features/cart/ProductActions';
 import { hasWholesaleListing, wholesalePath } from '@/features/catalog/crossMode';
 import { useAuth } from '@/features/auth/useAuth';
@@ -39,6 +43,7 @@ export function ProductDetail() {
    */
   const { data: related } = useRelatedProducts(productId, 6);
   const [activeImage, setActiveImage] = useState(0);
+  const [viewerOpen, setViewerOpen] = useState(false);
 
   useDocumentTitle(product?.name);
 
@@ -101,14 +106,12 @@ export function ProductDetail() {
 
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:gap-12">
         <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-24 lg:self-start">
-          <div className="aspect-square overflow-hidden rounded-[1.5rem] bg-surface-sunken ring-1 ring-ink/5">
-            <ProductImage
-              src={images[activeImage]?.url}
-              alt={images[activeImage]?.alt || product.name}
-              loading="eager"
-              label="No image available"
-            />
-          </div>
+          {/* Switching thumbnails resets the zoom inside the component. */}
+          <ProductImageZoom
+            src={images[activeImage]?.url}
+            alt={images[activeImage]?.alt || product.name}
+            onOpen={() => setViewerOpen(true)}
+          />
 
           {images.length > 1 && (
             <ul className="flex flex-wrap gap-2.5">
@@ -224,7 +227,23 @@ export function ProductDetail() {
               label="Replacement"
               value={b2c?.replacementAvailable ? 'Available' : 'Not available'}
             />
+            {/* The seller's own warranty, or plainly none — never assumed. */}
+            <Field
+              label="Warranty"
+              value={
+                warrantyLabel(product.warranty)
+                  ? [warrantyLabel(product.warranty), warrantyProvider(product.warranty)].filter(Boolean).join(' · ')
+                  : 'Not specified'
+              }
+            />
           </dl>
+
+          {product.warranty?.coverage && (
+            <p className="text-sm leading-relaxed text-ink-soft">
+              <span className="font-semibold text-ink">Warranty coverage: </span>
+              {product.warranty.coverage}
+            </p>
+          )}
 
           {b2c?.freeDeliveryThresholdMinor != null && (
             <p className="flex items-center gap-2 text-sm text-ink-soft">
@@ -297,6 +316,8 @@ export function ProductDetail() {
         </div>
       )}
 
+      <ProductReviews productId={product.id} />
+
       {related?.products?.length > 0 && (
         <section className="mt-4 flex flex-col gap-5">
           <h2 className="text-2xl font-semibold tracking-tight text-ink">Related products</h2>
@@ -308,6 +329,15 @@ export function ProductDetail() {
             ))}
           </ul>
         </section>
+      )}
+      {viewerOpen && images.length > 0 && (
+        <ImageViewer
+          images={images}
+          index={activeImage}
+          name={product.name}
+          onChange={setActiveImage}
+          onClose={() => setViewerOpen(false)}
+        />
       )}
     </Container>
   );

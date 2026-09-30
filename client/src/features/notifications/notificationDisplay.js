@@ -162,3 +162,21 @@ export const DELIVERY_TONES = Object.freeze({
 });
 
 export const deliveryLabel = (status) => DELIVERY_LABELS[status] ?? status;
+
+/**
+ * Which picture a notification gets in the bell, from its type — so a list
+ * scans by what happened ("a counter-offer", "an order") before it is read.
+ * The picture is decoration; the title beside it says the same in words.
+ */
+export function notificationIcon(type = '', category = '') {
+  if (/COUNTER/.test(type)) return 'counter';
+  if (/EXPIRED/.test(type)) return 'clock';
+  if (/(REJECTED|DECLINED|FAILED|CANCELLED|SUSPENDED)/.test(type)) return 'cross';
+  if (/(ACCEPTED|ORDER_CREATED|APPROVED|DELIVERED|PAID|SUCCESS)/.test(type)) return 'check';
+  if (/CLARIFICATION/.test(type)) return 'question';
+  if (/QUOTATION/.test(type)) return 'quote';
+  if (/RFQ/.test(type)) return 'request';
+  if (category === 'ORDER') return 'box';
+  if (['PAYMENT', 'PAYOUT', 'SETTLEMENT'].includes(category)) return 'money';
+  return 'bell';
+}

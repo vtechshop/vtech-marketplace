@@ -13,6 +13,7 @@ import SpacePayment from '../models/SpacePayment.js';
 import SponsoredSpace from '../models/SponsoredSpace.js';
 import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
+import QuotationVersion from '../models/QuotationVersion.js';
 import Product from '../models/Product.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
 import logger from '../config/logger.js';
@@ -171,6 +172,47 @@ function lastDecisionAt(booking, axis, to) {
   return last?.at ? new Date(last.at).getTime() : null;
 }
 
+
+/* ========================================================================== *
+ * Procurement helpers
+ * ========================================================================== */
+
+/**
+ * What a request is about, in a few words: "CutMaster 1200W Heavy Grinder", or
+ * "CutMaster 1200W Heavy Grinder and 2 more". Read from the version when there
+ * is one (the terms being talked about), else the request's own lines.
+ */
+function requestSubject(rfq, version = null) {
+  const lines = version?.lines?.length ? version.lines : rfq?.lines ?? [];
+  if (lines.length === 0) return 'your request';
+  const first = lines[0].name;
+  return lines.length > 1 ? `${first} and ${lines.length - 1} more` : first;
+}
+
+/**
+ * "₹1,150.00 per unit for 100 units" — or, across several products, the number
+ * of products, since one unit price would misdescribe the rest.
+ */
+function priceSummary(version) {
+  const lines = version?.lines ?? [];
+  if (lines.length === 0) return 'new terms';
+  if (lines.length > 1) return `new prices on ${lines.length} products`;
+  const [line] = lines;
+  const unit = line.unit || 'unit';
+  const plural = line.quantity === 1 || unit.endsWith('s') ? unit : `${unit}s`;
+  return `${formatMoney(line.unitPrice)} per ${unit} for ${line.quantity} ${plural}`;
+}
+
+/** A quotation with its request and the terms it currently carries. Never throws. */
+async function negotiationContext(quotationId) {
+  const quotation = await Quotation.findById(quotationId).catch(() => null);
+  if (!quotation) return null;
+  const [rfq, version] = await Promise.all([
+    RFQ.findById(quotation.rfq).catch(() => null),
+    quotation.currentVersion ? QuotationVersion.findById(quotation.currentVersion).catch(() => null) : null,
+  ]);
+  return { quotation, rfq, version };
+}
 
 /** Fire-and-log. A notification that fails must never reach the emitter. */
 async function notify(payload) {
@@ -516,6 +558,7 @@ export function registerNotificationSubscribers() {
         data: {
           rfqNumber: rfq.rfqNumber,
           lineCount: rfq.lines?.length ?? 0,
+          productName: requestSubject(rfq),
           rfqId: rfq._id.toString(),
         },
       });
@@ -525,14 +568,36 @@ export function registerNotificationSubscribers() {
       const rfq = await RFQ.findById(rfqId).catch(() => null);
       if (!rfq) return;
 
+      // One notification per question: the newest question is in the scope, so
+      // a second question notifies again while a replay of the first does not.
+      const question = rfq.clarifications?.at(-1);
+
       await notify({
         type: 'B2B_RFQ_CLARIFICATION',
         recipientId: rfq.buyer,
         recipientType: RECIPIENT_TYPE.CUSTOMER,
         scope: 'rfq',
-        scopeId: rfq._id,
+        scopeId: `${rfq._id}:${question?._id ?? 'q'}`,
         sourceEvent: DOMAIN_EVENTS.RFQ_CLARIFICATION_REQUESTED,
-        data: { rfqNumber: rfq.rfqNumber, rfqId: rfq._id.toString() },
+        data: { rfqNumber: rfq.rfqNumber, productName: requestSubject(rfq), rfqId: rfq._id.toString() },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.RFQ_CLARIFICATION_ANSWERED, async ({ rfqId, clarificationId }) => {
+      const rfq = await RFQ.findById(rfqId).catch(() => null);
+      if (!rfq) return;
+
+      const seller = await sellerUser(rfq.seller);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'B2B_CLARIFICATION_ANSWERED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'rfq',
+        scopeId: `${rfq._id}:${clarificationId ?? 'a'}`,
+        sourceEvent: DOMAIN_EVENTS.RFQ_CLARIFICATION_ANSWERED,
+        data: { rfqNumber: rfq.rfqNumber, productName: requestSubject(rfq), rfqId: rfq._id.toString() },
       });
     }),
 
@@ -550,46 +615,116 @@ export function registerNotificationSubscribers() {
         data: {
           rfqNumber: rfq.rfqNumber,
           reason: reason ?? 'No reason was given.',
+          productName: requestSubject(rfq),
           rfqId: rfq._id.toString(),
         },
       });
     }),
 
+    on(DOMAIN_EVENTS.RFQ_EXPIRED, async ({ rfqId }) => {
+      const rfq = await RFQ.findById(rfqId).catch(() => null);
+      if (!rfq) return;
+
+      const data = { rfqNumber: rfq.rfqNumber, productName: requestSubject(rfq), rfqId: rfq._id.toString() };
+
+      await notify({
+        type: 'B2B_RFQ_EXPIRED',
+        recipientId: rfq.buyer,
+        recipientType: RECIPIENT_TYPE.CUSTOMER,
+        scope: 'rfq',
+        scopeId: rfq._id,
+        sourceEvent: DOMAIN_EVENTS.RFQ_EXPIRED,
+        data,
+      });
+
+      const seller = await sellerUser(rfq.seller);
+      if (!seller?.user) return;
+      await notify({
+        type: 'B2B_RFQ_EXPIRED_SELLER',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'rfq',
+        scopeId: rfq._id,
+        sourceEvent: DOMAIN_EVENTS.RFQ_EXPIRED,
+        data,
+      });
+    }),
+
+    /**
+     * Every move in the negotiation that the OTHER side has to answer.
+     *
+     * The version number is in the scope, so each new set of terms notifies
+     * once and a replay of the same one does not. The payload is the terms'
+     * own figures, read from the version that was just written.
+     */
     ...[
-      ['QUOTATION_SUBMITTED', 'B2B_QUOTATION_SUBMITTED'],
-      ['QUOTATION_REVISED', 'B2B_QUOTATION_REVISED'],
-    ].map(([event, type]) =>
+      ['QUOTATION_SUBMITTED', 'B2B_QUOTATION_SUBMITTED', 'buyer'],
+      ['QUOTATION_REVISED', 'B2B_QUOTATION_REVISED', 'buyer'],
+      ['QUOTATION_COUNTER_ACCEPTED', 'B2B_COUNTER_ACCEPTED', 'buyer'],
+      ['QUOTATION_COUNTERED', 'B2B_COUNTER_RECEIVED', 'seller'],
+    ].map(([event, type, to]) =>
       on(DOMAIN_EVENTS[event], async ({ quotationId }) => {
-        const quotation = await Quotation.findById(quotationId).catch(() => null);
-        if (!quotation) return;
+        const context = await negotiationContext(quotationId);
+        if (!context) return;
+        const { quotation, rfq, version } = context;
+
+        let recipientId = quotation.buyer;
+        let recipientType = RECIPIENT_TYPE.CUSTOMER;
+        if (to === 'seller') {
+          const seller = await sellerUser(quotation.seller);
+          if (!seller?.user) return;
+          recipientId = seller.user;
+          recipientType = RECIPIENT_TYPE.VENDOR;
+        }
 
         await notify({
           type,
-          recipientId: quotation.buyer,
-          recipientType: RECIPIENT_TYPE.CUSTOMER,
+          recipientId,
+          recipientType,
           scope: 'quotation',
-          // The version is in the scope so a revision notifies again while a
-          // replay of the same revision does not.
-          scopeId: `${quotation._id}:${quotation.currentVersion ?? 1}`,
+          scopeId: `${quotation._id}:${quotation.versionCount ?? 1}`,
           sourceEvent: DOMAIN_EVENTS[event],
           data: {
             quotationNumber: quotation.quotationNumber,
-            rfqNumber: quotation.rfqNumber ?? '',
-            amount: formatMoney(quotation.totals?.grandTotal ?? 0),
+            rfqNumber: rfq?.rfqNumber ?? '',
+            productName: requestSubject(rfq, version),
+            priceSummary: priceSummary(version),
+            amount: formatMoney(version?.totals?.grandTotal ?? quotation.grandTotal ?? 0),
             quotationId: quotation._id.toString(),
+            rfqId: quotation.rfq.toString(),
           },
         });
       }),
     ),
 
     on(DOMAIN_EVENTS.QUOTATION_ACCEPTED, async ({ quotationId, orderId }) => {
-      const quotation = await Quotation.findById(quotationId).catch(() => null);
-      if (!quotation) return;
+      const context = await negotiationContext(quotationId);
+      if (!context) return;
+      const { quotation, rfq, version } = context;
+
+      const order = orderId ? await Order.findById(orderId).catch(() => null) : null;
+      const productName = requestSubject(rfq, version);
+
+      // The buyer's own record of what their acceptance became.
+      if (order) {
+        await notify({
+          type: 'B2B_QUOTE_ORDER_CREATED',
+          recipientId: quotation.buyer,
+          recipientType: RECIPIENT_TYPE.CUSTOMER,
+          scope: 'quotation',
+          scopeId: quotation._id,
+          sourceEvent: DOMAIN_EVENTS.QUOTATION_ACCEPTED,
+          data: {
+            orderNumber: order.orderNumber,
+            productName,
+            amount: formatMoney(version?.totals?.grandTotal ?? quotation.grandTotal ?? 0),
+            orderId: order._id.toString(),
+          },
+        });
+      }
 
       const seller = await sellerUser(quotation.seller);
       if (!seller?.user) return;
-
-      const order = orderId ? await Order.findById(orderId).catch(() => null) : null;
 
       await notify({
         type: 'B2B_QUOTATION_ACCEPTED',
@@ -601,14 +736,16 @@ export function registerNotificationSubscribers() {
         data: {
           quotationNumber: quotation.quotationNumber,
           orderNumber: order?.orderNumber ?? '',
+          productName,
           orderId: order?._id?.toString() ?? '',
         },
       });
     }),
 
     on(DOMAIN_EVENTS.QUOTATION_REJECTED, async ({ quotationId, reason }) => {
-      const quotation = await Quotation.findById(quotationId).catch(() => null);
-      if (!quotation) return;
+      const context = await negotiationContext(quotationId);
+      if (!context) return;
+      const { quotation, rfq, version } = context;
 
       const seller = await sellerUser(quotation.seller);
       if (!seller?.user) return;
@@ -623,8 +760,46 @@ export function registerNotificationSubscribers() {
         data: {
           quotationNumber: quotation.quotationNumber,
           reason: reason ?? 'No reason was given.',
+          rfqNumber: rfq?.rfqNumber ?? '',
+          productName: requestSubject(rfq, version),
           quotationId: quotation._id.toString(),
+          rfqId: quotation.rfq.toString(),
         },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.QUOTATION_EXPIRED, async ({ quotationId }) => {
+      const context = await negotiationContext(quotationId);
+      if (!context) return;
+      const { quotation, rfq, version } = context;
+
+      const data = {
+        quotationNumber: quotation.quotationNumber,
+        rfqNumber: rfq?.rfqNumber ?? '',
+        productName: requestSubject(rfq, version),
+        rfqId: quotation.rfq.toString(),
+      };
+
+      await notify({
+        type: 'B2B_QUOTATION_EXPIRED',
+        recipientId: quotation.buyer,
+        recipientType: RECIPIENT_TYPE.CUSTOMER,
+        scope: 'quotation',
+        scopeId: quotation._id,
+        sourceEvent: DOMAIN_EVENTS.QUOTATION_EXPIRED,
+        data,
+      });
+
+      const seller = await sellerUser(quotation.seller);
+      if (!seller?.user) return;
+      await notify({
+        type: 'B2B_QUOTATION_EXPIRED_SELLER',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'quotation',
+        scopeId: quotation._id,
+        sourceEvent: DOMAIN_EVENTS.QUOTATION_EXPIRED,
+        data,
       });
     }),
 

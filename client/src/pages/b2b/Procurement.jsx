@@ -1,9 +1,7 @@
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { useMemo } from 'react';
+import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
-import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
@@ -12,13 +10,12 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
-import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { useMyRfqs, useMyQuotations, useWholesaleProducts } from '@/features/b2b/useB2B';
+import { useMyRfqs, useRfqSummary, useWholesaleProducts } from '@/features/b2b/useB2B';
 import { useCategories } from '@/features/catalog/useCatalog';
 import { WholesaleProductCard } from '@/features/b2b/WholesaleProductCard';
 import { groupWholesaleCategories } from '@/features/b2b/wholesale';
-import { rfqTone, rfqLabel, quoteTone, quoteLabel } from '@/features/b2b/status';
+import { RfqList, RfqRow } from '@/features/b2b/rfq/RfqList';
 
 /**
  * `/b2b` — the wholesale side's home, and its procurement workspace.
@@ -29,12 +26,16 @@ import { rfqTone, rfqLabel, quoteTone, quoteLabel } from '@/features/b2b/status'
  * for quotation, the categories and listings the wholesale catalogue actually
  * holds, and the buyer's most recent requests.
  *
- * With `?tab=`, it is the procurement workspace the buyer works from: their
- * requests, every quotation, the ones in negotiation, the accepted ones, and
- * the requests that have quotations to compare. These are TABS of this page —
- * there is no separate RFQ or quotation list route, and none is invented. Each
- * tab is a link, so it can be bookmarked, shared and reached with the back
+ * With `?tab=`, it is the procurement workspace the buyer works from: every
+ * request as ONE list (`?tab=rfqs`) — a request and its quotation are one
+ * conversation, so they are one row, filtered by where it stands with
+ * `&view=` — and the requests with quotations to compare (`?tab=compare`).
+ * Each is a link, so it can be bookmarked, shared and reached with the back
  * button, and the B2B bar's "RFQs & quotations" and "Compare" land on them.
+ *
+ * The tabs this replaced — quotations, counter-offers, accepted — still
+ * resolve: each lands on the list with the filter that answers the same
+ * question, so an old bookmark is not a dead end.
  *
  * Every number and list here is a real query: counts are the totals the list
  * endpoints report, categories are the ones wholesale listings are filed in,
@@ -42,12 +43,12 @@ import { rfqTone, rfqLabel, quoteTone, quoteLabel } from '@/features/b2b/status'
  */
 
 const TABS = [
-  { key: 'rfqs', label: 'My requests' },
-  { key: 'quotations', label: 'Quotations' },
-  { key: 'counter', label: 'Counter-offers' },
-  { key: 'accepted', label: 'Accepted' },
+  { key: 'rfqs', label: 'Requests' },
   { key: 'compare', label: 'Compare' },
 ];
+
+/** Tabs that became filters of the one list. */
+const LEGACY_TABS = { quotations: null, counter: 'negotiating', accepted: 'accepted' };
 
 /** The sequence every wholesale purchase follows here. Numbered because it IS an order. */
 const FLOW = [
@@ -63,6 +64,7 @@ export function Procurement() {
   const [searchParams] = useSearchParams();
   const requested = searchParams.get('tab');
   const tab = TABS.some((entry) => entry.key === requested) ? requested : null;
+  const legacy = Object.hasOwn(LEGACY_TABS, requested ?? '');
 
   /**
    * The workspace tabs are procurement, not browsing: every one of them reads
@@ -74,6 +76,10 @@ export function Procurement() {
   const { hasPermission } = useAuth();
   const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
 
+  if (legacy) {
+    const view = LEGACY_TABS[requested];
+    return <Navigate to={`/b2b?tab=rfqs${view ? `&view=${view}` : ''}`} replace />;
+  }
   if (tab) return canTransact ? <Workspace tab={tab} /> : <WorkspaceUnavailable />;
   return <B2BHome />;
 }
@@ -85,7 +91,7 @@ function WorkspaceUnavailable() {
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
         <span className="text-ink">RFQs &amp; quotations</span>
       </nav>
@@ -134,15 +140,7 @@ function B2BHome() {
   const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
 
   const rfqs = useMyRfqs({ page: 1, limit: 3 }, { enabled: canTransact });
-  const quotations = useMyQuotations({ page: 1, limit: 1 }, { enabled: canTransact });
-  const countered = useMyQuotations(
-    { page: 1, limit: 1, status: 'NEGOTIATING' },
-    { enabled: canTransact },
-  );
-  const accepted = useMyQuotations(
-    { page: 1, limit: 1, status: 'ACCEPTED' },
-    { enabled: canTransact },
-  );
+  const summary = useRfqSummary('customer', { enabled: canTransact });
 
   const products = useWholesaleProducts({ page: 1, limit: 60 });
   const { data: categories } = useCategories();
@@ -150,11 +148,12 @@ function B2BHome() {
   const complete = Boolean(products.data?.pagination) && products.data.pagination.totalPages <= 1;
   const groups = useMemo(() => groupWholesaleCategories(listings, categories), [listings, categories]);
 
+  /** Where the buyer's requests stand — each a way into the list, filtered. */
   const counts = [
-    { key: 'rfqs', label: 'Requests', query: rfqs },
-    { key: 'quotations', label: 'Quotations', query: quotations },
-    { key: 'counter', label: 'In negotiation', query: countered },
-    { key: 'accepted', label: 'Accepted', query: accepted },
+    { view: 'action', label: 'Action required' },
+    { view: 'waiting', label: 'Waiting on suppliers' },
+    { view: 'negotiating', label: 'Negotiating' },
+    { view: 'accepted', label: 'Accepted' },
   ];
 
   return (
@@ -232,25 +231,32 @@ function B2BHome() {
           <div className="rounded-[1.5rem] border border-white/15 bg-white/[0.06] p-5 backdrop-blur-sm">
             <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-trade-300">Your procurement</h2>
             <ul className="mt-4 grid grid-cols-2 gap-2">
-              {counts.map(({ key, label, query }) => (
-                <li key={key}>
-                  <Link
-                    to={`/b2b?tab=${key}`}
-                    className="flex flex-col gap-0.5 rounded-xl bg-white/[0.07] px-4 py-3 text-white no-underline transition-colors hover:bg-white/[0.14] hover:no-underline focus-visible:outline-white"
-                  >
-                    <span className="font-display text-2xl font-semibold tabular-nums">
-                      {query.isPending ? '…' : query.isError ? '—' : (query.data?.pagination?.total ?? query.data?.items.length ?? 0)}
-                    </span>
-                    <span className="text-xs text-trade-100">{label}</span>
-                  </Link>
-                </li>
-              ))}
+              {counts.map(({ view, label }) => {
+                const value = summary.data?.[view];
+                const urgent = view === 'action' && value > 0;
+                return (
+                  <li key={view}>
+                    <Link
+                      to={`/b2b?tab=rfqs&view=${view}`}
+                      className={cn(
+                        'flex flex-col gap-0.5 rounded-xl px-4 py-3 text-white no-underline transition-colors hover:no-underline focus-visible:outline-white',
+                        urgent ? 'bg-brand-600 hover:bg-brand-700' : 'bg-white/[0.07] hover:bg-white/[0.14]',
+                      )}
+                    >
+                      <span className="font-display text-2xl font-semibold tabular-nums">
+                        {summary.isPending ? '…' : summary.isError ? '—' : (value ?? 0)}
+                      </span>
+                      <span className="text-xs text-trade-100">{label}</span>
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
             <Link
               to="/b2b/orders"
               className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"
             >
-              Track your B2B orders <span aria-hidden="true">→</span>
+              Track your wholesale orders <span aria-hidden="true">→</span>
             </Link>
           </div>
           )}
@@ -387,7 +393,15 @@ function RecentRequests({ query }) {
           answer will appear here.
         </p>
       )}
-      {data?.items.length > 0 && <RfqRows rfqs={data.items} />}
+      {data?.items.length > 0 && (
+        <ul className="flex flex-col gap-3">
+          {data.items.map((row) => (
+            <li key={row.id}>
+              <RfqRow row={row} audience="BUYER" />
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -416,7 +430,7 @@ function Workspace({ tab }) {
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
         <span className="text-ink">RFQs &amp; quotations</span>
       </nav>
@@ -424,11 +438,11 @@ function Workspace({ tab }) {
       <PageHeader
         eyebrow="Wholesale"
         title="Procurement"
-        description="Your requests for quotation, the suppliers' quotations, and every negotiation in between. An accepted quotation becomes a B2B order."
+        description="Every request for quotation and its negotiation, each showing whether it is waiting on you or on the supplier. An accepted quotation becomes a B2B order."
         actions={
           <>
             <Link to="/b2b/orders">
-              <Button variant="secondary">B2B orders</Button>
+              <Button variant="secondary">Wholesale Orders</Button>
             </Link>
             <Link to="/b2b/rfqs/new">
               <Button>New request</Button>
@@ -456,182 +470,18 @@ function Workspace({ tab }) {
         </ul>
       </nav>
 
-      {tab === 'rfqs' && <RfqList />}
-      {tab === 'quotations' && <QuotationList />}
-      {tab === 'counter' && (
-        <div className="flex flex-col gap-8">
-          <QuotationList
-            status="REVISED"
-            title="Revised by the supplier — your move"
-            empty="No revised quotations are waiting for you."
-          />
-          <QuotationList
-            status="NEGOTIATING"
-            title="Your counter-offer is with the supplier"
-            empty="None of your counter-offers is waiting on a supplier."
-          />
-        </div>
-      )}
-      {tab === 'accepted' && (
-        <QuotationList status="ACCEPTED" empty="You have not accepted a quotation yet." />
+      {tab === 'rfqs' && (
+        <RfqList
+          audience="BUYER"
+          emptyAction={
+            <Link to="/b2b/products">
+              <Button>Find a product to quote</Button>
+            </Link>
+          }
+        />
       )}
       {tab === 'compare' && <CompareList />}
     </Container>
-  );
-}
-
-function RfqList() {
-  const [page, setPage] = useState(1);
-  const { data, isPending, isError, error, refetch } = useMyRfqs({ page, limit: 20 });
-
-  if (isPending) return <Loading label="Loading your requests…" />;
-  if (isError) return <LoadError error={error} onRetry={refetch} />;
-
-  if (data.items.length === 0) {
-    return (
-      <EmptyState
-        title="No requests yet"
-        description="Send a request for quotation to a supplier and their reply will appear here."
-        action={
-          <Link to="/b2b/rfqs/new">
-            <Button>Create a request</Button>
-          </Link>
-        }
-      />
-    );
-  }
-
-  return (
-    <div className="flex flex-col gap-4">
-      <RfqRows rfqs={data.items} />
-      <Pager pagination={data.pagination} onPage={setPage} />
-    </div>
-  );
-}
-
-/** One request per row: number, status, what was asked for, and where to go next. */
-function RfqRows({ rfqs }) {
-  return (
-    <ul className="flex flex-col gap-3">
-      {rfqs.map((rfq) => (
-        <li key={rfq.id}>
-          <Card>
-            <Card.Body className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Link to={`/b2b/rfqs/${rfq.id}`} className="font-mono text-sm font-semibold text-ink hover:underline">
-                    {rfq.rfqNumber}
-                  </Link>
-                  <Badge tone={rfqTone(rfq.status)}>{rfqLabel(rfq.status)}</Badge>
-                  {rfq.quotationCount > 0 && (
-                    <Badge tone="brand">
-                      {rfq.quotationCount} {rfq.quotationCount === 1 ? 'quotation' : 'quotations'}
-                    </Badge>
-                  )}
-                </div>
-                <p className="mt-1 truncate text-sm text-muted">
-                  {rfq.lines.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
-                </p>
-              </div>
-              <div className="flex shrink-0 gap-2">
-                {rfq.quotationCount > 0 && (
-                  <Link to={`/b2b/rfqs/${rfq.id}/compare`}>
-                    <Button variant="secondary" size="sm">
-                      Compare
-                    </Button>
-                  </Link>
-                )}
-                <Link to={`/b2b/rfqs/${rfq.id}`}>
-                  <Button variant="ghost" size="sm">
-                    Open
-                  </Button>
-                </Link>
-              </div>
-            </Card.Body>
-          </Card>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function QuotationList({ status, title, empty }) {
-  const [page, setPage] = useState(1);
-  const { data, isPending, isError, error, refetch } = useMyQuotations({
-    page,
-    limit: 20,
-    ...(status && { status }),
-  });
-
-  const body = (() => {
-    if (isPending) return <Loading label="Loading quotations…" />;
-    if (isError) return <LoadError error={error} onRetry={refetch} />;
-    if (data.items.length === 0) {
-      return (
-        <EmptyState
-          title={title ? 'Nothing here' : 'No quotations yet'}
-          description={empty ?? 'Once a supplier responds to one of your requests, their quotation appears here.'}
-        />
-      );
-    }
-    return (
-      <div className="flex flex-col gap-4">
-        <ul className="flex flex-col gap-3">
-          {data.items.map((quotation) => (
-            <li key={quotation.id}>
-              <Card>
-                <Card.Body className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link
-                        to={`/b2b/quotations/${quotation.id}`}
-                        className="font-mono text-sm font-semibold text-ink hover:underline"
-                      >
-                        {quotation.quotationNumber}
-                      </Link>
-                      <Badge tone={quoteTone(quotation.status)}>{quoteLabel(quotation.status)}</Badge>
-                      {quotation.isFinal && <Badge tone="warning">Final offer</Badge>}
-                    </div>
-                    <p className="mt-1 text-sm text-muted">
-                      {quotation.versionCount} {quotation.versionCount === 1 ? 'revision' : 'revisions'}
-                      {quotation.validUntil && ` · valid until ${new Date(quotation.validUntil).toLocaleDateString()}`}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-wrap items-center gap-3">
-                    {quotation.grandTotal != null && (
-                      <span className="font-display text-lg font-semibold tabular-nums text-ink">
-                        {formatMoney(quotation.grandTotal)}
-                      </span>
-                    )}
-                    {quotation.orderId && (
-                      <Link to={`/b2b/orders/${quotation.orderId}`}>
-                        <Button variant="secondary" size="sm">
-                          View order
-                        </Button>
-                      </Link>
-                    )}
-                    <Link to={`/b2b/quotations/${quotation.id}`}>
-                      <Button variant={quotation.orderId ? 'ghost' : 'secondary'} size="sm">
-                        Open
-                      </Button>
-                    </Link>
-                  </div>
-                </Card.Body>
-              </Card>
-            </li>
-          ))}
-        </ul>
-        <Pager pagination={data.pagination} onPage={setPage} />
-      </div>
-    );
-  })();
-
-  if (!title) return body;
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold text-ink">{title}</h2>
-      {body}
-    </section>
   );
 }
 
@@ -660,31 +510,23 @@ function CompareList() {
           description="A request appears here once a supplier has sent a quotation for it."
         />
       ) : (
-        <RfqRows rfqs={comparable} />
+        <ul className="flex flex-col gap-3">
+          {comparable.map((row) => (
+            <li key={row.id}>
+              <RfqRow row={row} audience="BUYER" />
+              <Link to={`/b2b/rfqs/${row.id}/compare`} className="mt-1.5 inline-block text-sm font-semibold">
+                Compare quotations for {row.rfqNumber} <span aria-hidden="true">→</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
       {data.pagination?.totalPages > 1 && (
         <p className="text-xs text-muted">
-          Showing requests from your 50 most recent. Older requests are under My requests.
+          Showing requests from your 50 most recent. Older requests are under Requests.
         </p>
       )}
     </div>
-  );
-}
-
-function Pager({ pagination, onPage }) {
-  if (!pagination || pagination.totalPages <= 1) return null;
-  return (
-    <nav aria-label="Pagination" className="flex items-center justify-between gap-3">
-      <Button variant="secondary" size="sm" disabled={!pagination.hasPrevPage} onClick={() => onPage(pagination.page - 1)}>
-        Previous
-      </Button>
-      <span className="text-sm tabular-nums text-muted">
-        Page {pagination.page} of {pagination.totalPages}
-      </span>
-      <Button variant="secondary" size="sm" disabled={!pagination.hasNextPage} onClick={() => onPage(pagination.page + 1)}>
-        Next
-      </Button>
-    </nav>
   );
 }
 

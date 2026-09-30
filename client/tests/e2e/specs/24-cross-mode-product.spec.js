@@ -39,6 +39,9 @@ async function openFromListing(page, listing, name, hrefPrefix) {
   await page.getByRole('link', { name }).first().click();
   await expect(page).toHaveURL(new RegExp(`${hrefPrefix}/[0-9a-f]{24}$`));
   await settled(page);
+  // The URL moves before the product page has rendered; wait for its heading so
+  // nothing below reads the listing it replaces.
+  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
   return page.url().match(/([0-9a-f]{24})$/)[1];
 }
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/Button';
-import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
 import { useAuth } from '@/features/auth/useAuth';
 import { useIsSeller } from '@/features/vendor/useVendor';
@@ -16,9 +15,9 @@ import {
   scopeForPath,
   groupForScope,
   canUseScope,
-  categoryTone,
   categoryLabel,
   relativeTime,
+  notificationIcon,
 } from './notificationDisplay';
 
 /**
@@ -49,7 +48,35 @@ import {
  * see whether anything needs them has not read the notifications, and clearing
  * the badge on a glance means the one thing that mattered scrolls away unread.
  * Reading is an explicit act: clicking through, or "mark all read".
+ *
+ * UNREAD AND READ
+ * ---------------
+ * Two lists rather than one mixed one, filtered by the server. The panel opens
+ * on Unread when there is anything unread — that is what the badge promised —
+ * and on Read otherwise, so an empty inbox still shows its history rather than
+ * a blank panel.
  */
+
+/** The picture for each kind of notification. Decorative: the title says it in words. */
+const ICON_PATHS = {
+  request: <path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4" />,
+  quote: <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8ZM7.5 7.5h.01" />,
+  counter: <path d="M7 7h11l-3-3M17 17H6l3 3" />,
+  check: <path d="m5 12 5 5L20 7" />,
+  cross: <path d="M6 6l12 12M18 6 6 18" />,
+  clock: <path d="M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />,
+  question: <path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3M12 17h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z" />,
+  box: <path d="M21 8 12 3 3 8v8l9 5 9-5ZM3 8l9 5 9-5M12 13v8" />,
+  money: <path d="M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />,
+  bell: <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0" />,
+};
+
+const ICON_TONES = {
+  check: 'bg-success/10 text-success',
+  cross: 'bg-danger/10 text-danger',
+  counter: 'bg-warning/10 text-warning',
+  clock: 'bg-surface-sunken text-muted',
+};
 
 /** A bell, with a dot when something is waiting. */
 function BellIcon({ className }) {
@@ -73,33 +100,41 @@ function BellIcon({ className }) {
 /** One row. A link when the notification has somewhere to go, a button when not. */
 function NotificationRow({ notification, onRead, onNavigate }) {
   const unread = !notification.read;
+  const icon = notificationIcon(notification.type, notification.category);
 
   const content = (
-    <>
-      <div className="flex items-start gap-2">
-        {/* The unread marker. A dot rather than bold text, so a long list of
-            unread items does not become a wall of heavy type. */}
-        <span
-          className={cn(
-            'mt-1.5 h-2 w-2 shrink-0 rounded-full',
-            unread ? 'bg-brand-600' : 'bg-transparent',
-          )}
-          aria-hidden="true"
-        />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className={cn('text-sm', unread ? 'font-semibold text-ink' : 'text-ink')}>
-              {notification.title}
+    <div className="flex items-start gap-3">
+      <span
+        aria-hidden="true"
+        className={cn(
+          'mt-0.5 grid size-8 shrink-0 place-items-center rounded-full',
+          ICON_TONES[icon] ?? 'bg-brand-50 text-brand-700',
+        )}
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-4">
+          {ICON_PATHS[icon] ?? ICON_PATHS.bell}
+        </svg>
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <span className={cn('min-w-0 break-words text-sm', unread ? 'font-semibold text-ink' : 'text-ink')}>
+            {notification.title}
+          </span>
+          {/* The unread marker: a dot, with the word for a screen reader. */}
+          {unread && (
+            <span className="mt-1.5 shrink-0">
+              <span aria-hidden="true" className="block size-2 rounded-full bg-brand-600" />
+              <span className="sr-only">Unread</span>
             </span>
-            <Badge tone={categoryTone(notification.category)}>
-              {categoryLabel(notification.category)}
-            </Badge>
-          </div>
-          <p className="mt-0.5 text-xs text-muted">{notification.body}</p>
-          <p className="mt-1 text-xs text-muted">{relativeTime(notification.createdAt)}</p>
+          )}
         </div>
+        <p className="mt-0.5 line-clamp-2 break-words text-xs leading-relaxed text-ink-soft">{notification.body}</p>
+        <p className="mt-1 text-xs text-muted">
+          {relativeTime(notification.createdAt)}
+          <span className="sr-only"> · {categoryLabel(notification.category)}</span>
+        </p>
       </div>
-    </>
+    </div>
   );
 
   const className = cn(
@@ -152,6 +187,11 @@ export function NotificationBell() {
 
   const scope = scopeForPath(pathname);
   const group = groupForScope(scope);
+  /** 'unread' or 'read' — chosen when the panel opens, see the header. */
+  const [tab, setTab] = useState('unread');
+  /** Below `sm` the panel is pinned to the viewport's sides, just under the bell. */
+  const [sheetTop, setSheetTop] = useState(null);
+  const buttonRef = useRef(null);
 
   /**
    * Poll only where this account could plausibly have something.
@@ -172,7 +212,12 @@ export function NotificationBell() {
   // hold ten notifications in memory behind a closed dropdown — and it is
   // gated on `usable` like the count, because an account with no inbox on this
   // surface earns a 403 for asking (a customer on /vendor did, on every visit).
-  const list = useNotifications(group, scope, { page: 1, limit: 10 }, { enabled: usable && open });
+  const list = useNotifications(
+    group,
+    scope,
+    { page: 1, limit: 10, ...(tab === 'unread' ? { unreadOnly: true } : { readOnly: true }) },
+    { enabled: usable && open },
+  );
   const markRead = useMarkRead(group, scope);
   const markAllRead = useMarkAllRead(group, scope);
 
@@ -201,11 +246,20 @@ export function NotificationBell() {
   const count = unread.data ?? 0;
   const items = list.data?.items ?? [];
 
+  const toggle = () => {
+    if (!open) {
+      setTab(count > 0 ? 'unread' : 'read');
+      setSheetTop(buttonRef.current ? Math.round(buttonRef.current.getBoundingClientRect().bottom + 8) : null);
+    }
+    setOpen((current) => !current);
+  };
+
   return (
     <div className="relative" ref={panelRef}>
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen((current) => !current)}
+        onClick={toggle}
         aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications'}
         aria-expanded={open}
         className="relative inline-flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-ink-soft transition-colors hover:bg-ink/5 hover:text-ink"
@@ -225,11 +279,18 @@ export function NotificationBell() {
 
       {open && (
         <div
-          className="absolute right-0 z-50 mt-2 w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-lift"
+          className={cn(
+            'z-50 flex flex-col overflow-hidden rounded-2xl border border-border-subtle bg-surface shadow-lift',
+            // A phone: the full width between the gutters, never off an edge.
+            'max-sm:fixed max-sm:inset-x-3 max-sm:top-[var(--sheet-top)] max-sm:max-h-[calc(100dvh-var(--sheet-top)-0.75rem)]',
+            // From `sm`: a dropdown under the bell.
+            'sm:absolute sm:right-0 sm:mt-2 sm:w-[24rem] sm:max-w-[calc(100vw-2rem)]',
+          )}
+          style={{ '--sheet-top': sheetTop != null ? `${sheetTop}px` : '4rem' }}
           role="dialog"
           aria-label="Notifications"
         >
-          <div className="flex items-center justify-between border-b border-border-subtle px-4 py-2.5">
+          <div className="flex items-center justify-between gap-2 border-b border-border-subtle px-4 py-2.5">
             <span className="font-display text-[0.9375rem] font-semibold text-ink">Notifications</span>
             {count > 0 && (
               <Button
@@ -238,12 +299,33 @@ export function NotificationBell() {
                 isLoading={markAllRead.isPending}
                 onClick={() => markAllRead.mutate({})}
               >
-                Mark all read
+                Mark all as read
               </Button>
             )}
           </div>
 
-          <div className="max-h-[24rem] overflow-y-auto p-1.5">
+          <div role="tablist" aria-label="Show" className="flex gap-1 border-b border-border-subtle px-3 py-2">
+            {[
+              ['unread', count > 0 ? `Unread (${count > 99 ? '99+' : count})` : 'Unread'],
+              ['read', 'Read'],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={cn(
+                  'cursor-pointer rounded-full px-3 py-1 text-xs font-semibold transition-colors',
+                  tab === key ? 'bg-trade-900 text-white' : 'text-ink-soft hover:bg-surface-muted hover:text-ink',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div role="tabpanel" className="min-h-0 flex-1 overflow-y-auto p-1.5 sm:max-h-[24rem]">
             {list.isPending && (
               <div className="flex items-center gap-2 px-3 py-6 text-sm text-muted">
                 <Spinner size="sm" /> Loading…
@@ -261,7 +343,7 @@ export function NotificationBell() {
 
             {!list.isPending && !list.isError && items.length === 0 && (
               <p className="px-3 py-8 text-center text-sm text-muted">
-                Nothing here yet. We will tell you when something happens.
+                {tab === 'unread' ? 'No unread notifications.' : 'No notifications yet.'}
               </p>
             )}
 

@@ -105,6 +105,9 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();
     await expect(page).toHaveURL(/\/b2b\/products\?q=Heavy(\+|%20)Grinder$/);
     await settled(page);
+    // The URL moves before the catalogue has rendered; wait for the page itself,
+    // not the one it replaces (which can list the same product too).
+    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale catalogue' })).toBeVisible();
     await expect(page.getByRole('link', { name: WHOLESALE_PRODUCT })).toBeVisible();
     page.expectClean();
   });
@@ -113,21 +116,84 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await signIn('b2bBuyer');
     await open(page, '/b2b/products?q=Heavy%20Grinder');
 
-    // The card is ONE link to the listing and carries no action of its own.
-    const card = page.getByRole('link', { name: WHOLESALE_PRODUCT });
-    await expect(card).toHaveAttribute('href', /^\/b2b\/products\/[0-9a-f]{24}$/);
+    // The retail listing's commerce card, carrying the listing's own terms: the
+    // name links to the listing, Quick view is its one button, and "Request a
+    // quote" — where retail has Add to cart — leads into the RFQ form.
+    const name = page.getByRole('link', { name: WHOLESALE_PRODUCT });
+    const card = page.locator('#main-content article', { has: name });
+    await expect(name).toHaveAttribute('href', /^\/b2b\/products\/[0-9a-f]{24}$/);
     await expect(card).toContainText('₹5,899.00');
     await expect(card).toContainText(/MOQ\s*5\b/i);
     await expect(card).toContainText(/Lead time\s*10 days/i);
     await expect(card).toContainText(/made to order/i);
-    await expect(card.getByRole('link')).toHaveCount(0);
-    await expect(card.getByRole('button')).toHaveCount(0);
+    await expect(card.getByRole('button')).toHaveCount(1);
+    await expect(card.getByRole('button', { name: /^quick view: cutmaster 1200w heavy grinder/i })).toHaveCount(1);
+    await expect(card.getByRole('link', { name: /^request a quote$/i })).toHaveAttribute(
+      'href',
+      /^\/b2b\/rfqs\/new\?productId=[0-9a-f]{24}$/,
+    );
 
-    // Requesting a quote lives on the listing itself, as it always has.
-    await card.click();
+    // The listing itself still offers it, as it always has.
+    await name.click();
     await expect(page).toHaveURL(/\/b2b\/products\/[0-9a-f]{24}$/);
     await settled(page);
     await expect(page.getByRole('link', { name: /request a quote/i })).toBeVisible();
+    page.expectClean();
+  });
+
+  test('a wholesale quick view shows the listing’s terms and closes back to its button', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await open(page, '/b2b/products?q=Heavy%20Grinder');
+
+    const opener = page.getByRole('button', { name: /^quick view: cutmaster 1200w heavy grinder/i });
+    await opener.focus();
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: WHOLESALE_PRODUCT });
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('₹5,899.00');
+    await expect(dialog).toContainText(/Minimum order\s*5\b/i);
+    await expect(dialog).toContainText(/Lead time\s*10 days/i);
+    await expect(dialog.getByRole('link', { name: /^request a quote$/i })).toHaveAttribute(
+      'href',
+      /^\/b2b\/rfqs\/new\?productId=[0-9a-f]{24}$/,
+    );
+    await expect(dialog.getByRole('link', { name: /view details/i })).toHaveAttribute(
+      'href',
+      /^\/b2b\/products\/[0-9a-f]{24}$/,
+    );
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    page.expectClean();
+  });
+
+  test('wholesale filters open in the drawer, apply on "Apply filters" only, and show as chips', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await open(page, '/b2b/products');
+
+    // No permanent sidebar: the filters live behind the toolbar's button.
+    await expect(page.getByRole('radiogroup', { name: 'Category' })).toHaveCount(0);
+    const filters = page.getByRole('button', { name: /^filters/i });
+    await filters.click();
+    const drawer = page.getByRole('dialog', { name: 'Filters' });
+    await expect(drawer).toBeVisible();
+
+    // A draft: closing without applying changes nothing.
+    await drawer.getByText('Ready stock only').click();
+    await page.keyboard.press('Escape');
+    await expect(drawer).toHaveCount(0);
+    await expect(page).not.toHaveURL(/ready=/);
+    await expect(filters).toBeFocused();
+
+    await filters.click();
+    await drawer.getByText('Ready stock only').click();
+    await drawer.getByRole('button', { name: 'Apply filters' }).click();
+    await expect(page).toHaveURL(/[?&]ready=true/);
+    await settled(page);
+    await expect(page.getByRole('button', { name: 'Filters, 1 active' })).toBeVisible();
+    await page.getByRole('button', { name: 'Remove filter Ready stock' }).click();
+    await expect(page).not.toHaveURL(/ready=/);
     page.expectClean();
   });
 
@@ -158,17 +224,27 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await open(page, '/b2b?tab=rfqs');
     const tabs = page.getByRole('navigation', { name: 'Procurement sections' });
 
+    // A request and its quotation are one conversation, so they are one list,
+    // filtered by where each stands; comparison keeps its own tab.
     for (const [name, key] of [
-      ['My requests', 'rfqs'],
-      ['Quotations', 'quotations'],
-      ['Counter-offers', 'counter'],
-      ['Accepted', 'accepted'],
+      ['Requests', 'rfqs'],
       ['Compare', 'compare'],
     ]) {
       await tabs.getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/b2b\\?tab=${key}$`));
       await settled(page);
       await expect(tabs.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('heading', { level: 1, name: 'Procurement' })).toBeVisible();
+    }
+
+    // The tabs that became filters still resolve, to the filter that answers the same question.
+    for (const [key, target] of [
+      ['counter', /\/b2b\?tab=rfqs&view=negotiating$/],
+      ['accepted', /\/b2b\?tab=rfqs&view=accepted$/],
+      ['quotations', /\/b2b\?tab=rfqs$/],
+    ]) {
+      await open(page, `/b2b?tab=${key}`);
+      await expect(page).toHaveURL(target);
       await expect(page.getByRole('heading', { level: 1, name: 'Procurement' })).toBeVisible();
     }
     page.expectClean();

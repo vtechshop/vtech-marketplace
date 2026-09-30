@@ -163,13 +163,14 @@ export function createNotificationRouter({ recipientType } = {}) {
     '/',
     validate({ query: listNotificationsSchema }),
     asyncHandler(async (req, res) => {
-      const { page, limit, unreadOnly } = req.validated.query;
+      const { page, limit, unreadOnly, readOnly } = req.validated.query;
 
       const result = await notificationService.listFor(req.auth.userId, {
         recipientType,
         page,
         limit,
         unreadOnly,
+        readOnly,
       });
 
       return sendPaginated(res, {

@@ -321,55 +321,127 @@ export const NOTIFICATION_TYPES = Object.freeze({
     link: (data) => `/vendor/b2b/orders/${data.orderId}`,
   },
 
-  /* --- B2B procurement -------------------------------------------------- */
+  /* --- B2B procurement -------------------------------------------------- *
+   *
+   * Every one of these links to the REQUEST — `/b2b/rfqs/:id` for the buyer,
+   * `/vendor/b2b/rfqs/:id` for the supplier — because that page is the whole
+   * negotiation: the request, each offer and counter-offer, and the action
+   * that is waiting. A link to one quotation would open the middle of it.
+   *
+   * `productName` names what the request is about, so a notification can be
+   * understood without opening it. `priceSummary` is prepared by the
+   * subscriber ("₹1,150.00 per unit for 100 units") — the notification domain
+   * formats no money of its own. Neither side is ever named: the buyer is not
+   * identified to the supplier anywhere in procurement, and a notification is
+   * not where that starts.
+   */
   B2B_RFQ_SUBMITTED: {
     category: C.B2B,
     audience: R.VENDOR,
     channels: [IN_APP, EMAIL],
-    variables: ['rfqNumber', 'lineCount'],
+    variables: ['rfqNumber', 'lineCount', 'productName'],
     link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
   B2B_RFQ_CLARIFICATION: {
     category: C.B2B,
     audience: R.CUSTOMER,
     channels: [IN_APP, EMAIL],
-    variables: ['rfqNumber'],
+    variables: ['rfqNumber', 'productName'],
     link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_CLARIFICATION_ANSWERED: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber', 'productName'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
   B2B_RFQ_DECLINED: {
     category: C.B2B,
     audience: R.CUSTOMER,
-    channels: [IN_APP],
-    variables: ['rfqNumber', 'reason'],
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber', 'reason', 'productName'],
     link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_RFQ_EXPIRED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP],
+    variables: ['rfqNumber', 'productName'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_RFQ_EXPIRED_SELLER: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['rfqNumber', 'productName'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
   B2B_QUOTATION_SUBMITTED: {
     category: C.B2B,
     audience: R.CUSTOMER,
     channels: [IN_APP, EMAIL],
-    variables: ['quotationNumber', 'rfqNumber', 'amount'],
-    link: (data) => `/b2b/quotations/${data.quotationId}`,
+    variables: ['quotationNumber', 'rfqNumber', 'amount', 'productName', 'priceSummary'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
   },
   B2B_QUOTATION_REVISED: {
     category: C.B2B,
     audience: R.CUSTOMER,
     channels: [IN_APP, EMAIL],
-    variables: ['quotationNumber', 'amount'],
-    link: (data) => `/b2b/quotations/${data.quotationId}`,
+    variables: ['quotationNumber', 'amount', 'rfqNumber', 'productName', 'priceSummary'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  /** The supplier agreed to the buyer's counter-offer; the buyer confirms the order. */
+  B2B_COUNTER_ACCEPTED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber', 'productName', 'priceSummary', 'amount'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  /** The buyer proposed different terms; the supplier is the one to move. */
+  B2B_COUNTER_RECEIVED: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['rfqNumber', 'productName', 'priceSummary', 'amount'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
   B2B_QUOTATION_ACCEPTED: {
     category: C.B2B,
     audience: R.VENDOR,
     channels: [IN_APP, EMAIL],
-    variables: ['quotationNumber', 'orderNumber'],
+    variables: ['quotationNumber', 'orderNumber', 'productName'],
     link: (data) => `/vendor/b2b/orders/${data.orderId}`,
+  },
+  /** The buyer's own copy of an acceptance: the order it became. */
+  B2B_QUOTE_ORDER_CREATED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['orderNumber', 'productName', 'amount'],
+    link: (data) => `/b2b/orders/${data.orderId}`,
   },
   B2B_QUOTATION_REJECTED: {
     category: C.B2B,
     audience: R.VENDOR,
     channels: [IN_APP],
-    variables: ['quotationNumber', 'reason'],
-    link: (data) => `/vendor/b2b/quotations/${data.quotationId}`,
+    variables: ['quotationNumber', 'reason', 'rfqNumber', 'productName'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_QUOTATION_EXPIRED: {
+    category: C.B2B,
+    audience: R.CUSTOMER,
+    channels: [IN_APP],
+    variables: ['quotationNumber', 'rfqNumber', 'productName'],
+    link: (data) => `/b2b/rfqs/${data.rfqId}`,
+  },
+  B2B_QUOTATION_EXPIRED_SELLER: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['quotationNumber', 'rfqNumber', 'productName'],
+    link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
 
   /* --- Disputes --------------------------------------------------------- */

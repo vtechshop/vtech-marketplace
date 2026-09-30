@@ -2,6 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { useShoppingMode, SHOPPING_DESTINATION as DESTINATION } from './useShoppingMode';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
+import { useRfqSummary } from '@/features/b2b/useB2B';
+import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 
 /**
  * ==========================================================================
@@ -104,7 +108,7 @@ export function ShoppingModeSwitch() {
       </span>
       <div className="flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-muted p-0.5">
         {segment('retail', 'Retail', RetailIcon)}
-        {segment('b2b', 'B2B', WholesaleIcon)}
+        {segment('b2b', 'Wholesale', WholesaleIcon)}
       </div>
     </div>
   );
@@ -199,7 +203,7 @@ function ModeDisclosure({ mode }) {
           <RetailIcon className="size-4 text-brand-700" />
         )}
         <span className="text-muted">Shopping:</span>
-        <span className="font-semibold text-ink">{mode === 'b2b' ? 'B2B' : 'Retail'}</span>
+        <span className="font-semibold text-ink">{mode === 'b2b' ? 'Wholesale' : 'Retail'}</span>
         <svg
           viewBox="0 0 24 24"
           fill="none"
@@ -221,7 +225,7 @@ function ModeDisclosure({ mode }) {
         >
           <ul className="flex flex-col gap-0.5">
             {option('retail', 'Retail', 'The storefront: cart, checkout and your orders', RetailIcon)}
-            {option('b2b', 'B2B Wholesale', 'Bulk pricing • RFQ • Negotiation', WholesaleIcon)}
+            {option('b2b', 'Wholesale', 'Bulk pricing • RFQ • Negotiation', WholesaleIcon)}
           </ul>
         </div>
       )}
@@ -239,11 +243,13 @@ const WORKFLOW_TABS = ['rfqs', 'quotations', 'counter', 'accepted'];
  * for any of them, and this does not invent one.
  */
 const B2B_SECTIONS = [
-  { to: '/b2b', label: 'B2B home', match: (path, tab) => path === '/b2b' && !tab },
+  { to: '/b2b', label: 'Wholesale Home', match: (path, tab) => path === '/b2b' && !tab },
   { to: '/b2b/products', label: 'Catalogue', match: (path) => path.startsWith('/b2b/products') },
   {
     to: '/b2b?tab=rfqs',
     label: 'RFQs & quotations',
+    // How many requests are waiting on the buyer — see `NavCount`.
+    counts: 'action',
     match: (path, tab) =>
       (path === '/b2b' && WORKFLOW_TABS.includes(tab)) ||
       (path.startsWith('/b2b/rfqs/') && !path.endsWith('/compare') && path !== '/b2b/rfqs/new') ||
@@ -254,7 +260,7 @@ const B2B_SECTIONS = [
     label: 'Compare',
     match: (path, tab) => (path === '/b2b' && tab === 'compare') || /^\/b2b\/rfqs\/[^/]+\/compare$/.test(path),
   },
-  { to: '/b2b/orders', label: 'B2B orders', match: (path) => path.startsWith('/b2b/orders') },
+  { to: '/b2b/orders', label: 'Wholesale Orders', match: (path) => path.startsWith('/b2b/orders') },
   { to: '/b2b/disputes', label: 'Disputes', match: (path) => path.startsWith('/b2b/disputes') },
 ];
 
@@ -270,6 +276,12 @@ const B2B_SECTIONS = [
 export function ShoppingBar() {
   const { visible, mode, pathname } = useShoppingMode();
   const [searchParams] = useSearchParams();
+  const { hasPermission } = useAuth();
+  const countId = useId();
+  // Asked only on the wholesale side, and only by an account that can hold requests.
+  const summary = useRfqSummary('customer', {
+    enabled: visible && mode === 'b2b' && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST),
+  });
   if (!visible) return null;
 
   const b2b = mode === 'b2b';
@@ -292,7 +304,7 @@ export function ShoppingBar() {
 
         <p className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
           <WholesaleIcon className="size-4 text-trade-300" />
-          <span className="font-semibold">B2B Wholesale</span>
+          <span className="font-semibold">Wholesale</span>
           <span className="text-trade-300">Bulk pricing • RFQ • Negotiation</span>
         </p>
         <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-trade-700 xl:block" />
@@ -304,19 +316,25 @@ export function ShoppingBar() {
           <ul className="flex items-center gap-1">
             {B2B_SECTIONS.map((section) => {
               const active = section.match(pathname, tab);
+              const count = section.counts ? summary.data?.[section.counts] : 0;
               return (
-                <li key={section.to} className="shrink-0">
+                // `relative` keeps the sr-only description inside this scrolling
+                // row; absolutely positioned against the page, it widened it.
+                <li key={section.to} className="relative shrink-0">
                   <Link
                     to={section.to}
                     aria-current={active ? 'page' : undefined}
+                    aria-describedby={count ? countId : undefined}
                     className={cn(
-                      'inline-block whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
+                      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
                       'focus-visible:outline-white',
                       active ? 'bg-white text-trade-950' : 'text-trade-100 hover:bg-white/10 hover:text-white',
                     )}
                   >
                     {section.label}
+                    <NavCount count={count} />
                   </Link>
+                  <NavCountText count={count} id={countId} />
                 </li>
               );
             })}

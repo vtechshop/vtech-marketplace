@@ -8,6 +8,8 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useWholesaleProduct } from '@/features/b2b/useB2B';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
+import { ProductReviews } from '@/features/reviews/ProductReviews';
 import { publishedPriceFor, tierRange, unitLabel } from '@/features/b2b/wholesale';
 import { hasRetailListing, retailPath } from '@/features/catalog/crossMode';
 import { useAuth } from '@/features/auth/useAuth';
@@ -120,7 +122,7 @@ export function WholesaleProductDetail() {
   return (
     <Container className="flex flex-col gap-8">
       <nav aria-label="Breadcrumb" className="text-sm text-muted">
-        <Link to="/b2b">B2B home</Link>
+        <Link to="/b2b">Wholesale Home</Link>
         <span aria-hidden="true"> / </span>
         <Link to="/b2b/products">Wholesale catalogue</Link>
         <span aria-hidden="true"> / </span>
@@ -377,6 +379,14 @@ export function WholesaleProductDetail() {
             <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
               <Field label="Lead time" value={b2b.leadTimeDays != null ? `${b2b.leadTimeDays} days` : 'Not stated'} />
               <Field label="Ready stock" value={b2b.readyStock ? 'Yes' : 'No'} />
+              <Field
+                label="Warranty"
+                value={
+                  warrantyLabel(product.warranty)
+                    ? [warrantyLabel(product.warranty), warrantyProvider(product.warranty)].filter(Boolean).join(' · ')
+                    : 'Not specified'
+                }
+              />
               {b2b.deliveryTimeDays != null && <Field label="Delivery time" value={`${b2b.deliveryTimeDays} days`} />}
               {b2b.maxOrderQuantity != null && (
                 <Field label="Largest order" value={`${b2b.maxOrderQuantity} ${unitLabel(b2b, b2b.maxOrderQuantity)}`} />
@@ -403,6 +413,12 @@ export function WholesaleProductDetail() {
                 />
               )}
             </dl>
+            {product.warranty?.coverage && (
+              <p className="mt-4 text-sm leading-relaxed text-ink-soft">
+                <span className="font-semibold text-ink">Warranty coverage: </span>
+                {product.warranty.coverage}
+              </p>
+            )}
           </Card.Body>
         </Card>
 
@@ -483,6 +499,9 @@ export function WholesaleProductDetail() {
           </Card>
         )}
       </div>
+
+      {/* The product's reviews — the same ones the retail page shows. */}
+      <ProductReviews productId={product.id} />
     </Container>
   );
 }

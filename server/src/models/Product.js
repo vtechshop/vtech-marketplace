@@ -7,6 +7,8 @@ import {
   INVENTORY_MODE_VALUES,
   PRODUCT_STATUS,
   PRODUCT_STATUS_VALUES,
+  WARRANTY_PROVIDER,
+  WARRANTY_PROVIDER_VALUES,
 } from '../constants/status.js';
 
 /**
@@ -257,6 +259,23 @@ const specificationSchema = new Schema(
   { _id: false },
 );
 
+/**
+ * The product's warranty, as its seller states it. OPTIONAL and additive: a
+ * product without one simply has no `warranty`, and nothing is inferred for
+ * it. Common data — a warranty belongs to the product, not to how it is sold,
+ * so retail and wholesale buyers see the same one.
+ */
+const warrantySchema = new Schema(
+  {
+    /** Length of cover, in months: 12 is "1 year". */
+    months: { type: Number, required: true, min: 1, max: 600 },
+    provider: { type: String, enum: WARRANTY_PROVIDER_VALUES, default: WARRANTY_PROVIDER.MANUFACTURER },
+    /** What is covered, in the seller's words. */
+    coverage: { type: String, trim: true, maxlength: 1000 },
+  },
+  { _id: false },
+);
+
 const mediaAssetSchema = new Schema(
   {
     url: { type: String, required: true, trim: true },
@@ -295,6 +314,7 @@ const productSchema = new Schema(
     shortDescription: { type: String, trim: true, maxlength: 500 },
     features: [{ type: String, trim: true, maxlength: 300 }],
     specifications: { type: [specificationSchema], default: [] },
+    warranty: { type: warrantySchema, default: undefined },
     media: { type: [mediaAssetSchema], default: [] },
 
     /**
