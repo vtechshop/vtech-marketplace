@@ -2,6 +2,10 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { useShoppingMode, SHOPPING_DESTINATION as DESTINATION } from './useShoppingMode';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
+import { useRfqSummary } from '@/features/b2b/useB2B';
+import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 
 /**
  * ==========================================================================
@@ -244,6 +248,8 @@ const B2B_SECTIONS = [
   {
     to: '/b2b?tab=rfqs',
     label: 'RFQs & quotations',
+    // How many requests are waiting on the buyer — see `NavCount`.
+    counts: 'action',
     match: (path, tab) =>
       (path === '/b2b' && WORKFLOW_TABS.includes(tab)) ||
       (path.startsWith('/b2b/rfqs/') && !path.endsWith('/compare') && path !== '/b2b/rfqs/new') ||
@@ -270,6 +276,12 @@ const B2B_SECTIONS = [
 export function ShoppingBar() {
   const { visible, mode, pathname } = useShoppingMode();
   const [searchParams] = useSearchParams();
+  const { hasPermission } = useAuth();
+  const countId = useId();
+  // Asked only on the wholesale side, and only by an account that can hold requests.
+  const summary = useRfqSummary('customer', {
+    enabled: visible && mode === 'b2b' && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST),
+  });
   if (!visible) return null;
 
   const b2b = mode === 'b2b';
@@ -304,19 +316,25 @@ export function ShoppingBar() {
           <ul className="flex items-center gap-1">
             {B2B_SECTIONS.map((section) => {
               const active = section.match(pathname, tab);
+              const count = section.counts ? summary.data?.[section.counts] : 0;
               return (
-                <li key={section.to} className="shrink-0">
+                // `relative` keeps the sr-only description inside this scrolling
+                // row; absolutely positioned against the page, it widened it.
+                <li key={section.to} className="relative shrink-0">
                   <Link
                     to={section.to}
                     aria-current={active ? 'page' : undefined}
+                    aria-describedby={count ? countId : undefined}
                     className={cn(
-                      'inline-block whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
+                      'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
                       'focus-visible:outline-white',
                       active ? 'bg-white text-trade-950' : 'text-trade-100 hover:bg-white/10 hover:text-white',
                     )}
                   >
                     {section.label}
+                    <NavCount count={count} />
                   </Link>
+                  <NavCountText count={count} id={countId} />
                 </li>
               );
             })}

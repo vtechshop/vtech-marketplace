@@ -100,6 +100,22 @@ export const QUOTE_VERSION_KIND = Object.freeze({
   FINAL: 'FINAL',
 });
 
+/**
+ * The procurement desk's list filters. Not stored statuses: each is a question
+ * about where a request stands for the person looking at it, answered by
+ * `services/rfqThread.service.js` from the RFQ, its quotation and the version
+ * chain.
+ */
+export const RFQ_VIEW_VALUES = Object.freeze([
+  'all',
+  'action',
+  'waiting',
+  'negotiating',
+  'accepted',
+  'rejected',
+  'completed',
+]);
+
 export const PURCHASE_ORDER_STATUS = Object.freeze({
   CREATED: 'CREATED',
   PENDING_SELLER_REVIEW: 'PENDING_SELLER_REVIEW',

@@ -113,10 +113,17 @@ export const DOMAIN_EVENTS = Object.freeze({
   RFQ_CLARIFICATION_REQUESTED: 'rfq.clarification_requested',
   RFQ_RESPONDED: 'rfq.responded',
   RFQ_REJECTED: 'rfq.rejected',
+  RFQ_CLARIFICATION_ANSWERED: 'rfq.clarification_answered',
+  RFQ_EXPIRED: 'rfq.expired',
   QUOTATION_SUBMITTED: 'quotation.submitted',
   QUOTATION_REVISED: 'quotation.revised',
   QUOTATION_ACCEPTED: 'quotation.accepted',
   QUOTATION_REJECTED: 'quotation.rejected',
+  /** The buyer proposed different terms. The supplier is now the one to move. */
+  QUOTATION_COUNTERED: 'quotation.countered',
+  /** The supplier agreed to the buyer's counter-offer as their final terms. */
+  QUOTATION_COUNTER_ACCEPTED: 'quotation.counter_accepted',
+  QUOTATION_EXPIRED: 'quotation.expired',
   B2B_ORDER_CREATED: 'b2b.order_created',
 
   // --- Disputes -------------------------------------------------------------

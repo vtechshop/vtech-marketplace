@@ -3,6 +3,8 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiRespo
 import rfqService from '../../../services/rfq.service.js';
 import quotationService from '../../../services/quotation.service.js';
 import conversationService from '../../../services/conversation.service.js';
+import rfqThreadService, { AUDIENCE } from '../../../services/rfqThread.service.js';
+import { QUOTE_STATUS } from '../../../constants/status.js';
 
 /**
  * Buyer-side B2B procurement. Person 1.
@@ -37,13 +39,16 @@ export const createRfq = asyncHandler(async (req, res) => {
 });
 
 export const listRfqs = asyncHandler(async (req, res) => {
-  const { items, total, page, limit } = await rfqService.listForBuyer(
+  // Each row carries where it stands and whether it is waiting on this buyer
+  // — see `rfqThread.service.js`.
+  const { items, total, page, limit } = await rfqThreadService.listDescribed(
+    AUDIENCE.BUYER,
     req.auth.userId,
     req.validated.query,
   );
 
   return sendPaginated(res, {
-    items: items.map((rfq) => rfq.toBuyerJSON()),
+    items,
     page,
     limit,
     total,
@@ -51,15 +56,30 @@ export const listRfqs = asyncHandler(async (req, res) => {
   });
 });
 
+export const rfqSummary = asyncHandler(async (req, res) => {
+  const summary = await rfqThreadService.summarise(AUDIENCE.BUYER, req.auth.userId);
+  return sendSuccess(res, { message: 'Summary fetched', data: summary });
+});
+
 export const getRfq = asyncHandler(async (req, res) => {
   const rfq = await rfqService.getForBuyer(req.validated.params.rfqId, req.auth.userId);
   const conversation = await conversationService.findForRfq(rfq._id, req.auth.userId);
+  let thread = await rfqThreadService.thread(rfq, AUDIENCE.BUYER, req.auth.userId);
+
+  // The request page is where a buyer now reads their quotation, so opening
+  // it counts as opening the quotation — as `getQuotation` always has.
+  const unopened = thread.quotations.find(({ quotation }) => quotation.status === QUOTE_STATUS.SUBMITTED);
+  if (unopened) {
+    await quotationService.markViewedByBuyer(unopened.quotation.id, req.auth.userId);
+    thread = await rfqThreadService.thread(rfq, AUDIENCE.BUYER, req.auth.userId);
+  }
 
   return sendSuccess(res, {
     message: 'Request fetched',
     data: {
       rfq: rfq.toBuyerJSON(),
       conversationId: conversation?._id?.toString() ?? null,
+      thread,
     },
   });
 });

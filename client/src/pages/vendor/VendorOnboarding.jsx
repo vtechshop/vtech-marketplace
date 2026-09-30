@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
@@ -15,6 +15,8 @@ import { ProductImage } from '@/features/catalog/ProductImage';
 import { useVendorProducts } from '@/features/vendor/useVendorProducts';
 import { useInventoryList } from '@/features/vendor/useInventory';
 import { useB2BOrders } from '@/features/b2b/useFulfillment';
+import { useRfqSummary } from '@/features/b2b/useB2B';
+import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 import { useSellerBalance } from '@/features/settlement/useSettlement';
 import { useUnreadCount } from '@/features/notifications/useNotifications';
 import { groupForScope } from '@/features/notifications/notificationDisplay';
@@ -821,12 +823,20 @@ function MetricTile({ label, hint, to, query, value, tone }) {
 }
 
 function QuickActions({ access }) {
+  // Requests waiting on this supplier: the badge on "Quotation requests".
+  const summary = useRfqSummary('vendor', { enabled: Boolean(access.quotations) });
+  const countId = useId();
   const actions = [
     access.catalog && { to: '/vendor/products/new', label: 'Add product', icon: ICONS.plus, primary: true },
     access.catalog && { to: '/vendor/products', label: 'Manage products', icon: ICONS.box },
     access.inventory && { to: '/vendor/inventory', label: 'Inventory', icon: ICONS.stock },
     access.orders && { to: '/vendor/b2b/orders', label: 'Orders', icon: ICONS.orders },
-    access.quotations && { to: '/vendor/b2b/rfqs', label: 'Quotation requests', icon: ICONS.quote },
+    access.quotations && {
+      to: '/vendor/b2b/rfqs',
+      label: 'Quotation requests',
+      icon: ICONS.quote,
+      count: summary.data?.action ?? 0,
+    },
     access.payments && { to: '/vendor/settlements', label: 'Payments', icon: ICONS.wallet },
     access.ads && { to: '/vendor/ads', label: 'Advertising', icon: ICONS.megaphone },
     { href: '#selling-channels', label: 'Selling channels', icon: ICONS.channels },
@@ -861,19 +871,27 @@ function QuickActions({ access }) {
                 iconClassName="size-4"
               />
               <span className="min-w-0">{action.label}</span>
+              <NavCount count={action.count} className="xl:absolute xl:right-2.5 xl:top-2.5" />
             </>
           );
 
           return (
-            <li key={action.label} className="min-w-0 xl:flex-1">
+            <li key={action.label} className="relative min-w-0 xl:flex-1">
               {action.href ? (
                 <a href={action.href} className={className}>
                   {content}
                 </a>
               ) : (
-                <Link to={action.to} className={className}>
-                  {content}
-                </Link>
+                <>
+                  <Link
+                    to={action.to}
+                    className={cn(className, action.count > 0 && 'relative')}
+                    aria-describedby={action.count > 0 ? countId : undefined}
+                  >
+                    {content}
+                  </Link>
+                  <NavCountText count={action.count} id={countId} />
+                </>
               )}
             </li>
           );

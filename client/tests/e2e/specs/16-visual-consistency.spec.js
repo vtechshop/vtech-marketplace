@@ -243,8 +243,12 @@ test('rfq: the picker keeps every Select in line, the form has room, and a sent 
   expect(created.status()).toBeLessThan(400);
   await expect(page).toHaveURL(/\/b2b\/rfqs\/[0-9a-f]{24}$/, { timeout: 20_000 });
   await settled(page);
-  await expect(page.getByRole('heading', { level: 1, name: /^RFQ-/ })).toBeVisible();
-  await expect(page.getByText(/what you asked for/i)).toBeVisible();
+  // The request page is now its conversation: the product is the heading, the
+  // RFQ number sits above it, and the request opens the negotiation.
+  const sent = (await created.json()).data.rfq;
+  await expect(page.getByRole('heading', { level: 1, name: sent.lines[0].name })).toBeVisible();
+  await expect(page.locator('#main-content').getByText(sent.rfqNumber, { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('You requested a quotation')).toBeVisible();
 
   page.expectClean();
 });

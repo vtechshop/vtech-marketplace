@@ -142,37 +142,74 @@ export const DEFAULT_TEMPLATES = Object.freeze({
 
   /* --- B2B -------------------------------------------------------------- */
   B2B_RFQ_SUBMITTED: both(
-    'New request for quotation',
-    '{{rfqNumber}} has arrived with {{lineCount}} line(s). Respond with a quotation to win the business.',
-    'New request for quotation {{rfqNumber}}',
+    'New RFQ received',
+    'New quotation request for {{productName}} ({{rfqNumber}}). Send a quotation to win the business.',
+    'New quotation request for {{productName}}',
   ),
   B2B_RFQ_CLARIFICATION: both(
-    'A supplier has a question',
-    'A supplier has asked for clarification on {{rfqNumber}}. Answering quickly usually gets you a better price.',
+    'The supplier has a question',
+    'The supplier asked a question about {{productName}} ({{rfqNumber}}). Answer it so they can quote.',
     'A question about {{rfqNumber}}',
   ),
-  B2B_RFQ_DECLINED: inApp(
-    'A supplier declined your request',
-    'A supplier will not be quoting on {{rfqNumber}}. {{reason}}',
+  B2B_CLARIFICATION_ANSWERED: both(
+    'The buyer answered your question',
+    'The buyer answered your question on {{productName}} ({{rfqNumber}}). You can now send a quotation.',
+    'Your question on {{rfqNumber}} was answered',
+  ),
+  B2B_RFQ_DECLINED: both(
+    'Request declined',
+    'The supplier will not be quoting on {{productName}} ({{rfqNumber}}). {{reason}}',
+    'Your request {{rfqNumber}} was declined',
+  ),
+  B2B_RFQ_EXPIRED: inApp(
+    'RFQ expired',
+    'Your quotation request for {{productName}} ({{rfqNumber}}) has expired.',
+  ),
+  B2B_RFQ_EXPIRED_SELLER: inApp(
+    'RFQ expired',
+    'The quotation request for {{productName}} ({{rfqNumber}}) has expired.',
   ),
   B2B_QUOTATION_SUBMITTED: both(
-    'You have a new quotation',
-    'Quotation {{quotationNumber}} for {{rfqNumber}} came in at {{amount}}.',
-    'New quotation for {{rfqNumber}}',
+    'Quotation received',
+    'The supplier sent a quotation for {{productName}}: {{priceSummary}}, {{amount}} in total ({{rfqNumber}}).',
+    'Quotation received for {{productName}}',
   ),
   B2B_QUOTATION_REVISED: both(
-    'A quotation was revised',
-    'Quotation {{quotationNumber}} has been revised to {{amount}}.',
-    'Quotation {{quotationNumber}} revised',
+    'Counter-offer received',
+    'The supplier responded with new terms for {{productName}}: {{priceSummary}}, {{amount}} in total.',
+    'New terms for {{productName}}',
+  ),
+  B2B_COUNTER_ACCEPTED: both(
+    'Supplier accepted your offer',
+    'The supplier agreed to {{priceSummary}} for {{productName}} ({{rfqNumber}}). Accept it to create your order.',
+    'Your offer for {{productName}} was accepted',
+  ),
+  B2B_COUNTER_RECEIVED: both(
+    'Buyer sent a counter-offer',
+    'The buyer proposed {{priceSummary}} for {{productName}} ({{rfqNumber}}), {{amount}} in total.',
+    'Counter-offer on {{rfqNumber}}',
   ),
   B2B_QUOTATION_ACCEPTED: both(
-    'Your quotation was accepted',
-    'Quotation {{quotationNumber}} has been accepted and became order {{orderNumber}}.',
+    'Quotation accepted',
+    'The buyer accepted your quotation for {{productName}}. It is now order {{orderNumber}}.',
     'Quotation {{quotationNumber}} accepted',
   ),
+  B2B_QUOTE_ORDER_CREATED: both(
+    'Order created',
+    'Your accepted quotation for {{productName}} is now order {{orderNumber}} ({{amount}}).',
+    'Order {{orderNumber}} created',
+  ),
   B2B_QUOTATION_REJECTED: inApp(
-    'A quotation was not accepted',
-    'Quotation {{quotationNumber}} was not taken forward. {{reason}}',
+    'Quotation rejected',
+    'The buyer rejected your quotation for {{productName}} ({{rfqNumber}}). {{reason}}',
+  ),
+  B2B_QUOTATION_EXPIRED: inApp(
+    'Quotation expired',
+    'The quotation for {{productName}} ({{rfqNumber}}) has passed its validity date.',
+  ),
+  B2B_QUOTATION_EXPIRED_SELLER: inApp(
+    'Quotation expired',
+    'Your quotation for {{productName}} ({{rfqNumber}}) has passed its validity date. Send updated terms if you still want the business.',
   ),
 
   /* --- Disputes ---------------------------------------------------------

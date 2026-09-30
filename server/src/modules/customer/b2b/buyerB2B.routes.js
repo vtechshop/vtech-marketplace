@@ -119,6 +119,9 @@ router
     controller.createRfq,
   );
 
+// Static segment before `/:rfqId`.
+router.get('/rfqs/summary', authorize(PERMISSIONS.B2B_QUOTE_REQUEST), controller.rfqSummary);
+
 router.get(
   '/rfqs/:rfqId',
   authorize(PERMISSIONS.B2B_QUOTE_REQUEST),

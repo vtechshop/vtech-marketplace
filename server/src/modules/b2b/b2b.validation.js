@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { pageParam } from '../shared/pagination.validation.js';
-import { RFQ_STATUS_VALUES, QUOTE_STATUS_VALUES } from '../../constants/status.js';
+import { RFQ_STATUS_VALUES, QUOTE_STATUS_VALUES, RFQ_VIEW_VALUES } from '../../constants/status.js';
 
 /**
  * B2B procurement request schemas.
@@ -88,6 +88,8 @@ export const listRfqSchema = z.object({
   page: pageParam(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   status: z.enum(RFQ_STATUS_VALUES).optional(),
+  /** A question about where each request stands — see `rfqThread.service.js`. */
+  view: z.enum(RFQ_VIEW_VALUES).optional(),
 });
 
 /* -------------------------------------------------------------------------- *
@@ -151,6 +153,16 @@ export const rejectQuotationSchema = z.object({
 });
 
 export const withdrawQuotationSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+});
+
+/** The supplier agreeing to the buyer's counter. The terms are the buyer's; only a note is sent. */
+export const acceptCounterSchema = z.object({
+  message: z.string().trim().max(2000).optional(),
+});
+
+/** The supplier ending the negotiation. */
+export const declineQuotationSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 

@@ -3,6 +3,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiRespo
 import rfqService from '../../../services/rfq.service.js';
 import quotationService from '../../../services/quotation.service.js';
 import conversationService from '../../../services/conversation.service.js';
+import rfqThreadService, { AUDIENCE } from '../../../services/rfqThread.service.js';
 
 /**
  * Seller-side B2B procurement. Person 2.
@@ -29,13 +30,16 @@ import conversationService from '../../../services/conversation.service.js';
  * -------------------------------------------------------------------------- */
 
 export const listRfqs = asyncHandler(async (req, res) => {
-  const { items, total, page, limit } = await rfqService.listForSeller(
+  // Each row carries where it stands and whether it is waiting on this
+  // supplier — see `rfqThread.service.js`.
+  const { items, total, page, limit } = await rfqThreadService.listDescribed(
+    AUDIENCE.SELLER,
     req.sellerId,
     req.validated.query,
   );
 
   return sendPaginated(res, {
-    items: items.map((rfq) => rfq.toSellerJSON()),
+    items,
     page,
     limit,
     total,
@@ -44,6 +48,11 @@ export const listRfqs = asyncHandler(async (req, res) => {
 });
 
 /** Opening an RFQ marks it read. That is the seller's own state, not a receipt. */
+export const rfqSummary = asyncHandler(async (req, res) => {
+  const summary = await rfqThreadService.summarise(AUDIENCE.SELLER, req.sellerId);
+  return sendSuccess(res, { message: 'Summary fetched', data: summary });
+});
+
 export const getRfq = asyncHandler(async (req, res) => {
   const rfq = await rfqService.markViewed(req.validated.params.rfqId, req.sellerId);
   const conversation = await conversationService.findForRfq(rfq._id, req.auth.userId);
@@ -51,13 +60,17 @@ export const getRfq = asyncHandler(async (req, res) => {
     rfqId: rfq._id.toString(),
     limit: 50,
   });
+  const thread = await rfqThreadService.thread(rfq, AUDIENCE.SELLER, req.sellerId);
 
   return sendSuccess(res, {
     message: 'Request fetched',
     data: {
       rfq: rfq.toSellerJSON(),
+      // Unchanged, for existing callers. `thread.quotations` carries the same
+      // quotations with their versions, oldest first.
       quotations: quotations.map((quotation) => quotation.toSellerJSON()),
       conversationId: conversation?._id?.toString() ?? null,
+      thread,
     },
   });
 });
@@ -185,6 +198,30 @@ export const reviseQuotation = asyncHandler(async (req, res) => {
       quotation: quotation.toSellerJSON(),
       versions: versions.map((version) => version.toJSONShape()),
     },
+  });
+});
+
+export const acceptCounter = asyncHandler(async (req, res) => {
+  const quotation = await quotationService.acceptCounterAsSeller(
+    req.validated.params.quotationId,
+    req.sellerId,
+    { message: req.validated.body.message, actorId: req.auth.userId, req },
+  );
+  return sendSuccess(res, {
+    message: 'Counter-offer accepted. The buyer can now confirm the order.',
+    data: { quotation: quotation.toSellerJSON() },
+  });
+});
+
+export const declineQuotation = asyncHandler(async (req, res) => {
+  const quotation = await quotationService.declineAsSeller(
+    req.validated.params.quotationId,
+    req.sellerId,
+    { reason: req.validated.body.reason, actorId: req.auth.userId, req },
+  );
+  return sendSuccess(res, {
+    message: 'Negotiation declined',
+    data: { quotation: quotation.toSellerJSON() },
   });
 });
 

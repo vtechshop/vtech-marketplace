@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import RFQ from '../models/RFQ.js';
+import Quotation from '../models/Quotation.js';
 import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import productService from './product.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
-import { CHANNELS, RFQ_STATUS } from '../constants/status.js';
+import { CHANNELS, QUOTE_STATUS, RFQ_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
@@ -91,12 +92,16 @@ export const rfqStateMachine = createStateMachine('RFQ', {
     RFQ_STATUS.WITHDRAWN,
     RFQ_STATUS.EXPIRED,
   ],
+  // REJECTED from here is the supplier ending a negotiation they will not
+  // continue — `quotationService.declineAsSeller`. Before a quote, REJECTED
+  // is declining the request itself; after one, it is declining to go on.
   [RFQ_STATUS.QUOTED]: [
     RFQ_STATUS.NEGOTIATING,
     RFQ_STATUS.WON,
     RFQ_STATUS.LOST,
     RFQ_STATUS.WITHDRAWN,
     RFQ_STATUS.EXPIRED,
+    RFQ_STATUS.REJECTED,
   ],
   [RFQ_STATUS.NEGOTIATING]: [
     RFQ_STATUS.QUOTED,
@@ -104,6 +109,7 @@ export const rfqStateMachine = createStateMachine('RFQ', {
     RFQ_STATUS.LOST,
     RFQ_STATUS.WITHDRAWN,
     RFQ_STATUS.EXPIRED,
+    RFQ_STATUS.REJECTED,
   ],
   // Terminal
   [RFQ_STATUS.WITHDRAWN]: [],
@@ -378,6 +384,12 @@ export async function answerClarification(rfqId, buyerId, { clarificationId, ans
     message: `Clarification answered on ${rfq.rfqNumber}`,
   }).catch(() => {});
 
+  // The supplier asked because they could not price it; they are the one to move.
+  await emit(DOMAIN_EVENTS.RFQ_CLARIFICATION_ANSWERED, {
+    rfqId: rfq._id,
+    clarificationId: entry._id,
+  });
+
   return rfq;
 }
 
@@ -465,6 +477,19 @@ export async function reject(rfqId, sellerId, { reason, actorId, req } = {}) {
   if (rfq.status === RFQ_STATUS.REJECTED) return rfq;
   assertActionable(rfq);
 
+  // While a quotation is live, declining the REQUEST would leave that
+  // quotation open under a closed RFQ. Ending a negotiation goes through the
+  // quotation (`quotationService.declineAsSeller`), which closes both together.
+  const live = await Quotation.exists({
+    rfq: rfq._id,
+    status: { $in: [...Quotation.LIVE, QUOTE_STATUS.DRAFT] },
+  });
+  if (live) {
+    throw ApiError.conflict(
+      'You have a quotation open on this request. Decline it from the negotiation instead.',
+    );
+  }
+
   move(rfq, RFQ_STATUS.REJECTED, { by: actorId, note: reason ?? 'Declined by supplier' });
   rfq.closedAt = new Date();
   rfq.closeReason = reason ?? null;
@@ -505,6 +530,8 @@ export async function applyQuotationEvent(rfqId, event, { session, actorId, note
     NEGOTIATING: RFQ_STATUS.NEGOTIATING,
     WON: RFQ_STATUS.WON,
     LOST: RFQ_STATUS.LOST,
+    // The supplier declined to continue the negotiation.
+    DECLINED: RFQ_STATUS.REJECTED,
   }[event];
 
   if (!target) throw ApiError.internal(`Unknown quotation event: ${event}`);
@@ -516,7 +543,8 @@ export async function applyQuotationEvent(rfqId, event, { session, actorId, note
   if (!rfqStateMachine.can(rfq.status, target)) return rfq;
 
   move(rfq, target, { by: actorId, note });
-  if (target === RFQ_STATUS.WON || target === RFQ_STATUS.LOST) rfq.closedAt = new Date();
+  if ([RFQ_STATUS.WON, RFQ_STATUS.LOST, RFQ_STATUS.REJECTED].includes(target)) rfq.closedAt = new Date();
+  if (target === RFQ_STATUS.REJECTED) rfq.closeReason = note ?? null;
 
   await rfq.save(session ? { session } : {});
   return rfq;
@@ -590,6 +618,10 @@ export async function expireOverdue({ limit = 100 } = {}) {
     // eslint-disable-next-line no-await-in-loop
     await rfq.save();
     expired += 1;
+    // Both sides are told: the buyer's request lapsed, and the supplier's
+    // inbox has one fewer thing waiting on them.
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.RFQ_EXPIRED, { rfqId: rfq._id });
   }
 
   return { expired, examined: overdue.length };

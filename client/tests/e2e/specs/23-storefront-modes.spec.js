@@ -221,17 +221,27 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await open(page, '/b2b?tab=rfqs');
     const tabs = page.getByRole('navigation', { name: 'Procurement sections' });
 
+    // A request and its quotation are one conversation, so they are one list,
+    // filtered by where each stands; comparison keeps its own tab.
     for (const [name, key] of [
-      ['My requests', 'rfqs'],
-      ['Quotations', 'quotations'],
-      ['Counter-offers', 'counter'],
-      ['Accepted', 'accepted'],
+      ['Requests', 'rfqs'],
       ['Compare', 'compare'],
     ]) {
       await tabs.getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/b2b\\?tab=${key}$`));
       await settled(page);
       await expect(tabs.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+      await expect(page.getByRole('heading', { level: 1, name: 'Procurement' })).toBeVisible();
+    }
+
+    // The tabs that became filters still resolve, to the filter that answers the same question.
+    for (const [key, target] of [
+      ['counter', /\/b2b\?tab=rfqs&view=negotiating$/],
+      ['accepted', /\/b2b\?tab=rfqs&view=accepted$/],
+      ['quotations', /\/b2b\?tab=rfqs$/],
+    ]) {
+      await open(page, `/b2b?tab=${key}`);
+      await expect(page).toHaveURL(target);
       await expect(page.getByRole('heading', { level: 1, name: 'Procurement' })).toBeVisible();
     }
     page.expectClean();

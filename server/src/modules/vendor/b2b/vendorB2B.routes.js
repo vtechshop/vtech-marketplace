@@ -15,6 +15,8 @@ import {
   createQuotationSchema,
   reviseQuotationSchema,
   withdrawQuotationSchema,
+  acceptCounterSchema,
+  declineQuotationSchema,
   conversationIdSchema,
   listConversationsSchema,
   listMessagesSchema,
@@ -65,6 +67,9 @@ router.get(
   validate({ query: listRfqSchema }),
   controller.listRfqs,
 );
+
+// Static segment before `/:rfqId`.
+router.get('/rfqs/summary', authorize(PERMISSIONS.B2B_RFQ_READ), controller.rfqSummary);
 
 router.get(
   '/rfqs/:rfqId',
@@ -136,6 +141,20 @@ router.post(
   authorize(PERMISSIONS.B2B_QUOTE_MANAGE, PERMISSIONS.B2B_NEGOTIATION_MANAGE),
   validate({ params: quotationIdSchema, body: reviseQuotationSchema }),
   controller.reviseQuotation,
+);
+
+router.post(
+  '/quotations/:quotationId/accept-counter',
+  authorize(PERMISSIONS.B2B_QUOTE_MANAGE, PERMISSIONS.B2B_NEGOTIATION_MANAGE),
+  validate({ params: quotationIdSchema, body: acceptCounterSchema }),
+  controller.acceptCounter,
+);
+
+router.post(
+  '/quotations/:quotationId/decline',
+  authorize(PERMISSIONS.B2B_QUOTE_MANAGE),
+  validate({ params: quotationIdSchema, body: declineQuotationSchema }),
+  controller.declineQuotation,
 );
 
 router.post(
