@@ -7,8 +7,6 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { useHome, useCategoryTree, useSearchFacets } from '@/features/catalog/useCatalog';
-import { useAuth } from '@/features/auth/useAuth';
-import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
@@ -31,7 +29,6 @@ import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
  */
 export function Home() {
   useDocumentTitle();
-  const { isAuthenticated, hasPermission } = useAuth();
   const { data, isPending, isError, error, refetch } = useHome(8);
   const { data: categoryData } = useCategoryTree(null);
   // The storefront's own brand facet: every brand with published retail
@@ -57,19 +54,6 @@ export function Home() {
     if (pictured.length === 4) break;
   }
   const showWall = pictured.length === 4;
-
-  /**
-   * The trade band points where the header would: a buyer who can raise an RFQ
-   * goes to the wholesale listings, a visitor to registration (which offers the
-   * business account type), and an account that can do neither is shown
-   * nothing — never a page that would refuse it.
-   */
-  const canBuyTrade = isAuthenticated && hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
-  const tradeLink = canBuyTrade
-    ? { to: '/b2b/products', label: 'Browse trade listings' }
-    : !isAuthenticated
-      ? { to: '/register', label: 'Open a business account' }
-      : null;
 
   return (
     <div className="flex flex-col gap-14 pb-6 sm:gap-16">
@@ -253,36 +237,9 @@ export function Home() {
           </section>
         )}
 
-        {tradeLink && (
-          <section className="relative overflow-hidden rounded-[1.75rem] bg-brand-900 px-6 py-10 text-white sm:px-10 sm:py-12">
-            <span
-              aria-hidden="true"
-              className="pointer-events-none absolute -bottom-20 -right-10 size-64 rounded-full bg-brand-600/50 blur-2xl"
-            />
-            <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-              <div className="max-w-2xl">
-                <p className="text-xs font-semibold uppercase tracking-[0.08em] text-accent-300">
-                  For businesses
-                </p>
-                <h2 className="mt-2 text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-                  Buying in volume? Ask sellers for a quotation.
-                </h2>
-                <p className="mt-3 text-sm leading-relaxed text-brand-100 sm:text-[0.9375rem]">
-                  Trade listings carry their own prices and minimum quantities. Send one request
-                  for quotation, compare what sellers offer, and order on the terms you accept.
-                </p>
-              </div>
-              <Link
-                to={tradeLink.to}
-                className="inline-flex h-12 shrink-0 items-center justify-center self-start rounded-full bg-surface px-7 text-[0.9375rem] font-semibold text-brand-900 no-underline shadow-soft transition-colors hover:bg-accent-100 hover:no-underline lg:self-center"
-              >
-                {tradeLink.label}
-              </Link>
-            </div>
-          </section>
-        )}
-
-        <section aria-label="How this marketplace works" className="grid gap-4 sm:grid-cols-3">
+        {/* Wholesale is one click away in the header's Retail | Wholesale switch,
+            on every page — so this page does not pitch it a second time. */}
+        <section aria-label="How this marketplace works" className="grid gap-4 sm:grid-cols-2">
           <Assurance
             title="Listings are reviewed"
             text="A product appears here only after the platform has approved it."
@@ -292,11 +249,6 @@ export function Home() {
             title="The full price, before you pay"
             text="Tax and delivery are itemised on the product page and at checkout."
             icon={<path d="M4 7h16M4 12h16M4 17h10M17 15.5l2 2 3-3.5" />}
-          />
-          <Assurance
-            title="Retail or trade, one account"
-            text="Shop for yourself or request quotations for your business."
-            icon={<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19M10 10.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM20 19v-1.5a3.5 3.5 0 0 0-2.5-3.4M15.5 4.6a3 3 0 0 1 0 5.8" />}
           />
         </section>
       </Container>
