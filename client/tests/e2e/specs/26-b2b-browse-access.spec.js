@@ -208,6 +208,96 @@ test.describe('browsing grants no power to transact', () => {
 });
 
 /* ========================================================================== *
+ * The wholesale bar offers only what the account may open
+ *
+ * "Wholesale Orders" and "Disputes" sit behind `b2b:quote:request`. Every
+ * signed-in account may BROWSE wholesale, so the bar used to hand a retail
+ * shopper two links that led straight to /forbidden. The links now follow the
+ * permission; the route guard behind them is exactly what it was.
+ * ========================================================================== */
+
+test.describe('the wholesale bar offers only what the account may open', () => {
+  const sections = (page) => page.getByRole('navigation', { name: 'B2B sections' });
+
+  /** The entries every signed-in account has always had, and still has. */
+  const BROWSE_SECTIONS = ['Wholesale Home', 'Catalogue', 'RFQs & quotations', 'Compare'];
+  const BUYER_SECTIONS = [...BROWSE_SECTIONS, 'Wholesale Orders', 'Disputes'];
+
+  test('a business buyer sees Wholesale Orders and Disputes, and both open', async ({ page, signIn }) => {
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await open(page, '/b2b');
+
+    // Every entry, in the order it has always had. The count badge is not part of a name.
+    await expect(sections(page).getByRole('link')).toHaveCount(BUYER_SECTIONS.length);
+    for (const [index, name] of BUYER_SECTIONS.entries()) {
+      await expect(sections(page).getByRole('link').nth(index)).toHaveAccessibleName(name);
+    }
+
+    for (const [name, path, heading] of [
+      ['Wholesale Orders', /\/b2b\/orders$/, /orders/i],
+      ['Disputes', /\/b2b\/disputes$/, /disputes/i],
+    ]) {
+      await sections(page).getByRole('link', { name, exact: true }).click();
+      await expect(page).toHaveURL(path);
+      await settled(page);
+      await expect(page).not.toHaveURL(/\/forbidden/);
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await expect(sections(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+    }
+    page.expectClean();
+  });
+
+  for (const role of BROWSE_ONLY) {
+    test(`${role} is not shown Wholesale Orders or Disputes, and nothing in the bar leads to /forbidden`, async ({
+      page,
+      signIn,
+    }) => {
+      await signIn(role);
+      await page.setViewportSize({ width: 1366, height: 900 });
+      // Waits on the bar itself rather than on the page settling.
+      await page.goto('/b2b');
+
+      await expect(sections(page)).toBeVisible();
+      await expect(sections(page).getByRole('link', { name: 'Wholesale Orders', exact: true })).toHaveCount(0);
+      await expect(sections(page).getByRole('link', { name: 'Disputes', exact: true })).toHaveCount(0);
+
+      // The rest of the bar is exactly what it was.
+      await expect(sections(page).getByRole('link')).toHaveText(BROWSE_SECTIONS);
+
+      // And every link that IS offered opens the page it names — never /forbidden.
+      for (const [name, destination] of [
+        ['Catalogue', /\/b2b\/products$/],
+        ['RFQs & quotations', /\/b2b\?tab=rfqs$/],
+        ['Compare', /\/b2b\?tab=compare$/],
+        ['Wholesale Home', /\/b2b$/],
+      ]) {
+        await sections(page).getByRole('link', { name, exact: true }).click();
+        await expect(page, `${name} did not open for ${role}`).toHaveURL(destination);
+        await expect(sections(page).getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
+        // The same bar, from the same rule, on every wholesale page.
+        await expect(sections(page).getByRole('link')).toHaveText(BROWSE_SECTIONS);
+      }
+      page.expectClean();
+    });
+
+    test(`${role} typing the orders or disputes URL is still refused by the route guard`, async ({
+      page,
+      signIn,
+    }) => {
+      await signIn(role);
+      await page.setViewportSize({ width: 1366, height: 900 });
+
+      // Hiding a link is not what protects the page. The guard is, and it is unchanged.
+      for (const path of ['/b2b/orders', '/b2b/disputes']) {
+        await page.goto(path);
+        await expect(page, `${path} opened for ${role}`).toHaveURL(/\/forbidden/);
+      }
+    });
+  }
+});
+
+/* ========================================================================== *
  * 13 · Signed out is unchanged
  * ========================================================================== */
 

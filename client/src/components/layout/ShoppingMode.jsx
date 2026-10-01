@@ -241,6 +241,13 @@ const WORKFLOW_TABS = ['rfqs', 'quotations', 'counter', 'accepted'];
  * The RFQ, quotation and comparison lists are TABS of the existing procurement
  * page (`/b2b?tab=…`), not routes of their own: there is no separate list page
  * for any of them, and this does not invent one.
+ *
+ * `permission` is the one the destination's ROUTE requires (`router.jsx`), and
+ * an entry carrying one is drawn only for an account that holds it. Orders and
+ * disputes are "doing business" pages behind `b2b:quote:request`; every
+ * signed-in account may browse wholesale, so without this a retail shopper was
+ * shown two links that led straight to /forbidden. Hiding a link grants
+ * nothing and removes nothing: the route guard and the API still decide.
  */
 const B2B_SECTIONS = [
   { to: '/b2b', label: 'Wholesale Home', match: (path, tab) => path === '/b2b' && !tab },
@@ -260,8 +267,18 @@ const B2B_SECTIONS = [
     label: 'Compare',
     match: (path, tab) => (path === '/b2b' && tab === 'compare') || /^\/b2b\/rfqs\/[^/]+\/compare$/.test(path),
   },
-  { to: '/b2b/orders', label: 'Wholesale Orders', match: (path) => path.startsWith('/b2b/orders') },
-  { to: '/b2b/disputes', label: 'Disputes', match: (path) => path.startsWith('/b2b/disputes') },
+  {
+    to: '/b2b/orders',
+    label: 'Wholesale Orders',
+    permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    match: (path) => path.startsWith('/b2b/orders'),
+  },
+  {
+    to: '/b2b/disputes',
+    label: 'Disputes',
+    permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    match: (path) => path.startsWith('/b2b/disputes'),
+  },
 ];
 
 /**
@@ -314,7 +331,9 @@ export function ShoppingBar() {
           className="scroll-row order-last -mx-4 w-[calc(100%+2rem)] min-w-0 overflow-x-auto px-4 md:order-none md:mx-0 md:w-auto md:flex-1 md:px-0"
         >
           <ul className="flex items-center gap-1">
-            {B2B_SECTIONS.map((section) => {
+            {B2B_SECTIONS.filter(
+              (section) => !section.permission || hasPermission(section.permission),
+            ).map((section) => {
               const active = section.match(pathname, tab);
               const count = section.counts ? summary.data?.[section.counts] : 0;
               return (
