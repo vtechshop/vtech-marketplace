@@ -27,6 +27,25 @@ export function scopeForPath(pathname = '') {
   return 'customer';
 }
 
+/** The one page that lists notifications, for every audience. */
+export const INBOX_PATH = '/account/notifications';
+
+/**
+ * Where "all notifications" is, for the inbox a surface is showing.
+ *
+ * There is ONE inbox page and it switches between audiences, so the audience
+ * has to travel with the link: the page's own path says nothing about which
+ * workspace the reader came from, and a bare link opened Shopping for a seller
+ * and for an administrator alike. Shopping stays the bare path it always was.
+ *
+ * This only ASKS for an inbox. The page offers it if the account can hold it
+ * (`canUseScope`) and the server decides what any request returns.
+ */
+export function inboxPathForScope(scope, hash = '') {
+  const query = scope && scope !== 'customer' ? `?scope=${encodeURIComponent(scope)}` : '';
+  return `${INBOX_PATH}${query}${hash}`;
+}
+
 /** The endpoint group for a scope. */
 export function groupForScope(scope) {
   return (

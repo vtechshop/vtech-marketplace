@@ -19,7 +19,7 @@ import { useRfqSummary } from '@/features/b2b/useB2B';
 import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 import { useSellerBalance } from '@/features/settlement/useSettlement';
 import { useUnreadCount } from '@/features/notifications/useNotifications';
-import { groupForScope } from '@/features/notifications/notificationDisplay';
+import { groupForScope, inboxPathForScope } from '@/features/notifications/notificationDisplay';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
@@ -1097,7 +1097,7 @@ function Attention({ access }) {
     <Panel id="attention" title="Needs attention">
       <ul className="divide-y divide-border-subtle">
         <AttentionRow
-          to="/account/notifications"
+          to={inboxPathForScope('vendor')}
           icon={ICONS.bell}
           label="Unread seller notifications"
           count={unread.isPending || unread.isError ? 0 : unreadCount}

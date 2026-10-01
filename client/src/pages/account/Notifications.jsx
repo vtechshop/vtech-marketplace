@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -21,7 +21,6 @@ import {
   useUpdatePreferences,
 } from '@/features/notifications/useNotifications';
 import {
-  scopeForPath,
   groupForScope,
   canUseScope,
   categoryLabel,
@@ -45,6 +44,15 @@ import {
  * Only the scopes this account can actually have are offered — a role for the
  * affiliate and platform inboxes, a seller profile for the selling one — so a
  * plain customer sees no switcher at all.
+ *
+ * WHICH INBOX OPENS IS IN THE URL
+ * -------------------------------
+ * `?scope=` names it, and the bell sends the one it was showing — so "All
+ * notifications" from the seller workspace opens Selling, not Shopping. The URL
+ * is the only record of the choice: the switcher writes it and the page reads
+ * it back, so the two cannot disagree. A scope this account cannot hold, or one
+ * that does not exist, is simply not in the list and Shopping opens instead —
+ * asking for an inbox by URL grants nothing, and the server would refuse it.
  *
  * PREFERENCES SIT ON THE SAME PAGE
  * --------------------------------
@@ -186,14 +194,17 @@ export function Notifications() {
 
   const { roles } = useAuth();
   const isSeller = useIsSeller();
-  const { pathname } = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const scopes = availableScopes({ roles, isSeller });
 
-  const [scope, setScope] = useState(() => {
-    const fromPath = scopeForPath(pathname);
-    return scopes.some((entry) => entry.value === fromPath) ? fromPath : 'customer';
-  });
-  const [page, setPage] = useState(1);
+  const requested = searchParams.get('scope');
+  const scope = scopes.some((entry) => entry.value === requested) ? requested : 'customer';
+
+  // The page number belongs to the inbox it was turned to: arriving at another
+  // inbox, by the switcher or by a link, starts that one at its first page.
+  const [paging, setPaging] = useState({ scope, page: 1 });
+  const page = paging.scope === scope ? paging.page : 1;
+  const setPage = (next) => setPaging({ scope, page: next });
   const [unreadOnly, setUnreadOnly] = useState(false);
 
   const group = groupForScope(scope);
@@ -235,8 +246,8 @@ export function Notifications() {
             label="Notifications for"
             value={scope}
             onChange={(event) => {
-              setScope(event.target.value);
-              setPage(1);
+              const next = event.target.value;
+              setSearchParams(next === 'customer' ? {} : { scope: next });
             }}
             options={scopes}
             containerClassName="max-w-xs"

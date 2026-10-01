@@ -15,6 +15,7 @@ import {
   scopeForPath,
   groupForScope,
   canUseScope,
+  inboxPathForScope,
   categoryLabel,
   relativeTime,
   notificationIcon,
@@ -361,14 +362,15 @@ export function NotificationBell() {
 
           <div className="flex items-center justify-between border-t border-border-subtle bg-surface-muted px-4 py-2.5">
             <Link
-              to="/account/notifications"
+              // The inbox this bell is showing, not whichever one the page defaults to.
+              to={inboxPathForScope(scope)}
               className="text-xs font-semibold text-brand-700 no-underline hover:text-brand-800 hover:underline"
               onClick={() => setOpen(false)}
             >
               All notifications
             </Link>
             <Link
-              to="/account/notifications#preferences"
+              to={inboxPathForScope(scope, '#preferences')}
               className="text-xs font-semibold text-brand-700 no-underline hover:text-brand-800 hover:underline"
               onClick={() => setOpen(false)}
             >
