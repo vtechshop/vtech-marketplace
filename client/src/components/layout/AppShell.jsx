@@ -4,6 +4,7 @@ import Footer from './Footer';
 import AdminNav from './AdminNav';
 import { ShoppingBar } from './ShoppingMode';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
+import { useScrollToTopOnNavigate } from '@/hooks/useScrollToTopOnNavigate';
 import { cn } from '@/lib/cn';
 
 /**
@@ -25,6 +26,10 @@ export function AppShell() {
   // one gate where there should be two.
   const { pathname } = useLocation();
   const showAdminNav = pathname.startsWith('/admin');
+
+  // The shell is the one component mounted across every navigation, so it is
+  // where "a new page starts at its top" is decided — once, for every route.
+  useScrollToTopOnNavigate();
 
   /**
    * Two grounds, one design. Shopping — the home page, the catalogue, a
