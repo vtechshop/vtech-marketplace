@@ -224,6 +224,28 @@ export async function initiate(bookingId, sellerId, { method = PAYMENT_METHOD.UP
  * ========================================================================== */
 
 /**
+ * Why a booking cannot take this payment, or null when it can.
+ *
+ * Read off the booking's own authoritative fields — the ones `initiate` already
+ * refuses on. A released booking is CANCELLED (the window lapsed, or the
+ * auction was cancelled) and a finished one is ENDED; one that is not PENDING
+ * has already been paid or refunded by another attempt.
+ */
+function bookingRefusal(booking, payment) {
+  if (String(booking.seller) !== String(payment.seller)) return 'SELLER_MISMATCH';
+
+  if (
+    [BOOKING_DISPLAY_STATUS.CANCELLED, BOOKING_DISPLAY_STATUS.ENDED].includes(booking.displayStatus)
+  ) {
+    return 'BOOKING_RELEASED';
+  }
+
+  if (booking.paymentStatus !== BOOKING_PAYMENT_STATUS.PENDING) return 'BOOKING_NOT_PENDING';
+
+  return null;
+}
+
+/**
  * Apply a decided outcome to an attempt.
  *
  * IDEMPOTENT BY CONDITION. The status change is claimed with a filter naming
@@ -246,9 +268,14 @@ export async function applyOutcome({ paymentId, outcome, reference = null, failu
 
   if (outcome === PROVIDER_OUTCOME.PAID) {
     let settled = false;
+    let stale = null;
 
     await withTransaction(
       async (session) => {
+        // `withTransaction` may run this more than once. Start from nothing.
+        settled = false;
+        stale = null;
+
         const claim = await SpacePayment.updateOne(
           { _id: payment._id, status: { $in: SpacePayment.LIVE_STATUSES } },
           {
@@ -269,6 +296,82 @@ export async function applyOutcome({ paymentId, outcome, reference = null, failu
         const booking = await SpaceBooking.findById(payment.booking).session(session);
         if (!booking) throw ApiError.internal('The booking behind this payment has gone');
 
+        /**
+         * DOES THIS PAYMENT STILL BUY ANYTHING?
+         *
+         * `initiate` checked that the placement was this seller's to pay for —
+         * but a gateway answers minutes or hours later, and in that time the
+         * payment window can lapse, the slot can be re-awarded to the runner-up,
+         * or an administrator can cancel the auction. A callback about the OLD
+         * award must not settle anything: not the cancelled booking, and above
+         * all not the auction, where `winnerSettledAt` would exempt whoever
+         * holds the slot NOW from ever having to pay for it.
+         *
+         * So the same things `initiate` required are required again here, at
+         * the moment money is applied, from the records themselves:
+         */
+        stale = bookingRefusal(booking, payment);
+
+        if (!stale) {
+          /**
+           * The auction is claimed CONDITIONALLY, and that condition is the
+           * guard: still awarded, to this seller, on the very bid this booking
+           * was created from, and not already settled. It is also what settles
+           * a race with the unpaid-winner sweep, whose own claim is conditional
+           * on `winnerSettledAt: null` and the same winning bid — whichever
+           * commits first, the other matches nothing.
+           *
+           * This is also the seam that sweep reads. Setting it here, in this
+           * transaction, is what stops a paid winner being expired 48 hours
+           * later — the fields cannot disagree because they cannot be written
+           * apart.
+           */
+          const award = await SpaceAuction.updateOne(
+            {
+              _id: booking.auction,
+              status: AUCTION_STATUS.AWARDED,
+              winner: payment.seller,
+              winningBid: booking.winningBid,
+              winnerSettledAt: null,
+            },
+            { $set: { winnerSettledAt: new Date() } },
+            { session },
+          );
+
+          if (award.modifiedCount === 0) stale = 'AWARD_NOT_STANDING';
+        }
+
+        if (stale) {
+          /**
+           * The gateway DID take the money, so the attempt records that it was
+           * captured — and that it was applied to nothing. Neither the booking
+           * nor the auction is touched. Keeping the attempt PAID is what leaves
+           * `refund()` able to send it back; that function already leaves a
+           * booking alone when the booking was never paid.
+           */
+          await SpacePayment.updateOne(
+            { _id: payment._id },
+            {
+              $set: {
+                failure: {
+                  code: 'PLACEMENT_NOT_PAYABLE',
+                  message:
+                    'This payment arrived after the placement was released. It was not applied to the booking.',
+                  at: new Date(),
+                },
+              },
+              $push: {
+                statusHistory: appendStatus(PAYMENT_TXN_STATUS.PAID, {
+                  source,
+                  note: `Captured but NOT applied: ${stale}`,
+                }),
+              },
+            },
+            { session },
+          );
+          return;
+        }
+
         // Through the state machine, so an illegal move is refused rather than
         // written, and the history records it.
         spaceBookingService.moveBooking(booking, 'PAYMENT', BOOKING_PAYMENT_STATUS.PAID, {
@@ -279,22 +382,26 @@ export async function applyOutcome({ paymentId, outcome, reference = null, failu
         booking.paidAt = new Date();
         await booking.save({ session });
 
-        /**
-         * The seam the auction sweep reads. Setting it here, in this
-         * transaction, is what stops a paid winner being expired 48 hours
-         * later — the two fields cannot disagree because they cannot be
-         * written apart.
-         */
-        await SpaceAuction.updateOne(
-          { _id: booking.auction },
-          { $set: { winnerSettledAt: new Date() } },
-          { session },
-        );
-
         settled = true;
       },
       { label: 'adPayment.settle' },
     );
+
+    if (stale) {
+      // Loud, because money has been taken for a placement that was not given.
+      logger.error('Ad payment captured for a placement that is no longer payable', {
+        paymentId: payment._id.toString(),
+        bookingId: payment.booking.toString(),
+        reason: stale,
+      });
+
+      return {
+        processed: false,
+        reason: 'PLACEMENT_NOT_PAYABLE',
+        detail: stale,
+        status: PAYMENT_TXN_STATUS.PAID,
+      };
+    }
 
     if (!settled) {
       const fresh = await SpacePayment.findById(payment._id).select('status');

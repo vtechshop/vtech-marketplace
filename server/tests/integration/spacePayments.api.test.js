@@ -570,3 +570,356 @@ describe('STEP 4 STOPS BEFORE CONTENT', () => {
     expect(after.body.data.booking.contentBlockedReason).toBeNull();
   });
 });
+
+/* ========================================================================== *
+ * A payment that arrives after the award it was for no longer stands
+ *
+ * A gateway answers minutes or hours after the vendor started paying. In that
+ * time the payment window can lapse, the slot can pass to the runner-up, or an
+ * administrator can cancel the auction. The callback is still genuine — signed,
+ * for the right amount — and it must settle NOTHING: not the cancelled booking,
+ * and not the auction, where `winnerSettledAt` would exempt whoever holds the
+ * slot now from the unpaid-winner sweep.
+ * ========================================================================== */
+
+const RUNNER_UP_PRICE = toMinor('2000.00');
+
+/** Two bidders on one auction: the higher bid wins, the lower is the runner-up. */
+async function contestedBooking() {
+  await ensureIndexes();
+
+  const space = await SponsoredSpace.create({
+    key: uniqueKey('HOME_HERO'),
+    name: 'Home hero banner',
+    placement: SPACE_PLACEMENT.HOME,
+    slotCount: 1,
+    reservePrice: 0,
+    isActive: true,
+    createdBy: new mongoose.Types.ObjectId(),
+  });
+
+  const now = new Date();
+  const auction = await SpaceAuction.create({
+    space: space._id,
+    period: '2099-08',
+    periodStart: new Date(now.getTime() + 30 * DAY),
+    periodEnd: new Date(now.getTime() + 60 * DAY),
+    bidsOpenAt: new Date(now.getTime() - HOUR),
+    bidsCloseAt: new Date(now.getTime() + HOUR),
+    status: AUCTION_STATUS.OPEN,
+    reservePrice: 0,
+  });
+
+  const runnerUp = await approvedSellerAccount();
+  const winner = await approvedSellerAccount();
+
+  const low = await authed(runnerUp.token)
+    .post(`/api/v1/vendor/ad-auctions/${auction._id}/bids`)
+    .send({ amount: RUNNER_UP_PRICE });
+  const high = await authed(winner.token)
+    .post(`/api/v1/vendor/ad-auctions/${auction._id}/bids`)
+    .send({ amount: PRICE });
+  if (low.status !== 201 || high.status !== 201) {
+    throw new Error(`bid fixture failed: ${low.status} ${high.status} ${JSON.stringify(high.body)}`);
+  }
+
+  await spaceAuctionService.closeDue({ now: new Date(Date.now() + 2 * HOUR) });
+  await spaceAuctionService.awardClosed({});
+
+  const booking = await SpaceBooking.findOne({ auction: auction._id });
+  if (booking.seller.toString() !== winner.seller._id.toString()) {
+    throw new Error('fixture: the higher bidder did not win');
+  }
+
+  return { space, auction, winner, runnerUp, booking };
+}
+
+/** The winner's window lapses; the sweep releases the slot and re-awards if it can. */
+const lapseTheWindow = () =>
+  spaceAuctionService.expireUnpaidAwards({ now: new Date(Date.now() + 49 * HOUR) });
+
+/** Everything a stale payment must leave exactly as it found it. */
+async function snapshot({ auction, bookingIds }) {
+  const fresh = await SpaceAuction.findById(auction._id).lean();
+  const bookings = await SpaceBooking.find({ _id: { $in: bookingIds } }).sort({ createdAt: 1 }).lean();
+  return {
+    auction: {
+      status: fresh.status,
+      winner: fresh.winner?.toString() ?? null,
+      winningBid: fresh.winningBid?.toString() ?? null,
+      winningAmount: fresh.winningAmount ?? null,
+      winnerSettledAt: fresh.winnerSettledAt,
+      paymentDeadlineAt: fresh.paymentDeadlineAt,
+    },
+    bookings: bookings.map((booking) => ({
+      id: booking._id.toString(),
+      seller: booking.seller.toString(),
+      paymentStatus: booking.paymentStatus,
+      displayStatus: booking.displayStatus,
+      payment: booking.payment?.toString() ?? null,
+      paidAt: booking.paidAt,
+      history: booking.statusHistory.length,
+    })),
+  };
+}
+
+describe('a payment for an award that no longer stands settles nothing', () => {
+  it('A — the current winner still pays, and all three records settle together', async () => {
+    const { auction, winner, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+
+    const res = await webhookCall({
+      providerPaymentId: payment.providerPaymentId,
+      status: 'PAID',
+      amount: PRICE,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.processed).toBe(true);
+
+    const settled = await SpacePayment.findById(payment._id);
+    expect(settled.status).toBe(PAYMENT_TXN_STATUS.PAID);
+    expect(settled.failure).toBeNull();
+
+    const paid = await SpaceBooking.findById(booking._id);
+    expect(paid.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PAID);
+    expect(paid.payment.toString()).toBe(payment._id.toString());
+
+    const fresh = await SpaceAuction.findById(auction._id);
+    expect(fresh.status).toBe(AUCTION_STATUS.AWARDED);
+    expect(fresh.winner.toString()).toBe(winner.seller._id.toString());
+    expect(fresh.winnerSettledAt).not.toBeNull();
+  });
+
+  it('B — a payment arriving after the window lapsed is rejected; the booking stays cancelled and the auction unsettled', async () => {
+    const { auction, winner, booking } = await paidableBooking();
+    const { payment } = await startPayment(winner, booking);
+
+    const swept = await lapseTheWindow();
+    expect(swept.expired).toBe(1);
+    const before = await snapshot({ auction, bookingIds: [booking._id] });
+    expect(before.auction.status).toBe(AUCTION_STATUS.UNSOLD);
+    expect(before.bookings[0].displayStatus).toBe('CANCELLED');
+
+    const res = await webhookCall({
+      providerPaymentId: payment.providerPaymentId,
+      status: 'PAID',
+      amount: PRICE,
+    });
+
+    // Acknowledged — a non-2xx would make the gateway retry for days — and refused.
+    expect(res.status).toBe(200);
+    expect(res.body.data.processed).toBe(false);
+    expect(res.body.data.reason).toBe('PLACEMENT_NOT_PAYABLE');
+    expect(res.body.data.detail).toBe('BOOKING_RELEASED');
+
+    // Booking and auction are exactly as the sweep left them.
+    expect(await snapshot({ auction, bookingIds: [booking._id] })).toEqual(before);
+    const after = await SpaceBooking.findById(booking._id);
+    expect(after.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect(after.displayStatus).toBe('CANCELLED');
+    expect(after.paidAt).toBeNull();
+    expect((await SpaceAuction.findById(auction._id)).winnerSettledAt).toBeNull();
+
+    // The attempt records that the gateway took the money and it bought nothing,
+    // which is what keeps it refundable.
+    const attempt = await SpacePayment.findById(payment._id);
+    expect(attempt.status).toBe(PAYMENT_TXN_STATUS.PAID);
+    expect(attempt.failure.code).toBe('PLACEMENT_NOT_PAYABLE');
+    expect(attempt.statusHistory.at(-1).note).toMatch(/NOT applied: BOOKING_RELEASED/);
+  });
+
+  it('C — the original winner paying after the slot was re-awarded is rejected, and the runner-up is not marked as paid', async () => {
+    const { auction, winner, runnerUp, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+
+    const swept = await lapseTheWindow();
+    expect(swept).toMatchObject({ expired: 1, reAwarded: 1 });
+
+    const reAwarded = await SpaceAuction.findById(auction._id);
+    expect(reAwarded.status).toBe(AUCTION_STATUS.AWARDED);
+    expect(reAwarded.winner.toString()).toBe(runnerUp.seller._id.toString());
+    const newBooking = await SpaceBooking.findOne({ auction: auction._id, seller: runnerUp.seller._id });
+    expect(newBooking).not.toBeNull();
+
+    const before = await snapshot({ auction, bookingIds: [booking._id, newBooking._id] });
+
+    const res = await webhookCall({
+      providerPaymentId: payment.providerPaymentId,
+      status: 'PAID',
+      amount: PRICE,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.processed).toBe(false);
+    expect(res.body.data.reason).toBe('PLACEMENT_NOT_PAYABLE');
+
+    expect(await snapshot({ auction, bookingIds: [booking._id, newBooking._id] })).toEqual(before);
+
+    const fresh = await SpaceAuction.findById(auction._id);
+    // THE harm this guards against: the runner-up owes, and must still owe.
+    expect(fresh.winnerSettledAt, 'a stale payment must not settle the new winner’s auction').toBeNull();
+    expect(fresh.winner.toString()).toBe(runnerUp.seller._id.toString());
+    expect(fresh.winningAmount).toBe(RUNNER_UP_PRICE);
+
+    expect((await SpaceBooking.findById(booking._id)).paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect((await SpaceBooking.findById(booking._id)).displayStatus).toBe('CANCELLED');
+    expect((await SpaceBooking.findById(newBooking._id)).paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+  });
+
+  it('D — the runner-up, now the winner, can still pay — even after the stale payment was refused', async () => {
+    const { auction, winner, runnerUp, booking } = await contestedBooking();
+    const { payment: stalePayment } = await startPayment(winner, booking);
+    await lapseTheWindow();
+
+    await webhookCall({ providerPaymentId: stalePayment.providerPaymentId, status: 'PAID', amount: PRICE });
+
+    const newBooking = await SpaceBooking.findOne({ auction: auction._id, seller: runnerUp.seller._id });
+    const { payment } = await startPayment(runnerUp, newBooking);
+    expect(payment.amount).toBe(RUNNER_UP_PRICE);
+
+    const res = await webhookCall({
+      providerPaymentId: payment.providerPaymentId,
+      status: 'PAID',
+      amount: RUNNER_UP_PRICE,
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.processed).toBe(true);
+
+    const paid = await SpaceBooking.findById(newBooking._id);
+    expect(paid.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PAID);
+    expect(paid.payment.toString()).toBe(payment._id.toString());
+
+    const fresh = await SpaceAuction.findById(auction._id);
+    expect(fresh.winner.toString()).toBe(runnerUp.seller._id.toString());
+    expect(fresh.winnerSettledAt).not.toBeNull();
+
+    // And the lapsed winner's booking is still the cancelled, unpaid one.
+    const old = await SpaceBooking.findById(booking._id);
+    expect(old.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect(old.displayStatus).toBe('CANCELLED');
+  });
+
+  it('E — after a stale payment the new winner is still expired by the sweep if THEY do not pay', async () => {
+    const { auction, winner, runnerUp, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+    await lapseTheWindow();
+
+    await webhookCall({ providerPaymentId: payment.providerPaymentId, status: 'PAID', amount: PRICE });
+
+    // The runner-up's own window lapses. Had the stale payment stamped
+    // `winnerSettledAt`, this sweep would skip them and the slot would be
+    // theirs for nothing.
+    const later = await spaceAuctionService.expireUnpaidAwards({
+      now: new Date(Date.now() + 2 * 49 * HOUR),
+    });
+    expect(later.expired).toBe(1);
+
+    const fresh = await SpaceAuction.findById(auction._id);
+    expect(fresh.status).toBe(AUCTION_STATUS.UNSOLD);
+    expect(fresh.winner).toBeNull();
+    expect(fresh.winnerSettledAt).toBeNull();
+
+    const newBooking = await SpaceBooking.findOne({ auction: auction._id, seller: runnerUp.seller._id });
+    expect(newBooking.displayStatus).toBe('CANCELLED');
+    expect(newBooking.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect(
+      await SpaceBooking.countDocuments({ auction: auction._id, paymentStatus: BOOKING_PAYMENT_STATUS.PAID }),
+    ).toBe(0);
+  });
+
+  it('E — the auction refuses on its own: a booking left standing cannot settle an award that moved on', async () => {
+    const { auction, winner, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+
+    // The booking is deliberately left untouched; only the award changes hands.
+    const other = new mongoose.Types.ObjectId();
+    await SpaceAuction.updateOne({ _id: auction._id }, { $set: { winner: other } });
+
+    const result = await adPaymentService.applyOutcome({ paymentId: payment._id, outcome: 'PAID' });
+
+    expect(result).toMatchObject({
+      processed: false,
+      reason: 'PLACEMENT_NOT_PAYABLE',
+      detail: 'AWARD_NOT_STANDING',
+    });
+    expect((await SpaceAuction.findById(auction._id)).winnerSettledAt).toBeNull();
+    const untouched = await SpaceBooking.findById(booking._id);
+    expect(untouched.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect(untouched.payment).toBeNull();
+    expect(untouched.paidAt).toBeNull();
+  });
+
+  it('F — repeated and replayed stale callbacks stay rejected, and a new attempt on the released booking is refused', async () => {
+    const { auction, winner, runnerUp, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+    await lapseTheWindow();
+    const newBooking = await SpaceBooking.findOne({ auction: auction._id, seller: runnerUp.seller._id });
+
+    const first = await webhookCall({ providerPaymentId: payment.providerPaymentId, status: 'PAID', amount: PRICE });
+    expect(first.body.data.reason).toBe('PLACEMENT_NOT_PAYABLE');
+    const before = await snapshot({ auction, bookingIds: [booking._id, newBooking._id] });
+    const attemptBefore = (await SpacePayment.findById(payment._id)).statusHistory.length;
+
+    for (let index = 0; index < 3; index += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const again = await webhookCall({
+        providerPaymentId: payment.providerPaymentId,
+        status: 'PAID',
+        amount: PRICE,
+      });
+      expect(again.status).toBe(200);
+      expect(again.body.data.processed).toBe(false);
+      expect(again.body.data.reason).toBe('DUPLICATE');
+    }
+
+    expect(await snapshot({ auction, bookingIds: [booking._id, newBooking._id] })).toEqual(before);
+    expect((await SpacePayment.findById(payment._id)).statusHistory.length).toBe(attemptBefore);
+
+    // The lapsed winner cannot start again on the booking they lost...
+    const retry = await authed(winner.token).post(`${VENDOR}/${booking._id}/payments`).send({});
+    expect(retry.status).toBe(409);
+    // ...nor reach the booking that replaced it.
+    const foreign = await authed(winner.token).post(`${VENDOR}/${newBooking._id}/payments`).send({});
+    expect(foreign.status).toBe(404);
+    expect(await SpacePayment.countDocuments({ booking: { $in: [booking._id, newBooking._id] } })).toBe(1);
+  });
+
+  it('a payment arriving after an administrator cancelled the auction is rejected the same way', async () => {
+    const { auction, winner, booking } = await paidableBooking();
+    const { payment } = await startPayment(winner, booking);
+    const token = await adminToken();
+
+    await authed(token).post(`/api/v1/admin/ad-auctions/${auction._id}/cancel`).send({ reason: 'Withdrawn' });
+
+    const res = await webhookCall({ providerPaymentId: payment.providerPaymentId, status: 'PAID', amount: PRICE });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data.processed).toBe(false);
+    expect(res.body.data.reason).toBe('PLACEMENT_NOT_PAYABLE');
+
+    const fresh = await SpaceAuction.findById(auction._id);
+    expect(fresh.status).toBe(AUCTION_STATUS.CANCELLED);
+    expect(fresh.winnerSettledAt).toBeNull();
+    const cancelled = await SpaceBooking.findById(booking._id);
+    expect(cancelled.paymentStatus).toBe(BOOKING_PAYMENT_STATUS.PENDING);
+    expect(cancelled.displayStatus).toBe('CANCELLED');
+  });
+
+  it('a stale captured payment can still be refunded, and the refund touches neither booking nor auction', async () => {
+    const { auction, winner, runnerUp, booking } = await contestedBooking();
+    const { payment } = await startPayment(winner, booking);
+    await lapseTheWindow();
+    await webhookCall({ providerPaymentId: payment.providerPaymentId, status: 'PAID', amount: PRICE });
+
+    const newBooking = await SpaceBooking.findOne({ auction: auction._id, seller: runnerUp.seller._id });
+    const before = await snapshot({ auction, bookingIds: [booking._id, newBooking._id] });
+
+    const refunded = await adPaymentService.refund(payment._id, { reason: 'Arrived after the slot was released' });
+
+    expect(refunded.status).toBe(PAYMENT_TXN_STATUS.REFUNDED);
+    expect(refunded.refundedAmount).toBe(PRICE);
+    expect(await snapshot({ auction, bookingIds: [booking._id, newBooking._id] })).toEqual(before);
+  });
+});
