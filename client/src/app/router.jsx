@@ -333,27 +333,41 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SPONSORSHIP_MANAGE]} />,
             children: [
-              { path: 'vendor/ads', element: withSuspense(VendorCampaigns) },
-              { path: 'vendor/ads/:campaignId', element: withSuspense(VendorCampaignDetail) },
-              // Monthly sponsored-space auctions, beside the campaigns: bidding
-              // and what this vendor won. Same gate, because the same API
-              // permission guards both.
-              { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
-              { path: 'vendor/ad-auctions/:auctionId', element: withSuspense(VendorAdAuctionDetail) },
-              { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                // An administrator holds this permission and sells nothing, and
+                // was shown these pages only for every request on them to be refused.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/ads', element: withSuspense(VendorCampaigns) },
+                  { path: 'vendor/ads/:campaignId', element: withSuspense(VendorCampaignDetail) },
+                  // Monthly sponsored-space auctions, beside the campaigns: bidding
+                  // and what this vendor won. Same gate, because the same API
+                  // permission guards both.
+                  { path: 'vendor/ad-auctions', element: withSuspense(VendorAdAuctions) },
+                  { path: 'vendor/ad-auctions/:auctionId', element: withSuspense(VendorAdAuctionDetail) },
+                  { path: 'vendor/ad-bookings', element: withSuspense(VendorAdBookings) },
+                ],
+              },
             ],
           },
 
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_RFQ_READ]} />,
             children: [
-              { path: 'vendor/b2b/rfqs', element: withSuspense(VendorRfqs) },
-              { path: 'vendor/b2b/rfqs/:rfqId', element: withSuspense(VendorRfqDetail) },
-              // Phase G — fulfilment and disputes.
-              { path: 'vendor/b2b/orders', element: withSuspense(VendorB2BOrders) },
-              { path: 'vendor/b2b/orders/:orderId', element: withSuspense(VendorB2BOrderDetail) },
-              { path: 'vendor/b2b/disputes', element: withSuspense(VendorDisputeList) },
-              { path: 'vendor/b2b/disputes/:disputeId', element: withSuspense(VendorDisputeDetail) },
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/b2b/rfqs', element: withSuspense(VendorRfqs) },
+                  { path: 'vendor/b2b/rfqs/:rfqId', element: withSuspense(VendorRfqDetail) },
+                  // Phase G — fulfilment and disputes.
+                  { path: 'vendor/b2b/orders', element: withSuspense(VendorB2BOrders) },
+                  { path: 'vendor/b2b/orders/:orderId', element: withSuspense(VendorB2BOrderDetail) },
+                  { path: 'vendor/b2b/disputes', element: withSuspense(VendorDisputeList) },
+                  { path: 'vendor/b2b/disputes/:disputeId', element: withSuspense(VendorDisputeDetail) },
+                ],
+              },
             ],
           },
           // Commission figures are money, and are guarded on the permission
