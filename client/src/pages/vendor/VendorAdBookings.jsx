@@ -12,7 +12,18 @@ import {
   useMyAdBookings,
   useBookingPayments,
   usePayBooking,
+  useVendorAuction,
 } from '@/features/spaces/useSpaces';
+import {
+  awaitsPayment,
+  isReleased,
+  placementBadge,
+  paymentBadge,
+  paymentWindow,
+  remainingLabel,
+  dateTimeLabel,
+  monthLabel,
+} from '@/features/spaces/bookingDisplay';
 import { AdContentEditor } from '@/features/spaces/AdContentEditor';
 
 /**
@@ -34,21 +45,17 @@ import { AdContentEditor } from '@/features/spaces/AdContentEditor';
  * the position rather than working it out for itself — and the editor it
  * reveals is a courtesy, since every content route refuses an unpaid booking
  * server-side regardless of what was rendered.
+ *
+ * WHAT EACH ROW SAYS
+ * ------------------
+ * Two things, kept apart: where the PAYMENT stands and where the PLACEMENT
+ * stands (`bookingDisplay.js`). "Pay now" is offered only while the booking
+ * still asks for payment and its window is open. The deadline is the auction's
+ * own `paymentDeadlineAt`, read from the vendor's auction endpoint for the rows
+ * that are still payable — the booking does not carry it, and it is never
+ * estimated here. Hiding the button protects nothing: the payment endpoint
+ * refuses a released placement itself.
  */
-
-const PAYMENT_TONES = {
-  PENDING: 'warning',
-  PAID: 'success',
-  FAILED: 'danger',
-  REFUNDED: 'neutral',
-};
-
-const PAYMENT_LABELS = {
-  PENDING: 'Payment due',
-  PAID: 'Paid',
-  FAILED: 'Payment failed',
-  REFUNDED: 'Refunded',
-};
 
 export function VendorAdBookings() {
   useDocumentTitle('Sponsored placements');
@@ -139,7 +146,16 @@ function BookingRow({ booking }) {
   const pay = usePayBooking();
   const payments = useBookingPayments(booking.id, open);
 
-  const payable = booking.paymentStatus === 'PENDING';
+  const placement = placementBadge(booking);
+  const payment = paymentBadge(booking);
+  const released = isReleased(booking);
+  const due = awaitsPayment(booking);
+
+  // The deadline lives on the auction. Asked for only while payment is due —
+  // a paid, ended or cancelled row has no deadline worth a request.
+  const auction = useVendorAuction(due ? booking.auctionId : null);
+  const payWindow = due ? paymentWindow(auction.data) : { state: 'unknown', deadline: null };
+  const payable = due && payWindow.state !== 'closed';
 
   const handlePay = async () => {
     const result = await pay.mutateAsync({ bookingId: booking.id });
@@ -163,13 +179,52 @@ function BookingRow({ booking }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-ink">{booking.space?.name ?? 'Placement'}</span>
-            <Badge tone={PAYMENT_TONES[booking.paymentStatus] ?? 'neutral'}>
-              {PAYMENT_LABELS[booking.paymentStatus] ?? booking.paymentStatus}
-            </Badge>
             <Badge tone="neutral">{booking.period}</Badge>
           </div>
           <p className="mt-0.5 font-mono text-xs text-muted">{booking.space?.key}</p>
-          {!booking.canAssignContent && booking.contentBlockedReason && (
+
+          {/* The two axes, each named, so neither is mistaken for the other. */}
+          <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-xs text-muted">
+            <div className="flex items-center gap-1.5">
+              <dt>Placement</dt>
+              <dd>
+                <Badge tone={placement.tone}>{placement.label}</Badge>
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt>Payment</dt>
+              <dd>
+                <Badge tone={payment.tone}>{payment.label}</Badge>
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt>Runs</dt>
+              <dd className="text-ink">{monthLabel(booking.period, booking.periodStart)}</dd>
+            </div>
+          </dl>
+
+          {due && payWindow.state === 'open' && (
+            <p className="mt-2 text-sm text-ink">
+              Pay by <span className="font-semibold">{dateTimeLabel(payWindow.deadline)}</span> to keep this
+              placement <span className="text-muted">({remainingLabel(payWindow.deadline)} left)</span>.
+            </p>
+          )}
+          {due && payWindow.state === 'closed' && (
+            <p className="mt-2 text-sm text-danger">
+              The payment window closed on {dateTimeLabel(payWindow.deadline)}. This placement can no longer be
+              paid for.
+            </p>
+          )}
+
+          {booking.displayStatus === 'CANCELLED' && (
+            <p className="mt-2 text-sm text-muted">
+              This placement was cancelled and can no longer be paid for.
+            </p>
+          )}
+          {booking.displayStatus === 'ENDED' && (
+            <p className="mt-2 text-sm text-muted">This placement has ended.</p>
+          )}
+          {!released && !booking.canAssignContent && booking.contentBlockedReason && (
             <p className="mt-1 text-sm text-muted">{booking.contentBlockedReason}</p>
           )}
           {booking.canAssignContent && booking.approvalStatus && (
