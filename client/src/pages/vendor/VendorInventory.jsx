@@ -320,14 +320,22 @@ function AdjustPanel({ productId, onDone }) {
         </div>
       </form>
 
+      {/*
+        `mutate`, not an awaited `mutateAsync`: a refused save used to throw
+        inside this handler with nothing to catch it, so the seller saw the
+        spinner stop and nothing else — and took that for a save. The refusal
+        is now shown, and "saved" is said only when the server said so. The
+        field is cleared on success so its placeholder shows the stored value;
+        on a failure the stored value is untouched and what was typed stays.
+      */}
       <form
         className="flex items-end gap-2 border-t border-border-subtle pt-4"
-        onSubmit={async (event) => {
+        onSubmit={(event) => {
           event.preventDefault();
-          await settings.mutateAsync({
-            productId,
-            patch: { lowStockThreshold: Number(threshold) || 0 },
-          });
+          settings.mutate(
+            { productId, patch: { lowStockThreshold: Number(threshold) || 0 } },
+            { onSuccess: () => setThreshold('') },
+          );
         }}
       >
         <Input
@@ -343,6 +351,17 @@ function AdjustPanel({ productId, onDone }) {
           Save
         </Button>
       </form>
+
+      {settings.isError && (
+        <Alert tone="danger" title="The low-stock warning was not saved">
+          {settings.error.message}
+        </Alert>
+      )}
+      {settings.isSuccess && (
+        <p role="status" className="text-xs font-medium text-success">
+          Low-stock warning saved.
+        </p>
+      )}
     </div>
   );
 }

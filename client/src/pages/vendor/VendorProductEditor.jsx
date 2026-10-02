@@ -79,7 +79,8 @@ export function VendorProductEditor() {
 
   useDocumentTitle(isNew ? 'New product' : 'Edit product');
 
-  const { data: categories } = useCategories();
+  const categoryQuery = useCategories();
+  const categories = categoryQuery.data;
   const { data, isPending, isError, error } = useVendorProduct(productId);
 
   if (!isNew && isPending) {
@@ -106,15 +107,71 @@ export function VendorProductEditor() {
   }
 
   return isNew ? (
-    <CreateForm categories={categories ?? []} onCreated={(id) => navigate(`/vendor/products/${id}`)} />
+    <CreateForm
+      categories={categories ?? []}
+      categoryQuery={categoryQuery}
+      onCreated={(id) => navigate(`/vendor/products/${id}`)}
+    />
   ) : (
-    <EditView product={data.product} readiness={data.readiness} categories={categories ?? []} />
+    <EditView
+      product={data.product}
+      readiness={data.readiness}
+      categories={categories ?? []}
+      categoryQuery={categoryQuery}
+    />
   );
+}
+
+/**
+ * Why the category list is empty, when it is.
+ *
+ * Three different things used to look the same — an empty dropdown: the list
+ * still loading, the request having failed, and there genuinely being no
+ * categories. Only the last is something the seller cannot fix by waiting or
+ * trying again, and none of them was said. No category is ever supplied from
+ * here: the list is the server's, or it is empty.
+ */
+function CategoryNotice({ query }) {
+  if (query.isPending) {
+    return (
+      <p className="flex items-center gap-2 text-xs text-muted">
+        <Spinner size="sm" /> Loading categories…
+      </p>
+    );
+  }
+
+  if (query.isError) {
+    return (
+      <Alert tone="danger" title="Could not load the categories">
+        <p className="text-sm">{query.error.message}</p>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="mt-2"
+          isLoading={query.isFetching}
+          onClick={() => query.refetch()}
+        >
+          Try again
+        </Button>
+      </Alert>
+    );
+  }
+
+  if ((query.data ?? []).length === 0) {
+    return (
+      <Alert tone="warning" title="No categories have been set up yet">
+        <p className="text-sm">An administrator has to add one before a product can be filed under it.</p>
+      </Alert>
+    );
+  }
+
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */
 
-function CreateForm({ categories, onCreated }) {
+function CreateForm({ categories, categoryQuery, onCreated }) {
   const createProduct = useCreateProduct();
   const [form, setForm] = useState({
     name: '',
@@ -199,6 +256,7 @@ function CreateForm({ categories, onCreated }) {
                 ]}
               />
             </div>
+            <CategoryNotice query={categoryQuery} />
 
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
               Description
@@ -235,7 +293,7 @@ function CreateForm({ categories, onCreated }) {
 
 /* -------------------------------------------------------------------------- */
 
-function EditView({ product, readiness, categories }) {
+function EditView({ product, readiness, categories, categoryQuery }) {
   const submitProduct = useSubmitProduct();
   const editable = !LOCKED_STATUSES.includes(product.status);
   const returnsToReview = LIVE_STATUSES.includes(product.status);
@@ -296,7 +354,7 @@ function EditView({ product, readiness, categories }) {
       {submitProduct.isError && <Alert tone="danger">{submitProduct.error.message}</Alert>}
 
       <MediaPanel product={product} editable={editable} />
-      <CommonPanel product={product} categories={categories} editable={editable} />
+      <CommonPanel product={product} categories={categories} categoryQuery={categoryQuery} editable={editable} />
       <ChannelPanel product={product} channel="B2C" editable={editable} />
       <ChannelPanel product={product} channel="B2B" editable={editable} />
     </Container>
@@ -367,7 +425,7 @@ function MediaPanel({ product, editable }) {
   );
 }
 
-function CommonPanel({ product, categories, editable }) {
+function CommonPanel({ product, categories, categoryQuery, editable }) {
   const update = useUpdateProduct();
   const [form, setForm] = useState({
     name: product.name ?? '',
@@ -429,6 +487,7 @@ function CommonPanel({ product, categories, editable }) {
               label: '— '.repeat(category.depth) + category.name,
             }))}
           />
+          <CategoryNotice query={categoryQuery} />
 
           <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />
 

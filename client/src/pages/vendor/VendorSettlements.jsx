@@ -392,11 +392,31 @@ export function VendorSettlements() {
         <Card.Header title="Payouts" />
         <Card.Body>
           {payouts.isPending && <Spinner size="sm" />}
-          {payouts.data?.items.length === 0 && (
+
+          {/*
+            A failed read is not an empty list. This card used to render nothing
+            at all when the request failed, which read as "you have no payouts".
+          */}
+          {payouts.isError && (
+            <Alert tone="danger" title="Could not load your payouts">
+              <p>{payouts.error.message}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-2"
+                isLoading={payouts.isFetching}
+                onClick={() => payouts.refetch()}
+              >
+                Try again
+              </Button>
+            </Alert>
+          )}
+
+          {!payouts.isError && payouts.data?.items.length === 0 && (
             <EmptyState title="No payouts yet" description="Your payouts will be listed here." />
           )}
           <ul className="flex flex-col gap-2">
-            {payouts.data?.items.map((payout) => (
+            {!payouts.isError && payouts.data?.items.map((payout) => (
               <li
                 key={payout.id}
                 className="flex flex-wrap items-start justify-between gap-2 border-b border-border-subtle pb-2 last:border-0"
