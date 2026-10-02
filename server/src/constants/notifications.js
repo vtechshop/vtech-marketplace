@@ -673,6 +673,42 @@ export const NOTIFICATION_TYPES = Object.freeze({
     link: () => '/vendor/ad-bookings',
   },
 
+  /* The bidding. `yourBid` is the recipient's OWN bid. `leading` is the amount
+   * now in front — the same figure every vendor already sees on the auction
+   * screen, and never whose it is.
+   *
+   * IN_APP ONLY for outbid: it can happen to one bidder many times in one
+   * auction, and an email for each would be the flood the ADMIN_OPS types
+   * avoid for the same reason. The other three happen once per auction. */
+  SPACE_BID_OUTBID: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['spaceName', 'period', 'yourBid', 'leading'],
+    link: (data) => (data.auctionId ? `/vendor/ad-auctions/${data.auctionId}` : '/vendor/ad-auctions'),
+  },
+  SPACE_AUCTION_CLOSING_SOON: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'closes', 'yourBid'],
+    link: (data) => (data.auctionId ? `/vendor/ad-auctions/${data.auctionId}` : '/vendor/ad-auctions'),
+  },
+  SPACE_AUCTION_LOST: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'yourBid'],
+    link: () => '/vendor/ad-auctions',
+  },
+  SPACE_PAYMENT_RECEIVED: {
+    category: C.ADS,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['spaceName', 'period', 'amount'],
+    link: () => '/vendor/ad-bookings',
+  },
+
   /* --- Administrative operations ---------------------------------------- *
    *
    * IN_APP ONLY, all of them, and that is a deliberate choice rather than an

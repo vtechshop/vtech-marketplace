@@ -312,6 +312,11 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
         { auction: auction._id, status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID] } },
         { $set: { status: SPACE_BID_STATUS.LOST } },
       );
+
+      // UNSOLD is final: nobody is awarded this month, so whoever bid may be
+      // told. (An AWARD is not final — see `adPayment.service`, which emits the
+      // same event once the winner has actually paid.)
+      await emit(DOMAIN_EVENTS.SPACE_AUCTION_LOST, { auctionId: auction._id });
     }
 
     return claim.modifiedCount > 0 ? 'UNSOLD' : 'SKIPPED';
@@ -609,6 +614,42 @@ export async function remindUnpaidWinners({ limit = 200, now = new Date() } = {}
   return { reminded, examined: due.length };
 }
 
+/**
+ * How long before bidding closes the bidders are told it is about to.
+ *
+ * A fixed day. Unlike the payment reminder, this cannot be "half the window":
+ * a bidding window is weeks long, and half of weeks is not "soon".
+ */
+export const CLOSING_SOON_LEAD_HOURS = 24;
+
+/**
+ * Tell an auction's bidders that bidding is about to close.
+ *
+ * The same shape as `remindUnpaidWinners`, and for the same reason: it emits on
+ * every run while an auction sits inside the last day, and the notification's
+ * own idempotency key — auction, recipient, type — is what makes each bidder
+ * hear it once. An auction that has already closed is not in this query at all.
+ */
+export async function remindClosingSoon({ limit = 200, now = new Date() } = {}) {
+  const horizon = new Date(now.getTime() + CLOSING_SOON_LEAD_HOURS * 60 * 60 * 1000);
+
+  const due = await SpaceAuction.find({
+    status: AUCTION_STATUS.OPEN,
+    bidsCloseAt: { $gt: now, $lte: horizon },
+    // Nobody has bid, so there is nobody to tell.
+    bidCount: { $gt: 0 },
+  })
+    .select('_id')
+    .limit(limit);
+
+  for (const auction of due) {
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.SPACE_AUCTION_CLOSING_SOON, { auctionId: auction._id });
+  }
+
+  return { closingSoon: due.length, examined: due.length };
+}
+
 /* ========================================================================== *
  * Bidding
  * ========================================================================== */
@@ -752,6 +793,15 @@ export async function placeBid(auctionId, sellerId, amount, { actorId, req } = {
       { _id: displaced, status: SPACE_BID_STATUS.PLACED },
       { $set: { status: SPACE_BID_STATUS.OUTBID } },
     );
+
+    /**
+     * Tell whoever was leading — unless that was this same seller raising
+     * their own bid, who has been outbid by nobody. The payload names the
+     * DISPLACED bid; the handler addresses that bid's seller and no one else.
+     */
+    if (String(auction.highestBid.seller) !== String(sellerId)) {
+      await emit(DOMAIN_EVENTS.SPACE_BID_OUTBID, { auctionId: auction._id, bidId: displaced });
+    }
   }
 
   await recordAudit({
@@ -988,6 +1038,10 @@ export async function cancelAuction(auctionId, { actorId, reason, req } = {}) {
 export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
   const generated = await generateUpcoming({ now });
   const opened = await openDue({ limit, now });
+
+  // Before closing, in the same pass: an auction this run closes is past
+  // "closing soon", and the query below would not find it afterwards anyway.
+  const closingSoon = await remindClosingSoon({ limit, now });
   const closed = await closeDue({ limit, now });
   const awarded = await awardClosed({ limit });
 
@@ -1016,6 +1070,7 @@ export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
   logger.debug?.('Space auction housekeeping', {
     generated,
     opened,
+    closingSoon,
     closed,
     awarded,
     reminded,
@@ -1023,7 +1078,7 @@ export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
     display,
   });
 
-  return { generated, opened, closed, awarded, reminded, expired, display };
+  return { generated, opened, closingSoon, closed, awarded, reminded, expired, display };
 }
 
 export const spaceAuctionService = Object.freeze({
@@ -1040,6 +1095,7 @@ export const spaceAuctionService = Object.freeze({
   awardAuction,
   awardClosed,
   remindUnpaidWinners,
+  remindClosingSoon,
   expireUnpaidAwards,
   placeBid,
   listForVendor,

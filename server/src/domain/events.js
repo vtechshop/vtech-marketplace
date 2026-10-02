@@ -176,6 +176,29 @@ export const DOMAIN_EVENTS = Object.freeze({
   SPACE_CONTENT_REJECTED: 'space.content_rejected',
   SPACE_PLACEMENT_LIVE: 'space.placement_live',
   SPACE_PLACEMENT_ENDED: 'space.placement_ended',
+
+  /**
+   * The bidding itself, and the money arriving.
+   *
+   * `SPACE_BID_OUTBID` names the bid that was DISPLACED — its seller is the only
+   * recipient. `SPACE_AUCTION_CLOSING_SOON` and `SPACE_AUCTION_LOST` name an
+   * auction; their recipients are that auction's own bidders and nobody else.
+   * `SPACE_AUCTION_LOST` is emitted only once the outcome is final: the winner
+   * has PAID, or the month went unsold. An award alone is not final — an unpaid
+   * winner lapses and the next bidder is awarded.
+   *
+   * `SPACE_PAYMENT_RECEIVED` is emitted only after the transaction that marks
+   * the booking paid has committed. A payment that was captured but applied to
+   * nothing never emits it.
+   *
+   * There is deliberately no "auction opened" event. Nothing records which
+   * sellers want to hear about a space, so its only possible audience would be
+   * every seller on the platform, several months at a time.
+   */
+  SPACE_BID_OUTBID: 'space.bid_outbid',
+  SPACE_AUCTION_CLOSING_SOON: 'space.auction_closing_soon',
+  SPACE_AUCTION_LOST: 'space.auction_lost',
+  SPACE_PAYMENT_RECEIVED: 'space.payment_received',
 });
 
 export const DOMAIN_EVENT_VALUES = Object.freeze(Object.values(DOMAIN_EVENTS));

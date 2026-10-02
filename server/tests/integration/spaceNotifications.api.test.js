@@ -659,7 +659,7 @@ describe('placement notifications stay in their own vocabulary', () => {
     const spaceTypes = Object.entries(NOTIFICATION_TYPES).filter(([type]) =>
       type.startsWith('SPACE_'),
     );
-    expect(spaceTypes.length).toBe(8);
+    expect(spaceTypes.length).toBe(12);
 
     for (const [type, definition] of spaceTypes) {
       const link = definition.link?.({});

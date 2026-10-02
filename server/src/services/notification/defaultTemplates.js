@@ -361,6 +361,25 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     '{{spaceName}} has finished',
     'Your placement on {{spaceName}} for {{period}} has reached the end of its month and is no longer showing.',
   ),
+  SPACE_BID_OUTBID: inApp(
+    'You have been outbid on {{spaceName}}',
+    'Your bid of {{yourBid}} for {{spaceName}} in {{period}} is no longer the highest. The leading bid is now {{leading}}. You can bid again while the auction is open.',
+  ),
+  SPACE_AUCTION_CLOSING_SOON: both(
+    'Bidding on {{spaceName}} closes soon',
+    'Bidding on {{spaceName}} for {{period}} closes at {{closes}}. Your highest bid is {{yourBid}}.',
+    'Bidding on {{spaceName}} for {{period}} closes at {{closes}}',
+  ),
+  SPACE_AUCTION_LOST: both(
+    'You did not win {{spaceName}} for {{period}}',
+    'The auction for {{spaceName}} in {{period}} has been decided, and your bid of {{yourBid}} did not win the placement. You can bid again on a future month.',
+    'The auction for {{spaceName}} in {{period}} has been decided',
+  ),
+  SPACE_PAYMENT_RECEIVED: both(
+    'Payment received for {{spaceName}}',
+    'We received your payment of {{amount}} for {{spaceName}} in {{period}}. The placement is yours — you can now choose the product and copy for it.',
+    'Payment received for {{spaceName}} in {{period}}',
+  ),
 
   /* --- Administrative --------------------------------------------------- */
   ADMIN_PAYOUT_FAILED: inApp(

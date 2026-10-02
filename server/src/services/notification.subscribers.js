@@ -20,6 +20,12 @@ import logger from '../config/logger.js';
 import notificationService from './notification.service.js';
 import { formatMoney } from '../utils/money.js';
 import { RECIPIENT_TYPE } from '../constants/notifications.js';
+import {
+  AUCTION_STATUS,
+  BOOKING_PAYMENT_STATUS,
+  PAYMENT_TXN_STATUS,
+  SPACE_BID_STATUS,
+} from '../constants/status.js';
 
 /**
  * ==========================================================================
@@ -154,6 +160,92 @@ function windowHours(auction) {
   if (!auction?.awardedAt || !auction?.paymentDeadlineAt) return null;
   const hours = Math.round((auction.paymentDeadlineAt - auction.awardedAt) / 3_600_000);
   return hours > 0 ? hours : null;
+}
+
+/**
+ * Everyone who bid on ONE auction, each with their own highest bid.
+ *
+ * The only place a sponsored notification's audience is more than one seller,
+ * and it reads the bids of a single auction — so it cannot reach anybody who
+ * did not bid on it. `lapsed` marks a seller whose own award expired unpaid.
+ */
+async function biddersOf(auctionId) {
+  const bids = await SpaceBid.find({ auction: auctionId })
+    .select('seller amount status')
+    .lean()
+    .catch(() => []);
+
+  const bySeller = new Map();
+  for (const bid of bids) {
+    const key = String(bid.seller);
+    const entry = bySeller.get(key) ?? { seller: bid.seller, amount: 0, lapsed: false };
+    entry.amount = Math.max(entry.amount, bid.amount);
+    if (bid.status === SPACE_BID_STATUS.EXPIRED_UNPAID) entry.lapsed = true;
+    bySeller.set(key, entry);
+  }
+  return [...bySeller.values()];
+}
+
+/**
+ * A payment that was genuinely applied, with its booking — or null.
+ *
+ * "The gateway captured it" is not enough. A payment captured for a placement
+ * that had already been released stays PAID, carries a failure saying it was
+ * not applied, and leaves the booking unpaid; nothing may be announced for it.
+ */
+async function settledPayment(paymentId) {
+  const payment = await SpacePayment.findById(paymentId).catch(() => null);
+  if (!payment || payment.status !== PAYMENT_TXN_STATUS.PAID || payment.failure?.code) return null;
+
+  const booking = await SpaceBooking.findById(payment.booking).catch(() => null);
+  if (!booking || booking.paymentStatus !== BOOKING_PAYMENT_STATUS.PAID) return null;
+  if (String(booking.payment) !== String(payment._id)) return null;
+
+  return { payment, booking };
+}
+
+/**
+ * Tell an auction's losing bidders — once its outcome is FINAL.
+ *
+ * Final means the winner has paid, or the month went unsold. An award alone is
+ * not final: an unpaid winner lapses and the next bidder is awarded, so telling
+ * the runner-up they lost at award time would be telling them something that
+ * may stop being true two days later. Called before that point, this returns
+ * having told nobody.
+ *
+ * Not told: the winner, and anyone whose own award lapsed unpaid — they have
+ * already been told exactly that (`SPACE_AWARD_EXPIRED`), and it is the truer
+ * account of what happened to them. Nobody is told who won, or for how much.
+ */
+async function tellLosers(auctionId) {
+  const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+  if (!auction) return;
+
+  const paid = auction.status === AUCTION_STATUS.AWARDED && Boolean(auction.winnerSettledAt);
+  if (!paid && auction.status !== AUCTION_STATUS.UNSOLD) return;
+
+  const name = await spaceName(auction.space);
+  const period = monthLabel(auction.periodStart, auction.period);
+
+  for (const bidder of await biddersOf(auction._id)) {
+    if (bidder.lapsed) continue;
+    if (auction.winner && String(bidder.seller) === String(auction.winner)) continue;
+
+    // eslint-disable-next-line no-await-in-loop
+    const seller = await sellerUser(bidder.seller);
+    if (!seller?.user) continue;
+
+    // eslint-disable-next-line no-await-in-loop
+    await notify({
+      type: 'SPACE_AUCTION_LOST',
+      recipientId: seller.user,
+      recipientType: RECIPIENT_TYPE.VENDOR,
+      scope: 'spaceAuction',
+      scopeId: auction._id,
+      sourceEvent: DOMAIN_EVENTS.SPACE_AUCTION_LOST,
+      data: { spaceName: name, period, yourBid: formatMoney(bidder.amount) },
+    });
+  }
 }
 
 /**
@@ -1135,9 +1227,11 @@ export function registerNotificationSubscribers() {
      * Told: their own space, their own month, their own winning amount, their
      * own deadline, their own rejection reason. Never: who else bid, how many
      * others bid, what the next highest offer was, or who took a slot they
-     * lost. Every handler resolves exactly ONE recipient — the seller on the
-     * auction, bid or booking — so there is no loop here that could widen the
-     * audience by accident.
+     * lost. Every handler but two resolves exactly ONE recipient — the seller
+     * on the auction, bid or booking. The two that address several
+     * (`closing soon`, `lost`) go through `biddersOf`, which reads the bids of
+     * ONE auction and nothing else, and each recipient is told only about their
+     * own bid — so the audience cannot widen past the people who bid.
      *
      * The award notification is the one that matters most. A winner has a
      * payment window measured in hours, and `expireUnpaidAwards` hands the slot
@@ -1282,6 +1376,127 @@ export function registerNotificationSubscribers() {
           winning: formatMoney(bid.amount),
         },
       });
+    }),
+
+    /**
+     * Outbid. One recipient: the seller of the bid that was displaced.
+     *
+     * Keyed on that BID, so the same displacement replayed is refused while a
+     * vendor who bids again and is outbid again is told again. `leading` is the
+     * amount now in front, which every vendor already sees on the auction
+     * screen — never whose it is.
+     */
+    on(DOMAIN_EVENTS.SPACE_BID_OUTBID, async ({ auctionId, bidId }) => {
+      const bid = await SpaceBid.findById(bidId).catch(() => null);
+      if (!bid) return;
+
+      const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+      if (!auction?.highestBid) return;
+
+      // Leading again by the time this runs, or never displaced by anyone else.
+      if (String(auction.highestBid.seller) === String(bid.seller)) return;
+
+      const seller = await sellerUser(bid.seller);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_BID_OUTBID',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spaceBid',
+        scopeId: bid._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_BID_OUTBID,
+        data: {
+          spaceName: await spaceName(auction.space),
+          period: monthLabel(auction.periodStart, auction.period),
+          yourBid: formatMoney(bid.amount),
+          leading: formatMoney(auction.highestBid.amount),
+          auctionId: auction._id.toString(),
+        },
+      });
+    }),
+
+    /**
+     * Bidding closes within the day. Told to the auction's own bidders, once
+     * each — the sweep emits on every run and the key refuses the repeats.
+     */
+    on(DOMAIN_EVENTS.SPACE_AUCTION_CLOSING_SOON, async ({ auctionId }) => {
+      const auction = await SpaceAuction.findById(auctionId).catch(() => null);
+      if (!auction || auction.status !== AUCTION_STATUS.OPEN) return;
+
+      const name = await spaceName(auction.space);
+      const period = monthLabel(auction.periodStart, auction.period);
+      const closes = deadlineLabel(auction.bidsCloseAt);
+
+      for (const bidder of await biddersOf(auction._id)) {
+        // eslint-disable-next-line no-await-in-loop
+        const seller = await sellerUser(bidder.seller);
+        if (!seller?.user) continue;
+
+        // eslint-disable-next-line no-await-in-loop
+        await notify({
+          type: 'SPACE_AUCTION_CLOSING_SOON',
+          recipientId: seller.user,
+          recipientType: RECIPIENT_TYPE.VENDOR,
+          scope: 'spaceAuction',
+          scopeId: auction._id,
+          sourceEvent: DOMAIN_EVENTS.SPACE_AUCTION_CLOSING_SOON,
+          data: {
+            spaceName: name,
+            period,
+            closes,
+            yourBid: formatMoney(bidder.amount),
+            auctionId: auction._id.toString(),
+          },
+        });
+      }
+    }),
+
+    /**
+     * The money arrived and was applied. One recipient: the seller who paid.
+     *
+     * Emitted only after the settling transaction commits, and checked again
+     * here against the rows themselves — a payment that was captured but
+     * applied to nothing carries a failure and leaves its booking unpaid, and
+     * is told nothing. Keyed on the payment, so a replayed webhook is refused.
+     */
+    on(DOMAIN_EVENTS.SPACE_PAYMENT_RECEIVED, async ({ paymentId }) => {
+      const settled = await settledPayment(paymentId);
+      if (!settled) return;
+      const { payment, booking } = settled;
+
+      const seller = await sellerUser(booking.seller);
+      if (!seller?.user) return;
+
+      await notify({
+        type: 'SPACE_PAYMENT_RECEIVED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'spacePayment',
+        scopeId: payment._id,
+        sourceEvent: DOMAIN_EVENTS.SPACE_PAYMENT_RECEIVED,
+        data: {
+          spaceName: await spaceName(booking.space),
+          period: monthLabel(booking.periodStart, booking.period),
+          amount: formatMoney(payment.amount),
+        },
+      });
+    }),
+
+    /**
+     * The winner paid, so everyone else has now lost for good.
+     *
+     * A second handler on the same event rather than a second emit in the
+     * payment service: the settlement has one line to say and it has said it.
+     */
+    on(DOMAIN_EVENTS.SPACE_PAYMENT_RECEIVED, async ({ paymentId }) => {
+      const settled = await settledPayment(paymentId);
+      if (settled) await tellLosers(settled.booking.auction);
+    }),
+
+    /** The month went unsold. Final too, and the same people are told. */
+    on(DOMAIN_EVENTS.SPACE_AUCTION_LOST, async ({ auctionId }) => {
+      await tellLosers(auctionId);
     }),
 
     /**

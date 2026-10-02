@@ -418,6 +418,15 @@ export async function applyOutcome({ paymentId, outcome, reference = null, failu
       message: `Payment of ${payment.amount} paise settled`,
     }).catch(() => {});
 
+    /**
+     * Only here: past the stale return and the duplicate return above, so this
+     * line is reached exactly when THIS call marked the booking paid. A payment
+     * captured for a released placement, a failed one and a replayed webhook
+     * all leave before it. The bus swallows handler failures, so a notification
+     * that cannot be built never turns a settled payment into a failed one.
+     */
+    await emit(DOMAIN_EVENTS.SPACE_PAYMENT_RECEIVED, { paymentId: payment._id });
+
     return { processed: true, status: PAYMENT_TXN_STATUS.PAID };
   }
 
