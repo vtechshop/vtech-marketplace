@@ -187,8 +187,12 @@ test('payment: failed, cancelled, expired and paid each look like what they are'
    * same HMAC the server verifies for a real gateway. Nothing is bypassed.
    */
   await page.reload();
-  await settled(page);
-  const paying = await openAttempt();
+  // The attempt above is still open on the server — only one response was
+  // rewritten to LOOK expired — so the reloaded page resumes it rather than
+  // offering the choice of method again.
+  await expect(page.getByText(/waiting for your payment/i)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: /^continue$/i })).toHaveCount(0);
+  const paying = expiring;
 
   await settleAtGateway(paying, 'PAID', { reference: 'visual_ref_001' });
 

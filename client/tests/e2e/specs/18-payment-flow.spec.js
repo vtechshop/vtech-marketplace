@@ -453,3 +453,262 @@ test('cash on delivery never goes through the gateway, and is not offered while 
     await restore(request, product);
   }
 });
+
+/* ========================================================================== *
+ * The page says what the server says — nothing to pay, a payment already under
+ * way, and methods it could not load
+ *
+ * Three things the payment page got wrong, each by holding a belief of its own:
+ *
+ *   · a CANCELLED order still read "You are about to pay", because the page
+ *     never looked at the order's status when deciding what to show;
+ *   · a refresh in the middle of a payment offered the choice of method again,
+ *     because which attempt was open lived only in the page's memory;
+ *   · when the list of methods could not be loaded, the page offered UPI and
+ *     Card from a list of its own.
+ *
+ * Every refusal the page now makes is also made by the server, and is checked
+ * here against the server directly.
+ * ========================================================================== */
+
+const INITIATE = '/api/v1/customer/payments';
+
+/** Every attempt the page tries to open, and every time it asks how the order may be paid. */
+function watchPaymentRequests(page) {
+  const seen = { initiated: [], options: [] };
+  page.on('request', (req) => {
+    const { pathname } = new URL(req.url());
+    if (pathname === INITIATE && req.method() === 'POST') seen.initiated.push(req.postDataJSON());
+    if (/\/customer\/orders\/[0-9a-f]{24}\/payment-options$/.test(pathname)) seen.options.push(pathname);
+  });
+  return seen;
+}
+
+/** Reload the payment page and wait until it has drawn the order again. */
+async function reloadPaymentPage(page, orderId) {
+  const loaded = page.waitForResponse(
+    (r) => new URL(r.url()).pathname === `/api/v1/customer/orders/${orderId}` && r.request().method() === 'GET',
+  );
+  await page.reload();
+  await loaded;
+  await expect(page.getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
+}
+
+/** Ask the server directly to open an attempt, as the buyer. */
+async function initiateOverApi(request, orderId) {
+  const token = await tokenFor(request, 'customer');
+  return request.post(`${API}/customer/payments`, {
+    ...bearer(token),
+    data: { orderId, method: 'UPI', idempotencyKey: `pay-e2e-${Date.now()}-${Math.random().toString(36).slice(2)}` },
+  });
+}
+
+const radios = (page) => page.getByRole('radio');
+const continueButton = (page) => page.getByRole('button', { name: /^continue$/i });
+
+test('a cancelled order shows that it was cancelled, and offers nothing to pay', async ({ page, signIn, request }) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    const orderId = await placeOrder(page);
+
+    // The buyer cancels the order — through the real endpoint, with a reason.
+    const cancelled = await request.post(`${API}/customer/orders/${orderId}/cancel`, {
+      ...bearer(await tokenFor(request, 'customer')),
+      data: { reason: 'Ordered by mistake' },
+    });
+    expect(cancelled.status(), await cancelled.text()).toBe(200);
+
+    const seen = watchPaymentRequests(page);
+    await reloadPaymentPage(page, orderId);
+
+    await expect(page.getByText('This order was cancelled')).toBeVisible();
+    await expect(page.getByText(/so there is nothing to pay/i)).toBeVisible();
+    // The reason is the one the server recorded, not one the page made up.
+    await expect(page.getByText('Reason: Ordered by mistake')).toBeVisible();
+    await expect(badge(page)).toHaveText('Cancelled');
+
+    // Nothing that invites a payment.
+    await expect(page.getByText(/you are about to pay/i)).toHaveCount(0);
+    await expect(page.getByText(/payment method/i)).toHaveCount(0);
+    await expect(radios(page)).toHaveCount(0);
+    await expect(continueButton(page)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /pay|try again|check payment status/i })).toHaveCount(0);
+
+    // A way back to the order.
+    await expect(page.getByRole('link', { name: /view your order/i })).toHaveAttribute('href', `/orders/${orderId}`);
+
+    // The page asked for no methods and opened no attempt.
+    expect(seen.options, 'the page asked how a cancelled order may be paid').toEqual([]);
+    expect(seen.initiated, 'the page opened an attempt for a cancelled order').toEqual([]);
+    page.expectClean();
+
+    // And the server refuses on its own, whatever a page shows.
+    const refused = await initiateOverApi(request, orderId);
+    expect(refused.status(), await refused.text()).toBe(409);
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('an order that is already paid is not offered for payment again', async ({ page, signIn, request }) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  const adminToken = await tokenFor(request, 'admin');
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    const orderId = await placeOrder(page);
+    const paymentId = await openAttempt(page);
+    await settleAtGateway(request, adminToken, paymentId, 'PAID', { reference: 'flow_ref_paid_once' });
+    await expect(page.getByText(/payment received/i)).toBeVisible({ timeout: 20_000 });
+
+    const seen = watchPaymentRequests(page);
+    await reloadPaymentPage(page, orderId);
+
+    await expect(page.getByText(/payment received/i)).toBeVisible();
+    await expect(page.getByText(/you are about to pay/i)).toHaveCount(0);
+    await expect(radios(page)).toHaveCount(0);
+    await expect(continueButton(page)).toHaveCount(0);
+    expect(seen.initiated).toEqual([]);
+    expect(seen.options).toEqual([]);
+    page.expectClean();
+
+    const refused = await initiateOverApi(request, orderId);
+    expect(refused.status(), await refused.text()).toBe(409);
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('when the payment methods cannot be loaded the page says so, and offers none of its own', async ({
+  page,
+  signIn,
+  request,
+}) => {
+  test.setTimeout(150_000);
+  const product = await vendorProduct(request);
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    const orderId = await placeOrder(page);
+
+    // The options endpoint fails. Everything else is the real API.
+    const optionsUrl = `**/api/v1/customer/orders/${orderId}/payment-options`;
+    await page.route(optionsUrl, (route) =>
+      route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: false, message: 'Payment options are unavailable.' }),
+      }),
+    );
+
+    const seen = watchPaymentRequests(page);
+    await reloadPaymentPage(page, orderId);
+
+    await expect(page.getByText('Could not load the payment methods')).toBeVisible();
+    await expect(page.getByText(/nothing has been charged/i)).toBeVisible();
+
+    // No list of the page's own: not UPI, not Card, nothing to choose.
+    await expect(radios(page)).toHaveCount(0);
+    await expect(page.getByText(/upi/i)).toHaveCount(0);
+    await expect(page.getByText(/credit \/ debit card/i)).toHaveCount(0);
+    await expect(continueButton(page)).toBeDisabled();
+    expect(seen.initiated).toEqual([]);
+
+    // The endpoint recovers; "Try again" asks the server and shows what IT offers.
+    await page.unroute(optionsUrl);
+    const answered = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/api/v1/customer/orders/${orderId}/payment-options`,
+    );
+    await page.getByRole('button', { name: /^try again$/i }).click();
+    const offered = (await (await answered).json()).data.methods.filter((m) => m.available).map((m) => m.method);
+
+    await expect(page.getByText('Could not load the payment methods')).toHaveCount(0);
+    await expect(radios(page)).toHaveCount(offered.length);
+    await expect(page.getByRole('radio', { name: /upi/i })).toBeVisible();
+    await expect(page.getByRole('radio', { name: /card/i })).toBeVisible();
+    await expect(radios(page).first()).not.toBeChecked();
+    await expect(continueButton(page)).toBeDisabled();
+  } finally {
+    await restore(request, product);
+  }
+});
+
+test('refreshing in the middle of a payment resumes that payment, and it still settles only at the gateway', async ({
+  page,
+  signIn,
+  request,
+}) => {
+  test.setTimeout(180_000);
+  const product = await vendorProduct(request);
+  const adminToken = await tokenFor(request, 'admin');
+  try {
+    await setAvailable(request, product, PLENTY);
+    await signIn('customer');
+    await toCheckout(page, product);
+    const orderId = await placeOrder(page);
+    const paymentId = await openAttempt(page, /card/i);
+    expect((await serverPayment(request, adminToken, paymentId)).status).toBe('PENDING');
+
+    // The buyer refreshes. Nothing about the attempt was kept in the browser.
+    const seen = watchPaymentRequests(page);
+    const verifyCalls = recordVerifyCalls(page);
+    const resumed = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/api/v1/customer/payments/${paymentId}` && r.request().method() === 'GET',
+    );
+    await reloadPaymentPage(page, orderId);
+    await resumed;
+
+    // The same attempt, where it was — not the choice of method again.
+    await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible();
+    await expect(page.getByText(/you are about to pay/i)).toHaveCount(0);
+    await expect(radios(page)).toHaveCount(0);
+    await expect(continueButton(page)).toHaveCount(0);
+    await expect(page.locator('dl').getByText('CARD', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /check payment status/i })).toBeVisible();
+
+    // No second attempt was opened, nothing was claimed, and the server agrees.
+    expect(seen.initiated, 'a refresh opened a second attempt').toEqual([]);
+    expect(seen.options, 'the page asked for methods while a payment was under way').toEqual([]);
+    expect(verifyCalls).toEqual([]);
+    const after = await serverPayment(request, adminToken, paymentId);
+    expect(after.status).toBe('PENDING');
+    expect(after.method).toBe('CARD');
+
+    // Cancelling the resumed attempt and trying again opens a NEW one, by the same method.
+    await page.getByRole('button', { name: /^cancel payment$/i }).click();
+    await expect(page.getByText(/payment cancelled/i)).toBeVisible();
+    const [retried] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === INITIATE && r.request().method() === 'POST'),
+      page.getByRole('button', { name: /^try again$/i }).click(),
+    ]);
+    expect(retried.status()).toBeLessThan(400);
+    const secondId = (await retried.json()).data.payment.paymentId;
+    expect(secondId).not.toBe(paymentId);
+    expect(seen.initiated).toEqual([expect.objectContaining({ orderId, method: 'CARD' })]);
+    await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible();
+
+    // A second refresh resumes the second attempt, and only the signed callback settles it.
+    const resumedAgain = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `/api/v1/customer/payments/${secondId}` && r.request().method() === 'GET',
+    );
+    await reloadPaymentPage(page, orderId);
+    await resumedAgain;
+    await expect(page.getByText(/waiting for your payment to be confirmed/i)).toBeVisible();
+    expect((await serverPayment(request, adminToken, secondId)).status).toBe('PENDING');
+
+    await settleAtGateway(request, adminToken, secondId, 'PAID', { reference: 'flow_ref_resumed' });
+    await expect(page.getByText(/payment received/i)).toBeVisible({ timeout: 20_000 });
+    expect((await serverPayment(request, adminToken, secondId)).status).toBe('PAID');
+    expect((await serverPayment(request, adminToken, paymentId)).status).toBe('CANCELLED');
+    page.expectClean();
+  } finally {
+    await restore(request, product);
+  }
+});

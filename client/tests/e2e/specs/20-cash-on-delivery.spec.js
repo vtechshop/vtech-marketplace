@@ -251,7 +251,12 @@ test.describe.serial('cash on delivery', () => {
 
     const gateway = [];
     page.on('request', (req) => {
-      if (new URL(req.url()).pathname.startsWith('/api/v1/customer/payments')) gateway.push(`${req.method()} ${req.url()}`);
+      const { pathname } = new URL(req.url());
+      if (!pathname.startsWith('/api/v1/customer/payments')) return;
+      // The page READS this order's attempts, to resume one left open by an
+      // earlier visit. A read opens nothing; everything else here would.
+      if (req.method() === 'GET' && pathname === '/api/v1/customer/payments') return;
+      gateway.push(`${req.method()} ${req.url()}`);
     });
 
     const orderId = await placeOrder(page, product);

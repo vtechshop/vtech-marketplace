@@ -28,6 +28,7 @@ export const paymentKeys = {
   all: ['payments'],
   detail: (paymentId) => ['payments', 'detail', paymentId],
   list: (params) => ['payments', 'list', params],
+  forOrder: (orderId) => ['payments', 'order', orderId],
 };
 
 /** A key for one checkout attempt. `crypto.randomUUID` is available everywhere we ship. */
@@ -57,6 +58,29 @@ export function usePayment(paymentId, { poll = false } = {}) {
       const status = query.state.data?.payment?.status;
       return status === 'INITIATED' || status === 'PENDING' ? 3000 : false;
     },
+  });
+}
+
+/**
+ * The attempts already made against one order, newest first.
+ *
+ * This is what lets the payment page survive a refresh. Which attempt is open
+ * was held only in the page's own state, so reloading forgot it and offered the
+ * choice of method again — while the server still held the attempt, and would
+ * have handed that same one back whatever was chosen next. The server knows;
+ * the page asks. Nothing about a payment is kept in the browser.
+ *
+ * Scoped by the server to the signed-in buyer, like every payment read.
+ */
+export function useOrderPayments(orderId, { enabled = true } = {}) {
+  const { isAuthenticated } = useAuth();
+
+  return useQuery({
+    queryKey: paymentKeys.forOrder(orderId),
+    queryFn: async () => (await api.get(ENDPOINTS.customer.payments.base, { params: { orderId, limit: 20 } })) ?? [],
+    enabled: isAuthenticated && Boolean(orderId) && enabled,
+    staleTime: 0,
+    retry: false,
   });
 }
 
