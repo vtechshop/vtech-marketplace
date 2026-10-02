@@ -149,7 +149,17 @@ async function livePlacement({
     .send({ amount: PRICE });
 
   await spaceAuctionService.closeDue({ now: new Date(Date.now() + 2 * HOUR) });
-  await spaceAuctionService.awardClosed({});
+  /**
+   * Awarded BEFORE the month began, as it would have been.
+   *
+   * These tests need a placement in the month we are in, and an auction is no
+   * longer awarded once its month has started. So the award is decided with the
+   * clock an hour before the month began — the moment production would have
+   * decided it — rather than now.
+   */
+  await spaceAuctionService.awardClosed({
+    now: new Date(Math.min(Date.now(), periodStart.getTime() - HOUR)),
+  });
 
   let booking = await SpaceBooking.findOne({ auction: auction._id });
   const product = await publishedProduct(winner.seller, { b2b: b2bProduct });

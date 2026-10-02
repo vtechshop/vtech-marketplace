@@ -278,12 +278,14 @@ export async function closeDue({ limit = 200, now = new Date() } = {}) {
  *
  * @returns {'AWARDED'|'UNSOLD'|'SKIPPED'}
  */
-export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM', req } = {}) {
+export async function awardAuction(
+  auctionId,
+  { actorId = null, byType = 'SYSTEM', req, now = new Date() } = {},
+) {
   const auction = await SpaceAuction.findById(auctionId);
   if (!auction || auction.status !== AUCTION_STATUS.CLOSED) return 'SKIPPED';
 
   const config = await auctionConfig();
-  const now = new Date();
 
   const candidate = await SpaceBid.findOne({
     auction: auction._id,
@@ -291,7 +293,20 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
     amount: { $gte: auction.reservePrice },
   }).sort({ amount: -1, placedAt: 1 });
 
-  if (!candidate) {
+  /**
+   * THE MONTH HAS ALREADY BEGUN.
+   *
+   * Bidding closes days before the month starts "so a winner has time to pay
+   * before their placement is due to go live" (`bidsCloseFor`). An auction
+   * reaching this point after its month began — housekeeping that did not run,
+   * or a chain of winners who each let the window lapse — has no such time left
+   * to give: the winner would be asked to pay full price for a month already
+   * under way. It is closed unsold instead, exactly as if no bid had cleared
+   * the reserve, and its bidders are told the same way.
+   */
+  const monthBegan = Boolean(auction.periodStart) && now.getTime() >= auction.periodStart.getTime();
+
+  if (!candidate || monthBegan) {
     const claim = await SpaceAuction.updateOne(
       { _id: auction._id, status: AUCTION_STATUS.CLOSED },
       {
@@ -300,7 +315,9 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
           statusHistory: move(auction, AUCTION_STATUS.UNSOLD, {
             by: actorId,
             byType,
-            note: 'No bid reached the reserve',
+            note: candidate
+              ? 'The placement month began before the auction could be awarded'
+              : 'No bid reached the reserve',
           }),
         },
       },
@@ -322,7 +339,20 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
     return claim.modifiedCount > 0 ? 'UNSOLD' : 'SKIPPED';
   }
 
-  const paymentDeadlineAt = new Date(now.getTime() + config.winnerPaymentHours * 60 * 60 * 1000);
+  /**
+   * The window the policy grants, but never past the start of the month.
+   *
+   * `bidCloseLeadDays` "has to exceed the payment window" (PlatformSetting),
+   * and nothing enforced it: a long window, a short lead, or a late re-award
+   * could set a deadline AFTER the placement was due to begin — a winner still
+   * "inside their window" for a month already running unpaid. The deadline is
+   * therefore the earlier of the two. What the winner is told is derived from
+   * the deadline actually set, so a shortened window is stated as it is.
+   */
+  const promisedDeadline = now.getTime() + config.winnerPaymentHours * 60 * 60 * 1000;
+  const paymentDeadlineAt = new Date(
+    auction.periodStart ? Math.min(promisedDeadline, auction.periodStart.getTime()) : promisedDeadline,
+  );
 
   /**
    * THE AWARD AND THE BOOKING ARE ONE STEP.
@@ -437,7 +467,7 @@ export async function awardAuction(auctionId, { actorId = null, byType = 'SYSTEM
 }
 
 /** Award every closed auction waiting for a decision. */
-export async function awardClosed({ limit = 200 } = {}) {
+export async function awardClosed({ limit = 200, now = new Date() } = {}) {
   const due = await SpaceAuction.find({ status: AUCTION_STATUS.CLOSED }).limit(limit);
 
   let awarded = 0;
@@ -445,7 +475,7 @@ export async function awardClosed({ limit = 200 } = {}) {
 
   for (const auction of due) {
     // eslint-disable-next-line no-await-in-loop
-    const outcome = await awardAuction(auction._id);
+    const outcome = await awardAuction(auction._id, { now });
     if (outcome === 'AWARDED') awarded += 1;
     if (outcome === 'UNSOLD') unsold += 1;
   }
@@ -477,37 +507,6 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
   let unsold = 0;
 
   for (const auction of due) {
-    // Conditional on the SAME winning bid, so a settlement landing between the
-    // read and the write is not trampled.
-    // eslint-disable-next-line no-await-in-loop
-    const claim = await SpaceAuction.updateOne(
-      {
-        _id: auction._id,
-        status: AUCTION_STATUS.AWARDED,
-        winnerSettledAt: null,
-        winningBid: auction.winningBid,
-      },
-      {
-        $set: {
-          status: AUCTION_STATUS.CLOSED,
-          winner: null,
-          winningBid: null,
-          winningAmount: null,
-          awardedAt: null,
-          paymentDeadlineAt: null,
-        },
-        $push: {
-          statusHistory: move(auction, AUCTION_STATUS.CLOSED, {
-            note: 'Winner did not pay in time; slot released',
-          }),
-        },
-      },
-    );
-
-    if (claim.modifiedCount === 0) continue;
-
-    expired += 1;
-
     /**
      * Held BEFORE the re-award below, which will overwrite `winner` and
      * `winningAmount` on this same auction. The bid is the only remaining
@@ -515,36 +514,95 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
      */
     const lapsedBidId = auction.winningBid;
 
-    // The lapsed bid is out of the running for good.
-    // eslint-disable-next-line no-await-in-loop
-    await SpaceBid.updateOne(
-      { _id: lapsedBidId },
-      { $set: { status: SPACE_BID_STATUS.EXPIRED_UNPAID } },
-    );
-
     /**
-     * Release the booking too, and in this order.
+     * RELEASING A SLOT IS ONE STEP, NOT FOUR.
      *
-     * It is not deleted — the vendor did win it, and what became of that is
-     * worth keeping. Cancelling is also what frees the partial unique index on
-     * `{ space, period }`, so the runner-up's booking can be written on the
-     * re-award below. Skipping this would make every re-award fail on a
-     * duplicate key.
+     * The auction going back to CLOSED, the lapsed bid being retired, the
+     * booking being cancelled and the other bids coming back into the running
+     * were four separate writes. A process that died after the first left an
+     * auction that was CLOSED with a winner's booking still standing — and the
+     * booking's unique index then refused every re-award, for ever, with the
+     * slot neither sold nor free. They are one transaction now: all four
+     * happen or none does, and the next pass simply tries again.
      */
-    // eslint-disable-next-line no-await-in-loop
-    await spaceBookingService.cancelForAuction(auction._id, {
-      reason: 'Winner did not pay within the payment window',
-    });
+    let released = false;
 
-    // Everything else that lost when this bid won becomes live again, so the
-    // next highest can be considered.
     // eslint-disable-next-line no-await-in-loop
-    await SpaceBid.updateMany(
-      { auction: auction._id, status: SPACE_BID_STATUS.LOST },
-      { $set: { status: SPACE_BID_STATUS.PLACED } },
+    await withTransaction(
+      async (session) => {
+        // The callback can be retried; a retry starts from nothing.
+        released = false;
+
+        // Conditional on the SAME winning bid and on being unsettled, so a
+        // payment landing between the read and the write is not trampled — it
+        // and this are both conditional on `winnerSettledAt: null`, and
+        // whichever commits first, the other matches nothing.
+        const claim = await SpaceAuction.updateOne(
+          {
+            _id: auction._id,
+            status: AUCTION_STATUS.AWARDED,
+            winnerSettledAt: null,
+            winningBid: auction.winningBid,
+          },
+          {
+            $set: {
+              status: AUCTION_STATUS.CLOSED,
+              winner: null,
+              winningBid: null,
+              winningAmount: null,
+              awardedAt: null,
+              paymentDeadlineAt: null,
+            },
+            $push: {
+              statusHistory: move(auction, AUCTION_STATUS.CLOSED, {
+                note: 'Winner did not pay in time; slot released',
+              }),
+            },
+          },
+          { session },
+        );
+
+        if (claim.modifiedCount === 0) return;
+
+        // The lapsed bid is out of the running for good.
+        await SpaceBid.updateOne(
+          { _id: lapsedBidId },
+          { $set: { status: SPACE_BID_STATUS.EXPIRED_UNPAID } },
+          { session },
+        );
+
+        /**
+         * Release the booking too.
+         *
+         * It is not deleted — the vendor did win it, and what became of that
+         * is worth keeping. Cancelling is also what frees the partial unique
+         * index on `{ space, period }`, so the runner-up's booking can be
+         * written on the re-award below.
+         */
+        await spaceBookingService.cancelForAuction(auction._id, {
+          reason: 'Winner did not pay within the payment window',
+          session,
+        });
+
+        // Everything else that lost when this bid won becomes live again, so
+        // the next highest can be considered.
+        await SpaceBid.updateMany(
+          { auction: auction._id, status: SPACE_BID_STATUS.LOST },
+          { $set: { status: SPACE_BID_STATUS.PLACED } },
+          { session },
+        );
+
+        released = true;
+      },
+      { label: 'spaceAuction.expireUnpaid' },
     );
 
+    if (!released) continue;
+
+    expired += 1;
+
     /**
+     * AFTER the commit — nobody is told about a release that did not happen.
      * Told before the slot is offered to anyone else, so the sequence a vendor
      * sees matches the sequence that happened. Only this seller is addressed;
      * whoever wins the re-award is not named to them, and they are not named to
@@ -557,7 +615,7 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
     });
 
     // eslint-disable-next-line no-await-in-loop
-    const outcome = await awardAuction(auction._id);
+    const outcome = await awardAuction(auction._id, { now });
     if (outcome === 'AWARDED') reAwarded += 1;
     if (outcome === 'UNSOLD') unsold += 1;
   }
@@ -1043,7 +1101,7 @@ export async function runHousekeeping({ limit = 200, now = new Date() } = {}) {
   // "closing soon", and the query below would not find it afterwards anyway.
   const closingSoon = await remindClosingSoon({ limit, now });
   const closed = await closeDue({ limit, now });
-  const awarded = await awardClosed({ limit });
+  const awarded = await awardClosed({ limit, now });
 
   /**
    * Remind BEFORE expiring, in the same pass.
