@@ -4,21 +4,51 @@ import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
-import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useVendorDashboard } from '@/features/vendor/useVendor';
 
 /**
  * Vendor dashboard.
  *
- * Shows only what the backend actually reports. There are no order, revenue or
- * payout tiles yet because those modules do not exist — rendering them as zeros
- * would read as "you have no sales" rather than "this is not built", which is
- * exactly the fake-data failure rule 14 forbids.
+ * Shows only what the backend actually reports. There are no order or revenue
+ * figures here: a number this page worked out for itself would be a second
+ * answer to a question the earnings page already answers from the ledger. So
+ * earnings are LINKED, not summarised.
  *
  * A seller who is not yet approved is redirected here by the portal and gets a
  * clear route back to onboarding rather than a dead end.
  */
+
+/**
+ * The seller's standing, as the server reports it in `seller.status`.
+ *
+ * The same six states, tones and words the seller home page shows
+ * (`VendorOnboarding`): "Approved seller" for APPROVED, and for anything else
+ * the state's own name. The pill used to read "Verified seller" whatever the
+ * status was. It was only ever true because the server refuses this page to a
+ * seller who is not approved — a claim that happened to be right, not one that
+ * was read from anything.
+ */
+const STATUS_PILL = {
+  APPROVED: { text: 'text-success', dot: 'bg-success' },
+  PENDING: { text: 'text-warning', dot: 'bg-warning' },
+  CHANGES_REQUIRED: { text: 'text-warning', dot: 'bg-warning' },
+  UNDER_REVIEW: { text: 'text-brand-700', dot: 'bg-brand-600' },
+  REJECTED: { text: 'text-danger', dot: 'bg-danger' },
+  SUSPENDED: { text: 'text-danger', dot: 'bg-danger' },
+};
+const UNKNOWN_PILL = { text: 'text-muted', dot: 'bg-muted' };
+
+/** "Approved seller", "Under review", "Changes required" — never a status the server did not send. */
+function sellerStatusLabel(status) {
+  if (status === 'APPROVED') return 'Approved seller';
+  if (!status) return 'Status unavailable';
+  return String(status)
+    .toLowerCase()
+    .split('_')
+    .map((word, index) => (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word))
+    .join(' ');
+}
 export function VendorDashboard() {
   useDocumentTitle('Seller dashboard');
 
@@ -53,6 +83,7 @@ export function VendorDashboard() {
   }
 
   const { seller, onboarding, actionRequired } = data;
+  const pill = STATUS_PILL[seller.status] ?? UNKNOWN_PILL;
   const setupDone = [
     onboarding.profileComplete,
     onboarding.channelsChosen,
@@ -78,9 +109,12 @@ export function VendorDashboard() {
             <p className="mt-2.5 flex flex-wrap items-center gap-2 text-sm">
               {/* Pills drawn for the dark band, rather than a Badge re-coloured
                   by overriding its tone classes. */}
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 text-xs leading-5 font-semibold text-success">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-success" />
-                Verified seller
+              <span
+                data-seller-status={seller.status}
+                className={`inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 text-xs leading-5 font-semibold ${pill.text}`}
+              >
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${pill.dot}`} />
+                {sellerStatusLabel(seller.status)}
               </span>
               {seller.sellingChannels.map((channel) => (
                 <span
@@ -222,12 +256,18 @@ export function VendorDashboard() {
             <Button variant="secondary">My bids</Button>
           </Link>
         </HubCard>
-      </div>
 
-      <EmptyState
-        title="Payouts are next"
-        description="Settlement and payouts arrive with their own module. Nothing is shown here until it is real."
-      />
+        <HubCard
+          title="Earnings"
+          description="What your orders have earned, what is still on hold, and your payouts."
+          icon={<path d="M3 7h18v10H3zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM6.5 10v4M17.5 10v4" />}
+        >
+          {/* The figures live on the earnings page, read from the ledger. None are repeated here. */}
+          <Link to="/vendor/settlements">
+            <Button variant="secondary">Earnings and payouts</Button>
+          </Link>
+        </HubCard>
+      </div>
     </Container>
   );
 }
