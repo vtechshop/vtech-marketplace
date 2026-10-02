@@ -982,18 +982,39 @@ export async function compareForRfq(rfqId, buyerId) {
  * Maintenance
  * ========================================================================== */
 
-/** Retire quotations whose validity has lapsed. */
-export async function expireLapsed({ limit = 100 } = {}) {
+/** How Mongoose reports a conditional save whose condition no longer holds. */
+const STALE_WRITE = Object.freeze(['DocumentNotFoundError', 'VersionError']);
+
+/**
+ * Retire quotations whose validity has lapsed.
+ *
+ * Called on a timer (`maintenance/b2bExpiry.js`). The save is CONDITIONAL on
+ * the status that was read: a quotation the buyer accepted, or that another
+ * instance expired, between the read and the write is left exactly as it is —
+ * an acceptance must never be overwritten by a sweep that read a moment earlier.
+ *
+ * `now` is a parameter so a test can move the clock instead of waiting.
+ */
+export async function expireLapsed({ limit = 100, now = new Date() } = {}) {
   const lapsed = await Quotation.find({
     status: { $in: LIVE },
-    validUntil: { $ne: null, $lt: new Date() },
+    validUntil: { $ne: null, $lt: now },
   }).limit(limit);
 
   let expired = 0;
   for (const quotation of lapsed) {
+    quotation.$where = { status: quotation.status };
     move(quotation, QUOTE_STATUS.EXPIRED, { note: 'Validity lapsed' });
-    // eslint-disable-next-line no-await-in-loop
-    await quotation.save();
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await quotation.save();
+    } catch (error) {
+      // Somebody else moved it first — the status no longer matches, which
+      // Mongoose reports as one of these two. Theirs is the transition that
+      // happened; this one is dropped, and the rest of the batch carries on.
+      if (STALE_WRITE.includes(error?.name)) continue;
+      throw error;
+    }
     expired += 1;
     // eslint-disable-next-line no-await-in-loop
     await emit(DOMAIN_EVENTS.QUOTATION_EXPIRED, { quotationId: quotation._id });

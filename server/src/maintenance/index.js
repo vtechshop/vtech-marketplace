@@ -1,6 +1,7 @@
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import { paymentService } from '../services/payment.service.js';
+import { runB2BExpiry } from './b2bExpiry.js';
 
 /**
  * ==========================================================================
@@ -53,12 +54,11 @@ import { paymentService } from '../services/payment.service.js';
 /**
  * The jobs, in the order they are started.
  *
- * Six other sweeps exist in this codebase — RFQs, quotations, referrals,
- * sponsorships, notification deliveries — and none of them are registered here.
- * That is deliberate: each one changes state customers can see, and each needs
- * its own decision about cadence and ownership. Adding one is a line in this
- * table; adding one without reading what it does is how a maintenance job
- * becomes an incident.
+ * Other sweeps exist in this codebase — referrals, sponsorships, notification
+ * deliveries — and they are not registered here. That is deliberate: each one
+ * changes state customers can see, and each needs its own decision about
+ * cadence and ownership. Adding one is a line in this table; adding one without
+ * reading what it does is how a maintenance job becomes an incident.
  */
 const JOBS = [
   {
@@ -72,6 +72,20 @@ const JOBS = [
     run: () => paymentService.expireStaleAttempts({ limit: 50 }),
     /** Only worth a log line when it actually changed something. */
     interesting: (result) => result?.expired > 0,
+  },
+  {
+    /**
+     * RFQs past their deadline and quotations past their validity.
+     *
+     * One job for both, because they are one decision: the same cadence, the
+     * same owner, and a reader of a request expects its quotations to be judged
+     * by the same clock. Both sweeps are conditional writes with keyed
+     * notifications, so a second instance running this finds nothing to do.
+     */
+    name: 'b2b.expireRequestsAndQuotations',
+    intervalMs: env.B2B_EXPIRY_SWEEP_INTERVAL_MS,
+    run: () => runB2BExpiry({ limit: 100 }),
+    interesting: (result) => result?.rfqs?.expired > 0 || result?.quotations?.expired > 0,
   },
 ];
 
@@ -159,7 +173,9 @@ export function startMaintenance() {
   if (started.length > 0) {
     logger.info('Maintenance scheduler started', {
       jobs: started,
-      intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS,
+      intervalsMs: Object.fromEntries(
+        JOBS.filter((job) => started.includes(job.name)).map((job) => [job.name, job.intervalMs]),
+      ),
     });
   }
 

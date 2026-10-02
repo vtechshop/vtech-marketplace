@@ -172,6 +172,18 @@ const envSchema = z.object({
    */
   PAYMENT_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
 
+  /**
+   * How often RFQs past their deadline and quotations past their validity are
+   * retired (ms).
+   *
+   * Both carry a date and nothing acted on it: a request past its deadline went
+   * on reading "waiting", and nobody was told it had expired. Five minutes is
+   * far finer than a deadline measured in days needs, and cheap — each run is
+   * two indexed queries that normally match nothing. `0` turns it off, for a
+   * deployment that drives maintenance from outside the process.
+   */
+  B2B_EXPIRY_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(300_000),
+
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
   // REFERRAL WINS, and each new one restarts this window.

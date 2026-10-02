@@ -603,20 +603,42 @@ async function paginate(filter, { page, limit }) {
  * Maintenance
  * ========================================================================== */
 
-/** Retire RFQs nobody answered before their deadline. */
-export async function expireOverdue({ limit = 100 } = {}) {
+/** How Mongoose reports a conditional save whose condition no longer holds. */
+const STALE_WRITE = Object.freeze(['DocumentNotFoundError', 'VersionError']);
+
+/**
+ * Retire RFQs nobody answered before their deadline.
+ *
+ * Called on a timer (`maintenance/b2bExpiry.js`), so it has to be safe to run
+ * again and safe to run from two processes at once. A request that has expired
+ * no longer matches the query; and the save is CONDITIONAL on the status that
+ * was read, so if a buyer withdrew it — or another instance expired it —
+ * between the read and the write, this writes nothing and tells nobody.
+ *
+ * `now` is a parameter so a test can move the clock instead of waiting.
+ */
+export async function expireOverdue({ limit = 100, now = new Date() } = {}) {
   const overdue = await RFQ.find({
     status: { $nin: [...RFQ.TERMINAL, RFQ_STATUS.DRAFT] },
-    expiresAt: { $ne: null, $lt: new Date() },
+    expiresAt: { $ne: null, $lt: now },
   }).limit(limit);
 
   let expired = 0;
   for (const rfq of overdue) {
     if (!rfqStateMachine.can(rfq.status, RFQ_STATUS.EXPIRED)) continue;
+    rfq.$where = { status: rfq.status };
     move(rfq, RFQ_STATUS.EXPIRED, { note: 'Deadline passed' });
-    rfq.closedAt = new Date();
-    // eslint-disable-next-line no-await-in-loop
-    await rfq.save();
+    rfq.closedAt = now;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await rfq.save();
+    } catch (error) {
+      // Somebody else moved it first — the status no longer matches, which
+      // Mongoose reports as one of these two. Theirs is the transition that
+      // happened; this one is dropped, and the rest of the batch carries on.
+      if (STALE_WRITE.includes(error?.name)) continue;
+      throw error;
+    }
     expired += 1;
     // Both sides are told: the buyer's request lapsed, and the supplier's
     // inbox has one fewer thing waiting on them.

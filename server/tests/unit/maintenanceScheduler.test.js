@@ -41,7 +41,19 @@ vi.mock('../../src/services/payment.service.js', () => ({
  * value is fixed, and `overrides` exists so the "switched off" case below can
  * re-import the module with a different one.
  */
-const overrides = { PAYMENT_SWEEP_INTERVAL_MS: 60_000 };
+const overrides = { PAYMENT_SWEEP_INTERVAL_MS: 60_000, B2B_EXPIRY_SWEEP_INTERVAL_MS: 300_000 };
+
+/**
+ * The second job: RFQs past their deadline and quotations past their validity.
+ * Mocked for the same reason as the payment service — this file is about WHEN
+ * it runs; `b2bExpiry.api.test.js` is about what it does to real records.
+ */
+vi.mock('../../src/maintenance/b2bExpiry.js', () => ({
+  runB2BExpiry: vi.fn(async () => ({
+    rfqs: { expired: 0, examined: 0 },
+    quotations: { expired: 0, examined: 0 },
+  })),
+}));
 
 vi.mock('../../src/config/env.js', async () => {
   const actual = await vi.importActual('../../src/config/env.js');
@@ -56,11 +68,15 @@ vi.mock('../../src/config/env.js', async () => {
       get PAYMENT_SWEEP_INTERVAL_MS() {
         return overrides.PAYMENT_SWEEP_INTERVAL_MS;
       },
+      get B2B_EXPIRY_SWEEP_INTERVAL_MS() {
+        return overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS;
+      },
     },
   };
 });
 
 const { paymentService } = await import('../../src/services/payment.service.js');
+const { runB2BExpiry } = await import('../../src/maintenance/b2bExpiry.js');
 const { startMaintenance, stopMaintenance, scheduledJobs } = await import(
   '../../src/maintenance/index.js'
 );
@@ -71,10 +87,17 @@ const BOOT_DELAY = 5_000;
 
 const sweeps = () => paymentService.expireStaleAttempts.mock.calls.length;
 
+const B2B_JOB = 'b2b.expireRequestsAndQuotations';
+const B2B_INTERVAL = overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS;
+const NOTHING_DUE = { rfqs: { expired: 0, examined: 0 }, quotations: { expired: 0, examined: 0 } };
+const b2bRuns = () => runB2BExpiry.mock.calls.length;
+
 beforeEach(() => {
   vi.useFakeTimers();
   paymentService.expireStaleAttempts.mockReset();
   paymentService.expireStaleAttempts.mockResolvedValue({ expired: 0, examined: 0 });
+  runB2BExpiry.mockReset();
+  runB2BExpiry.mockResolvedValue(NOTHING_DUE);
 });
 
 afterEach(() => {
@@ -105,18 +128,22 @@ describe('the maintenance scheduler', () => {
      */
     vi.resetModules();
     overrides.PAYMENT_SWEEP_INTERVAL_MS = 0;
+    overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS = 0;
 
     try {
       const disabled = await import('../../src/maintenance/index.js');
+      const b2b = await import('../../src/maintenance/b2bExpiry.js');
       expect(disabled.startMaintenance()).toEqual([]);
       expect(disabled.scheduledJobs()).toEqual([]);
 
-      await vi.advanceTimersByTimeAsync(BOOT_DELAY + 60_000 * 3);
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + B2B_INTERVAL * 3);
       expect(sweeps(), 'a disabled sweep still ran').toBe(0);
+      expect(b2b.runB2BExpiry.mock.calls.length, 'a disabled sweep still ran').toBe(0);
 
       disabled.stopMaintenance();
     } finally {
       overrides.PAYMENT_SWEEP_INTERVAL_MS = INTERVAL;
+      overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS = B2B_INTERVAL;
       vi.resetModules();
     }
   });
@@ -186,7 +213,8 @@ describe('the maintenance scheduler', () => {
     startMaintenance();
     startMaintenance();
 
-    expect(scheduledJobs()).toHaveLength(1);
+    // One timer per job, however many times it is started.
+    expect(scheduledJobs()).toEqual(['payment.expireStaleAttempts', B2B_JOB]);
 
     await vi.advanceTimersByTimeAsync(BOOT_DELAY + INTERVAL);
     expect(sweeps(), 'a second start added a second timer').toBe(2);
@@ -207,5 +235,113 @@ describe('the maintenance scheduler', () => {
   it('stopping without starting is not an error', () => {
     expect(() => stopMaintenance()).not.toThrow();
     expect(scheduledJobs()).toEqual([]);
+  });
+});
+
+/**
+ * RFQ and quotation expiry.
+ *
+ * `rfq.expireOverdue` and `quotation.expireLapsed` existed, were tested, and
+ * were called by nothing: a request past its deadline went on reading
+ * "waiting" and the notifications saying it had expired never fired. The job
+ * below is the caller, and it is one job for both sweeps.
+ */
+describe('RFQ and quotation expiry is scheduled', () => {
+  it('registers the job beside the payment sweep', () => {
+    const started = startMaintenance();
+
+    expect(started).toContain(B2B_JOB);
+    expect(scheduledJobs()).toContain(B2B_JOB);
+  });
+
+  it('runs shortly after boot, and then on its own interval, with nobody asking', async () => {
+    startMaintenance();
+    expect(b2bRuns()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(b2bRuns(), 'no catch-up run after boot').toBe(1);
+
+    // Its own cadence, not the payment sweep's: a minute later it has not run again.
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(b2bRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL - INTERVAL);
+    expect(b2bRuns()).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL);
+    expect(b2bRuns(), 'the job stopped repeating').toBe(3);
+  });
+
+  it('asks for a bounded batch, and leaves the clock to the entry point', async () => {
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+
+    expect(runB2BExpiry).toHaveBeenCalledWith({ limit: 100 });
+  });
+
+  it('can be switched off on its own, leaving the payment sweep running', async () => {
+    vi.resetModules();
+    overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS = 0;
+
+    try {
+      const partial = await import('../../src/maintenance/index.js');
+      const b2b = await import('../../src/maintenance/b2bExpiry.js');
+      const payments = await import('../../src/services/payment.service.js');
+
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts']);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + B2B_INTERVAL * 2);
+      expect(b2b.runB2BExpiry.mock.calls.length, 'a disabled job still ran').toBe(0);
+      expect(payments.paymentService.expireStaleAttempts.mock.calls.length).toBeGreaterThan(0);
+
+      partial.stopMaintenance();
+    } finally {
+      overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS = B2B_INTERVAL;
+      vi.resetModules();
+    }
+  });
+
+  it('a run that throws does not stop the schedule, or the payment sweep beside it', async () => {
+    runB2BExpiry.mockRejectedValueOnce(new Error('B2B expiry failed in rfq.expireOverdue')).mockResolvedValue(NOTHING_DUE);
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(b2bRuns()).toBe(1);
+    expect(sweeps()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL);
+    expect(b2bRuns(), 'one failed run stopped the schedule').toBe(2);
+    expect(sweeps(), 'a failing job took the payment sweep with it').toBeGreaterThan(1);
+  });
+
+  it('skips a tick that arrives while the previous run is still working', async () => {
+    let release;
+    runB2BExpiry.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(b2bRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL * 3);
+    expect(b2bRuns(), 'ticks piled up on top of a slow run').toBe(1);
+
+    release(NOTHING_DUE);
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL);
+    expect(b2bRuns()).toBe(2);
+  });
+
+  it('stops with the scheduler', async () => {
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(b2bRuns()).toBe(1);
+
+    stopMaintenance();
+    await vi.advanceTimersByTimeAsync(B2B_INTERVAL * 3);
+    expect(b2bRuns(), 'the job fired after shutdown began').toBe(1);
   });
 });
