@@ -152,6 +152,31 @@ export function useAdminPayments(params = { page: 1, limit: 20 }) {
   });
 }
 
+/**
+ * Refund a payment.
+ *
+ * `retry: false`: a refund is money leaving the business, and one the server
+ * did receive must never be sent again on a guess. The idempotency key is the
+ * caller's — one per dialog — so a deliberate resend resolves to the same
+ * refund rather than a second.
+ */
+export function useRefundPayment() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    retry: false,
+    mutationFn: ({ paymentId, amount, reason, idempotencyKey }) =>
+      api.post(ENDPOINTS.admin.refundPayment(paymentId), {
+        idempotencyKey,
+        ...(amount !== undefined && { amount }),
+        ...(reason && { reason }),
+      }),
+    // Settled, not just succeeded: after a refusal the list may be stale too
+    // (somebody else refunded it), and the row should say what is true now.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: ['admin', 'payments'] }),
+  });
+}
+
 export function useAdminInventory(params = { page: 1, limit: 20 }) {
   return useQuery({
     queryKey: adminKeys.inventory(params),

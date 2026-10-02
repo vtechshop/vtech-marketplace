@@ -19,6 +19,8 @@ import * as authApi from './auth.api';
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [status, setStatus] = useState('loading');
+  /** Why the session was ended from this side, for the sign-in page to say. */
+  const [signOutNotice, setSignOutNotice] = useState(null);
   /**
    * The in-flight session restore, shared across mounts.
    *
@@ -80,6 +82,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const payload = await authApi.login(credentials);
+    setSignOutNotice(null);
     setUser(payload.user);
     setStatus('authenticated');
     return payload.user;
@@ -112,6 +115,22 @@ export function AuthProvider({ children }) {
    * and can trip reuse detection, which is the hazard the restore effect above
    * exists to avoid.
    */
+  /**
+   * The server has already ended this session (a password change does). Drop
+   * it here too, with no request — there is nothing left to ask for.
+   *
+   * `notice` is why. The route guard is what sends a signed-out visitor to the
+   * sign-in page, so the reason has to reach the guard: a page that navigated
+   * there itself would simply be overtaken by it, and the visitor would land
+   * on a bare sign-in form with no idea the change had worked.
+   */
+  const endSession = useCallback((notice = null) => {
+    authApi.forgetSession();
+    setSignOutNotice(notice);
+    setUser(null);
+    setStatus('unauthenticated');
+  }, []);
+
   const refreshUser = useCallback(async () => {
     const { user: fresh } = await authApi.getCurrentUser();
     if (fresh) setUser(fresh);
@@ -142,10 +161,12 @@ export function AuthProvider({ children }) {
       login,
       register,
       logout,
+      endSession,
+      signOutNotice,
       refreshUser,
       setUser,
     };
-  }, [user, status, login, register, logout, refreshUser]);
+  }, [user, status, signOutNotice, login, register, logout, endSession, refreshUser]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

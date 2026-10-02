@@ -41,6 +41,18 @@ export function restoreSession() {
   return refreshSession();
 }
 
+/**
+ * Forget this browser's session WITHOUT asking the server to end it.
+ *
+ * For the one case where the server already has: a password change revokes
+ * every session, this one included. Calling `logout()` then would send a token
+ * the server has just invalidated, be refused, and report a session expiry that
+ * is not news to anybody.
+ */
+export function forgetSession() {
+  setAccessToken(null);
+}
+
 export async function logout() {
   try {
     await apiClient.post(ENDPOINTS.auth.logout);

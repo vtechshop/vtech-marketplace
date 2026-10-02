@@ -27,6 +27,8 @@ export const ADMIN_SECTIONS = [
   { to: '/admin/users', label: 'Users', group: 'marketplace', permission: PERMISSIONS.USER_READ_ANY },
   { to: '/admin/sellers', label: 'Sellers', group: 'marketplace', permission: PERMISSIONS.SELLER_APPROVE },
   { to: '/admin/products', label: 'Products', group: 'marketplace', permission: PERMISSIONS.PRODUCT_APPROVE },
+  // The tree sellers file products in. Its own permission, as on the server.
+  { to: '/admin/categories', label: 'Categories', group: 'marketplace', permission: PERMISSIONS.CATEGORY_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },
@@ -58,6 +60,8 @@ export const ADMIN_SECTIONS = [
     group: 'commerce',
     permission: PERMISSIONS.AFFILIATE_READ_ANY,
   },
+  // Reading payments is one permission; refunding one is another, checked on the page and the server.
+  { to: '/admin/payments', label: 'Payments', group: 'money', permission: PERMISSIONS.PAYMENT_READ_ANY },
   { to: '/admin/settlements', label: 'Settlement', group: 'money', permission: PERMISSIONS.SETTLEMENT_READ_ANY },
   { to: '/admin/payouts', label: 'Payouts', group: 'money', permission: PERMISSIONS.PAYOUT_READ_ANY },
   {
@@ -93,6 +97,8 @@ export const ADMIN_ICON_PATHS = {
   '/admin/users': 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 6.5M21 20a6 6 0 0 0-3.5-5.5',
   '/admin/sellers': 'M4 9h16l-1-4H5zM5 9v10h14V9M9 19v-5h6v5',
   '/admin/products': 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5 12 12l8-4.5M12 12v9',
+  '/admin/categories': 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM17 13v6M14 16h6',
+  '/admin/payments': 'M3 6h18v12H3zM3 10h18M7 15h4',
   '/admin/inventory': 'M3 9h18M3 15h18M8 4v16M16 4v16',
   '/admin/orders': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   '/admin/b2b': 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 20h16',

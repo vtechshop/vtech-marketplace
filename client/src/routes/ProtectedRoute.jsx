@@ -14,13 +14,21 @@ import PageLoader from '@/components/feedback/PageLoader';
  * send the user back where they were going.
  */
 export function ProtectedRoute({ children }) {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, signOutNotice } = useAuth();
   const location = useLocation();
 
   if (isLoading) return <PageLoader label="Checking your session…" />;
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace state={{ from: location }} />;
+    // `notice` is set only when this app ended the session itself and has a
+    // reason to give (a password change). It changes nothing about who may pass.
+    return (
+      <Navigate
+        to="/login"
+        replace
+        state={signOutNotice ? { from: location, notice: signOutNotice } : { from: location }}
+      />
+    );
   }
 
   return children ?? <Outlet />;

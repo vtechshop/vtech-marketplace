@@ -66,6 +66,7 @@ const AffiliateCommissionDetail = lazy(() =>
 const Wishlist = lazy(() => import('@/pages/Wishlist'));
 const Profile = lazy(() => import('@/pages/account/Profile'));
 const Addresses = lazy(() => import('@/pages/account/Addresses'));
+const Security = lazy(() => import('@/pages/account/Security'));
 
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
@@ -124,6 +125,8 @@ const AdminAudit = lazy(() =>
 const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
 const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
+const AdminCategories = lazy(() => import('@/pages/admin/AdminCategories'));
+const AdminPayments = lazy(() => import('@/pages/admin/AdminPayments'));
 const AdminSponsoredSpaces = lazy(() => import('@/pages/admin/AdminSponsoredSpaces'));
 const AdminSpaceAuctions = lazy(() => import('@/pages/admin/AdminSpaceAuctions'));
 const AdminSpaceContentReview = lazy(() => import('@/pages/admin/AdminSpaceContentReview'));
@@ -199,6 +202,9 @@ export const router = createBrowserRouter([
           { path: 'account', element: <Navigate to="/account/profile" replace /> },
           { path: 'account/profile', element: withSuspense(Profile) },
           { path: 'account/addresses', element: withSuspense(Addresses) },
+          // Changing your own password needs a session and nothing else; the
+          // endpoint asks for the current password itself.
+          { path: 'account/security', element: withSuspense(Security) },
           /**
            * Phase L. ONE page for every audience — it switches between the
            * inboxes this account actually has. No permission gate: reading your
@@ -425,6 +431,18 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_APPROVE]} />,
             children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
+          },
+          {
+            // CATEGORY_MANAGE is what every /admin/categories endpoint checks.
+            element: <RoleRoute permissions={[PERMISSIONS.CATEGORY_MANAGE]} />,
+            children: [{ path: 'admin/categories', element: withSuspense(AdminCategories) }],
+          },
+          {
+            // PAYMENT_READ_ANY opens the list. Refunding needs PAYMENT_REFUND as
+            // well, which the page checks before offering it and the server
+            // checks before doing it.
+            element: <RoleRoute permissions={[PERMISSIONS.PAYMENT_READ_ANY]} />,
+            children: [{ path: 'admin/payments', element: withSuspense(AdminPayments) }],
           },
           {
             // Phase I. SPONSORSHIP_MODERATE appears only in the ADMIN row — the
