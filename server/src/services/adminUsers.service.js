@@ -8,6 +8,7 @@ import { ROLES, ROLE_VALUES } from '../constants/roles.js';
 import { PERMISSIONS, resolvePermissions } from '../constants/permissions.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { revokeRefreshSessions } from '../modules/auth/auth.service.js';
 
 /**
  * ==========================================================================
@@ -202,6 +203,10 @@ export async function suspend(userId, { actorId, reason, req } = {}) {
   const fresh = await User.findById(user._id);
   if (claim.matchedCount === 0) return fresh;
 
+  // The version bump ends the access tokens; this ends the sessions behind
+  // them, so a later reactivation does not bring the old ones back to life.
+  await revokeRefreshSessions(user._id);
+
   await recordAudit({
     req,
     actor: actorId,
@@ -291,6 +296,10 @@ export async function setRoles(userId, roles, { actorId, req } = {}) {
     { $set: { roles: next }, $inc: { tokenVersion: 1 } },
   );
 
+  // A changed role ends the sessions issued under the old one. The version
+  // bump alone did not: the client refreshed and carried on.
+  await revokeRefreshSessions(user._id);
+
   const fresh = await User.findById(user._id);
 
   await recordAudit({
@@ -325,6 +334,9 @@ export async function revokeSessions(userId, { actorId, reason, req } = {}) {
   const { user } = await getById(userId);
 
   await User.updateOne({ _id: user._id }, { $inc: { tokenVersion: 1 } });
+
+  // What the name promises. Without it the "revoked" client simply refreshed.
+  await revokeRefreshSessions(user._id);
 
   await recordAudit({
     req,
