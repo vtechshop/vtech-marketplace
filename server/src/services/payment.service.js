@@ -667,10 +667,24 @@ function moveOrder(order, next, note) {
  *   2. parse into this system's vocabulary
  *   3. INSERT the PaymentEvent                      — is this the first copy?
  *   4. apply the outcome
+ *   5. stamp the event `processedAt`                — it took effect
  *
  * Step 3 before step 4 is what makes redelivery safe: the unique index decides
- * which concurrent copy proceeds, and the loser returns success so the gateway
- * stops retrying rather than escalating.
+ * which copy is the first.
+ *
+ * A LATER COPY IS A DUPLICATE ONLY IF THE FIRST ONE FINISHED. The event row is
+ * written before the outcome is applied, so a failure in step 4 — a database
+ * blip, a transaction that could not commit — used to leave a row that said
+ * "seen" for an event that had changed nothing. The gateway retried, the retry
+ * was answered DUPLICATE_EVENT, and a payment the customer had made was never
+ * confirmed; the expiry sweep then failed it and gave the stock back.
+ *
+ * So a copy that finds the row already there reads `processedAt`. Stamped: it
+ * is a duplicate, as before. Not stamped: the earlier copy never took effect,
+ * and this one applies it. That cannot apply anything twice — `applyOutcome`
+ * re-reads the payment inside its transaction and does nothing once it is
+ * settled, and a gateway refund is de-duplicated on the provider's refund id —
+ * so two copies racing each other still settle the payment once.
  */
 export async function handleWebhook({ providerName, rawBody, headers, body } = {}) {
   const provider = getProvider(providerName);
@@ -745,10 +759,21 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
       payload: { status: event.status, reference: event.reference ?? null, amount: event.amount ?? null },
     });
   } catch (error) {
-    if (isDuplicateKeyError(error)) {
+    if (!isDuplicateKeyError(error)) throw error;
+
+    const seen = await PaymentEvent.findOne({ provider: provider.name, eventId }).select('processedAt');
+
+    // Applied already: a genuine duplicate. Unchanged.
+    if (!seen || seen.processedAt) {
       return { processed: false, reason: 'DUPLICATE_EVENT', paymentId: payment._id.toString() };
     }
-    throw error;
+
+    // Recorded, never applied. This copy finishes what that one did not.
+    logger.warn('Webhook event was recorded but never applied; applying it now', {
+      failure: FAILURE.WEBHOOK,
+      provider: provider.name,
+      paymentId: payment._id.toString(),
+    });
   }
 
   /**
