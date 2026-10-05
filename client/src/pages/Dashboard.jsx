@@ -391,7 +391,7 @@ function OrderRow({ order }) {
       <span className="relative size-14 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-surface-sunken">
         <ProductImage src={first?.image} alt="" compact />
         {count > 1 && (
-          <span className="absolute right-0.5 bottom-0.5 rounded-md bg-ink/80 px-1 text-[0.625rem] font-semibold leading-4 text-white">
+          <span className="absolute right-0.5 bottom-0.5 rounded-md bg-brand-950/80 px-1 text-[0.625rem] font-semibold leading-4 text-white">
             +{count - 1}
           </span>
         )}

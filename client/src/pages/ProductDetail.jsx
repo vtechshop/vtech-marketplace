@@ -163,7 +163,7 @@ export function ProductDetail() {
                   <span className="text-base text-muted line-through tabular-nums">
                     {formatMoney(b2c.mrp)}
                   </span>
-                  <span className="inline-flex items-center rounded-full bg-accent-400 px-2.5 py-0.5 text-xs font-bold leading-5 text-ink">
+                  <span className="inline-flex items-center rounded-full bg-accent-400 px-2.5 py-0.5 text-xs font-bold leading-5 text-ink-on-light">
                     {discountPercent}% off
                   </span>
                 </>

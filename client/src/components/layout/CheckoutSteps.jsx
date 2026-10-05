@@ -32,7 +32,7 @@ export function CheckoutSteps({ current, className }) {
               className={cn(
                 'grid size-6 shrink-0 place-items-center rounded-full text-xs font-bold tabular-nums',
                 done && 'bg-brand-600 text-white',
-                here && 'bg-ink text-white',
+                here && 'bg-ink text-surface',
                 !done && !here && 'bg-surface-sunken text-muted',
               )}
             >

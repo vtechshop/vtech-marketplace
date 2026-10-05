@@ -46,7 +46,7 @@ export function ImageViewer({ images, index, name, onChange, onClose }) {
       aria-modal="true"
       aria-labelledby={titleId}
       tabIndex={-1}
-      className="fixed inset-0 z-[60] flex flex-col bg-white focus:outline-none"
+      className="fixed inset-0 z-[60] flex flex-col bg-surface focus:outline-none"
     >
       <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-4 py-3 sm:px-6">
         <p id={titleId} className="min-w-0 truncate text-sm font-semibold text-ink">

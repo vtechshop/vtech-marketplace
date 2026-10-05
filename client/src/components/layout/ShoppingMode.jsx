@@ -92,7 +92,7 @@ export function ShoppingModeSwitch() {
         aria-current={active ? 'true' : undefined}
         className={cn(
           'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold no-underline transition-colors hover:no-underline',
-          active ? 'bg-ink text-white shadow-soft' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
+          active ? 'bg-ink text-surface shadow-soft' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
         )}
       >
         <Icon className="size-4" />
@@ -347,7 +347,7 @@ export function ShoppingBar() {
                     className={cn(
                       'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
                       'focus-visible:outline-white',
-                      active ? 'bg-white text-trade-950' : 'text-trade-100 hover:bg-white/10 hover:text-white',
+                      active ? 'bg-white text-ink-on-light' : 'text-trade-100 hover:bg-white/10 hover:text-white',
                     )}
                   >
                     {section.label}

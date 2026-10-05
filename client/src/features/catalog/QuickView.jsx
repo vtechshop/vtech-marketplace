@@ -36,7 +36,7 @@ export function QuickView({ product, onClose }) {
         {hasOffer && (
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-sm text-muted line-through tabular-nums">MRP {formatMoney(b2c.mrp)}</span>
-            <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink">
+            <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink-on-light">
               {discountPercent}% off
             </span>
           </span>
@@ -77,7 +77,7 @@ export function QuickViewShell({ product, onClose, children }) {
         tabIndex={-1}
         aria-label="Close quick view"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-ink/45"
+        className="absolute inset-0 cursor-default bg-brand-950/50"
       />
       <div
         ref={panelRef}

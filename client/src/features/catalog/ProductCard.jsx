@@ -49,7 +49,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   const was = hasOffer && (
     <>
       <span className="text-xs text-muted line-through tabular-nums">{formatMoney(b2c.mrp)}</span>
-      <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink">
+      <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink-on-light">
         {discountPercent}% off
       </span>
     </>
@@ -78,7 +78,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
             className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] shadow-soft"
           />
           {hasOffer && (
-            <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink shadow-soft sm:inline-flex">
+            <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink-on-light shadow-soft sm:inline-flex">
               {discountPercent}% off
             </span>
           )}

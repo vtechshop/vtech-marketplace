@@ -299,7 +299,7 @@ export function FilterDrawer({ onClose, onApply, onClear, canClear, children }) 
         tabIndex={-1}
         aria-label="Close filters"
         onClick={onClose}
-        className="absolute inset-0 cursor-default bg-ink/40"
+        className="absolute inset-0 cursor-default bg-brand-950/45"
       />
       <form
         ref={panelRef}

@@ -208,8 +208,9 @@ function HeaderSearch() {
           aria-label="Search products"
           onClick={(event) => event.currentTarget.form?.requestSubmit()}
           className={cn(
-            'absolute right-1 top-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full text-white transition-colors hover:bg-brand-700',
-            wholesale ? 'bg-trade-800' : 'bg-ink',
+            'absolute right-1 top-1 inline-flex size-8 cursor-pointer items-center justify-center rounded-full transition-colors hover:bg-brand-700 hover:text-white',
+            // `ink` is the page's own contrast colour, so what sits on it is the surface colour.
+            wholesale ? 'bg-trade-800 text-white' : 'bg-ink text-surface',
           )}
         >
           <SearchIcon className="size-4" />
@@ -567,7 +568,7 @@ export function Navbar() {
                 className={({ isActive }) =>
                   cn(
                     'inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
-                    isActive ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
+                    isActive ? 'bg-ink text-surface' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
                   )
                 }
               >

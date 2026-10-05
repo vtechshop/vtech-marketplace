@@ -80,6 +80,53 @@
   --color-warning: oklch(0.56 0.125 60);
   --color-danger: oklch(0.545 0.195 27);
 
+  /*
+   * Ink for a surface that is LIGHT IN BOTH THEMES — a marigold deal badge, a
+   * white button on a dark hero. `ink` turns light in the dark theme, which is
+   * right on a page and unreadable on those; this one never changes.
+   */
+  --color-ink-on-light: oklch(0.225 0.017 205);
+
+  /*
+   * THE SAME SHADE, ASKED FOR AS TEXT.
+   *
+   * `brand-700` is both a link colour on a white page and the hover fill of a
+   * button with white lettering. In the light theme those are one value. In the
+   * dark theme they cannot be: the fill has to stay deep enough for white text,
+   * and the link has to become light enough to read on a dark page. Tailwind
+   * resolves `text-*` through `--text-color-*` first, so the deep shades are
+   * named here once as text — pointing at themselves — and the dark theme below
+   * repoints only these. No component changes, and every `hover:` and
+   * `group-hover:` variant follows.
+   *
+   * The pale ones (`brand-50`, `trade-100`) are the reverse case: used as text
+   * they are light lettering on a dark bar, so they are pinned to their light
+   * value while their fills go dark.
+   */
+  --text-color-brand-50: oklch(0.975 0.017 190);
+  --text-color-brand-100: oklch(0.945 0.036 190);
+  --text-color-brand-600: var(--color-brand-600);
+  --text-color-brand-700: var(--color-brand-700);
+  --text-color-brand-800: var(--color-brand-800);
+  --text-color-brand-900: var(--color-brand-900);
+  --text-color-brand-950: var(--color-brand-950);
+  --text-color-accent-600: var(--color-accent-600);
+  --text-color-accent-800: var(--color-accent-800);
+  --text-color-trade-100: oklch(0.935 0.016 245);
+  --text-color-trade-700: var(--color-trade-700);
+  --text-color-trade-800: var(--color-trade-800);
+  --text-color-trade-900: var(--color-trade-900);
+  --text-color-trade-950: var(--color-trade-950);
+
+  /*
+   * And the status tones asked for as a FILL: a solid red button, a green
+   * "done" disc, both with white lettering. They keep the deeper value in the
+   * dark theme while the tone itself — text, borders, dots — lightens.
+   */
+  --background-color-success: var(--color-success);
+  --background-color-warning: var(--color-warning);
+  --background-color-danger: var(--color-danger);
+
   --font-sans:
     'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display:
@@ -96,6 +143,80 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
+    /* Native controls, scrollbars and the canvas follow the same preference. */
+    color-scheme: light dark;
+  }
+
+  /**
+   * ==========================================================================
+   *  THE DARK THEME
+   * ==========================================================================
+   *
+   * The system decides. `prefers-color-scheme` is the only switch: there is no
+   * toggle, nothing is stored, and no script runs — so the theme is right on
+   * the first paint and follows the operating system the moment it changes,
+   * with the page open.
+   *
+   * It is the SAME design with the tokens re-valued, which is all the token
+   * names were ever for:
+   *
+   *   surfaces   a dark page, cards one step up from the canvas behind them,
+   *              wells one step down — the light theme's order, kept
+   *   ink        near-white, with the two quieter steps still distinct
+   *   tints      the pale end of each scale (50–300) becomes a deep tint, so
+   *              "pale chip, strong text" stays "quiet chip, clear text"
+   *   fills      the deep end (600–950) is left alone: it carries white text
+   *   text       the deep shades used AS TEXT lighten — see `--text-color-*`
+   *   status     lighter, so a badge's own colour reads on a dark surface
+   *
+   * Nothing is inverted and no filter is used.
+   */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-surface: oklch(0.215 0.012 205);
+      --color-surface-muted: oklch(0.18 0.011 205);
+      --color-surface-sunken: oklch(0.158 0.01 205);
+      --color-border-subtle: oklch(0.305 0.012 205);
+      --color-border-strong: oklch(0.43 0.014 205);
+      --color-ink: oklch(0.955 0.006 200);
+      --color-ink-soft: oklch(0.865 0.01 200);
+      --color-muted: oklch(0.715 0.013 200);
+
+      --color-brand-50: oklch(0.262 0.034 190);
+      --color-brand-100: oklch(0.305 0.044 190);
+      --color-brand-200: oklch(0.375 0.058 190);
+      --color-brand-300: oklch(0.46 0.074 190);
+
+      --color-accent-50: oklch(0.27 0.04 80);
+      --color-accent-100: oklch(0.33 0.06 80);
+
+      --color-trade-50: oklch(0.25 0.022 250);
+      --color-trade-100: oklch(0.3 0.03 250);
+      --color-trade-200: oklch(0.38 0.04 250);
+
+      --color-success: oklch(0.74 0.15 152);
+      --color-warning: oklch(0.8 0.135 72);
+      --color-danger: oklch(0.72 0.17 25);
+      --background-color-success: oklch(0.52 0.125 152);
+      --background-color-warning: oklch(0.56 0.125 60);
+      --background-color-danger: oklch(0.545 0.195 27);
+
+      --text-color-brand-600: oklch(0.76 0.105 190);
+      --text-color-brand-700: oklch(0.81 0.095 190);
+      --text-color-brand-800: oklch(0.87 0.075 190);
+      --text-color-brand-900: oklch(0.915 0.05 190);
+      --text-color-brand-950: oklch(0.95 0.03 190);
+      --text-color-accent-600: oklch(0.82 0.14 76);
+      --text-color-accent-800: oklch(0.88 0.1 82);
+      --text-color-trade-700: oklch(0.8 0.06 245);
+      --text-color-trade-800: oklch(0.86 0.045 245);
+      --text-color-trade-900: oklch(0.91 0.03 245);
+      --text-color-trade-950: oklch(0.95 0.02 245);
+
+      /* On a dark page a shadow has to be darker than the page to be seen. */
+      --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.3), 0 1px 6px oklch(0 0 0 / 0.24);
+      --shadow-lift: 0 2px 6px oklch(0 0 0 / 0.36), 0 14px 32px oklch(0 0 0 / 0.5);
+    }
   }
 
   body {
@@ -198,6 +319,13 @@
     background-position: right 0.85rem center;
     background-size: 1rem;
     padding-right: 2.5rem;
+  }
+
+  /* The arrow is drawn into the image, so it cannot take a token: a light one. */
+  @media (prefers-color-scheme: dark) {
+    .field-select {
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d5dedd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    }
   }
 
   /**

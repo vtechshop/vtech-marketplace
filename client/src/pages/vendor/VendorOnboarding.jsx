@@ -747,7 +747,7 @@ function SellerHeader({ seller, access }) {
                   {access?.catalog && (
                     <Link
                       to="/vendor/products/new"
-                      className={cn(HERO_LINK, 'bg-white text-brand-900 shadow-soft hover:bg-brand-50 hover:text-brand-900')}
+                      className={cn(HERO_LINK, 'bg-white text-ink-on-light shadow-soft hover:bg-white/90 hover:text-ink-on-light')}
                     >
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4">
                         <path d="M12 5v14M5 12h14" />
