@@ -116,6 +116,34 @@ export const CATEGORY_DESCRIPTIONS = Object.freeze({
   ADMIN_OPS: 'Operational alerts for administrators.',
 });
 
+/**
+ * The few groups a reader thinks in, for the bell's filter chips and the accent
+ * on each row. PRESENTATION ONLY: every notification already carries its
+ * `category` from the server, and this maps those twelve onto five words. It
+ * filters what the panel has already loaded and asks the server for nothing.
+ *
+ * Tones are names, not classes — the component owns its own colours.
+ */
+export const NOTIFICATION_GROUPS = Object.freeze([
+  { key: 'orders', label: 'Orders', tone: 'trade', categories: ['ORDER'] },
+  { key: 'payments', label: 'Payments', tone: 'brand', categories: ['PAYMENT', 'SETTLEMENT', 'PAYOUT'] },
+  { key: 'products', label: 'Products', tone: 'success', categories: ['CATALOG'] },
+  { key: 'wholesale', label: 'Wholesale', tone: 'accent', categories: ['B2B', 'DISPUTE'] },
+  { key: 'other', label: 'Other', tone: 'neutral', categories: [] },
+]);
+
+const GROUP_BY_CATEGORY = Object.freeze(
+  Object.fromEntries(
+    NOTIFICATION_GROUPS.flatMap((group) => group.categories.map((category) => [category, group])),
+  ),
+);
+const OTHER_GROUP = NOTIFICATION_GROUPS[NOTIFICATION_GROUPS.length - 1];
+
+/** The group a category belongs to. Anything unlisted is "Other", never dropped. */
+export function groupForCategory(category) {
+  return GROUP_BY_CATEGORY[category] ?? OTHER_GROUP;
+}
+
 export const categoryLabel = (category) =>
   CATEGORY_LABELS[category] ??
   String(category ?? '')

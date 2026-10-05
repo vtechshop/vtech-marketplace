@@ -599,7 +599,7 @@ function OnboardingStatus({ seller, documents, verifications }) {
 
   return (
     <Container className="flex flex-col gap-6">
-      <SellerHeader seller={seller} />
+      <SellerHeader seller={seller} access={access} />
 
       {statusAlerts}
 
@@ -648,52 +648,168 @@ function OnboardingStatus({ seller, documents, verifications }) {
  * Workspace sections
  * -------------------------------------------------------------------------- */
 
-function SellerHeader({ seller }) {
+/** A link styled as a button, sized for the header band. One control, not a button inside a link. */
+const HERO_LINK =
+  'inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-full px-5 text-sm font-semibold leading-tight no-underline transition-colors hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none';
+
+/** The status pill on the dark band: a white pill, coloured by the real status. */
+const STATUS_PILL_TEXT = {
+  success: 'text-success',
+  warning: 'text-warning',
+  danger: 'text-danger',
+  brand: 'text-brand-700',
+  neutral: 'text-muted',
+};
+const STATUS_PILL_DOT = {
+  success: 'bg-success',
+  warning: 'bg-warning',
+  danger: 'bg-danger',
+  brand: 'bg-brand-600',
+  neutral: 'bg-muted',
+};
+
+/**
+ * Who this is, where the account stands, and the two things a seller does most.
+ *
+ * Everything on it is the seller's own record: the name, the status the server
+ * holds, the type, the channels, the city. The balance beside it is the same
+ * figure the earnings page shows, from the same request the tile below used to
+ * make — it is drawn only for an account that may see it, and says so honestly
+ * when it cannot be loaded.
+ */
+function SellerHeader({ seller, access }) {
   const initial = (seller.businessName?.trim()?.[0] ?? 'S').toUpperCase();
   const typeLabel = SELLER_TYPES.find((type) => type.value === seller.sellerType)?.label;
+  const tone = STATUS_TONE[seller.status] ?? 'neutral';
+  const showBalance = Boolean(seller.canSell && access?.payments);
 
   return (
-    <header className="flex flex-col gap-4 rounded-card border border-border-subtle bg-surface px-4 py-4 shadow-soft sm:flex-row sm:items-center sm:justify-between sm:px-5">
-      <div className="flex min-w-0 items-center gap-4">
-        <span
-          aria-hidden="true"
-          className="grid size-12 shrink-0 place-items-center rounded-xl bg-brand-900 text-lg font-semibold text-white"
-        >
-          {initial}
-        </span>
-        <div className="min-w-0">
-          <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.1em] text-muted">
-            Seller workspace
-          </p>
-          <h1 className="text-[1.375rem] font-semibold leading-tight tracking-tight text-ink wrap-anywhere sm:text-[1.625rem]">
-            {seller.businessName}
-          </h1>
-          <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-sm text-muted">
-            <span className="sr-only">Seller account status:</span>
-            <Badge tone={STATUS_TONE[seller.status] ?? 'neutral'}>
-              {seller.status === 'APPROVED' ? 'Approved seller' : statusText(seller.status)}
-            </Badge>
-            {typeLabel && <Badge>{typeLabel}</Badge>}
-            {seller.sellingChannels.map((channel) => (
-              <Badge key={channel} tone="brand">
-                {CHANNEL_LABEL[channel] ?? channel}
-              </Badge>
-            ))}
-            {seller.address?.city && (
-              <span className="text-xs">
-                {seller.address.city}
-                {seller.address.state ? `, ${seller.address.state}` : ''}
+    <header className="relative overflow-hidden rounded-card bg-brand-900 text-white shadow-soft">
+      {/* Two soft shapes, decorative only. No image, nothing to load. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-brand-600/40 blur-3xl"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-28 left-1/3 size-64 rounded-full bg-brand-700/40 blur-3xl"
+      />
+
+      <div className="relative flex flex-col gap-6 px-5 py-6 sm:px-7 sm:py-7 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex min-w-0 items-start gap-4">
+          <span
+            aria-hidden="true"
+            className="grid size-14 shrink-0 place-items-center rounded-2xl bg-white/10 font-display text-2xl font-semibold text-white ring-1 ring-white/20"
+          >
+            {initial}
+          </span>
+
+          <div className="min-w-0">
+            <p className="text-xs font-semibold uppercase tracking-[0.1em] text-accent-300">
+              Seller workspace
+            </p>
+            <h1 className="mt-1 text-[1.5rem] font-semibold leading-tight tracking-tight wrap-anywhere sm:text-[1.875rem]">
+              {seller.businessName}
+            </h1>
+
+            <p className="mt-2.5 flex flex-wrap items-center gap-1.5 text-sm">
+              <span className="sr-only">Seller account status:</span>
+              <span
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-full bg-surface px-2.5 py-0.5 text-xs font-semibold leading-5',
+                  STATUS_PILL_TEXT[tone],
+                )}
+              >
+                <span aria-hidden="true" className={cn('size-1.5 rounded-full', STATUS_PILL_DOT[tone])} />
+                {seller.status === 'APPROVED' ? 'Approved seller' : statusText(seller.status)}
               </span>
+              {typeLabel && <HeroChip>{typeLabel}</HeroChip>}
+              {seller.sellingChannels.map((channel) => (
+                <HeroChip key={channel}>{CHANNEL_LABEL[channel] ?? channel}</HeroChip>
+              ))}
+              {seller.address?.city && (
+                <span className="inline-flex items-center gap-1 text-xs text-white/75">
+                  <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-3.5">
+                    <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
+                  </svg>
+                  {seller.address.city}
+                  {seller.address.state ? `, ${seller.address.state}` : ''}
+                </span>
+              )}
+            </p>
+
+            {seller.canSell && (
+              <>
+                <p className="mt-3 max-w-xl text-sm text-white/80">
+                  Manage your products, keep stock in step with orders, and answer quotation requests.
+                </p>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {access?.catalog && (
+                    <Link
+                      to="/vendor/products/new"
+                      className={cn(HERO_LINK, 'bg-white text-brand-900 shadow-soft hover:bg-brand-50 hover:text-brand-900')}
+                    >
+                      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      Add product
+                    </Link>
+                  )}
+                  <Link
+                    to="/vendor/dashboard"
+                    className={cn(HERO_LINK, 'border border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white')}
+                  >
+                    Go to dashboard
+                  </Link>
+                </div>
+              </>
             )}
-          </p>
+          </div>
         </div>
+
+        {showBalance && <HeroBalance />}
       </div>
-      {seller.canSell && (
-        <Link to="/vendor/dashboard" className={cn(LINK_BUTTON.primary, 'self-start sm:self-auto')}>
-          Go to dashboard
-        </Link>
-      )}
     </header>
+  );
+}
+
+function HeroChip({ children }) {
+  return (
+    <span className="inline-flex items-center rounded-full border border-white/20 bg-white/10 px-2.5 py-0.5 text-xs font-semibold leading-5 text-white">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * The balance that is available to pay out — the same number as the earnings
+ * page, from the same request. No trend, no percentage: the platform records
+ * neither, so neither is drawn.
+ */
+function HeroBalance() {
+  const query = useSellerBalance();
+
+  return (
+    <Link
+      to="/vendor/settlements"
+      className="group relative flex shrink-0 flex-col gap-1 rounded-2xl bg-surface p-4 text-ink no-underline shadow-lift transition-shadow hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white sm:p-5 lg:w-64"
+    >
+      <span className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted">
+        Payout balance
+        <Chevron className="size-4 text-muted transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+      </span>
+      {query.isPending ? (
+        <Skeleton className="my-1 h-8 w-32" />
+      ) : query.isError ? (
+        <span className="text-sm font-medium text-muted">Unavailable right now</span>
+      ) : (
+        <span className="text-[1.75rem] font-semibold leading-tight tabular-nums tracking-tight text-ink wrap-anywhere">
+          {formatMoney(query.data?.available ?? 0)}
+        </span>
+      )}
+      <span className="text-xs text-muted">Available from settled sales</span>
+      <span className="mt-1 text-xs font-semibold text-brand-700 group-hover:underline">View earnings</span>
+    </Link>
   );
 }
 
@@ -707,33 +823,44 @@ function BusinessSnapshot({ access }) {
       <h2 id="business-snapshot" className="sr-only">
         Business snapshot
       </h2>
-      <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-border-subtle bg-border-subtle shadow-soft sm:grid-cols-3 lg:grid-cols-6">
+      {/* The payout balance sits in the header above; it is not repeated here. */}
+      {/* An odd tile out on a phone takes the full row rather than leaving a hole. */}
+      <ul className="grid grid-cols-2 gap-3 max-sm:[&>li:last-child:nth-child(odd)]:col-span-2 sm:grid-cols-3 xl:grid-cols-5">
         {access.catalog && (
           <>
-            <ProductCountTile label="Products" hint="In your catalogue" to="/vendor/products" />
+            <ProductCountTile
+              label="Products"
+              hint="In your catalogue"
+              to="/vendor/products"
+              icon={ICONS.box}
+              tint="brand"
+            />
             <ProductCountTile
               label="Live"
               hint="Published on the storefront"
               status="PUBLISHED"
               to="/vendor/products"
+              icon={ICONS.eye}
+              tint="success"
             />
             <ProductCountTile
               label="Under review"
               hint="Waiting on our team"
               status="PENDING_REVIEW"
               to="/vendor/products"
+              icon={ICONS.file}
+              tint="accent"
             />
           </>
         )}
         {access.inventory && <LowStockTile />}
         {access.orders && <OrdersTile />}
-        {access.payments && <BalanceTile />}
       </ul>
     </section>
   );
 }
 
-function ProductCountTile({ label, hint, status, to }) {
+function ProductCountTile({ label, hint, status, to, icon, tint }) {
   const query = useVendorProducts(productCountParams(status));
   return (
     <MetricTile
@@ -742,6 +869,8 @@ function ProductCountTile({ label, hint, status, to }) {
       to={to}
       query={query}
       value={query.data?.pagination?.total ?? 0}
+      icon={icon}
+      tint={tint}
     />
   );
 }
@@ -757,6 +886,8 @@ function LowStockTile() {
       query={query}
       value={count}
       tone={count > 0 ? 'warning' : undefined}
+      icon={ICONS.stock}
+      tint={count > 0 ? 'warning' : 'neutral'}
     />
   );
 }
@@ -774,49 +905,50 @@ function OrdersTile() {
       to="/vendor/b2b/orders"
       query={mergeQueries(retail, wholesale)}
       value={retailTotal + wholesaleTotal}
+      icon={ICONS.orders}
+      tint="trade"
     />
   );
 }
 
-function BalanceTile() {
-  const query = useSellerBalance();
-  return (
-    <MetricTile
-      label="Payout balance"
-      hint="Available from settled sales"
-      to="/vendor/settlements"
-      query={query}
-      value={formatMoney(query.data?.available ?? 0)}
-    />
-  );
-}
+const TILE_TINT = {
+  brand: 'bg-brand-50 text-brand-700',
+  success: 'bg-success/10 text-success',
+  accent: 'bg-accent-50 text-accent-600',
+  trade: 'bg-trade-50 text-trade-700',
+  warning: 'bg-warning/10 text-warning',
+  neutral: 'bg-surface-sunken text-ink-soft',
+};
 
-function MetricTile({ label, hint, to, query, value, tone }) {
+function MetricTile({ label, hint, to, query, value, tone, icon, tint = 'neutral' }) {
   return (
-    <li className="min-w-0 bg-surface">
+    <li className="min-w-0">
       <Link
         to={to}
-        className="group flex h-full flex-col gap-1 p-3.5 no-underline transition-colors hover:bg-surface-muted hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 sm:p-4"
+        className="group flex h-full flex-col gap-3 rounded-card border border-border-subtle bg-surface p-4 no-underline shadow-soft transition-[border-color,box-shadow] duration-150 hover:border-border-strong hover:no-underline hover:shadow-lift focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 motion-reduce:transition-none"
       >
-        <span className="flex items-center justify-between gap-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted">
-          <span className="min-w-0 truncate">{label}</span>
-          <Chevron className="size-3.5 text-muted transition-transform group-hover:translate-x-0.5" />
+        <span className="flex items-start justify-between gap-2">
+          <IconTile icon={icon} className={cn('size-10', TILE_TINT[tint] ?? TILE_TINT.neutral)} />
+          <Chevron className="mt-1 size-4 text-muted transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
         </span>
-        {query.isPending ? (
-          <Skeleton className="my-1 h-7 w-16" />
-        ) : query.isError ? (
-          <span className="text-sm font-medium text-muted">Unavailable right now</span>
-        ) : (
-          <span
-            className={cn(
-              'text-[1.5rem] font-semibold leading-tight tabular-nums tracking-tight wrap-anywhere',
-              tone === 'warning' ? 'text-warning' : 'text-ink',
-            )}
-          >
-            {value}
-          </span>
-        )}
-        <span className="text-xs text-muted">{hint}</span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className="truncate text-sm font-medium text-ink-soft">{label}</span>
+          {query.isPending ? (
+            <Skeleton className="my-1 h-7 w-16" />
+          ) : query.isError ? (
+            <span className="text-sm font-medium text-muted">Unavailable right now</span>
+          ) : (
+            <span
+              className={cn(
+                'text-[1.625rem] font-semibold leading-tight tabular-nums tracking-tight wrap-anywhere',
+                tone === 'warning' ? 'text-warning' : 'text-ink',
+              )}
+            >
+              {value}
+            </span>
+          )}
+          <span className="text-xs text-muted">{hint}</span>
+        </span>
       </Link>
     </li>
   );
@@ -911,6 +1043,12 @@ function RecentOrders() {
     .sort((a, b) => new Date(b.placedAt) - new Date(a.placedAt))
     .slice(0, 5);
 
+  // How the seller's orders divide by channel — the two totals these same
+  // requests already returned. Nothing further is asked of the server.
+  const retailTotal = retail.data?.pagination?.total ?? 0;
+  const wholesaleTotal = wholesale.data?.pagination?.total ?? 0;
+  const orderTotal = retailTotal + wholesaleTotal;
+
   return (
     <Panel
       id="recent-orders"
@@ -939,13 +1077,45 @@ function RecentOrders() {
           }
         />
       ) : (
+        <>
+        {orderTotal > 0 && (
+          <div className="border-b border-border-subtle px-4 py-3.5 sm:px-5">
+            <div
+              className="flex h-2 w-full overflow-hidden rounded-full bg-surface-sunken"
+              role="img"
+              aria-label={`${retailTotal} retail and ${wholesaleTotal} wholesale orders`}
+            >
+              <span className="h-full bg-brand-600" style={{ width: `${(retailTotal / orderTotal) * 100}%` }} />
+              <span className="h-full bg-trade-600" style={{ width: `${(wholesaleTotal / orderTotal) * 100}%` }} />
+            </div>
+            <dl className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted">
+              <div className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-2 rounded-full bg-brand-600" />
+                <dt>Retail</dt>
+                <dd className="font-semibold tabular-nums text-ink">{retailTotal}</dd>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="size-2 rounded-full bg-trade-600" />
+                <dt>Wholesale</dt>
+                <dd className="font-semibold tabular-nums text-ink">{wholesaleTotal}</dd>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <dt>All orders</dt>
+                <dd className="font-semibold tabular-nums text-ink">{orderTotal}</dd>
+              </div>
+            </dl>
+          </div>
+        )}
         <ul className="divide-y divide-border-subtle">
           {orders.map((order) => (
             <li key={order.id}>
               <Link
                 to={`/vendor/b2b/orders/${order.id}`}
-                className="group grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-4 gap-y-1 px-4 py-3.5 no-underline transition-colors hover:bg-surface-muted hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 sm:px-5"
+                className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3.5 no-underline transition-colors hover:bg-surface-muted hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 sm:gap-x-4 sm:px-5"
               >
+                <span className="size-12 shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-surface-sunken">
+                  <ProductImage src={order.items?.[0]?.image} alt="" compact />
+                </span>
                 <span className="flex min-w-0 flex-col gap-1">
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="text-sm font-semibold text-ink">{order.orderNumber}</span>
@@ -980,6 +1150,7 @@ function RecentOrders() {
             </li>
           ))}
         </ul>
+        </>
       )}
     </Panel>
   );
@@ -1452,6 +1623,7 @@ const ICONS = {
   plus: <path d="M12 5v14M5 12h14" />,
   bell: <path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20a2 2 0 0 0 4 0" />,
   check: <path d="m5 12 4.5 4.5L19 7" />,
+  eye: <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7ZM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" />,
 };
 
 export default VendorOnboarding;
