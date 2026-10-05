@@ -429,6 +429,13 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
   const initialState = immediatelyPayable ? LEDGER_STATE.PAYABLE : LEDGER_STATE.HELD;
 
   const created = [];
+  /**
+   * One seller's write failing must not leave the others unpaid. Each seller
+   * is its own transaction already; a failure is kept and raised once every
+   * seller has been tried, so the caller still learns of it and a later call —
+   * idempotent per seller — writes only what is missing.
+   */
+  const failures = [];
 
   for (const share of shares) {
     const sellerId = new mongoose.Types.ObjectId(share.sellerId);
@@ -548,11 +555,19 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
       // The expected outcome of a replay. Not a fault, and not worth a log line
       // at error level — the entry is already there and says the same thing.
       if (isDuplicateKey(error)) continue;
-      throw error;
+      failures.push(error);
+      logger.error('Settlement could not be recorded for a seller', {
+        orderId: String(order._id),
+        sellerId: share.sellerId,
+        message: error.message,
+      });
     }
   }
 
-  if (created.length === 0) return { created: false, reason: 'ALREADY_SETTLED', shares };
+  if (created.length === 0) {
+    if (failures.length > 0) throw failures[0];
+    return { created: false, reason: 'ALREADY_SETTLED', shares };
+  }
 
   await recordAudit({
     req,
@@ -573,6 +588,9 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
     orderId: String(order._id),
     sellers: created.length,
   });
+
+  // Said after the audit record of what DID settle, so that is not lost with it.
+  if (failures.length > 0) throw failures[0];
 
   return { created: true, entries: created, shares };
 }
@@ -1011,6 +1029,41 @@ export async function reverseForOrder(
  * faster but could not attribute the released amount to each seller's balance,
  * and a balance cache that silently diverges is worse than a slower sweep.
  */
+/**
+ * Before an order's held money is released: take back whatever that order has
+ * had cancelled or refunded and the ledger has not yet reversed.
+ *
+ * Reversal normally arrives as an `order.cancelled` or `order.refunded` event,
+ * and an in-process event can be lost. Release looks only at the hold date, so
+ * without this an earning on a refunded order would become payable on schedule
+ * and be paid out. `reverseForOrder` is the same cumulative, capped function
+ * the event calls; asked again it writes nothing.
+ *
+ * Answers false when the order cannot be read or the reversal could not be
+ * applied. The caller then leaves the entry HELD — no amount is guessed, and
+ * nothing is released on the strength of a check that did not run.
+ */
+async function reversalSettledBeforeRelease(orderId) {
+  try {
+    const order = await Order.findById(orderId).select('status');
+    if (!order) return false;
+
+    await reverseForOrder(
+      orderId,
+      order.status === ORDER_STATUS.CANCELLED
+        ? { full: true, reason: 'Order cancelled', sourceEvent: 'release.guard' }
+        : { reason: 'Order refunded', sourceEvent: 'release.guard' },
+    );
+    return true;
+  } catch (error) {
+    logger.error('Settlement release withheld: reversal could not be settled', {
+      orderId: String(orderId),
+      message: error.message,
+    });
+    return false;
+  }
+}
+
 export async function releaseDueEntries({ limit = 500, sellerId = null, now = new Date() } = {}) {
   const filter = { state: LEDGER_STATE.HELD, releaseAt: { $lte: now } };
   if (sellerId) filter.seller = sellerId;
@@ -1019,6 +1072,9 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
 
   let released = 0;
   let amount = 0;
+  let withheld = 0;
+  /** One answer per order in this run, however many of its entries are due. */
+  const settledOrders = new Map();
   /**
    * Aggregated per seller, so a seller whose fifty entries all release at once
    * gets ONE "your earnings are available" rather than fifty. Notification
@@ -1027,6 +1083,19 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
   const bySeller = new Map();
 
   for (const entry of due) {
+    // An entry with no order behind it — an adjustment — has nothing to reverse.
+    if (entry.order) {
+      const key = String(entry.order);
+      if (!settledOrders.has(key)) {
+        // eslint-disable-next-line no-await-in-loop
+        settledOrders.set(key, await reversalSettledBeforeRelease(entry.order));
+      }
+      if (!settledOrders.get(key)) {
+        withheld += 1;
+        continue;
+      }
+    }
+
     // eslint-disable-next-line no-await-in-loop
     const claimed = await withTransaction(
       async (session) => {
@@ -1088,7 +1157,7 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
     await emit(DOMAIN_EVENTS.SETTLEMENT_PAYABLE, { sellerId, amount: net });
   }
 
-  return { released, amount, examined: due.length };
+  return { released, amount, examined: due.length, withheld };
 }
 
 /* ========================================================================== *

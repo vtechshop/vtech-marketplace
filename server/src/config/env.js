@@ -184,6 +184,22 @@ const envSchema = z.object({
    */
   B2B_EXPIRY_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(300_000),
 
+  /**
+   * How often commission and settlement are reconciled against recent orders
+   * (ms).
+   *
+   * Both are written by in-process event handlers after an order's own commit,
+   * so a crash or a handler error in between loses them. The sweep asks the
+   * same idempotent services again. Fifteen minutes: a lost effect is rare, and
+   * each run is one indexed query plus a few reads per order. `0` turns it off,
+   * for a deployment that drives maintenance from outside the process.
+   */
+  MONEY_RECONCILIATION_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(900_000),
+  /** How far back an order may have been created and still be reconciled (days). */
+  MONEY_RECONCILIATION_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(30),
+  /** Orders examined per run. The next run takes the next batch. */
+  MONEY_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
   // REFERRAL WINS, and each new one restarts this window.

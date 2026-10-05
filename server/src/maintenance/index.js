@@ -2,6 +2,7 @@ import env from '../config/env.js';
 import logger from '../config/logger.js';
 import { paymentService } from '../services/payment.service.js';
 import { runB2BExpiry } from './b2bExpiry.js';
+import { runMoneyReconciliation, isInteresting as moneyReconciliationChanged } from './moneyReconciliation.js';
 
 /**
  * ==========================================================================
@@ -86,6 +87,32 @@ const JOBS = [
     intervalMs: env.B2B_EXPIRY_SWEEP_INTERVAL_MS,
     run: () => runB2BExpiry({ limit: 100 }),
     interesting: (result) => result?.rfqs?.expired > 0 || result?.quotations?.expired > 0,
+  },
+  {
+    /**
+     * Commission and settlement that a lost order event should have written.
+     *
+     * Those are written by in-process subscribers after the order's own commit,
+     * so a crash or a handler error in between leaves an order paid, delivered
+     * or refunded with no money following from it. This asks the same
+     * idempotent services again, for a bounded batch of recent orders. A second
+     * instance running it finds the unique indexes already satisfied and writes
+     * nothing — see moneyReconciliation.js.
+     */
+    name: 'money.reconcileOrderEffects',
+    /**
+     * OFF WHEREVER THE PAYMENT SWEEP IS OFF.
+     *
+     * `PAYMENT_SWEEP_INTERVAL_MS=0` is how a machine says "maintenance is not
+     * mine to run" — a developer's laptop pointed at a shared cluster sets it so
+     * that it cannot write to somebody else's data. That setting predates this
+     * job, and this job writes commission and ledger rows. Such a machine must
+     * not start doing so merely because a new default arrived, so it follows
+     * the older switch as well as its own.
+     */
+    intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS === 0 ? 0 : env.MONEY_RECONCILIATION_INTERVAL_MS,
+    run: () => runMoneyReconciliation(),
+    interesting: moneyReconciliationChanged,
   },
 ];
 
