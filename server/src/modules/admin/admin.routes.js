@@ -15,6 +15,7 @@ import * as adminSpaces from './spaces/adminSpaces.controller.js';
 import * as adminAuctions from './auctions/adminAuctions.controller.js';
 import * as adminBookings from './bookings/adminBookings.controller.js';
 import * as adminContent from './bookings/adminContent.controller.js';
+import * as adminSpacePayments from './bookings/adminSpacePayments.controller.js';
 import * as adminDashboard from './dashboard/adminDashboard.controller.js';
 import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
@@ -69,6 +70,9 @@ import {
   listAdminBookingsSchema,
   listContentQueueSchema,
   rejectContentSchema,
+  paymentIdSchema as spacePaymentIdSchema,
+  listAdminSpacePaymentsSchema,
+  refundSpacePaymentSchema,
 } from '../spaces/spaces.validation.js';
 import {
   listUsersSchema,
@@ -821,6 +825,34 @@ bookings.post(
 );
 
 router.use('/ad-bookings', bookings);
+
+/* ========================================================================== *
+ * Sponsored placement payments — reading them, and refunding one
+ *
+ * TWO PERMISSIONS EACH, because these are two things at once: a sponsored
+ * placement, and money. An operator who moderates creative but may not see
+ * payments reads nothing here; one who may refund an order but does not handle
+ * placements refunds nothing here. Same shape as the dispute-refund route.
+ * ========================================================================== */
+
+const adPayments = Router();
+
+adPayments.get(
+  '/',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE, PERMISSIONS.PAYMENT_READ_ANY),
+  validate({ query: listAdminSpacePaymentsSchema }),
+  adminSpacePayments.listPayments,
+);
+
+// Money leaving the business. The payment is named by the URL and nothing else.
+adPayments.post(
+  '/:paymentId/refund',
+  authorize(PERMISSIONS.SPONSORSHIP_MODERATE, PERMISSIONS.PAYMENT_REFUND),
+  validate({ params: spacePaymentIdSchema, body: refundSpacePaymentSchema }),
+  adminSpacePayments.refundPayment,
+);
+
+router.use('/ad-payments', adPayments);
 
 /* ========================================================================== *
  * Audit — read only, and that is the whole surface

@@ -142,6 +142,19 @@ const spaceAuctionSchema = new Schema(
      */
     winnerSettledAt: { type: Date, default: null },
 
+    /**
+     * Set when the winner's payment was REFUNDED, and cleared by the next award.
+     *
+     * A refunded award and an unpaid one look identical on every other field:
+     * AWARDED, a winner, and `winnerSettledAt` null. They are not the same
+     * event. The unpaid-winner sweep takes the slot away, tells the seller they
+     * did not pay, and hands it to the next bidder — none of which is true of,
+     * or decided for, somebody whose money was sent back. This is what tells
+     * the two apart, so the sweeps leave a refunded award where it is until an
+     * administrator decides what becomes of it.
+     */
+    winnerRefundedAt: { type: Date, default: null },
+
     /** How many winners this auction has been through. Diagnostics, not logic. */
     awardAttempts: { type: Number, default: 0, min: 0 },
 
@@ -287,6 +300,7 @@ spaceAuctionSchema.methods.toAdminJSON = function toAdminJSON() {
     closedAt: this.closedAt,
     paymentDeadlineAt: this.paymentDeadlineAt,
     winnerSettledAt: this.winnerSettledAt,
+    winnerRefundedAt: this.winnerRefundedAt ?? null,
     awardAttempts: this.awardAttempts,
     cancelledAt: this.cancelledAt,
     cancelReason: this.cancelReason,

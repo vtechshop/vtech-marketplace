@@ -15,6 +15,13 @@
  * never drops a collection.
  *
  * REFUSES to run with NODE_ENV=production.
+ *
+ * REFUSES to run against anything that is not on this machine. The accounts
+ * below share one password, written a few lines down, and the administrator's
+ * is reset to it. `NODE_ENV` says nothing about where the database is — a
+ * development `.env` can hold the address of a hosted cluster — so the database
+ * address and the API address are both checked, and both must be loopback.
+ * See `src/utils/localTarget.js`.
  */
 
 import mongoose from 'mongoose';
@@ -25,7 +32,9 @@ import SellerProfile from '../src/models/SellerProfile.js';
 import Product from '../src/models/Product.js';
 import Inventory from '../src/models/Inventory.js';
 import { ROLES, SELF_ASSIGNABLE_ROLES } from '../src/constants/roles.js';
-import { Actor, apiIsUp, evidence } from './audit/apiClient.js';
+import env from '../src/config/env.js';
+import { assertLocalHttpUrl, assertLocalMongoUri, NotLocalTargetError } from '../src/utils/localTarget.js';
+import { Actor, apiIsUp, evidence, DEFAULT_BASE } from './audit/apiClient.js';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -36,6 +45,18 @@ import { pathToFileURL } from 'node:url';
 if (process.env.NODE_ENV === 'production') {
   console.error('seed:demo refuses to run with NODE_ENV=production.');
   process.exit(1);
+}
+
+/**
+ * Both places this script writes to must be this machine: the database it
+ * connects to directly, and the API it registers the demo accounts through.
+ *
+ * Exported so the rule can be tested without a database. Throws; it never
+ * prints or returns either address.
+ */
+export function assertSeedTargetsAreLocal({ mongoUri, apiBase } = {}) {
+  assertLocalMongoUri(mongoUri, 'seed:demo');
+  assertLocalHttpUrl(apiBase, 'seed:demo', 'AUDIT_API_BASE');
 }
 
 const PASSWORD = 'Str0ngPassword1';
@@ -617,6 +638,16 @@ async function ensureProducts(vendor, admin, categoryIds, specs) {
 
 async function main() {
   console.log('Marketplace demo seed\n');
+
+  // Before anything is requested or connected to. See the header.
+  try {
+    assertSeedTargetsAreLocal({ mongoUri: env.MONGODB_URI, apiBase: DEFAULT_BASE });
+  } catch (error) {
+    if (!(error instanceof NotLocalTargetError)) throw error;
+    // The message only: it holds no address, and a stack trace adds nothing.
+    console.error(error.message);
+    process.exit(1);
+  }
 
   if (!(await apiIsUp())) {
     console.error('The API is not answering on http://127.0.0.1:5000/health.');

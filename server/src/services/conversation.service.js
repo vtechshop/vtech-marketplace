@@ -6,7 +6,7 @@ import Quotation from '../models/Quotation.js';
 import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
-import { signPrivateUrl, FOLDERS } from '../config/storage.js';
+import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
 import { MESSAGE_STATUS } from '../constants/status.js';
 
 /**
@@ -149,9 +149,13 @@ export async function sendMessage(conversationId, userId, { body, attachments = 
   const me = conversation.participantFor(userId);
   const trimmed = typeof body === 'string' ? body.trim() : '';
 
-  if (!trimmed && attachments.length === 0) {
-    throw ApiError.badRequest('A message needs text or an attachment');
+  // An attachment is a private asset id, and one that arrives in a request is
+  // one the server never stored. Refused here as well as at validation, so no
+  // caller of this service can file somebody else's asset under a message.
+  if (attachments.length > 0) {
+    throw ApiError.badRequest('Attachments cannot be sent yet');
   }
+  if (!trimmed) throw ApiError.badRequest('A message needs text');
 
   const message = await withTransaction(async (session) => {
     const [created] = await Message.create(
@@ -160,15 +164,9 @@ export async function sendMessage(conversationId, userId, { body, attachments = 
           conversation: conversation._id,
           sender: userId,
           senderType: me.role,
-          type: attachments.length > 0 && !trimmed ? 'ATTACHMENT' : 'TEXT',
-          body: trimmed || null,
-          attachments: attachments.map((attachment) => ({
-            publicId: attachment.publicId,
-            filename: attachment.filename ?? null,
-            contentType: attachment.contentType ?? null,
-            bytes: attachment.bytes ?? null,
-            resourceType: attachment.resourceType ?? 'image',
-          })),
+          type: 'TEXT',
+          body: trimmed,
+          attachments: [],
           status: MESSAGE_STATUS.SENT,
           readBy: [{ user: userId, at: new Date() }],
         },
@@ -291,6 +289,13 @@ export async function signAttachment(conversationId, userId, { messageId, attach
 
   const attachment = message.attachments.id(attachmentId);
   if (!attachment) throw ApiError.notFound('Attachment not found');
+
+  // A stored reference is signed only if it points into the chat folder. Rows
+  // written before references stopped being accepted from clients may name
+  // anything; one that names an asset elsewhere is treated as not there.
+  if (!isAssetInFolder(attachment.publicId, ATTACHMENT_FOLDER)) {
+    throw ApiError.notFound('Attachment not found');
+  }
 
   return {
     url: signPrivateUrl(attachment.publicId, {

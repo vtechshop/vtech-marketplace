@@ -109,6 +109,12 @@ const spacePaymentSchema = new Schema(
     /* --- Refund foundation ------------------------------------------------- */
 
     refundedAmount: moneyField({ required: true, default: 0 }),
+    /**
+     * Set when a refund is CLAIMED, before the gateway is asked. One refund may
+     * be in flight per payment; a second request finds this set and is refused
+     * rather than asking the gateway again. Cleared if the gateway refuses.
+     */
+    refundRequestedAt: { type: Date, default: null },
     providerRefundId: { type: String, default: null, trim: true },
     refundedAt: { type: Date, default: null },
     refundReason: { type: String, trim: true, maxlength: 300, default: null },
@@ -217,6 +223,8 @@ spacePaymentSchema.methods.toAdminJSON = function toAdminJSON() {
     providerOrderId: this.providerOrderId,
     providerRefundId: this.providerRefundId,
     refundReason: this.refundReason,
+    refundRequestedAt: this.refundRequestedAt,
+    bookingId: this.booking?.toString() ?? null,
     timeline: this.statusHistory.map((event) => ({
       status: event.status,
       at: event.at,

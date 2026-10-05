@@ -4,8 +4,6 @@ import ApiError from '../../../utils/ApiError.js';
 import Product from '../../../models/Product.js';
 import productService from '../../../services/product.service.js';
 import { uploadAsset, deleteAsset, FOLDERS, VISIBILITY } from '../../../config/storage.js';
-import { recordAudit } from '../../../services/auditLog.service.js';
-import { AUDIT_ACTIONS } from '../../../models/AuditLog.js';
 
 /**
  * Vendor catalog HTTP layer. Person 2 (supply side).
@@ -166,10 +164,11 @@ export const transitionStatus = asyncHandler(async (req, res) => {
 export const uploadMedia = asyncHandler(async (req, res) => {
   if (!req.file) throw ApiError.badRequest('Attach an image to upload');
 
-  const product = await productService.getDocumentForSeller(
-    req.validated.params.productId,
-    req.sellerId,
-  );
+  const { productId } = req.validated.params;
+
+  // Ownership and the edit rule first: a product that is not this seller's, or
+  // is under review or archived, is refused before a byte reaches storage.
+  await productService.assertMediaEditable(productId, req.sellerId);
 
   const stored = await uploadAsset(req.file.buffer, {
     folder: FOLDERS.PRODUCT_MEDIA,
@@ -178,44 +177,32 @@ export const uploadMedia = asyncHandler(async (req, res) => {
     filename: req.file.originalname,
   });
 
-  product.media.push({
-    url: stored.url,
-    publicId: stored.publicId,
-    kind: 'IMAGE',
-    alt: req.validated.body.alt ?? product.name,
-    position: req.validated.body.position ?? product.media.length,
-    visibility: 'PUBLIC',
-  });
+  let product;
+  try {
+    product = await productService.addMedia(productId, stored, req.sellerId, {
+      alt: req.validated.body.alt,
+      position: req.validated.body.position,
+      req,
+    });
+  } catch (error) {
+    // The image was stored but never attached — the product changed state
+    // meanwhile, or the save failed. Nothing points at it, so take it back.
+    await deleteAsset(stored.publicId, { resourceType: 'image', visibility: VISIBILITY.PUBLIC }).catch(
+      () => {},
+    );
+    throw error;
+  }
 
-  await product.save();
-
-  await recordAudit({
-    req,
-    actor: req.auth.userId,
-    seller: req.sellerId,
-    action: AUDIT_ACTIONS.ATTACHMENT_UPLOADED,
-    resourceType: 'Product',
-    resourceId: product._id,
-    after: { publicId: stored.publicId, bytes: stored.bytes },
-  });
-
-  return sendCreated(res, {
-    message: 'Image added',
-    data: { product: productService.toContractShape(product) },
-  });
+  return sendCreated(res, { message: 'Image added', data: { product } });
 });
 
 export const deleteMedia = asyncHandler(async (req, res) => {
   const { productId } = req.validated.params;
   const { publicId } = req.validated.query;
 
-  const product = await productService.getDocumentForSeller(productId, req.sellerId);
-
-  const index = product.media.findIndex((asset) => asset.publicId === publicId);
-  if (index === -1) throw ApiError.notFound('Image not found on this product');
-
-  product.media.splice(index, 1);
-  await product.save();
+  // Ownership, the edit rule and "is this image on this product" are all
+  // settled before anything is removed from storage.
+  const product = await productService.removeMedia(productId, publicId, req.sellerId, { req });
 
   try {
     await deleteAsset(publicId, { resourceType: 'image', visibility: VISIBILITY.PUBLIC });
@@ -223,8 +210,5 @@ export const deleteMedia = asyncHandler(async (req, res) => {
     // Best effort: the reference is already gone from the listing.
   }
 
-  return sendSuccess(res, {
-    message: 'Image removed',
-    data: { product: productService.toContractShape(product) },
-  });
+  return sendSuccess(res, { message: 'Image removed', data: { product } });
 });

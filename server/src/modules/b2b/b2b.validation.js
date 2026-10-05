@@ -196,21 +196,21 @@ export const openConversationSchema = z.object({
 export const sendMessageSchema = z
   .object({
     body: z.string().trim().max(4000).optional(),
-    attachments: z
-      .array(
-        z.object({
-          publicId: z.string().trim().min(1).max(300),
-          filename: z.string().trim().max(260).optional(),
-          contentType: z.string().trim().max(120).optional(),
-          bytes: z.number().int().min(0).optional(),
-          resourceType: z.enum(['image', 'video', 'raw']).default('image'),
-        }),
-      )
-      .max(5)
-      .default([]),
+    /**
+     * NO ATTACHMENT IS ACCEPTED BY REFERENCE.
+     *
+     * This used to take `{ publicId }` from the client and store it, and the
+     * link endpoint then signed whatever was stored — so a participant could
+     * name ANY private asset (another seller's GST certificate, another pair's
+     * contract) in their own message and be handed a working link to it. There
+     * is no upload route for chat yet, so no id a client sends can have come
+     * from one. Until the server performs the upload and records the id itself,
+     * a message carries text only.
+     */
+    attachments: z.array(z.unknown()).max(0, 'Attachments cannot be sent yet').default([]),
   })
-  .refine((data) => Boolean(data.body) || data.attachments.length > 0, {
-    message: 'A message needs text or an attachment',
+  .refine((data) => Boolean(data.body), {
+    message: 'A message needs text',
     path: ['body'],
   });
 
