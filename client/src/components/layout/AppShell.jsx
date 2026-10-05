@@ -55,7 +55,7 @@ export function AppShell() {
     <div
       className={cn(
         'flex min-h-screen flex-col',
-        onTrade ? 'bg-trade-50' : onWhite ? 'bg-surface' : 'bg-surface-muted',
+        onTrade ? 'bg-canvas-trade' : onWhite ? 'bg-canvas' : 'bg-canvas-tint',
       )}
     >
       <a

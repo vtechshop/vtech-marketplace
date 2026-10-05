@@ -184,7 +184,7 @@ function CompactConsoleNav({ groups, visible }) {
   }, [open]);
 
   return (
-    <nav aria-label="Console sections" className="border-b border-border-subtle bg-surface lg:hidden">
+    <nav aria-label="Console sections" className="border-b border-border-subtle bg-chrome lg:hidden">
       <div ref={rootRef} className="relative mx-auto w-full max-w-7xl px-4 py-2 sm:px-6 lg:px-8">
         <button
           type="button"

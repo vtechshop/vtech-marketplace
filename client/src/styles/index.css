@@ -64,6 +64,28 @@
   --color-surface-muted: oklch(0.977 0.004 190);
   /* Wells: image placeholders, inset panels, table heads. */
   --color-surface-sunken: oklch(0.955 0.006 190);
+  /*
+   * THE LAYERS. In the light theme a page, its header, a card and a popover are
+   * all white and are told apart by a border or a shadow, so one token served
+   * for all of them. On a dark page that is not enough — everything the same
+   * dark is one flat rectangle — so each layer has its own name. Here they
+   * point at the colours they always were; the dark theme below gives each its
+   * own step.
+   *
+   *   canvas          the page itself                    (level 0)
+   *   chrome          the header and footer              (level 1)
+   *   surface         cards and panels                   (level 2)
+   *   surface-raised  modals, menus, popovers            (level 3)
+   *   field           inputs, selects, text areas
+   */
+  --color-canvas: oklch(1 0 0);
+  /* The page behind dashboards and lists: the quiet tint cards sit on. */
+  --color-canvas-tint: oklch(0.977 0.004 190);
+  /* The wholesale side's page: the same, in trade steel. */
+  --color-canvas-trade: oklch(0.972 0.008 245);
+  --color-chrome: oklch(1 0 0);
+  --color-surface-raised: oklch(1 0 0);
+  --color-field: oklch(1 0 0);
   --color-border-subtle: oklch(0.915 0.007 190);
   /* Form fields and secondary buttons: a border you can actually see. */
   --color-border-strong: oklch(0.835 0.011 190);
@@ -160,8 +182,9 @@
    * It is the SAME design with the tokens re-valued, which is all the token
    * names were ever for:
    *
-   *   surfaces   a dark page, cards one step up from the canvas behind them,
-   *              wells one step down — the light theme's order, kept
+   *   layers     page, then header, then card, then popover — each a step
+   *              lighter (see THE LAYERS in the theme block above); trays and
+   *              wells stay quieter than a card, as they are in the light theme
    *   ink        near-white, with the two quieter steps still distinct
    *   tints      the pale end of each scale (50–300) becomes a deep tint, so
    *              "pale chip, strong text" stays "quiet chip, clear text"
@@ -173,54 +196,67 @@
    */
   @media (prefers-color-scheme: dark) {
     :root {
-      --color-surface: oklch(0.215 0.012 205);
-      --color-surface-muted: oklch(0.18 0.011 205);
-      --color-surface-sunken: oklch(0.158 0.01 205);
-      --color-border-subtle: oklch(0.305 0.012 205);
-      --color-border-strong: oklch(0.43 0.014 205);
-      --color-ink: oklch(0.955 0.006 200);
-      --color-ink-soft: oklch(0.865 0.01 200);
-      --color-muted: oklch(0.715 0.013 200);
+      /*
+       * One family: a deep charcoal with a cool blue-green undertone. Each
+       * layer is a small, even step lighter than the one beneath it, so depth
+       * comes from the surfaces themselves and not from heavy shadows.
+       */
+      --color-canvas: oklch(0.2 0.015 215);
+      --color-canvas-tint: oklch(0.2 0.015 215);
+      --color-canvas-trade: oklch(0.205 0.032 252);
+      --color-chrome: oklch(0.235 0.016 215);
+      --color-surface: oklch(0.265 0.016 215);
+      --color-surface-raised: oklch(0.305 0.017 215);
+      /* A field is lighter than whatever it sits in, so it reads as a control. */
+      --color-field: oklch(0.305 0.015 215);
+      /* Trays and wells: quieter than a card, never darker than the page. */
+      --color-surface-muted: oklch(0.232 0.015 215);
+      --color-surface-sunken: oklch(0.216 0.014 215);
+      --color-border-subtle: oklch(0.35 0.015 215);
+      --color-border-strong: oklch(0.475 0.017 215);
+      --color-ink: oklch(0.962 0.006 210);
+      --color-ink-soft: oklch(0.88 0.01 210);
+      --color-muted: oklch(0.735 0.014 210);
 
-      --color-brand-50: oklch(0.262 0.034 190);
-      --color-brand-100: oklch(0.305 0.044 190);
-      --color-brand-200: oklch(0.375 0.058 190);
-      --color-brand-300: oklch(0.46 0.074 190);
+      --color-brand-50: oklch(0.315 0.044 190);
+      --color-brand-100: oklch(0.355 0.052 190);
+      --color-brand-200: oklch(0.4 0.062 190);
+      --color-brand-300: oklch(0.48 0.076 190);
 
-      --color-accent-50: oklch(0.27 0.04 80);
-      --color-accent-100: oklch(0.33 0.06 80);
+      --color-accent-50: oklch(0.315 0.046 80);
+      --color-accent-100: oklch(0.35 0.062 80);
 
-      --color-trade-50: oklch(0.25 0.022 250);
-      --color-trade-100: oklch(0.3 0.03 250);
-      --color-trade-200: oklch(0.38 0.04 250);
+      --color-trade-50: oklch(0.31 0.03 250);
+      --color-trade-100: oklch(0.35 0.036 250);
+      --color-trade-200: oklch(0.4 0.042 250);
 
-      --color-success: oklch(0.74 0.15 152);
-      --color-warning: oklch(0.8 0.135 72);
-      --color-danger: oklch(0.72 0.17 25);
+      --color-success: oklch(0.76 0.145 152);
+      --color-warning: oklch(0.81 0.13 72);
+      --color-danger: oklch(0.73 0.165 25);
       --background-color-success: oklch(0.52 0.125 152);
       --background-color-warning: oklch(0.56 0.125 60);
       --background-color-danger: oklch(0.545 0.195 27);
 
-      --text-color-brand-600: oklch(0.76 0.105 190);
-      --text-color-brand-700: oklch(0.81 0.095 190);
-      --text-color-brand-800: oklch(0.87 0.075 190);
-      --text-color-brand-900: oklch(0.915 0.05 190);
+      --text-color-brand-600: oklch(0.77 0.105 190);
+      --text-color-brand-700: oklch(0.82 0.095 190);
+      --text-color-brand-800: oklch(0.875 0.075 190);
+      --text-color-brand-900: oklch(0.92 0.05 190);
       --text-color-brand-950: oklch(0.95 0.03 190);
-      --text-color-accent-600: oklch(0.82 0.14 76);
-      --text-color-accent-800: oklch(0.88 0.1 82);
-      --text-color-trade-700: oklch(0.8 0.06 245);
-      --text-color-trade-800: oklch(0.86 0.045 245);
-      --text-color-trade-900: oklch(0.91 0.03 245);
+      --text-color-accent-600: oklch(0.83 0.135 76);
+      --text-color-accent-800: oklch(0.885 0.1 82);
+      --text-color-trade-700: oklch(0.81 0.06 245);
+      --text-color-trade-800: oklch(0.865 0.045 245);
+      --text-color-trade-900: oklch(0.915 0.03 245);
       --text-color-trade-950: oklch(0.95 0.02 245);
 
-      /* On a dark page a shadow has to be darker than the page to be seen. */
-      --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.3), 0 1px 6px oklch(0 0 0 / 0.24);
-      --shadow-lift: 0 2px 6px oklch(0 0 0 / 0.36), 0 14px 32px oklch(0 0 0 / 0.5);
+      /* Restrained: the layers already say what is in front of what. */
+      --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.2), 0 1px 4px oklch(0 0 0 / 0.14);
+      --shadow-lift: 0 2px 6px oklch(0 0 0 / 0.26), 0 16px 36px oklch(0 0 0 / 0.36);
     }
   }
 
   body {
-    @apply bg-surface text-ink font-sans antialiased;
+    @apply bg-canvas text-ink font-sans antialiased;
     margin: 0;
     min-height: 100vh;
     font-optical-sizing: auto;
@@ -302,6 +338,61 @@
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+  }
+}
+
+/**
+ * WHICH LAYER A THING IS ON, WITHOUT ASKING EVERY COMPONENT.
+ *
+ * A popover, a menu and a modal are all written `bg-surface … shadow-lift`, and
+ * every text field is an `<input>`, `<select>` or `<textarea>` with
+ * `bg-surface`. Those two facts are already true of the markup, so the layer is
+ * taken from them here rather than by renaming a class in forty files. In the
+ * light theme all three colours are the same white and nothing changes.
+ *
+ * Unlayered on purpose: these must win over the utility they refine.
+ */
+.bg-surface.shadow-lift {
+  background-color: var(--color-surface-raised);
+}
+
+:is(input, select, textarea).bg-surface {
+  background-color: var(--color-field);
+}
+
+:is(input, select, textarea).bg-surface:disabled {
+  background-color: var(--color-surface-muted);
+}
+
+/**
+ * Hover, in the dark theme, is a touch of light on whatever is underneath — so
+ * it works on a card, a tray and a popover alike, and is never a jump to a
+ * darker colour. (In the light theme the quiet tint already does this.)
+ */
+@media (prefers-color-scheme: dark) {
+  /*
+   * A field drawn on the quiet tint — the header's search box — keeps that tint
+   * in the light theme. In the dark theme the tint is a tray, darker than the
+   * header, so here the field takes the field colour like every other one.
+   */
+  :is(input, select, textarea).bg-surface-muted:not(:disabled) {
+    background-color: var(--color-field);
+  }
+
+  /*
+   * A card INSIDE a popover or a modal — an unread notification in the bell's
+   * panel — would otherwise be the ordinary card colour, which is darker than
+   * the raised panel it sits on and reads as a hole. It is one step above its
+   * panel instead.
+   */
+  .bg-surface.shadow-lift .bg-surface:not(input, select, textarea) {
+    background-color: color-mix(in oklch, var(--color-ink) 6%, var(--color-surface-raised));
+  }
+
+  @media (hover: hover) {
+    .hover\:bg-surface-muted:hover {
+      background-color: color-mix(in oklch, var(--color-ink) 7%, transparent);
     }
   }
 }

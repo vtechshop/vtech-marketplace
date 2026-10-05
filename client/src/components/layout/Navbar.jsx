@@ -457,7 +457,7 @@ export function Navbar() {
   return (
     <header
       ref={workspaceHeaderRef}
-      className="sticky top-0 z-40 border-b border-border-subtle bg-surface/95 backdrop-blur-md"
+      className="sticky top-0 z-40 border-b border-border-subtle bg-chrome/95 backdrop-blur-md"
     >
       {/*
         THE ROW'S FIXED PARTS HAVE TO FIT A PHONE.

@@ -12,7 +12,7 @@ import { BrandMark } from './BrandMark';
  */
 export function Footer() {
   return (
-    <footer className="border-t border-border-subtle bg-surface">
+    <footer className="border-t border-border-subtle bg-chrome">
       <div className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-10 sm:flex-row sm:items-end sm:justify-between sm:px-6 lg:px-8">
         <div className="flex max-w-md flex-col gap-3">
           <div className="flex items-center gap-2.5">

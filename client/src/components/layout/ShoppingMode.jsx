@@ -306,7 +306,7 @@ export function ShoppingBar() {
 
   if (!b2b) {
     return (
-      <div className="border-b border-border-subtle bg-surface xl:hidden">
+      <div className="border-b border-border-subtle bg-chrome xl:hidden">
         <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2 sm:px-6 lg:px-8">
           <ModeDisclosure mode={mode} />
         </div>
