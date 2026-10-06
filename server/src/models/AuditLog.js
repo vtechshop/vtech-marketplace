@@ -113,6 +113,8 @@ export const AUDIT_ACTIONS = Object.freeze({
   PAYMENT_VERIFIED: 'PAYMENT_VERIFIED',
   PAYMENT_FAILED: 'PAYMENT_FAILED',
   REFUND_ISSUED: 'REFUND_ISSUED',
+  /** The gateway refused a refund, or one it had accepted then failed. No money moved. */
+  REFUND_FAILED: 'REFUND_FAILED',
   SHIPMENT_CREATED: 'SHIPMENT_CREATED',
   DISPUTE_OPENED: 'DISPUTE_OPENED',
   // Added in Phase G. ORDER_STATUS_CHANGED already covers every fulfilment

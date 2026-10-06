@@ -69,6 +69,30 @@ A failed payment leaves the order retryable. The retry re-reserves stock inside
 `initiate`, so an order can only ever move toward `CONFIRMED` with stock
 actually held behind it.
 
+### What a refund's own state means
+
+A refund has a state of its own, separate from the payment's. A provider reports
+it in three words and no others (`REFUND_OUTCOME` in `provider.contract.js`):
+
+| Refund state | Meaning | `Payment.refundedAmount` | Settlement and commission | Counts against what can still be refunded |
+|---|---|---|---|---|
+| `COMPLETED` | the gateway has processed the refund | increases | **reversed** | yes |
+| `PENDING` | the gateway has accepted the request and not yet confirmed it | unchanged | untouched | yes |
+| `FAILED` | nothing was refunded | unchanged | untouched | no |
+
+Everything that follows from a refund — the payment and order reading
+`REFUNDED`, the seller's settlement reversal, the affiliate's commission
+reversal — happens **only when the refund is `COMPLETED`**. A `PENDING` refund
+is a request that can still fail.
+
+A pending refund is completed, or failed, by the gateway's own callback about
+that refund: the callback is matched on the gateway's refund id and changes the
+**same** refund row, never adding a second. A refund that has failed is not
+revived by a later message.
+
+For Razorpay: `processed` is `COMPLETED`, `pending` is `PENDING`, `failed` is
+`FAILED`, and any state this code has not been taught is `PENDING`.
+
 ---
 
 ## Transaction boundaries
@@ -263,6 +287,9 @@ Unauthenticated, signature-verified. See above.
 - A webhook and a browser verification racing commit the stock **once**.
 - Failing twice releases the stock **once**.
 - A refund can never exceed the amount paid, including across partial refunds.
+- A pending refund holds its amount: the same money cannot be requested twice.
+- Only a completed refund reverses a seller's settlement or an affiliate's
+  commission, and it does so once however many times the gateway says so.
 - The same refund key never pays twice, including concurrently.
 - Customers cannot read, verify or refund another customer's payment; vendors
   and customers cannot refund at all.

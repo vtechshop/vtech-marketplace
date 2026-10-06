@@ -53,6 +53,7 @@
  *   `amount` is integer minor units and has already been checked against what
  *   is refundable. The provider must pass `idempotencyKey` through to the
  *   gateway wherever the gateway supports one.
+ *   `status` is one of REFUND_OUTCOME below and nothing else — see there.
  *
  * -------------------------------------------------------------------------
  * WHAT A PROVIDER MUST NEVER DO
@@ -79,7 +80,10 @@ export const PROVIDER_OUTCOME = Object.freeze({
    * the refund recorder instead.
    *
    * An event carrying this status MUST also carry:
-   *   refund: { providerRefundId: string, amount: integer minor units }
+   *   refund: { providerRefundId: string, amount: integer minor units,
+   *             status: a REFUND_OUTCOME value }
+   * `status` is the REFUND's own state. A callback about a refund is not, by
+   * being a callback, a statement that the money has arrived.
    * `providerRefundId` is the gateway's own id for the refund and is what
    * makes recording it idempotent — a redelivered callback, or a callback
    * about a refund we ourselves issued, resolves to the same row.
@@ -92,6 +96,47 @@ export const PROVIDER_OUTCOME = Object.freeze({
 });
 
 export const PROVIDER_OUTCOME_VALUES = Object.freeze(Object.values(PROVIDER_OUTCOME));
+
+/**
+ * WHAT A PROVIDER MAY SAY ABOUT A REFUND. Three words, and no others.
+ *
+ *   COMPLETED  the gateway has processed the refund. The money is on its way
+ *              back and will not be un-sent. ONLY this moves the books: the
+ *              payment's refunded total, the order, the seller's settlement and
+ *              the affiliate's commission.
+ *   PENDING    the gateway has accepted the request and has not yet said it is
+ *              done. It may still fail. Nothing is reversed on a PENDING refund
+ *              — but it does count against what can still be refunded, because
+ *              the request is already with the gateway.
+ *   FAILED     nothing was refunded.
+ *
+ * A provider translates its gateway's own vocabulary into these. It must not
+ * return the gateway's word (`processed`, `succeeded`, `SUCCESS`): the service
+ * compares against these three, so an invented word would be read as "not
+ * completed" at best — which is how a processed refund once sat PENDING for
+ * ever while the seller kept the money.
+ *
+ * AN UNRECOGNISED STATE IS PENDING, NEVER COMPLETED. Treating an unknown word
+ * as success reverses a seller for money that may never have gone back;
+ * treating it as pending costs a wait for the gateway's own confirmation.
+ */
+export const REFUND_OUTCOME = Object.freeze({
+  COMPLETED: 'COMPLETED',
+  PENDING: 'PENDING',
+  FAILED: 'FAILED',
+});
+
+export const REFUND_OUTCOME_VALUES = Object.freeze(Object.values(REFUND_OUTCOME));
+
+/**
+ * Read a provider's refund status as one of the three, whatever it sent.
+ *
+ * The service calls this on everything a provider hands it, so a provider that
+ * breaks the contract cannot move money by doing so.
+ */
+export function normalizeRefundStatus(status) {
+  return REFUND_OUTCOME_VALUES.includes(status) ? status : REFUND_OUTCOME.PENDING;
+}
 
 /**
  * Fails loudly at registration if an implementation is missing a function.
@@ -123,4 +168,11 @@ export function assertProviderShape(provider) {
   return provider;
 }
 
-export default { PROVIDER_OUTCOME, PROVIDER_OUTCOME_VALUES, assertProviderShape };
+export default {
+  PROVIDER_OUTCOME,
+  PROVIDER_OUTCOME_VALUES,
+  REFUND_OUTCOME,
+  REFUND_OUTCOME_VALUES,
+  normalizeRefundStatus,
+  assertProviderShape,
+};
