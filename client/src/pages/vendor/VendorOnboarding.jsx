@@ -684,15 +684,15 @@ function SellerHeader({ seller, access }) {
   const showBalance = Boolean(seller.canSell && access?.payments);
 
   return (
-    <header className="relative overflow-hidden rounded-card bg-brand-900 text-white shadow-soft">
+    <header className="relative overflow-hidden rounded-card bg-brand-900 text-white shadow-soft dark:border dark:border-border-subtle dark:bg-chrome dark:shadow-none">
       {/* Two soft shapes, decorative only. No image, nothing to load. */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-brand-600/40 blur-3xl"
+        className="pointer-events-none absolute -right-16 -top-24 size-72 rounded-full bg-brand-600/40 blur-3xl dark:bg-brand-500/15"
       />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute -bottom-28 left-1/3 size-64 rounded-full bg-brand-700/40 blur-3xl"
+        className="pointer-events-none absolute -bottom-28 left-1/3 size-64 rounded-full bg-brand-700/40 blur-3xl dark:hidden"
       />
 
       <div className="relative flex flex-col gap-6 px-5 py-6 sm:px-7 sm:py-7 lg:flex-row lg:items-center lg:justify-between">
@@ -747,7 +747,7 @@ function SellerHeader({ seller, access }) {
                   {access?.catalog && (
                     <Link
                       to="/vendor/products/new"
-                      className={cn(HERO_LINK, 'bg-white text-ink-on-light shadow-soft hover:bg-white/90 hover:text-ink-on-light')}
+                      className={cn(HERO_LINK, 'bg-white text-ink-on-light shadow-soft hover:bg-white/90 hover:text-ink-on-light dark:bg-brand-600 dark:text-white dark:hover:bg-brand-700 dark:hover:text-white')}
                     >
                       <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="size-4">
                         <path d="M12 5v14M5 12h14" />

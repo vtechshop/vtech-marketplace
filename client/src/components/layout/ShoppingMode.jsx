@@ -347,7 +347,7 @@ export function ShoppingBar() {
                     className={cn(
                       'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
                       'focus-visible:outline-white',
-                      active ? 'bg-white text-ink-on-light' : 'text-trade-100 hover:bg-white/10 hover:text-white',
+                      active ? 'bg-white text-ink-on-light dark:bg-white/15 dark:text-white' : 'text-trade-100 hover:bg-white/10 hover:text-white',
                     )}
                   >
                     {section.label}

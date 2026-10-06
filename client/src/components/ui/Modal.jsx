@@ -126,7 +126,7 @@ export function Modal({
               size="sm"
               onClick={onClose}
               aria-label="Close dialog"
-              className="-mr-2 -mt-1 size-9 shrink-0 px-0"
+              className="-mr-2 -mt-1 size-9 shrink-0 px-0 dark:-mr-1 dark:border dark:border-border-strong dark:px-0"
             >
               <svg
                 viewBox="0 0 24 24"

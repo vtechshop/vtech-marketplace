@@ -197,40 +197,58 @@
   @media (prefers-color-scheme: dark) {
     :root {
       /*
-       * NEUTRAL, NOT GREEN. A deep charcoal with only a trace of cool in it, so
-       * the page recedes and the brand teal is an accent on top of it rather
-       * than the colour of everything. Each layer is a small, even step lighter
-       * than the one beneath, so depth comes from the surfaces themselves and
-       * not from heavy shadows.
+       * PREMIUM BLACK, TEAL AS AN ACCENT.
+       *
+       * A near-black neutral with only a trace of cool in it. The page recedes;
+       * each layer above it is one small, even step lighter, so depth is in the
+       * surfaces and not in shadows. Teal is never one of these surfaces — it
+       * is the primary action, the active tab, a link, a focus ring.
+       *
+       *   0  canvas          the page
+       *   1  chrome          header, footer, the hero panel
+       *   2  surface         cards and panels
+       *   3  surface-raised  popovers and dialogs;  field  inputs
+       *   4  --surface-active  the selected segment, a pressed chip
        */
-      --color-canvas: oklch(0.185 0.005 240);
-      --color-canvas-tint: oklch(0.185 0.005 240);
-      --color-canvas-trade: oklch(0.195 0.026 252);
-      --color-chrome: oklch(0.218 0.006 240);
-      --color-surface: oklch(0.248 0.007 240);
-      --color-surface-raised: oklch(0.29 0.008 240);
+      --color-canvas: oklch(0.15 0.004 240);
+      --color-canvas-tint: oklch(0.15 0.004 240);
+      --color-canvas-trade: oklch(0.165 0.022 252);
+      --color-chrome: oklch(0.185 0.005 240);
+      --color-surface: oklch(0.215 0.006 240);
+      --color-surface-raised: oklch(0.25 0.007 240);
       /* A field is lighter than whatever it sits in, so it reads as a control. */
-      --color-field: oklch(0.285 0.008 240);
-      /* Section panels, trays and wells: between the page and a card. */
-      --color-surface-muted: oklch(0.208 0.006 240);
-      --color-surface-sunken: oklch(0.198 0.006 240);
-      --color-border-subtle: oklch(0.325 0.008 240);
-      --color-border-strong: oklch(0.44 0.01 240);
-      --color-ink: oklch(0.955 0.004 230);
-      --color-ink-soft: oklch(0.845 0.008 230);
-      --color-muted: oklch(0.69 0.011 230);
+      --color-field: oklch(0.272 0.008 240);
+      --surface-active: oklch(0.305 0.009 240);
+      /* Table heads, trays and wells: between the page and a card. */
+      --color-surface-muted: oklch(0.185 0.005 240);
+      --color-surface-sunken: oklch(0.172 0.005 240);
+      --color-border-subtle: oklch(0.275 0.007 240);
+      --color-border-strong: oklch(0.375 0.009 240);
+      --color-ink: oklch(0.96 0.003 230);
+      --color-ink-soft: oklch(0.79 0.008 230);
+      --color-muted: oklch(0.645 0.01 230);
 
-      --color-brand-50: oklch(0.315 0.044 190);
-      --color-brand-100: oklch(0.355 0.052 190);
-      --color-brand-200: oklch(0.4 0.062 190);
-      --color-brand-300: oklch(0.48 0.076 190);
+      /*
+       * A QUIETER SET OF CORNERS. The light theme is soft and round; here a
+       * control is 10px, a card 14px, and only the hero is larger. The named
+       * radii are re-valued rather than every component being re-classed.
+       */
+      --radius-xl: 0.625rem;
+      --radius-2xl: 0.875rem;
+      --radius-3xl: 1.25rem;
+      --radius-card: 0.875rem;
 
-      --color-accent-50: oklch(0.315 0.046 80);
-      --color-accent-100: oklch(0.35 0.062 80);
+      --color-brand-50: oklch(0.262 0.03 190);
+      --color-brand-100: oklch(0.3 0.04 190);
+      --color-brand-200: oklch(0.36 0.052 190);
+      --color-brand-300: oklch(0.44 0.07 190);
 
-      --color-trade-50: oklch(0.31 0.03 250);
-      --color-trade-100: oklch(0.35 0.036 250);
-      --color-trade-200: oklch(0.4 0.042 250);
+      --color-accent-50: oklch(0.27 0.04 80);
+      --color-accent-100: oklch(0.32 0.055 80);
+
+      --color-trade-50: oklch(0.262 0.025 250);
+      --color-trade-100: oklch(0.3 0.03 250);
+      --color-trade-200: oklch(0.37 0.04 250);
 
       --color-success: oklch(0.76 0.145 152);
       --color-warning: oklch(0.81 0.13 72);
@@ -390,6 +408,41 @@
    */
   .bg-surface.shadow-lift .bg-surface:not(input, select, textarea) {
     background-color: color-mix(in oklch, var(--color-ink) 6%, var(--color-surface-raised));
+  }
+
+  /*
+   * A CONTROL IS NOT A PILL HERE. Buttons, links styled as buttons, the search
+   * field and the nav items are all written `rounded-full`, which is the light
+   * theme's shape. In the dark theme they take the control corner instead.
+   * Elements, not every `rounded-full`: a status dot, an avatar and a count are
+   * spans, and stay round. Checkboxes and radios keep their own shape.
+   */
+  :is(a, button, select, textarea, label).rounded-full,
+  input:not([type='checkbox'], [type='radio']).rounded-full {
+    border-radius: 0.625rem;
+  }
+
+  /*
+   * THE SELECTED SEGMENT. The light theme marks the chosen item of a segmented
+   * control with an ink pill and light text. Ink is near-white here, and a
+   * white pill is the loudest thing on a dark page — so the chosen item is the
+   * active surface with light text instead: clearly raised, never shouting.
+   */
+  .bg-ink.text-surface {
+    background-color: var(--surface-active);
+    color: var(--color-ink);
+  }
+
+  /*
+   * THE CURRENT PAGE, IN THE HEADER, IS UNDERLINED IN TEAL — not filled. The
+   * links are router links and carry `aria-current` on the page being shown,
+   * so the state read by a screen reader is the one that is drawn.
+   */
+  header nav a[aria-current='page'].bg-ink {
+    background-color: transparent;
+    color: var(--color-ink);
+    border-radius: 0;
+    box-shadow: inset 0 -2px 0 var(--color-brand-500);
   }
 
   @media (hover: hover) {

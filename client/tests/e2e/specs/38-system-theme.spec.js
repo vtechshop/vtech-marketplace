@@ -83,8 +83,8 @@ test.describe('the theme follows the system', () => {
     const { page: background, text } = await measure(page);
     expect(background, 'the page is not dark').toBeLessThan(0.06);
     expect(text, 'the text is not light').toBeGreaterThan(0.7);
-    // Dark, not black: the surfaces keep the design's soft tone.
-    expect(background).toBeGreaterThan(0.005);
+    // Near-black, not black: the page is a deep neutral, never #000.
+    expect(background).toBeGreaterThan(0.001);
 
     // It is the stylesheet doing this — nothing was written to the document.
     const marks = await page.evaluate(() => ({
@@ -247,8 +247,8 @@ test.describe('the dark theme is readable', () => {
       expect(await contrast(hero.getByRole('heading', { level: 1 }))).toBeGreaterThan(7);
       // The status pill keeps its own colour, readable on its own background.
       expect(await contrast(hero.getByText('Approved seller', { exact: true }))).toBeGreaterThan(4.5);
-      // The white button on the hero keeps dark lettering: it is light in both themes.
-      expect(await contrast(hero.getByRole('link', { name: 'Add product' }))).toBeGreaterThan(7);
+      // The hero's primary action is the teal button, with white lettering that reads on it.
+      expect(await contrast(hero.getByRole('link', { name: 'Add product' }))).toBeGreaterThan(4.5);
       expect(await contrast(page.locator('#recent-orders'))).toBeGreaterThan(7);
 
       await page.locator('header').getByRole('button', { name: /^notifications/i }).first().click();

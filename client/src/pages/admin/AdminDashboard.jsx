@@ -676,7 +676,7 @@ function KpiRail({ items }) {
   return (
     <section aria-labelledby="platform-snapshot" className="flex flex-col gap-3">
       <SectionHeading id="platform-snapshot" title="Platform snapshot" hint="Totals to date" />
-      <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-white/10 shadow-lift sm:grid-cols-3 lg:grid-cols-6 [&>li]:bg-brand-950">
+      <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-card bg-white/10 shadow-lift sm:grid-cols-3 lg:grid-cols-6 [&>li]:bg-brand-950 dark:border dark:border-border-subtle dark:bg-border-subtle dark:shadow-none dark:[&>li]:bg-chrome">
         {items.map((item) => {
           const body = (
             <>

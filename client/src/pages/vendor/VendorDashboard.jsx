@@ -93,7 +93,7 @@ export function VendorDashboard() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header className="relative overflow-hidden rounded-card bg-brand-900 px-6 py-7 text-white sm:px-8">
+      <header className="relative overflow-hidden rounded-card bg-brand-900 px-6 py-7 text-white sm:px-8 dark:border dark:border-border-subtle dark:bg-chrome dark:shadow-none">
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -bottom-20 -right-10 size-64 rounded-full bg-brand-600/50 blur-2xl"

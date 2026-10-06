@@ -74,21 +74,22 @@ export function Home() {
         />
         <Container className="relative">
           <div
-            className={`relative grid items-center gap-10 py-12 sm:py-16 dark:gap-8 dark:overflow-hidden dark:rounded-3xl dark:border dark:border-border-subtle dark:bg-surface dark:px-5 dark:py-6 sm:dark:px-10 sm:dark:py-9 ${showWall ? 'lg:grid-cols-[1.1fr_1fr] lg:dark:grid-cols-[minmax(0,1fr)_26rem]' : ''}`}
+            className={`relative grid items-center gap-10 py-12 sm:py-16 dark:gap-8 dark:overflow-hidden dark:rounded-3xl dark:border dark:border-border-subtle dark:bg-chrome dark:px-5 dark:py-6 sm:dark:px-12 sm:dark:py-11 ${showWall ? 'lg:grid-cols-[1.1fr_1fr] lg:dark:grid-cols-[minmax(0,1fr)_22.5rem] lg:dark:gap-12' : ''}`}
           >
           {/* One soft teal light in a corner of the panel. The page stays neutral. */}
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute -right-20 -top-28 hidden size-80 rounded-full bg-brand-500/20 blur-3xl dark:block"
+            className="pointer-events-none absolute right-24 -top-40 hidden size-96 rounded-full bg-brand-500/15 blur-3xl dark:block"
           />
           <div
             className={`relative flex flex-col gap-6 dark:gap-4 ${showWall ? 'items-start text-left' : 'mx-auto max-w-2xl items-center text-center'}`}
           >
-            <p className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-surface/80 px-3 py-1 text-xs font-semibold tracking-wide text-brand-800 dark:border-border-strong dark:bg-field dark:text-ink-soft">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-400" />
+            {/* Dark theme: a short teal rule and a small-caps label, not a chip. */}
+            <p className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-surface/80 px-3 py-1 text-xs font-semibold tracking-wide text-brand-800 dark:gap-2.5 dark:rounded-none dark:border-0 dark:bg-transparent dark:p-0 dark:font-bold dark:uppercase dark:tracking-[0.1em] dark:text-brand-700">
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-400 dark:h-0.5 dark:w-5 dark:rounded-none dark:bg-brand-500" />
               Shop the storefront
             </p>
-            <h1 className="max-w-2xl text-[2.25rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl dark:max-w-xl dark:text-[1.75rem] dark:leading-[1.14] sm:dark:text-[2.5rem] sm:dark:leading-[1.1]">
+            <h1 className="max-w-2xl text-[2.25rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl dark:max-w-xl dark:text-[1.75rem] dark:leading-[1.12] dark:tracking-[-0.02em] sm:dark:text-[2.625rem] sm:dark:leading-[1.08]">
               Find it, add it to your cart, and it&apos;s on its way
             </h1>
             <p className="max-w-xl text-base leading-relaxed text-ink-soft dark:max-w-lg dark:text-[0.9375rem]">
@@ -100,7 +101,7 @@ export function Home() {
             {data?.totalPublished > 0 && (
               <Link
                 to="/products"
-                className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:mt-2 dark:h-11 dark:gap-2 dark:rounded-full dark:bg-brand-600 dark:px-5 dark:text-white dark:no-underline dark:shadow-soft dark:transition-colors dark:hover:bg-brand-700 dark:hover:text-white dark:hover:no-underline dark:max-sm:w-full dark:max-sm:justify-center"
+                className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 dark:mt-3 dark:h-[2.875rem] dark:gap-2 dark:rounded-[0.625rem] dark:bg-brand-600 dark:px-[1.375rem] dark:text-white dark:no-underline dark:shadow-soft dark:transition-colors dark:hover:bg-brand-700 dark:hover:text-white dark:hover:no-underline dark:max-sm:w-full dark:max-sm:justify-center"
               >
                 Browse all {data.totalPublished} products
                 <span aria-hidden="true">→</span>
@@ -114,7 +115,7 @@ export function Home() {
                 <span
                   key={entry.id}
                   // A product photograph keeps its white ground in either theme.
-                  className={`block aspect-square overflow-hidden rounded-[1.75rem] bg-surface shadow-lift ring-1 ring-ink/5 dark:aspect-[4/3] dark:translate-y-0 dark:rounded-2xl dark:bg-white dark:shadow-none ${index % 2 === 1 ? 'translate-y-8' : ''}`}
+                  className={`block aspect-square overflow-hidden rounded-[1.75rem] bg-surface shadow-lift ring-1 ring-ink/5 dark:translate-y-0 dark:rounded-2xl dark:bg-white dark:shadow-none ${index % 2 === 1 ? 'translate-y-8' : ''}`}
                 >
                   <ProductImage src={entry.url} alt="" />
                 </span>
@@ -148,16 +149,16 @@ export function Home() {
                 <li key={category.id} className="w-40 shrink-0 sm:w-auto">
                   <Link
                     to={`/products?category=${category.id}`}
-                    className="group flex h-full flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4 no-underline shadow-soft transition-[border-color,box-shadow,background-color] hover:border-brand-300 hover:no-underline hover:shadow-lift dark:shadow-none dark:hover:border-brand-400 dark:hover:bg-surface-raised dark:hover:shadow-none"
+                    className="group flex h-full flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4 no-underline shadow-soft transition-[border-color,box-shadow,background-color] hover:border-brand-300 hover:no-underline hover:shadow-lift dark:h-[4.5rem] dark:flex-row dark:items-center dark:justify-between dark:rounded-[0.75rem] dark:px-[1.125rem] dark:py-0 dark:shadow-none dark:hover:border-brand-500 dark:hover:bg-surface-raised dark:hover:shadow-none"
                   >
                     <span
                       aria-hidden="true"
-                      className={`grid size-11 place-items-center rounded-full font-display text-lg font-bold dark:rounded-xl ${TILE_TONES[index % TILE_TONES.length]}`}
+                      className={`grid size-11 place-items-center rounded-full font-display text-lg font-bold dark:hidden ${TILE_TONES[index % TILE_TONES.length]}`}
                     >
                       {category.name.trim().charAt(0).toUpperCase()}
                     </span>
-                    <span className="flex flex-col">
-                      <span className="text-sm font-semibold text-ink group-hover:text-brand-800">
+                    <span className="flex min-w-0 flex-col dark:gap-0.5">
+                      <span className="text-sm font-semibold text-ink group-hover:text-brand-800 dark:truncate">
                         {category.name}
                       </span>
                       {category.productCount != null && (
@@ -167,6 +168,19 @@ export function Home() {
                         </span>
                       )}
                     </span>
+                    {/* Dark theme only: the tile says where it goes with a chevron. */}
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="hidden size-4 shrink-0 text-muted transition-colors group-hover:text-brand-700 dark:block"
+                    >
+                      <path d="m9 6 6 6-6 6" />
+                    </svg>
                   </Link>
                 </li>
               ))}
@@ -282,7 +296,7 @@ const TILE_TONES = [
 
 function SectionHeading({ id, eyebrow, accent = false, title, description, action }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
+    <header className="flex flex-wrap items-end justify-between gap-3 dark:border-b dark:border-border-subtle dark:pb-4">
       <div>
         {eyebrow && (
           <p
@@ -307,13 +321,7 @@ function SectionHeading({ id, eyebrow, accent = false, title, description, actio
 
 function Section({ eyebrow, accent, title, description, to, products }) {
   return (
-    <section
-      className={`flex flex-col gap-5 ${
-        // Dark theme only: the deals are set apart on a panel between the page
-        // and the cards, where the light theme uses white space alone.
-        accent ? 'dark:rounded-3xl dark:border dark:border-border-subtle dark:bg-surface-muted dark:p-4 sm:dark:p-7' : ''
-      }`}
-    >
+    <section className="flex flex-col gap-5">
       <SectionHeading
         eyebrow={eyebrow}
         accent={accent}

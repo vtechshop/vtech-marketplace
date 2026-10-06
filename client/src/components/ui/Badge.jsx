@@ -14,12 +14,25 @@ const TONES = {
   danger: 'bg-danger/10 text-danger border-danger/20',
 };
 
+/**
+ * A badge that holds nothing but a number is a COUNT ("10", "99+"), not a
+ * status. It takes the badge's shape and tone and no status dot: a dot in front
+ * of a figure reads as a bullet, or as part of the number.
+ */
+const isCount = (children) =>
+  typeof children === 'number' || (typeof children === 'string' && /^\d+\+?$/.test(children.trim()));
+
 /** Small status pill - role labels, order states, verification flags. */
 export function Badge({ tone = 'neutral', className, children }) {
   return (
     <span
       className={cn(
         'inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold leading-5',
+        // Dark theme: a small squared label…
+        'dark:gap-1.5 dark:rounded-md dark:px-2',
+        // …led by a dot in the tone's own colour, when it states a status.
+        !isCount(children) &&
+          "dark:before:size-1.5 dark:before:shrink-0 dark:before:rounded-full dark:before:bg-current dark:before:content-['']",
         TONES[tone],
         className,
       )}

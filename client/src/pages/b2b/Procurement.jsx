@@ -159,7 +159,7 @@ function B2BHome() {
   return (
     <div className="flex flex-col gap-12 pb-4">
       {/* `-mt-8` meets the B2B bar above it. */}
-      <section className="relative -mt-8 overflow-hidden bg-trade-900 text-white">
+      <section className="relative -mt-8 overflow-hidden bg-trade-900 text-white dark:border-b dark:border-border-subtle dark:bg-chrome">
         <span
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(to_right,white_1px,transparent_1px),linear-gradient(to_bottom,white_1px,transparent_1px)] [background-size:32px_32px]"
