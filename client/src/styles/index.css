@@ -197,26 +197,28 @@
   @media (prefers-color-scheme: dark) {
     :root {
       /*
-       * One family: a deep charcoal with a cool blue-green undertone. Each
-       * layer is a small, even step lighter than the one beneath it, so depth
-       * comes from the surfaces themselves and not from heavy shadows.
+       * NEUTRAL, NOT GREEN. A deep charcoal with only a trace of cool in it, so
+       * the page recedes and the brand teal is an accent on top of it rather
+       * than the colour of everything. Each layer is a small, even step lighter
+       * than the one beneath, so depth comes from the surfaces themselves and
+       * not from heavy shadows.
        */
-      --color-canvas: oklch(0.2 0.015 215);
-      --color-canvas-tint: oklch(0.2 0.015 215);
-      --color-canvas-trade: oklch(0.205 0.032 252);
-      --color-chrome: oklch(0.235 0.016 215);
-      --color-surface: oklch(0.265 0.016 215);
-      --color-surface-raised: oklch(0.305 0.017 215);
+      --color-canvas: oklch(0.185 0.005 240);
+      --color-canvas-tint: oklch(0.185 0.005 240);
+      --color-canvas-trade: oklch(0.195 0.026 252);
+      --color-chrome: oklch(0.218 0.006 240);
+      --color-surface: oklch(0.248 0.007 240);
+      --color-surface-raised: oklch(0.29 0.008 240);
       /* A field is lighter than whatever it sits in, so it reads as a control. */
-      --color-field: oklch(0.305 0.015 215);
-      /* Trays and wells: quieter than a card, never darker than the page. */
-      --color-surface-muted: oklch(0.232 0.015 215);
-      --color-surface-sunken: oklch(0.216 0.014 215);
-      --color-border-subtle: oklch(0.35 0.015 215);
-      --color-border-strong: oklch(0.475 0.017 215);
-      --color-ink: oklch(0.962 0.006 210);
-      --color-ink-soft: oklch(0.88 0.01 210);
-      --color-muted: oklch(0.735 0.014 210);
+      --color-field: oklch(0.285 0.008 240);
+      /* Section panels, trays and wells: between the page and a card. */
+      --color-surface-muted: oklch(0.208 0.006 240);
+      --color-surface-sunken: oklch(0.198 0.006 240);
+      --color-border-subtle: oklch(0.325 0.008 240);
+      --color-border-strong: oklch(0.44 0.01 240);
+      --color-ink: oklch(0.955 0.004 230);
+      --color-ink-soft: oklch(0.845 0.008 230);
+      --color-muted: oklch(0.69 0.011 230);
 
       --color-brand-50: oklch(0.315 0.044 190);
       --color-brand-100: oklch(0.355 0.052 190);
