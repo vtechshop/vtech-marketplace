@@ -1,0 +1,144 @@
+import { test, expect, settled } from '../fixtures.mjs';
+
+/**
+ * The Terms & Conditions page.
+ *
+ * A legal page is read before anybody has an account, so it has to open with
+ * no session, from the foot of any page. And it must say nothing the platform
+ * cannot back up: with no business details configured — which is how this
+ * suite runs — it names no company, prints no address and shows no date.
+ */
+
+const SECTIONS = [
+  'Introduction',
+  'Acceptance of Terms',
+  'Eligibility',
+  'Account Registration & Account Security',
+  'Customer Responsibilities',
+  'Vendor/Seller Responsibilities',
+  'Product Listings',
+  'Orders & Pricing',
+  'Payments',
+  'Shipping & Delivery',
+  'Cancellation, Returns & Refunds',
+  'B2B Purchases',
+  'Intellectual Property',
+  'Prohibited Activities',
+  'Platform Availability',
+  'Account Suspension / Termination',
+  'Limitation of Liability',
+  'Indemnification',
+  'Changes to These Terms',
+  'Contact Information',
+];
+
+const WIDTHS = [390, 768, 1024, 1280];
+
+const main = (page) => page.locator('main');
+const sideways = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe('the Terms & Conditions page', () => {
+  test('opens with no session, and renders cleanly', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+
+    // Not sent to sign in, and not the "not found" page.
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Terms & Conditions' })).toBeVisible();
+    await expect(page).toHaveTitle(/Terms & Conditions/);
+    await expect(main(page).getByText('Page not found')).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('has one page heading and every section, in order, each reachable from the contents', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+
+    await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
+
+    const headings = await main(page).locator('article h2').allTextContents();
+    expect(headings.map((text) => text.replace(/^\s*\d+\.\s*/, '').trim())).toEqual(SECTIONS);
+
+    const contents = main(page).getByRole('navigation', { name: 'On this page' });
+    await expect(contents.getByRole('link')).toHaveCount(SECTIONS.length);
+
+    // A contents link goes to its section.
+    await contents.getByRole('link', { name: 'Cancellation, Returns & Refunds' }).click();
+    await expect(page).toHaveURL(/#cancellation-returns-refunds$/);
+    await expect(main(page).locator('#cancellation-returns-refunds')).toBeInViewport();
+    // No heading level is skipped: nothing below the sections' own level.
+    await expect(main(page).locator('article :is(h3, h4, h5, h6)')).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('is reached from the footer of the storefront', async ({ page }) => {
+    await page.goto('/');
+    await settled(page);
+
+    const link = page.locator('footer').getByRole('navigation', { name: 'Legal' }).getByRole('link', {
+      name: 'Terms & Conditions',
+    });
+    await expect(link).toHaveAttribute('href', '/terms');
+    await link.click();
+
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Terms & Conditions' })).toBeVisible();
+    // And the footer is still there on the page it leads to.
+    await expect(page.locator('footer').getByRole('link', { name: 'Terms & Conditions' })).toBeVisible();
+    page.expectClean();
+  });
+
+  test('is open to a signed-in account too, from the same footer link', async ({ page, signIn }) => {
+    await signIn('customer');
+    await page.goto('/dashboard');
+    await settled(page);
+
+    await page.locator('footer').getByRole('link', { name: 'Terms & Conditions' }).click();
+
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Terms & Conditions' })).toBeVisible();
+  });
+
+  test('states no business detail that has not been supplied', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+    const text = await main(page).innerText();
+
+    // No date, no address block, no contact line and no placeholder standing in for one.
+    await expect(main(page).getByText(/last updated/i)).toHaveCount(0);
+    await expect(main(page).locator('address')).toHaveCount(0);
+    await expect(main(page).locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
+    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx/i);
+    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
+    // It still says who "we" are, without naming a company it cannot name.
+    expect(text).toMatch(/the operator of /);
+  });
+
+  test('makes no promise the platform does not keep', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+    const text = (await main(page).innerText()).toLowerCase();
+
+    expect(text).not.toMatch(/money[- ]back guarantee|guaranteed delivery|100% (original|genuine|refund)|free returns/);
+    expect(text).not.toMatch(/within \d+ (business |working )?(days|hours)/);
+    // What it does say about a delivery time and about returns.
+    expect(text).toContain('an estimate, not a guarantee');
+    expect(text).toContain('some products are not returnable');
+  });
+
+  for (const width of WIDTHS) {
+    test(`does not scroll sideways at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/terms');
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible();
+
+      expect(await sideways(page), `the page is wider than the screen at ${width}px`).toBe(0);
+      // The text column is inside the screen, with a gutter.
+      const box = await main(page).locator('article').boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(8);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+    });
+  }
+});

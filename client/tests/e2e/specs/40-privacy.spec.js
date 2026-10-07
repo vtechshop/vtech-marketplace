@@ -1,0 +1,175 @@
+import { test, expect, settled } from '../fixtures.mjs';
+
+/**
+ * The Privacy Policy page.
+ *
+ * Like the Terms, it is read before anybody has an account, so it opens with
+ * no session from the foot of any page. And it claims nothing the application
+ * does not do: with no business details configured — which is how this suite
+ * runs — it names no company, prints no address and shows no date, and it
+ * asserts no tracker, certification or statute the code cannot back up.
+ */
+
+const SECTIONS = [
+  'Introduction',
+  'Information We Collect',
+  'Information You Provide',
+  'Information Collected Through Use of the Platform',
+  'How We Use Information',
+  'Orders, Payments and Transactions',
+  'B2B and Marketplace Information',
+  'Vendor and Affiliate Information',
+  'Product Media and Uploaded Documents',
+  'Communications and Notifications',
+  'Cookies and Similar Technologies',
+  'Sharing of Information',
+  'Service Providers / Third Parties',
+  'Data Security',
+  'Data Retention',
+  'Your Rights and Choices',
+  'Account Deletion / Data Deletion',
+  "Children's Privacy",
+  'Changes to This Privacy Policy',
+  'Contact / Privacy Requests',
+];
+
+const WIDTHS = [390, 768, 1024, 1280];
+
+const main = (page) => page.locator('main');
+const legalLinks = (page) => page.locator('footer').getByRole('navigation', { name: 'Legal' });
+const sideways = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+test.describe('the Privacy Policy page', () => {
+  test('opens with no session, and renders cleanly', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+
+    // Not sent to sign in, and not the "not found" page.
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
+    await expect(page).toHaveTitle(/Privacy Policy/);
+    await expect(main(page).getByText('Page not found')).toHaveCount(0);
+    // No console error, no failed request, no unexpected API error.
+    page.expectClean();
+  });
+
+  test('has one page heading and every section, in order, each reachable from the contents', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+
+    await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
+
+    const headings = await main(page).locator('article h2').allTextContents();
+    expect(headings.map((text) => text.replace(/^\s*\d+\.\s*/, '').trim())).toEqual(SECTIONS);
+    // Numbered 1 to 20, in order.
+    expect(headings.map((text) => Number(text.match(/^\s*(\d+)\./)?.[1]))).toEqual(
+      SECTIONS.map((_, index) => index + 1),
+    );
+
+    const contents = main(page).getByRole('navigation', { name: 'On this page' });
+    await expect(contents.getByRole('link')).toHaveCount(SECTIONS.length);
+
+    // A contents link goes to its section.
+    await contents.getByRole('link', { name: 'Cookies and Similar Technologies' }).click();
+    await expect(page).toHaveURL(/#cookies$/);
+    await expect(main(page).locator('#cookies')).toBeInViewport();
+    // No heading level is skipped: nothing below the sections' own level.
+    await expect(main(page).locator('article :is(h3, h4, h5, h6)')).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('is reached from the footer of the storefront, beside the Terms link', async ({ page }) => {
+    await page.goto('/');
+    await settled(page);
+
+    // The legal links, in their order.
+    await expect(legalLinks(page).getByRole('link')).toHaveText([
+      'Terms & Conditions',
+      'Privacy Policy',
+      'Refund & Cancellation',
+      'Contact Us',
+    ]);
+
+    const link = legalLinks(page).getByRole('link', { name: 'Privacy Policy' });
+    await expect(link).toHaveAttribute('href', '/privacy');
+    await link.click();
+
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
+    page.expectClean();
+  });
+
+  test('leaves the footer Terms link working', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+
+    const link = legalLinks(page).getByRole('link', { name: 'Terms & Conditions' });
+    await expect(link).toHaveAttribute('href', '/terms');
+    await link.click();
+
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Terms & Conditions' })).toBeVisible();
+    page.expectClean();
+  });
+
+  test('is open to a signed-in account too, from the same footer link', async ({ page, signIn }) => {
+    await signIn('customer');
+    await page.goto('/dashboard');
+    await settled(page);
+
+    await legalLinks(page).getByRole('link', { name: 'Privacy Policy' }).click();
+
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
+  });
+
+  test('states no business detail that has not been supplied', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+    const text = await main(page).innerText();
+
+    // No date, no address block, no contact line and no placeholder standing in for one.
+    await expect(main(page).getByText(/last updated/i)).toHaveCount(0);
+    await expect(main(page).locator('address')).toHaveCount(0);
+    await expect(main(page).locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
+    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx/i);
+    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
+    // It still says who "we" are, without naming a company it cannot name.
+    expect(text).toMatch(/the operator of /);
+  });
+
+  test('claims nothing the application does not do', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+    const text = (await main(page).innerText()).toLowerCase();
+
+    // No compliance badge, statute or encryption claim the project cannot support.
+    expect(text).not.toMatch(/gdpr|ccpa|dpdp|pci|soc ?2|iso ?27001|hipaa|end-to-end/);
+    // No deletion deadline: the server implements none.
+    expect(text).not.toMatch(/within \d+ (business |working |calendar )?(days|hours)/);
+    // What it does say, because it is what the code does.
+    expect(text).toContain('sets no advertising cookies and no analytics cookies');
+    expect(text).toContain('the platform does not store them');
+    expect(text).toContain('does not currently offer a way to delete your account yourself');
+  });
+
+  for (const width of WIDTHS) {
+    test(`does not scroll sideways at ${width}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto('/privacy');
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible();
+
+      expect(await sideways(page), `the page is wider than the screen at ${width}px`).toBe(0);
+      // The text column is inside the screen, with a gutter.
+      const box = await main(page).locator('article').boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(8);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
+      // Both legal links are on screen in the footer.
+      await page.locator('footer').scrollIntoViewIfNeeded();
+      await expect(legalLinks(page).getByRole('link', { name: 'Privacy Policy' })).toBeVisible();
+      await expect(legalLinks(page).getByRole('link', { name: 'Terms & Conditions' })).toBeVisible();
+    });
+  }
+});
