@@ -83,7 +83,7 @@ test('payment: failed, cancelled, expired and paid each look like what they are'
   await expect(page.getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
 
   /** The status badge: the only Badge in the page header's actions. */
-  const badge = page.locator('#main-content header span.rounded-full').first();
+  const badge = page.locator('#main-content header span.rounded-md').first();
 
   /** Choose a method when one is being asked for, then open the attempt. */
   const openAttempt = async () => {

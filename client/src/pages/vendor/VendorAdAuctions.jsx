@@ -144,7 +144,7 @@ export function VendorAdAuctions() {
             }}
             className={cn(
               'cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors',
-              view === entry.key ? 'bg-ink text-surface' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
+              view === entry.key ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
             )}
           >
             {entry.label}

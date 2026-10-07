@@ -96,7 +96,7 @@ export function Modal({
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
       <div
-        className="absolute inset-0 bg-brand-950/50 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-ink/45 backdrop-blur-[2px]"
         onClick={closeOnBackdrop ? onClose : undefined}
         aria-hidden="true"
       />
@@ -126,7 +126,7 @@ export function Modal({
               size="sm"
               onClick={onClose}
               aria-label="Close dialog"
-              className="-mr-2 -mt-1 size-9 shrink-0 px-0 dark:-mr-1 dark:border dark:border-border-strong dark:px-0"
+              className="-mr-2 -mt-1 size-9 shrink-0 px-0"
             >
               <svg
                 viewBox="0 0 24 24"

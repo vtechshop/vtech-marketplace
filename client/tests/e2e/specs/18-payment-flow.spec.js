@@ -155,7 +155,7 @@ async function openAttempt(page, method = /upi/i) {
   return (await opened.json()).data.payment.paymentId;
 }
 
-const badge = (page) => page.locator('#main-content header span.rounded-full').first();
+const badge = (page) => page.locator('#main-content header span.rounded-md').first();
 
 function recordVerifyCalls(page) {
   const calls = [];

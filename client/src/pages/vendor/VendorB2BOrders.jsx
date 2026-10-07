@@ -136,7 +136,7 @@ export function VendorB2BOrders() {
             className={cn(
               'cursor-pointer rounded-full px-4 py-1.5 text-sm font-semibold transition-colors',
               channel === tab.value
-                ? 'bg-ink text-surface'
+                ? 'bg-ink text-white'
                 : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
             )}
           >

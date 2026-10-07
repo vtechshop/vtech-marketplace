@@ -74,7 +74,7 @@ function Marker({ actor, mine }) {
         'relative z-10 grid size-[2.125rem] shrink-0 place-items-center rounded-full text-xs font-bold ring-4 ring-surface-muted',
         mine && 'bg-brand-600 text-white',
         !mine && actor === 'SUPPLIER' && 'bg-trade-900 text-white',
-        !mine && actor === 'BUYER' && 'bg-ink text-surface',
+        !mine && actor === 'BUYER' && 'bg-ink text-white',
         actor === 'SYSTEM' && 'border border-border-strong bg-surface text-muted',
       )}
     >

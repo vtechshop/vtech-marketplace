@@ -49,7 +49,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   const was = hasOffer && (
     <>
       <span className="text-xs text-muted line-through tabular-nums">{formatMoney(b2c.mrp)}</span>
-      <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink-on-light dark:rounded-md dark:px-1.5">
+      <span className="inline-flex items-center rounded bg-accent-400 px-1.5 py-px text-xs leading-4 font-bold text-ink">
         {discountPercent}% off
       </span>
     </>
@@ -57,22 +57,10 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
 
   const frame = cn(
     'group rounded-xl border border-border-subtle bg-surface text-ink no-underline',
-    'transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:no-underline hover:shadow-lift',
+    'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:no-underline hover:shadow-soft',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
     className,
   );
-
-  /**
-   * THE DARK THEME'S CARD IS A DIFFERENT COMPOSITION, not a darker one: the
-   * photograph fills the top of the card edge to edge on its white ground, the
-   * words sit beneath it on the card's own surface, and hover lifts the surface
-   * a step instead of raising a shadow. Read only under the system's dark
-   * preference — the light theme's padded, floating card is untouched.
-   */
-  const darkCard = 'dark:overflow-hidden dark:rounded-2xl dark:p-0 sm:dark:p-0 dark:hover:translate-y-0 dark:hover:border-border-strong dark:hover:bg-surface-raised dark:hover:shadow-none';
-  const darkPhoto = 'dark:rounded-none dark:ring-0';
-  const darkWords = 'dark:px-3.5 dark:pb-4 sm:dark:px-4';
-  const darkPrice = 'dark:text-[1.1875rem]';
 
   if (layout === 'commerce') {
     const href = `/products/${product.id}`;
@@ -80,8 +68,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
       <article
         className={cn(
           'group flex h-full flex-col rounded-xl border border-border-subtle bg-surface p-2 text-ink sm:p-2.5',
-          'transition-[border-color,box-shadow,background-color] duration-200 hover:border-brand-300 hover:shadow-lift',
-          darkCard,
+          'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:shadow-soft',
           className,
         )}
       >
@@ -91,17 +78,17 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
             className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] shadow-soft"
           />
           {hasOffer && (
-            <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink-on-light shadow-soft sm:inline-flex dark:right-2.5 dark:top-2.5 dark:rounded-md dark:shadow-none">
+            <span className="absolute right-2 top-2 hidden items-center rounded bg-accent-400 px-1.5 py-0.5 text-xs leading-4 font-bold text-ink sm:inline-flex">
               {discountPercent}% off
             </span>
           )}
         </CommerceCardMedia>
 
-        <div className={cn('flex flex-1 flex-col gap-1 px-1 pt-3', darkWords, 'dark:pt-3.5')}>
+        <div className="flex flex-1 flex-col gap-1 px-1 pt-3">
           <span className="min-h-4 truncate text-[0.6875rem] leading-4 font-semibold uppercase tracking-[0.08em] text-muted">
             {product.brand}
           </span>
-          <h3 className="font-sans text-sm leading-5 font-medium tracking-normal text-ink sm:text-[0.9375rem] dark:font-semibold">
+          <h3 className="font-sans text-sm leading-5 font-medium tracking-normal text-ink sm:text-[0.9375rem]">
             <Link
               to={href}
               className="break-words text-ink no-underline hover:text-brand-800 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600"
@@ -111,7 +98,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
           </h3>
 
           <div className="mt-auto flex flex-col gap-1 pt-2">
-            <span className={cn('text-lg leading-6 font-bold tabular-nums tracking-tight text-ink', darkPrice)}>
+            <span className="text-lg leading-6 font-bold tabular-nums tracking-tight text-ink">
               {formatMoney(effective)}
             </span>
             <span className="flex min-h-5 flex-wrap items-center gap-x-2 gap-y-1">{was}</span>
@@ -124,8 +111,8 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   }
 
   return (
-    <Link to={`/products/${product.id}`} className={cn(frame, 'flex h-full flex-col gap-3 p-2 sm:p-2.5', darkCard)}>
-      <div className={cn('relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5', darkPhoto)}>
+    <Link to={`/products/${product.id}`} className={cn(frame, 'flex h-full flex-col gap-3 p-2 sm:p-2.5')}>
+      <div className="relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5">
         {picture}
         <StockBadge
           availability={product.availability}
@@ -133,18 +120,18 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
         />
       </div>
 
-      <div className={cn('flex flex-1 flex-col gap-1 px-1 pb-1', darkWords)}>
+      <div className="flex flex-1 flex-col gap-1 px-1 pb-1">
         <span className="min-h-4 truncate text-[0.6875rem] leading-4 font-semibold uppercase tracking-[0.08em] text-muted">
           {product.brand}
         </span>
         {/* Three lines on a phone's narrow tile, two from `sm`, and the space
             held either way so the prices below line up across the row. */}
-        <h3 className="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-5 font-medium tracking-normal text-ink group-hover:text-brand-800 sm:line-clamp-2 sm:min-h-10 dark:font-semibold">
+        <h3 className="line-clamp-3 min-h-[3.75rem] font-sans text-sm leading-5 font-medium tracking-normal text-ink group-hover:text-brand-800 sm:line-clamp-2 sm:min-h-10">
           {product.name}
         </h3>
 
         <div className="mt-auto flex flex-col gap-1 pt-2">
-          <span className={cn('text-lg leading-6 font-bold tabular-nums tracking-tight text-ink', darkPrice)}>
+          <span className="text-lg leading-6 font-bold tabular-nums tracking-tight text-ink">
             {formatMoney(effective)}
           </span>
           {/* Held open without an offer, so every price in a row sits on one line. */}
@@ -188,7 +175,7 @@ export function CommerceCardMedia({ href, product, dimmed = false, onQuickView, 
           keyboard and screen-reader users meet: one stop per product, not
           two identical links. */}
       <Link to={href} tabIndex={-1} aria-hidden="true" className="block">
-        <div className="relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5 dark:rounded-none dark:ring-0">
+        <div className="relative aspect-square overflow-hidden rounded-lg bg-white ring-1 ring-inset ring-ink/5">
           <CardPicture image={image} name={product.name} dimmed={dimmed} />
           {children}
         </div>

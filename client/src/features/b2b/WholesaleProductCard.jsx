@@ -36,9 +36,7 @@ export function WholesaleProductCard({ product, onQuickView, quoteAction = false
     <article
       className={cn(
         'group flex h-full flex-col rounded-xl border border-border-subtle bg-surface p-2 text-ink sm:p-2.5',
-        // Dark theme: the same edge-to-edge composition as the retail card.
-        'dark:overflow-hidden dark:rounded-2xl dark:p-0 sm:dark:p-0 dark:hover:translate-y-0 dark:hover:border-border-strong dark:hover:bg-surface-raised dark:hover:shadow-none',
-        'transition-[border-color,box-shadow] duration-200 hover:border-brand-300 hover:shadow-lift',
+        'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:shadow-soft',
         className,
       )}
     >
@@ -46,7 +44,7 @@ export function WholesaleProductCard({ product, onQuickView, quoteAction = false
         <WholesaleBadges b2b={b2b} className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)]" />
       </CommerceCardMedia>
 
-      <div className="flex flex-1 flex-col gap-1 px-1 pt-3 dark:px-3.5 dark:pb-4 dark:pt-3.5 sm:dark:px-4">
+      <div className="flex flex-1 flex-col gap-1 px-1 pt-3">
         <span className="min-h-4 truncate text-[0.6875rem] leading-4 font-semibold uppercase tracking-[0.08em] text-muted">
           {product.brand}
         </span>

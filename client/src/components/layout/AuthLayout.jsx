@@ -86,7 +86,7 @@ export function AuthLayout({ children }) {
             copy now stays together and the extra height shares out above and
             below it.
           */}
-          <section className="relative isolate flex flex-col justify-center gap-8 overflow-hidden bg-brand-900 px-6 py-6 text-white sm:px-10 sm:py-8 lg:py-14 dark:bg-chrome">
+          <section className="relative isolate flex flex-col justify-center gap-8 overflow-hidden bg-brand-900 px-6 py-6 text-white sm:px-10 sm:py-8 lg:py-14">
             {/* Texture only: a faint dot grid, fading out toward the form. */}
             <span
               aria-hidden="true"

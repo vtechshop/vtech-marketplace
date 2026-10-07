@@ -91,8 +91,10 @@ export function ShoppingModeSwitch() {
         to={DESTINATION[value]}
         aria-current={active ? 'true' : undefined}
         className={cn(
-          'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-semibold no-underline transition-colors hover:no-underline',
-          active ? 'bg-ink text-surface shadow-soft' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
+          // One fixed height for both, so the selected one is never taller than
+          // its neighbour; the corner is the track's corner less its padding.
+          'inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm leading-none font-semibold no-underline transition-colors hover:no-underline',
+          active ? 'bg-white text-brand-800 shadow-soft' : 'text-ink-soft hover:bg-ink/10 hover:text-ink',
         )}
       >
         <Icon className="size-4" />
@@ -106,7 +108,10 @@ export function ShoppingModeSwitch() {
       <span aria-hidden="true" className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">
         Shopping
       </span>
-      <div className="flex items-center gap-0.5 rounded-full border border-border-strong bg-surface-muted p-0.5">
+      {/* The track. It shares the control corner with its segments (it was a
+          pill around squared segments, which is what left them floating in it),
+          and the segments meet edge to edge inside an even 2px inset. */}
+      <div className="flex items-stretch rounded-lg border border-border-strong bg-surface-muted p-0.5">
         {segment('retail', 'Retail', RetailIcon)}
         {segment('b2b', 'Wholesale', WholesaleIcon)}
       </div>
@@ -306,7 +311,7 @@ export function ShoppingBar() {
 
   if (!b2b) {
     return (
-      <div className="border-b border-border-subtle bg-chrome xl:hidden">
+      <div className="border-b border-border-subtle bg-surface xl:hidden">
         <div className="mx-auto flex w-full max-w-7xl items-center gap-3 px-4 py-2 sm:px-6 lg:px-8">
           <ModeDisclosure mode={mode} />
         </div>
@@ -315,16 +320,19 @@ export function ShoppingBar() {
   }
 
   return (
-    <div className="border-b border-trade-900 bg-trade-950 text-white">
+    // The second row under the brand band is white: the band stays the one
+    // strong colour at the top of the page, and the section you are in is
+    // marked with the brand accent.
+    <div className="border-b border-border-subtle bg-surface">
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 sm:px-6 lg:px-8">
         <ModeDisclosure mode={mode} />
 
         <p className="hidden shrink-0 items-center gap-2 text-sm xl:flex">
-          <WholesaleIcon className="size-4 text-trade-300" />
-          <span className="font-semibold">Wholesale</span>
-          <span className="text-trade-300">Bulk pricing • RFQ • Negotiation</span>
+          <WholesaleIcon className="size-4 text-brand-700" />
+          <span className="font-semibold text-ink">Wholesale</span>
+          <span className="text-muted">Bulk pricing • RFQ • Negotiation</span>
         </p>
-        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-trade-700 xl:block" />
+        <span aria-hidden="true" className="hidden h-5 w-px shrink-0 bg-border-strong xl:block" />
 
         <nav
           aria-label="B2B sections"
@@ -346,8 +354,7 @@ export function ShoppingBar() {
                     aria-describedby={count ? countId : undefined}
                     className={cn(
                       'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
-                      'focus-visible:outline-white',
-                      active ? 'bg-white text-ink-on-light dark:bg-white/15 dark:text-white' : 'text-trade-100 hover:bg-white/10 hover:text-white',
+                      active ? 'bg-brand-700 text-white hover:text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
                     )}
                   >
                     {section.label}

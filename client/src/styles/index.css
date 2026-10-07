@@ -64,28 +64,6 @@
   --color-surface-muted: oklch(0.977 0.004 190);
   /* Wells: image placeholders, inset panels, table heads. */
   --color-surface-sunken: oklch(0.955 0.006 190);
-  /*
-   * THE LAYERS. In the light theme a page, its header, a card and a popover are
-   * all white and are told apart by a border or a shadow, so one token served
-   * for all of them. On a dark page that is not enough — everything the same
-   * dark is one flat rectangle — so each layer has its own name. Here they
-   * point at the colours they always were; the dark theme below gives each its
-   * own step.
-   *
-   *   canvas          the page itself                    (level 0)
-   *   chrome          the header and footer              (level 1)
-   *   surface         cards and panels                   (level 2)
-   *   surface-raised  modals, menus, popovers            (level 3)
-   *   field           inputs, selects, text areas
-   */
-  --color-canvas: oklch(1 0 0);
-  /* The page behind dashboards and lists: the quiet tint cards sit on. */
-  --color-canvas-tint: oklch(0.977 0.004 190);
-  /* The wholesale side's page: the same, in trade steel. */
-  --color-canvas-trade: oklch(0.972 0.008 245);
-  --color-chrome: oklch(1 0 0);
-  --color-surface-raised: oklch(1 0 0);
-  --color-field: oklch(1 0 0);
   --color-border-subtle: oklch(0.915 0.007 190);
   /* Form fields and secondary buttons: a border you can actually see. */
   --color-border-strong: oklch(0.835 0.011 190);
@@ -102,60 +80,21 @@
   --color-warning: oklch(0.56 0.125 60);
   --color-danger: oklch(0.545 0.195 27);
 
-  /*
-   * Ink for a surface that is LIGHT IN BOTH THEMES — a marigold deal badge, a
-   * white button on a dark hero. `ink` turns light in the dark theme, which is
-   * right on a page and unreadable on those; this one never changes.
-   */
-  --color-ink-on-light: oklch(0.225 0.017 205);
-
-  /*
-   * THE SAME SHADE, ASKED FOR AS TEXT.
-   *
-   * `brand-700` is both a link colour on a white page and the hover fill of a
-   * button with white lettering. In the light theme those are one value. In the
-   * dark theme they cannot be: the fill has to stay deep enough for white text,
-   * and the link has to become light enough to read on a dark page. Tailwind
-   * resolves `text-*` through `--text-color-*` first, so the deep shades are
-   * named here once as text — pointing at themselves — and the dark theme below
-   * repoints only these. No component changes, and every `hover:` and
-   * `group-hover:` variant follows.
-   *
-   * The pale ones (`brand-50`, `trade-100`) are the reverse case: used as text
-   * they are light lettering on a dark bar, so they are pinned to their light
-   * value while their fills go dark.
-   */
-  --text-color-brand-50: oklch(0.975 0.017 190);
-  --text-color-brand-100: oklch(0.945 0.036 190);
-  --text-color-brand-600: var(--color-brand-600);
-  --text-color-brand-700: var(--color-brand-700);
-  --text-color-brand-800: var(--color-brand-800);
-  --text-color-brand-900: var(--color-brand-900);
-  --text-color-brand-950: var(--color-brand-950);
-  --text-color-accent-600: var(--color-accent-600);
-  --text-color-accent-800: var(--color-accent-800);
-  --text-color-trade-100: oklch(0.935 0.016 245);
-  --text-color-trade-700: var(--color-trade-700);
-  --text-color-trade-800: var(--color-trade-800);
-  --text-color-trade-900: var(--color-trade-900);
-  --text-color-trade-950: var(--color-trade-950);
-
-  /*
-   * And the status tones asked for as a FILL: a solid red button, a green
-   * "done" disc, both with white lettering. They keep the deeper value in the
-   * dark theme while the tone itself — text, borders, dots — lightens.
-   */
-  --background-color-success: var(--color-success);
-  --background-color-warning: var(--color-warning);
-  --background-color-danger: var(--color-danger);
-
   --font-sans:
     'Figtree Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-display:
     'Bricolage Grotesque Variable', 'Figtree Variable', ui-sans-serif, system-ui, -apple-system,
     'Segoe UI', sans-serif;
 
-  --radius-card: 1rem;
+  /*
+   * A marketplace's corners: 8px on a control and a card, a little more only on
+   * a large panel. The named radii are valued here once, so every `rounded-xl`
+   * and `rounded-2xl` in the application follows without being re-classed.
+   */
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.875rem;
+  --radius-card: 0.625rem;
 
   /* Restrained elevation: a card sits on the page, it does not float over it. */
   --shadow-soft: 0 1px 2px oklch(0.225 0.017 205 / 0.04), 0 1px 6px oklch(0.225 0.017 205 / 0.04);
@@ -165,118 +104,10 @@
 @layer base {
   html {
     -webkit-text-size-adjust: 100%;
-    /* Native controls, scrollbars and the canvas follow the same preference. */
-    color-scheme: light dark;
-  }
-
-  /**
-   * ==========================================================================
-   *  THE DARK THEME
-   * ==========================================================================
-   *
-   * The system decides. `prefers-color-scheme` is the only switch: there is no
-   * toggle, nothing is stored, and no script runs — so the theme is right on
-   * the first paint and follows the operating system the moment it changes,
-   * with the page open.
-   *
-   * It is the SAME design with the tokens re-valued, which is all the token
-   * names were ever for:
-   *
-   *   layers     page, then header, then card, then popover — each a step
-   *              lighter (see THE LAYERS in the theme block above); trays and
-   *              wells stay quieter than a card, as they are in the light theme
-   *   ink        near-white, with the two quieter steps still distinct
-   *   tints      the pale end of each scale (50–300) becomes a deep tint, so
-   *              "pale chip, strong text" stays "quiet chip, clear text"
-   *   fills      the deep end (600–950) is left alone: it carries white text
-   *   text       the deep shades used AS TEXT lighten — see `--text-color-*`
-   *   status     lighter, so a badge's own colour reads on a dark surface
-   *
-   * Nothing is inverted and no filter is used.
-   */
-  @media (prefers-color-scheme: dark) {
-    :root {
-      /*
-       * PREMIUM BLACK, TEAL AS AN ACCENT.
-       *
-       * A near-black neutral with only a trace of cool in it. The page recedes;
-       * each layer above it is one small, even step lighter, so depth is in the
-       * surfaces and not in shadows. Teal is never one of these surfaces — it
-       * is the primary action, the active tab, a link, a focus ring.
-       *
-       *   0  canvas          the page
-       *   1  chrome          header, footer, the hero panel
-       *   2  surface         cards and panels
-       *   3  surface-raised  popovers and dialogs;  field  inputs
-       *   4  --surface-active  the selected segment, a pressed chip
-       */
-      --color-canvas: oklch(0.15 0.004 240);
-      --color-canvas-tint: oklch(0.15 0.004 240);
-      --color-canvas-trade: oklch(0.165 0.022 252);
-      --color-chrome: oklch(0.185 0.005 240);
-      --color-surface: oklch(0.215 0.006 240);
-      --color-surface-raised: oklch(0.25 0.007 240);
-      /* A field is lighter than whatever it sits in, so it reads as a control. */
-      --color-field: oklch(0.272 0.008 240);
-      --surface-active: oklch(0.305 0.009 240);
-      /* Table heads, trays and wells: between the page and a card. */
-      --color-surface-muted: oklch(0.185 0.005 240);
-      --color-surface-sunken: oklch(0.172 0.005 240);
-      --color-border-subtle: oklch(0.275 0.007 240);
-      --color-border-strong: oklch(0.375 0.009 240);
-      --color-ink: oklch(0.96 0.003 230);
-      --color-ink-soft: oklch(0.79 0.008 230);
-      --color-muted: oklch(0.645 0.01 230);
-
-      /*
-       * A QUIETER SET OF CORNERS. The light theme is soft and round; here a
-       * control is 10px, a card 14px, and only the hero is larger. The named
-       * radii are re-valued rather than every component being re-classed.
-       */
-      --radius-xl: 0.625rem;
-      --radius-2xl: 0.875rem;
-      --radius-3xl: 1.25rem;
-      --radius-card: 0.875rem;
-
-      --color-brand-50: oklch(0.262 0.03 190);
-      --color-brand-100: oklch(0.3 0.04 190);
-      --color-brand-200: oklch(0.36 0.052 190);
-      --color-brand-300: oklch(0.44 0.07 190);
-
-      --color-accent-50: oklch(0.27 0.04 80);
-      --color-accent-100: oklch(0.32 0.055 80);
-
-      --color-trade-50: oklch(0.262 0.025 250);
-      --color-trade-100: oklch(0.3 0.03 250);
-      --color-trade-200: oklch(0.37 0.04 250);
-
-      --color-success: oklch(0.76 0.145 152);
-      --color-warning: oklch(0.81 0.13 72);
-      --color-danger: oklch(0.73 0.165 25);
-      --background-color-success: oklch(0.52 0.125 152);
-      --background-color-warning: oklch(0.56 0.125 60);
-      --background-color-danger: oklch(0.545 0.195 27);
-
-      --text-color-brand-600: oklch(0.77 0.105 190);
-      --text-color-brand-700: oklch(0.82 0.095 190);
-      --text-color-brand-800: oklch(0.875 0.075 190);
-      --text-color-brand-900: oklch(0.92 0.05 190);
-      --text-color-brand-950: oklch(0.95 0.03 190);
-      --text-color-accent-600: oklch(0.83 0.135 76);
-      --text-color-accent-800: oklch(0.885 0.1 82);
-      --text-color-trade-700: oklch(0.81 0.06 245);
-      --text-color-trade-800: oklch(0.865 0.045 245);
-      --text-color-trade-900: oklch(0.915 0.03 245);
-      --text-color-trade-950: oklch(0.95 0.02 245);
-
-      /* Restrained: the layers already say what is in front of what. */
-      --shadow-soft: 0 1px 2px oklch(0 0 0 / 0.2), 0 1px 4px oklch(0 0 0 / 0.14);
-      --shadow-lift: 0 2px 6px oklch(0 0 0 / 0.26), 0 16px 36px oklch(0 0 0 / 0.36);
-    }
   }
 
   body {
-    @apply bg-canvas text-ink font-sans antialiased;
+    @apply bg-surface text-ink font-sans antialiased;
     margin: 0;
     min-height: 100vh;
     font-optical-sizing: auto;
@@ -363,93 +194,72 @@
 }
 
 /**
- * WHICH LAYER A THING IS ON, WITHOUT ASKING EVERY COMPONENT.
+ * ==========================================================================
+ *  TWO TONES: A BRAND-COLOURED HEADER AND FOOT, A WHITE PLACE TO SHOP
+ * ==========================================================================
  *
- * A popover, a menu and a modal are all written `bg-surface … shadow-lift`, and
- * every text field is an `<input>`, `<select>` or `<textarea>` with
- * `bg-surface`. Those two facts are already true of the markup, so the layer is
- * taken from them here rather than by renaming a class in forty files. In the
- * light theme all three colours are the same white and nothing changes.
+ * The header and the footer are dark, brand-coloured bands; everything between
+ * them is white. Both bands are written with the same classes as the rest of
+ * the application — `text-ink`, `text-muted`, `border-border-strong`,
+ * `hover:bg-ink/5` — so rather than re-class every element inside them, the
+ * NEUTRAL TOKENS ARE RE-VALUED WITHIN THE BAND: ink is white there, a border is
+ * a faint white line, a quiet fill is a touch of white. One rule, and a link,
+ * a button or an icon placed in the header is legible without knowing it is in
+ * one.
  *
- * Unlayered on purpose: these must win over the utility they refine.
+ * `.on-light` puts the page's own values back. Anything that is a white
+ * surface INSIDE a band needs it: the search field, and every menu and panel
+ * that opens from the header (they all carry the lift shadow, so that is how
+ * they are found).
+ *
+ * This is one light theme. Nothing here reads a system preference.
  */
-.bg-surface.shadow-lift {
-  background-color: var(--color-surface-raised);
+.on-brand {
+  --color-ink: oklch(1 0 0);
+  --color-ink-soft: oklch(1 0 0 / 0.9);
+  --color-muted: oklch(1 0 0 / 0.74);
+  --color-surface: oklch(1 0 0 / 0.08);
+  --color-surface-muted: oklch(1 0 0 / 0.14);
+  --color-surface-sunken: oklch(1 0 0 / 0.1);
+  --color-border-subtle: oklch(1 0 0 / 0.16);
+  --color-border-strong: oklch(1 0 0 / 0.34);
+  color: var(--color-ink);
 }
 
-:is(input, select, textarea).bg-surface {
-  background-color: var(--color-field);
+/* A focus ring in the brand colour would vanish on the brand colour. */
+.on-brand :focus-visible {
+  outline-color: oklch(1 0 0);
 }
 
-:is(input, select, textarea).bg-surface:disabled {
-  background-color: var(--color-surface-muted);
+.on-light,
+.on-brand .shadow-lift {
+  --color-ink: oklch(0.225 0.017 205);
+  --color-ink-soft: oklch(0.37 0.016 205);
+  --color-muted: oklch(0.5 0.014 205);
+  --color-surface: oklch(1 0 0);
+  --color-surface-muted: oklch(0.977 0.004 190);
+  --color-surface-sunken: oklch(0.955 0.006 190);
+  --color-border-subtle: oklch(0.915 0.007 190);
+  --color-border-strong: oklch(0.835 0.011 190);
+  color: var(--color-ink);
+}
+
+.on-light :focus-visible,
+.on-brand .shadow-lift :focus-visible {
+  outline-color: var(--color-brand-600);
 }
 
 /**
- * Hover, in the dark theme, is a touch of light on whatever is underneath — so
- * it works on a card, a tray and a popover alike, and is never a jump to a
- * darker colour. (In the light theme the quiet tint already does this.)
+ * A CONTROL IS NOT A PILL. Links and buttons across the application were
+ * written `rounded-full`; here they take the control corner. Elements, not
+ * every `rounded-full`: a status dot, an avatar and a count are spans and stay
+ * round, and checkboxes and radios keep their own shape.
+ *
+ * Unlayered on purpose: it has to win over the utility it refines.
  */
-@media (prefers-color-scheme: dark) {
-  /*
-   * A field drawn on the quiet tint — the header's search box — keeps that tint
-   * in the light theme. In the dark theme the tint is a tray, darker than the
-   * header, so here the field takes the field colour like every other one.
-   */
-  :is(input, select, textarea).bg-surface-muted:not(:disabled) {
-    background-color: var(--color-field);
-  }
-
-  /*
-   * A card INSIDE a popover or a modal — an unread notification in the bell's
-   * panel — would otherwise be the ordinary card colour, which is darker than
-   * the raised panel it sits on and reads as a hole. It is one step above its
-   * panel instead.
-   */
-  .bg-surface.shadow-lift .bg-surface:not(input, select, textarea) {
-    background-color: color-mix(in oklch, var(--color-ink) 6%, var(--color-surface-raised));
-  }
-
-  /*
-   * A CONTROL IS NOT A PILL HERE. Buttons, links styled as buttons, the search
-   * field and the nav items are all written `rounded-full`, which is the light
-   * theme's shape. In the dark theme they take the control corner instead.
-   * Elements, not every `rounded-full`: a status dot, an avatar and a count are
-   * spans, and stay round. Checkboxes and radios keep their own shape.
-   */
-  :is(a, button, select, textarea, label).rounded-full,
-  input:not([type='checkbox'], [type='radio']).rounded-full {
-    border-radius: 0.625rem;
-  }
-
-  /*
-   * THE SELECTED SEGMENT. The light theme marks the chosen item of a segmented
-   * control with an ink pill and light text. Ink is near-white here, and a
-   * white pill is the loudest thing on a dark page — so the chosen item is the
-   * active surface with light text instead: clearly raised, never shouting.
-   */
-  .bg-ink.text-surface {
-    background-color: var(--surface-active);
-    color: var(--color-ink);
-  }
-
-  /*
-   * THE CURRENT PAGE, IN THE HEADER, IS UNDERLINED IN TEAL — not filled. The
-   * links are router links and carry `aria-current` on the page being shown,
-   * so the state read by a screen reader is the one that is drawn.
-   */
-  header nav a[aria-current='page'].bg-ink {
-    background-color: transparent;
-    color: var(--color-ink);
-    border-radius: 0;
-    box-shadow: inset 0 -2px 0 var(--color-brand-500);
-  }
-
-  @media (hover: hover) {
-    .hover\:bg-surface-muted:hover {
-      background-color: color-mix(in oklch, var(--color-ink) 7%, transparent);
-    }
-  }
+:is(a, button, select, textarea, label).rounded-full,
+input:not([type='checkbox'], [type='radio']).rounded-full {
+  border-radius: 0.5rem;
 }
 
 @layer components {
@@ -465,13 +275,6 @@
     background-position: right 0.85rem center;
     background-size: 1rem;
     padding-right: 2.5rem;
-  }
-
-  /* The arrow is drawn into the image, so it cannot take a token: a light one. */
-  @media (prefers-color-scheme: dark) {
-    .field-select {
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23d5dedd' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-    }
   }
 
   /**
