@@ -33,6 +33,32 @@ function issueAccessToken(user) {
   });
 }
 
+/**
+ * How long after a rotation the SAME token arriving again is a lost race
+ * rather than a replay. Long enough for two tabs refreshing together over a
+ * slow connection; short enough that a stolen token used later still trips
+ * reuse detection.
+ */
+export const REFRESH_RACE_GRACE_MS = 10_000;
+
+/**
+ * End every refresh session a user holds.
+ *
+ * THE revocation mechanism: a session is a RefreshToken row, and it is over
+ * when `revokedAt` is set. Bumping `tokenVersion` alone only kills access
+ * tokens already issued — the client then refreshes and is handed a new one —
+ * so every action that means "sign this user out" goes through here.
+ *
+ * Scoped to one user, always. Returns how many sessions were ended.
+ */
+export async function revokeRefreshSessions(userId) {
+  const result = await RefreshToken.updateMany(
+    { user: userId, revokedAt: null },
+    { $set: { revokedAt: new Date() } },
+  );
+  return result.modifiedCount ?? 0;
+}
+
 async function createSession(user, { userAgent, ipAddress } = {}) {
   const { token, tokenHash, expiresAt } = generateRefreshToken();
 
@@ -109,37 +135,73 @@ export async function refresh(rawToken, context = {}) {
     throw ApiError.unauthorized('Refresh token missing', { code: ERROR_CODES.TOKEN_INVALID });
   }
 
-  const stored = await RefreshToken.findOne({ tokenHash: hashRefreshToken(rawToken) });
+  const tokenHash = hashRefreshToken(rawToken);
+  const now = new Date();
+  const next = generateRefreshToken();
+
+  /**
+   * THE CLAIM IS ONE WRITE.
+   *
+   * This used to read the row, judge it in memory, and save `revokedAt`
+   * afterwards — so two requests carrying the same token both read it as
+   * active and both left with a valid successor. A single-use token that two
+   * callers can each use once is not single-use.
+   *
+   * Now the row is consumed by a conditional update: unrevoked, unexpired, and
+   * marked revoked in the same operation. The database lets exactly one caller
+   * match; every other gets nothing back.
+   */
+  const stored = await RefreshToken.findOneAndUpdate(
+    { tokenHash, revokedAt: null, expiresAt: { $gt: now } },
+    { $set: { revokedAt: now, replacedByTokenHash: next.tokenHash } },
+  );
 
   if (!stored) {
-    throw ApiError.unauthorized('Invalid refresh token', { code: ERROR_CODES.TOKEN_INVALID });
-  }
+    // Not claimed. Find out why, to tell an unknown token from a spent one.
+    const seen = await RefreshToken.findOne({ tokenHash });
 
-  if (!stored.isActive()) {
-    if (stored.revokedAt) {
+    if (!seen) {
+      throw ApiError.unauthorized('Invalid refresh token', { code: ERROR_CODES.TOKEN_INVALID });
+    }
+
+    /**
+     * A token presented again after it was ROTATED is evidence it was stolen,
+     * and every session for that user is revoked — unless it lost a race.
+     *
+     * Two tabs share one cookie, and both can ask to refresh in the same
+     * instant. The loser arrives milliseconds after the winner holding a token
+     * that is, by then, rotated. Treating that as theft would revoke the
+     * winner's brand-new session too and sign the user out for opening a second
+     * tab. So a token rotated within the last few seconds is simply refused;
+     * anything later is reuse, as before. The loser gains nothing either way.
+     *
+     * Only a token that was rotated counts (`replacedByTokenHash`). One that was
+     * revoked outright — a logout, a password change, an administrator — has no
+     * successor to protect and nothing further to revoke.
+     */
+    const rotatedAt = seen.revokedAt && seen.replacedByTokenHash ? seen.revokedAt.getTime() : null;
+
+    if (rotatedAt !== null && now.getTime() - rotatedAt > REFRESH_RACE_GRACE_MS) {
       logger.warn('Refresh token reuse detected, revoking all sessions', {
-        userId: stored.user.toString(),
+        userId: seen.user.toString(),
       });
       await RefreshToken.updateMany(
-        { user: stored.user, revokedAt: null },
+        { user: seen.user, revokedAt: null },
         { $set: { revokedAt: new Date() } },
       );
     }
+
     throw ApiError.unauthorized('Session expired, please sign in again', {
       code: ERROR_CODES.TOKEN_EXPIRED,
     });
   }
 
+  // The token is spent whatever happens next: a suspended or deleted account
+  // does not get it back.
   const user = await User.findById(stored.user);
   if (!user || user.status === 'SUSPENDED') {
     throw ApiError.unauthorized('Session is no longer valid');
   }
-
-  const next = generateRefreshToken();
-
-  stored.revokedAt = new Date();
-  stored.replacedByTokenHash = next.tokenHash;
-  await stored.save();
 
   await RefreshToken.create({
     user: user._id,

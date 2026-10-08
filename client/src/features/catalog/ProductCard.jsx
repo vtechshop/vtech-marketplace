@@ -49,7 +49,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   const was = hasOffer && (
     <>
       <span className="text-xs text-muted line-through tabular-nums">{formatMoney(b2c.mrp)}</span>
-      <span className="inline-flex items-center rounded-full bg-accent-400 px-2 py-px text-xs leading-4 font-bold text-ink">
+      <span className="inline-flex items-center rounded bg-accent-400 px-1.5 py-px text-xs leading-4 font-bold text-ink">
         {discountPercent}% off
       </span>
     </>
@@ -57,7 +57,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
 
   const frame = cn(
     'group rounded-xl border border-border-subtle bg-surface text-ink no-underline',
-    'transition-[border-color,box-shadow,transform] duration-200 hover:-translate-y-0.5 hover:border-brand-300 hover:no-underline hover:shadow-lift',
+    'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:no-underline hover:shadow-soft',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600',
     className,
   );
@@ -68,7 +68,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
       <article
         className={cn(
           'group flex h-full flex-col rounded-xl border border-border-subtle bg-surface p-2 text-ink sm:p-2.5',
-          'transition-[border-color,box-shadow] duration-200 hover:border-brand-300 hover:shadow-lift',
+          'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:shadow-soft',
           className,
         )}
       >
@@ -78,7 +78,7 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
             className="absolute left-2.5 top-2.5 max-w-[calc(100%-1.25rem)] shadow-soft"
           />
           {hasOffer && (
-            <span className="absolute right-2 top-2 hidden items-center rounded-full bg-accent-400 px-2 py-0.5 text-xs leading-4 font-bold text-ink shadow-soft sm:inline-flex">
+            <span className="absolute right-2 top-2 hidden items-center rounded bg-accent-400 px-1.5 py-0.5 text-xs leading-4 font-bold text-ink sm:inline-flex">
               {discountPercent}% off
             </span>
           )}

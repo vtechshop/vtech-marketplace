@@ -3,6 +3,7 @@ import { api } from '../helpers/api.js';
 import User from '../../src/models/User.js';
 import RefreshToken from '../../src/models/RefreshToken.js';
 import { hashRefreshToken } from '../../src/utils/token.js';
+import { REFRESH_RACE_GRACE_MS } from '../../src/modules/auth/auth.service.js';
 
 /**
  * ==========================================================================
@@ -88,6 +89,17 @@ describe('P4 — a native client carries its own refresh token', () => {
     const first = registered.body.data.refreshToken;
 
     await api().post(`${AUTH}/refresh`).set(...MOBILE).send({ refreshToken: first });
+
+    /**
+     * A rotated token arriving again within a few seconds is a lost race between
+     * two requests, and is simply refused (see `authSessions.api.test.js`). It
+     * is a replay once that window has passed, so the rotation is aged past it
+     * here rather than waited out.
+     */
+    await RefreshToken.updateOne(
+      { tokenHash: hashRefreshToken(first) },
+      { $set: { revokedAt: new Date(Date.now() - REFRESH_RACE_GRACE_MS - 1000) } },
+    );
 
     // Replaying the consumed token is the stolen-token signal.
     const replay = await api()

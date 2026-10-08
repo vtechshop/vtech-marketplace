@@ -78,7 +78,11 @@ export const refundPayment = asyncHandler(async (req, res) => {
   const payment = await paymentService.loadPayment(req.validated.params.paymentId);
 
   return sendSuccess(res, {
-    message: result.duplicate ? 'Refund already issued for this key' : 'Refund issued',
+    message: result.duplicate
+      ? 'Refund already requested for this key'
+      : result.pending
+        ? 'Refund sent to the payment provider; awaiting its confirmation'
+        : 'Refund issued',
     data: { refund: result, payment: payment.toAdminJSON() },
   });
 });

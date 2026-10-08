@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import env from '../../../config/env.js';
 import ApiError from '../../../utils/ApiError.js';
-import { PROVIDER_OUTCOME } from '../provider.contract.js';
+import { PROVIDER_OUTCOME, REFUND_OUTCOME } from '../provider.contract.js';
 import {
   providerRequest,
   providerFailureMessage,
@@ -131,6 +131,45 @@ function signatureMatches(expectedHex, providedHex) {
  * auto-capture, in which case the state that matters — `captured` — is what
  * arrives. Until then it is PENDING, which is the truth.
  */
+/**
+ * A Razorpay REFUND's state, in the contract's words.
+ *
+ * Razorpay reports a refund as `pending`, `processed` or `failed`. Only
+ * `processed` means the refund has been carried out; `pending` means Razorpay
+ * has accepted it and is still trying, and can end in `failed`.
+ *
+ * These used to be collapsed — `processed` and `pending` both came back as one
+ * invented word, which the service did not recognise as completed. So every
+ * successful Razorpay refund was recorded as pending, and the seller's
+ * settlement and the affiliate's commission were never reversed.
+ *
+ * Anything unrecognised is PENDING. Never COMPLETED: see REFUND_OUTCOME.
+ */
+function mapRefundStatus(razorpayStatus) {
+  switch (razorpayStatus) {
+    case 'processed':
+      return REFUND_OUTCOME.COMPLETED;
+    case 'failed':
+      return REFUND_OUTCOME.FAILED;
+    case 'pending':
+    default:
+      return REFUND_OUTCOME.PENDING;
+  }
+}
+
+/**
+ * The state a refund CALLBACK reports.
+ *
+ * `refund.processed` and `refund.failed` are named for the terminal state they
+ * announce, so the event name decides. Every other refund event (`created`, a
+ * speed change) says only what the entity itself says.
+ */
+function refundStatusOfEvent(eventName, refund) {
+  if (eventName === 'refund.processed') return REFUND_OUTCOME.COMPLETED;
+  if (eventName === 'refund.failed') return REFUND_OUTCOME.FAILED;
+  return mapRefundStatus(refund?.status);
+}
+
 function mapStatus(razorpayStatus) {
   switch (razorpayStatus) {
     case 'captured':
@@ -404,6 +443,10 @@ const razorpayProvider = {
         refund: {
           providerRefundId: refund.id,
           amount: Number.isInteger(refund.amount) ? refund.amount : undefined,
+          // The refund's OWN state. A callback about a refund is not proof the
+          // money has gone back: `refund.created` arrives while it is pending,
+          // and `refund.failed` says it never will.
+          status: refundStatusOfEvent(event.event, refund),
         },
         amount: Number.isInteger(refund.amount) ? refund.amount : undefined,
         currency: refund.currency ?? entity.currency,
@@ -488,12 +531,8 @@ const razorpayProvider = {
 
     return {
       providerRefundId: created.id,
-      /**
-       * Razorpay refunds are `pending` or `processed`. Both mean the gateway
-       * accepted it; settlement to the customer's bank takes days either way,
-       * and the platform's own refund record tracks that separately.
-       */
-      status: created.status === 'failed' ? 'FAILED' : 'PROCESSED',
+      // In the contract's words, not Razorpay's. See mapRefundStatus.
+      status: mapRefundStatus(created.status),
     };
   },
 };

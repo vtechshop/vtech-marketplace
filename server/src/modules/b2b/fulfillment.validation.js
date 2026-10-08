@@ -136,29 +136,29 @@ export const trackingEventSchema = z.object({
  * -------------------------------------------------------------------------- */
 
 /**
- * Evidence is referenced by `publicId` — a handle in the private Cloudinary
- * tree. There is no `url` field anywhere in this file, and there is no upload
- * endpoint in Phase G; see docs/B2B_FULFILLMENT.md for the limitation.
+ * NO EVIDENCE IS ACCEPTED BY REFERENCE.
+ *
+ * This used to take `{ publicId }` from the client and store it, and the link
+ * endpoint then signed whatever was stored — so a party to a dispute could name
+ * ANY private asset as their "evidence" and be handed a working link to it.
+ * There is no evidence upload route yet, so no id a client sends can have come
+ * from one. Until the server performs the upload and records the id itself, a
+ * dispute and its responses carry words only. See docs/B2B_FULFILLMENT.md.
  */
-const evidenceReference = z.object({
-  publicId: z.string().trim().min(1).max(300),
-  filename: z.string().trim().max(260).optional(),
-  contentType: z.string().trim().max(120).optional(),
-  resourceType: z.enum(['image', 'video', 'raw']).default('image'),
-});
+const noEvidenceYet = z.array(z.unknown()).max(0, 'Evidence files cannot be attached yet').default([]);
 
 export const openDisputeSchema = z.object({
   orderId: objectId,
   reason: z.enum(DISPUTE_REASON_VALUES),
   description: z.string().trim().min(10).max(4000),
   claimedAmount: z.number().int().positive().optional(),
-  evidence: z.array(evidenceReference).max(10).default([]),
+  evidence: noEvidenceYet,
 });
 
 export const respondToDisputeSchema = z.object({
   body: z.string().trim().min(1).max(4000),
   proposedResolution: z.string().trim().max(1000).optional(),
-  evidence: z.array(evidenceReference).max(10).default([]),
+  evidence: noEvidenceYet,
 });
 
 export const withdrawDisputeSchema = z.object({

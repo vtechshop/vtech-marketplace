@@ -6,7 +6,13 @@ import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { assertMinor } from '../utils/money.js';
 import logger from '../config/logger.js';
-import { AUCTION_STATUS, SELLER_STATUS, SPACE_BID_STATUS } from '../constants/status.js';
+import SpaceBooking from '../models/SpaceBooking.js';
+import {
+  AUCTION_STATUS,
+  BOOKING_PAYMENT_STATUS,
+  SELLER_STATUS,
+  SPACE_BID_STATUS,
+} from '../constants/status.js';
 import platformSettingsService from './platformSettings.service.js';
 import spaceBookingService from './spaceBooking.service.js';
 import withTransaction from '../utils/withTransaction.js';
@@ -287,10 +293,27 @@ export async function awardAuction(
 
   const config = await auctionConfig();
 
+  /**
+   * A SELLER WHO LET AN AWARD LAPSE IS OUT OF THIS AUCTION — every bid of
+   * theirs, not just the one that won.
+   *
+   * Only the lapsed bid used to be retired. A seller could therefore bid the
+   * reserve, then an amount nobody could top, win with it, decline to pay, and
+   * be awarded the slot again on the reserve bid that had been sitting behind
+   * it — the high bid did nothing but keep rivals out. Excluded here, at the one
+   * place a winner is chosen, so the first award, a re-award and an
+   * administrator's "award now" all apply the same rule.
+   */
+  const lapsedSellers = await SpaceBid.distinct('seller', {
+    auction: auction._id,
+    status: SPACE_BID_STATUS.EXPIRED_UNPAID,
+  });
+
   const candidate = await SpaceBid.findOne({
     auction: auction._id,
     status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID] },
     amount: { $gte: auction.reservePrice },
+    ...(lapsedSellers.length > 0 && { seller: { $nin: lapsedSellers } }),
   }).sort({ amount: -1, placedAt: 1 });
 
   /**
@@ -379,6 +402,7 @@ export async function awardAuction(
               awardedAt: now,
               paymentDeadlineAt,
               winnerSettledAt: null,
+              winnerRefundedAt: null,
             },
             $inc: { awardAttempts: 1 },
             $push: {
@@ -499,6 +523,8 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
   const due = await SpaceAuction.find({
     status: AUCTION_STATUS.AWARDED,
     winnerSettledAt: null,
+    // A REFUNDED award is not an unpaid one. It waits for a person.
+    winnerRefundedAt: null,
     paymentDeadlineAt: { $lte: now },
   }).limit(limit);
 
@@ -542,6 +568,8 @@ export async function expireUnpaidAwards({ limit = 200, now = new Date() } = {})
             _id: auction._id,
             status: AUCTION_STATUS.AWARDED,
             winnerSettledAt: null,
+            // Refunded between the read above and this write: not ours to release.
+            winnerRefundedAt: null,
             winningBid: auction.winningBid,
           },
           {
@@ -651,6 +679,8 @@ export async function remindUnpaidWinners({ limit = 200, now = new Date() } = {}
   const due = await SpaceAuction.find({
     status: AUCTION_STATUS.AWARDED,
     winnerSettledAt: null,
+    // Nobody whose money was sent back is asked to pay.
+    winnerRefundedAt: null,
     paymentDeadlineAt: { $gt: now },
     awardedAt: { $ne: null },
   }).limit(limit);
@@ -1037,42 +1067,94 @@ export async function cancelAuction(auctionId, { actorId, reason, req } = {}) {
     throw ApiError.conflict(`An auction that is ${auction.status} cannot be cancelled.`);
   }
 
-  await SpaceAuction.updateOne(
-    { _id: auction._id, status: { $ne: AUCTION_STATUS.CANCELLED } },
-    {
-      $set: {
-        status: AUCTION_STATUS.CANCELLED,
-        cancelledAt: new Date(),
-        cancelReason: reason ?? null,
-        winner: null,
-        winningBid: null,
-        winningAmount: null,
-        paymentDeadlineAt: null,
-      },
-      $push: {
-        statusHistory: move(auction, AUCTION_STATUS.CANCELLED, {
-          by: actorId,
-          byType: 'ADMIN',
-          note: reason ?? 'Cancelled',
-        }),
-      },
-    },
-  );
+  /**
+   * A PAID PLACEMENT IS NOT CANCELLED OUT FROM UNDER ITS MONEY.
+   *
+   * This used to cancel anything that was not UNSOLD — including an auction
+   * whose winner had paid. The booking was cancelled, the advertisement came
+   * down, and the payment stayed PAID with nothing to say it was owed back.
+   *
+   * A refund is a call to the payment provider and cannot be part of this
+   * database transaction, so this does not pretend to do both. It refuses, and
+   * says what to do first: refund the payment (which un-pays the booking and
+   * clears the settled mark), then cancel.
+   */
+  const PAID_MESSAGE =
+    'This placement has been paid for. Refund the payment first, then cancel the auction.';
 
-  await SpaceBid.updateMany(
-    {
-      auction: auction._id,
-      status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID, SPACE_BID_STATUS.WON] },
-    },
-    { $set: { status: SPACE_BID_STATUS.LOST } },
-  );
-
-  // Whatever was booked against it goes with it.
-  await spaceBookingService.cancelForAuction(auction._id, {
-    reason: reason ?? 'Auction cancelled',
-    actorId,
-    req,
+  const paidBooking = await SpaceBooking.exists({
+    auction: auction._id,
+    paymentStatus: BOOKING_PAYMENT_STATUS.PAID,
   });
+  if (auction.winnerSettledAt || paidBooking) throw ApiError.conflict(PAID_MESSAGE);
+
+  /**
+   * One transaction: the auction, its bids and its booking move together or
+   * not at all. The claim is conditional on the auction still being UNSETTLED,
+   * so a payment landing between the check above and this write is not
+   * trampled — settlement claims the same field, and whichever commits first,
+   * the other matches nothing.
+   */
+  let cancelled = false;
+
+  await withTransaction(
+    async (session) => {
+      cancelled = false;
+
+      const claim = await SpaceAuction.updateOne(
+        { _id: auction._id, status: { $ne: AUCTION_STATUS.CANCELLED }, winnerSettledAt: null },
+        {
+          $set: {
+            status: AUCTION_STATUS.CANCELLED,
+            cancelledAt: new Date(),
+            cancelReason: reason ?? null,
+            winner: null,
+            winningBid: null,
+            winningAmount: null,
+            paymentDeadlineAt: null,
+          },
+          $push: {
+            statusHistory: move(auction, AUCTION_STATUS.CANCELLED, {
+              by: actorId,
+              byType: 'ADMIN',
+              note: reason ?? 'Cancelled',
+            }),
+          },
+        },
+        { session },
+      );
+
+      if (claim.modifiedCount === 0) return;
+
+      await SpaceBid.updateMany(
+        {
+          auction: auction._id,
+          status: { $in: [SPACE_BID_STATUS.PLACED, SPACE_BID_STATUS.OUTBID, SPACE_BID_STATUS.WON] },
+        },
+        { $set: { status: SPACE_BID_STATUS.LOST } },
+        { session },
+      );
+
+      // Whatever was booked against it goes with it.
+      await spaceBookingService.cancelForAuction(auction._id, {
+        reason: reason ?? 'Auction cancelled',
+        actorId,
+        req,
+        session,
+      });
+
+      cancelled = true;
+    },
+    { label: 'spaceAuction.cancel' },
+  );
+
+  if (!cancelled) {
+    // Nothing was written. Either somebody else cancelled it, or it was paid for
+    // in the moment between the check and the claim.
+    const fresh = await loadById(auctionId);
+    if (fresh.status === AUCTION_STATUS.CANCELLED) return fresh;
+    throw ApiError.conflict(PAID_MESSAGE);
+  }
 
   await recordAudit({
     req,

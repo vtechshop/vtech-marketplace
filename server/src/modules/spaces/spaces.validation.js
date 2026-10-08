@@ -3,6 +3,7 @@ import { pageParam } from '../shared/pagination.validation.js';
 import {
   AUCTION_STATUS_VALUES,
   PAYMENT_METHOD_VALUES,
+  PAYMENT_TXN_STATUS_VALUES,
   BOOKING_APPROVAL_STATUS_VALUES,
   BOOKING_DISPLAY_STATUS_VALUES,
   BOOKING_PAYMENT_STATUS_VALUES,
@@ -237,6 +238,28 @@ export const payBookingSchema = z.object({
 });
 
 export const paymentIdSchema = z.object({ paymentId: objectId });
+
+/**
+ * Administration. Note what a refund does NOT take: an amount, a provider, or
+ * the gateway's id. The server reads all three from the payment it loads; the
+ * caller names the payment and may say why.
+ */
+export const listAdminSpacePaymentsSchema = z.object({
+  page: pageParam(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  status: z.enum(PAYMENT_TXN_STATUS_VALUES).optional(),
+  // "true" selects payments that were captured but applied to no placement.
+  notApplied: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
+  bookingId: objectId.optional(),
+  sellerId: objectId.optional(),
+});
+
+export const refundSpacePaymentSchema = z.object({
+  reason: z.string().trim().max(300).optional(),
+});
 
 /* -------------------------------------------------------------------------- *
  * Content

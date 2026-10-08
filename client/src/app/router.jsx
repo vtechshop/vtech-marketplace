@@ -32,6 +32,10 @@ const ResetPassword = lazy(() => import('@/pages/ResetPassword'));
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Forbidden = lazy(() => import('@/pages/Forbidden'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
+const Terms = lazy(() => import('@/pages/Terms'));
+const Privacy = lazy(() => import('@/pages/Privacy'));
+const RefundPolicy = lazy(() => import('@/pages/RefundPolicy'));
+const Contact = lazy(() => import('@/pages/Contact'));
 
 // --- DEMAND side, Person 1 ---
 const ProductList = lazy(() => import('@/pages/ProductList'));
@@ -147,6 +151,11 @@ export const router = createBrowserRouter([
       { path: 'products', element: withSuspense(ProductList) },
       { path: 'products/:productId', element: withSuspense(ProductDetail) },
       { path: 'forbidden', element: withSuspense(Forbidden) },
+      // Legal pages are read before an account exists, so they are never behind one.
+      { path: 'terms', element: withSuspense(Terms) },
+      { path: 'privacy', element: withSuspense(Privacy) },
+      { path: 'refund-policy', element: withSuspense(RefundPolicy) },
+      { path: 'contact', element: withSuspense(Contact) },
 
       // --- Signed-out only -----------------------------------------------
       {

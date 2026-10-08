@@ -1,0 +1,663 @@
+import { Link } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import env from '@/config/env';
+import { legal, hasContactDetails } from '@/config/legal';
+
+/**
+ * ==========================================================================
+ *  PRIVACY POLICY
+ * ==========================================================================
+ *
+ * A public page: anybody may read it before they have an account.
+ *
+ * EVERY STATEMENT HERE DESCRIBES WHAT THE APPLICATION ACTUALLY DOES, and was
+ * written against the code that does it: the models say what is stored, the
+ * provider adapters say what leaves the platform, `utils/token.js` says what
+ * the one cookie is. If the code changes, this page has to change with it —
+ * a field added to a model is a line owed here.
+ *
+ * WHAT IS NOT IN THE CODE IS NOT CLAIMED. There is no analytics and no
+ * advertising tracker, so the page says so. There is no self-service account
+ * deletion and no retention schedule, so the page promises neither. Which
+ * providers are switched on is a deployment setting, so they are named as the
+ * ones the platform is built to use, not as ones certainly in use.
+ *
+ * The operator's name and contact details come from `config/legal.js`, and are
+ * left out — not filled with a placeholder — until somebody supplies them. No
+ * statute, certification or jurisdiction is named, because none is established.
+ *
+ * This is a working draft. It is not legal advice and has not been reviewed by
+ * a lawyer.
+ */
+
+/** "the operator" until the business gives its name. */
+const OPERATOR = legal.entityName ?? `the operator of ${env.APP_NAME}`;
+
+const P = ({ children }) => <p className="text-[0.9375rem] leading-relaxed text-ink-soft">{children}</p>;
+
+const List = ({ children }) => (
+  <ul className="flex list-disc flex-col gap-2 pl-5 text-[0.9375rem] leading-relaxed text-ink-soft marker:text-muted">
+    {children}
+  </ul>
+);
+
+const Term = ({ children }) => <strong className="font-semibold text-ink">{children}</strong>;
+
+/** The sections, in the order they are read. `id` is the anchor; it never changes once published. */
+const SECTIONS = [
+  {
+    id: 'introduction',
+    title: 'Introduction',
+    body: (
+      <>
+        <P>
+          This Privacy Policy explains what personal information {env.APP_NAME} handles, why, and
+          who it is shared with. It applies to everybody who uses the platform: visitors,
+          customers, business buyers, sellers and affiliates.
+        </P>
+        <P>
+          In this policy, &ldquo;we&rdquo;, &ldquo;us&rdquo; and &ldquo;the platform&rdquo; mean{' '}
+          {OPERATOR}. &ldquo;You&rdquo; means anybody who visits or uses {env.APP_NAME}, with or
+          without an account.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'information-we-collect',
+    title: 'Information We Collect',
+    body: (
+      <>
+        <P>The information the platform handles falls into three groups:</P>
+        <List>
+          <li>
+            <Term>Information you give us</Term> — when you register, add an address, place an
+            order, request a quotation, apply to sell or to become an affiliate, write a review or
+            send a message.
+          </li>
+          <li>
+            <Term>Information created as you use the platform</Term> — your cart, saved items,
+            orders, payments and notifications, and a record of your sign-in sessions.
+          </li>
+          <li>
+            <Term>Information from our service providers</Term> — for example, confirmation from
+            the payment provider that a payment succeeded, failed or was refunded.
+          </li>
+        </List>
+        <P>
+          You can browse the storefront without an account. We do not build a profile of visitors
+          who are not signed in.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'information-you-provide',
+    title: 'Information You Provide',
+    body: (
+      <>
+        <List>
+          <li>
+            <Term>Account details</Term> — your first and last name, email address, a password,
+            and a phone number if you choose to give one.
+          </li>
+          <li>
+            <Term>Addresses</Term> — the recipient&rsquo;s name and phone number, the address
+            itself (including city, state, country and PIN code), and any label or landmark you
+            add.
+          </li>
+          <li>
+            <Term>Reviews</Term> — the rating and text you write. A review is shown publicly with
+            your first name and the initial of your last name.
+          </li>
+          <li>
+            <Term>Requests, messages and disputes</Term> — what you write in a request for
+            quotation, in messages with a seller or buyer, and in a dispute, together with any
+            files you attach.
+          </li>
+          <li>
+            <Term>Seller and affiliate applications</Term> — described under &ldquo;Vendor and
+            Affiliate Information&rdquo; below.
+          </li>
+        </List>
+        <P>
+          Your password is stored only as a one-way hash. We cannot read it, and nobody at the
+          platform can tell you what it is.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'information-from-use',
+    title: 'Information Collected Through Use of the Platform',
+    body: (
+      <>
+        <List>
+          <li>
+            <Term>Your activity on your account</Term> — the contents of your cart, the products
+            you save, the orders you place and the notifications sent to you.
+          </li>
+          <li>
+            <Term>Sign-in sessions</Term> — each time you register, sign in or your session is
+            renewed, we record the IP address and the browser description (user agent) the request
+            came from, with the time. We also record when you last signed in.
+          </li>
+          <li>
+            <Term>Password reset requests</Term> — the IP address and browser description of the
+            request are recorded with it.
+          </li>
+          <li>
+            <Term>Audit records</Term> — significant actions on the platform, such as changes to
+            an account, a seller, an order or a payout, are logged with who took the action and
+            when. These records can include the IP address and browser description of the request.
+          </li>
+        </List>
+        <P>
+          Your IP address is also used, at the moment of a request, to limit how many requests can
+          be made in a short time. This protects the platform from abuse.
+        </P>
+        <P>
+          The platform does not use analytics or behavioural-tracking tools, does not collect your
+          precise location, and does not record which sponsored listings you were shown or
+          clicked against your identity.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'how-we-use-information',
+    title: 'How We Use Information',
+    body: (
+      <>
+        <P>We use the information described above to:</P>
+        <List>
+          <li>create and secure your account, and keep you signed in;</li>
+          <li>take, fulfil and deliver orders, and handle cancellations and refunds;</li>
+          <li>run wholesale requests, quotations, negotiations and disputes;</li>
+          <li>review and approve sellers, affiliates and product listings;</li>
+          <li>pay sellers and affiliates what they have earned;</li>
+          <li>send you notifications about your account and your orders;</li>
+          <li>
+            prevent fraud and misuse, investigate problems, and keep a record of significant
+            actions;
+          </li>
+          <li>meet legal, tax and accounting obligations that apply to the platform.</li>
+        </List>
+        <P>
+          We do not sell your personal information, and the platform does not use it to show you
+          advertising based on your behaviour.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'orders-payments',
+    title: 'Orders, Payments and Transactions',
+    body: (
+      <>
+        <P>
+          An order records what you bought, the prices, tax and delivery charge, and a copy of the
+          delivery and billing addresses as they were when you placed it. That copy stays with the
+          order even if you later change or remove the address in your account.
+        </P>
+        <P>
+          Online payments are processed by a third-party payment provider. You give your card,
+          bank or UPI details to that provider, not to us, and the platform does not store them.
+          We send the provider the amount to collect and the order&rsquo;s reference. We keep the
+          payment method you chose (for example card or UPI), the provider&rsquo;s references for
+          the payment, its amount and status, and the details of any refund.
+        </P>
+        <P>
+          For an order paid in cash on delivery, the platform records when the cash was collected.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'b2b-marketplace',
+    title: 'B2B and Marketplace Information',
+    body: (
+      <>
+        <P>
+          {env.APP_NAME} is a marketplace, so some of your information is necessarily seen by the
+          other party to a transaction:
+        </P>
+        <List>
+          <li>
+            A seller sees the orders placed for their products, including the recipient&rsquo;s
+            name, phone number and delivery address, so that the order can be delivered.
+          </li>
+          <li>
+            A request for quotation — the products, quantities, target prices, requirements,
+            delivery details and notes you enter — is sent to the seller you address it to.
+          </li>
+          <li>
+            Quotations, counter-offers, clarification questions and messages are visible to the
+            buyer and the seller in that conversation.
+          </li>
+          <li>
+            A dispute, with the description, responses and evidence added to it, is visible to
+            the buyer, the seller and the platform&rsquo;s administrators who decide it.
+          </li>
+        </List>
+        <P>
+          Sellers receive this information to fulfil orders and answer requests. What a seller
+          then does with it is the seller&rsquo;s own responsibility.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'vendor-affiliate',
+    title: 'Vendor and Affiliate Information',
+    body: (
+      <>
+        <P>
+          <Term>Sellers.</Term> A seller application and profile hold the business name and type,
+          a description of the business, a contact person, a business email and phone number, the
+          business address, a GST number and business registration number where given, and the
+          documents uploaded for verification. The business name and the public parts of the
+          profile are shown to buyers. Verification documents and registration numbers are seen
+          only by the seller and by administrators.
+        </P>
+        <P>
+          <Term>Affiliates.</Term> An affiliate profile holds a display name, a website if given,
+          a description of how the affiliate promotes the platform, and a referral code.
+        </P>
+        <P>
+          <Term>Payout details.</Term> To be paid, a seller or affiliate gives a bank account. The
+          full account number is passed to the payout provider and is not stored by the platform.
+          We keep the account holder&rsquo;s name, the bank&rsquo;s name, the last four digits of
+          the account number, the IFSC code, the provider&rsquo;s reference for the account, and a
+          one-way fingerprint of the number that lets us detect the same account being registered
+          twice.
+        </P>
+        <P>
+          <Term>Referrals.</Term> When somebody follows an affiliate&rsquo;s link, the platform
+          counts the visit without recording who the visitor is. If that person then signs in or
+          registers, a referral is recorded linking their account to the affiliate, with the page
+          they arrived on. The affiliate is told that a referral was made and whether it led to an
+          order; the affiliate is not told who the customer is.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'media-documents',
+    title: 'Product Media and Uploaded Documents',
+    body: (
+      <>
+        <P>Files uploaded to the platform are held with a media-storage provider.</P>
+        <List>
+          <li>
+            <Term>Product images</Term> are public. They are shown on the storefront to anybody.
+          </li>
+          <li>
+            <Term>Seller verification documents</Term>, <Term>attachments to messages</Term> and{' '}
+            <Term>dispute evidence</Term> are private. They have no public address; each is
+            opened through a short-lived link that is issued only after the platform has checked
+            that the person asking is allowed to see it.
+          </li>
+        </List>
+        <P>
+          Please do not upload a document that contains more personal information than is needed
+          for its purpose.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'communications',
+    title: 'Communications and Notifications',
+    body: (
+      <>
+        <P>
+          The platform sends notifications about things that concern you — for example an order,
+          a quotation, a dispute, a seller application or a payout. They appear in your account,
+          and may also be sent to your email address through an email-delivery provider. A
+          password reset link is sent by email when you ask for one.
+        </P>
+        <P>
+          We keep a record of each notification and of whether it was delivered. You can choose
+          which kinds of notification you receive, and whether they are emailed to you, in your
+          notification settings.
+        </P>
+        <P>
+          The platform can also send push notifications to a mobile device that has been
+          registered for them. This website does not register your browser for push
+          notifications.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'cookies',
+    title: 'Cookies and Similar Technologies',
+    body: (
+      <>
+        <P>The platform uses the browser&rsquo;s storage only to make the service work:</P>
+        <List>
+          <li>
+            <Term>One sign-in cookie.</Term> When you sign in, a single cookie is set that keeps
+            you signed in. It cannot be read by scripts on the page, is sent only to the
+            platform&rsquo;s sign-in service, and is removed when you sign out or when it expires.
+          </li>
+          <li>
+            <Term>A referral code, for the length of your visit.</Term> If you arrive through an
+            affiliate&rsquo;s link, the referral code is kept in your browser&rsquo;s session
+            storage until you sign in, and is cleared when you close the tab.
+          </li>
+        </List>
+        <P>
+          The platform sets no advertising cookies and no analytics cookies, and loads no
+          third-party tracking scripts. When you are sent to the payment provider to pay, that
+          provider&rsquo;s own pages may set their own cookies, under that provider&rsquo;s
+          policy.
+        </P>
+        <P>
+          If you block cookies, you can still browse the storefront, but you will not stay signed
+          in.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'sharing',
+    title: 'Sharing of Information',
+    body: (
+      <>
+        <P>Your information is shared only in these ways:</P>
+        <List>
+          <li>
+            <Term>With the other party to a transaction</Term> — as described under &ldquo;B2B
+            and Marketplace Information&rdquo; above.
+          </li>
+          <li>
+            <Term>With the platform&rsquo;s administrators</Term> — members of the
+            platform&rsquo;s staff with administrator access can see accounts, seller and
+            affiliate applications, orders, payments, payouts, disputes and audit records, in
+            order to run the marketplace.
+          </li>
+          <li>
+            <Term>With service providers</Term> — as described in the next section, and only what
+            each needs to do its job.
+          </li>
+          <li>
+            <Term>Publicly</Term> — product listings, a seller&rsquo;s public profile, and reviews
+            with the reviewer&rsquo;s first name and last initial.
+          </li>
+          <li>
+            <Term>Where the law requires it</Term> — if we are legally required to disclose
+            information, or need to do so to protect the platform or its users from fraud or
+            harm.
+          </li>
+        </List>
+      </>
+    ),
+  },
+  {
+    id: 'service-providers',
+    title: 'Service Providers / Third Parties',
+    body: (
+      <>
+        <P>
+          The platform relies on other companies to provide parts of the service. Depending on
+          how the platform is configured, these are:
+        </P>
+        <List>
+          <li>
+            <Term>A payment provider (Razorpay)</Term> — receives the amount and order reference,
+            and collects your payment details directly from you.
+          </li>
+          <li>
+            <Term>A payout provider (RazorpayX)</Term> — receives a seller&rsquo;s or
+            affiliate&rsquo;s account holder name, bank account number and IFSC code in order to
+            pay them.
+          </li>
+          <li>
+            <Term>An email-delivery provider (Resend)</Term> — receives your email address and the
+            content of the email being sent to you.
+          </li>
+          <li>
+            <Term>A media-storage provider (Cloudinary)</Term> — holds uploaded product images,
+            documents and attachments.
+          </li>
+          <li>
+            <Term>A push-notification service (Expo)</Term> — receives a registered
+            device&rsquo;s push token and the notification&rsquo;s text.
+          </li>
+          <li>
+            <Term>Hosting and database providers</Term> — on whose infrastructure the platform and
+            its data are held.
+          </li>
+        </List>
+        <P>
+          Each of these providers handles information under its own terms and privacy policy.
+          Some may process information outside the country you live in.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'security',
+    title: 'Data Security',
+    body: (
+      <>
+        <P>The platform protects information in these ways:</P>
+        <List>
+          <li>passwords are stored only as a one-way hash, never in readable form;</li>
+          <li>
+            the sign-in cookie cannot be read by page scripts, and on the live service is sent
+            only over an encrypted (HTTPS) connection;
+          </li>
+          <li>
+            sign-in sessions and password reset links are stored as hashes, expire, and can be
+            revoked — changing your password signs your other devices out;
+          </li>
+          <li>bank account numbers are not stored by the platform;</li>
+          <li>private documents are reachable only through short-lived, permission-checked links;</li>
+          <li>
+            access is limited by role, so that a customer, a seller and an administrator each see
+            only what their role allows;
+          </li>
+          <li>repeated sign-in and password reset attempts are rate-limited.</li>
+        </List>
+        <P>
+          No system can be guaranteed to be completely secure. Please choose a strong password,
+          keep it to yourself, and tell us promptly if you think somebody else has used your
+          account.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'retention',
+    title: 'Data Retention',
+    body: (
+      <>
+        <P>
+          Sign-in sessions and password reset links are removed automatically once they expire.
+        </P>
+        <P>
+          Other information — your account, addresses, orders, payments, requests, quotations,
+          messages, disputes, reviews, notifications and audit records — is kept for as long as
+          your account exists and for as long afterwards as is needed to run the marketplace,
+          resolve disputes, and meet legal, tax and accounting obligations. The platform does not
+          currently delete these records automatically on a fixed schedule.
+        </P>
+        <P>
+          An address you remove is hidden from your account. The copy of an address held with an
+          order you have already placed stays with that order.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'your-rights',
+    title: 'Your Rights and Choices',
+    body: (
+      <>
+        <P>From your account you can, at any time:</P>
+        <List>
+          <li>see and correct your name and phone number;</li>
+          <li>add, change and remove addresses;</li>
+          <li>change your password, which also signs your other devices out;</li>
+          <li>choose which notifications you receive and whether they are emailed to you;</li>
+          <li>empty your cart and remove saved items.</li>
+        </List>
+        <P>
+          Depending on the law that applies to you, you may also have rights over your personal
+          information — such as to ask for a copy of it, to have it corrected or deleted, or to
+          object to how it is used. Where such rights apply, you can exercise them by contacting
+          us, and we will respond as that law requires.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'deletion',
+    title: 'Account Deletion / Data Deletion',
+    body: (
+      <>
+        <P>
+          The platform does not currently offer a way to delete your account yourself. To ask for
+          your account or your personal information to be deleted, contact us using the details in
+          the last section of this policy.
+        </P>
+        <P>
+          Some information may have to be kept after a deletion request — for example records of
+          orders, payments, refunds, payouts and disputes — where it is needed to complete a
+          transaction, to resolve a dispute, to prevent fraud, or to meet a legal, tax or
+          accounting obligation. Information that other people have already received, such as a
+          message you sent to a seller, remains with them.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'children',
+    title: "Children's Privacy",
+    body: (
+      <P>
+        {env.APP_NAME} is a marketplace for people who are legally able to enter into a contract.
+        It is not directed at children, and we do not knowingly collect personal information from
+        them. The platform does not ask for a date of birth and so cannot verify age. If you
+        believe a child has given us personal information, please contact us so that it can be
+        removed.
+      </P>
+    ),
+  },
+  {
+    id: 'changes',
+    title: 'Changes to This Privacy Policy',
+    body: (
+      <P>
+        We may update this Privacy Policy, for example when the platform changes what information
+        it handles. The current version is always the one published on this page
+        {legal.privacyLastUpdated ? ', and the date at the top shows when it last changed' : ''}.
+      </P>
+    ),
+  },
+  {
+    id: 'contact',
+    title: 'Contact / Privacy Requests',
+    body: hasContactDetails ? (
+      <>
+        <P>
+          Questions about this policy, and requests about your personal information, can be sent
+          to:
+        </P>
+        <address className="flex flex-col gap-1 text-[0.9375rem] not-italic leading-relaxed text-ink-soft">
+          {legal.entityName && <span className="font-semibold text-ink">{legal.entityName}</span>}
+          {legal.address && <span>{legal.address}</span>}
+          {legal.supportEmail && (
+            <span>
+              Email: <a href={`mailto:${legal.supportEmail}`}>{legal.supportEmail}</a>
+            </span>
+          )}
+          {legal.supportPhone && (
+            <span>
+              Phone: <a href={`tel:${legal.supportPhone.replace(/[^\d+]/g, '')}`}>{legal.supportPhone}</a>
+            </span>
+          )}
+        </address>
+      </>
+    ) : (
+      <P>
+        Contact details for privacy requests will be published here. Until they are, the choices
+        listed under &ldquo;Your Rights and Choices&rdquo; are available from your account.
+      </P>
+    ),
+  },
+];
+
+export function Privacy() {
+  useDocumentTitle('Privacy Policy');
+
+  return (
+    <Container>
+      <div className="mx-auto flex max-w-3xl flex-col gap-6">
+        <PageHeader
+          eyebrow="Legal"
+          title="Privacy Policy"
+          description={`What personal information ${env.APP_NAME} handles, and why.`}
+        />
+
+        {legal.privacyLastUpdated && (
+          <p className="text-sm text-muted">
+            Last updated: <time className="font-semibold text-ink-soft">{legal.privacyLastUpdated}</time>
+          </p>
+        )}
+
+        <Card>
+          <nav aria-labelledby="privacy-contents" className="px-5 py-5 sm:px-6">
+            <h2 id="privacy-contents" className="text-sm font-semibold uppercase tracking-[0.08em] text-muted">
+              On this page
+            </h2>
+            <ol className="mt-3 grid list-decimal gap-x-8 gap-y-1.5 pl-5 text-sm marker:text-muted sm:grid-cols-2">
+              {SECTIONS.map((section) => (
+                <li key={section.id} className="min-w-0 pl-1">
+                  <a href={`#${section.id}`} className="break-words font-medium">
+                    {section.title}
+                  </a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </Card>
+
+        <Card>
+          <article className="flex flex-col divide-y divide-border-subtle">
+            {SECTIONS.map((section, index) => (
+              <section
+                key={section.id}
+                id={section.id}
+                aria-labelledby={`${section.id}-heading`}
+                // Clears the sticky header when reached from the contents list.
+                className="flex scroll-mt-32 flex-col gap-3 px-5 py-6 sm:px-6"
+              >
+                <h2
+                  id={`${section.id}-heading`}
+                  className="text-lg font-semibold leading-snug tracking-tight text-ink sm:text-xl"
+                >
+                  <span className="mr-2 tabular-nums text-muted">{index + 1}.</span>
+                  {section.title}
+                </h2>
+                {section.body}
+              </section>
+            ))}
+          </article>
+        </Card>
+
+        <p className="text-sm text-muted">
+          <Link to="/">Back to the storefront</Link>
+        </p>
+      </div>
+    </Container>
+  );
+}
+
+export default Privacy;

@@ -86,7 +86,15 @@
     'Bricolage Grotesque Variable', 'Figtree Variable', ui-sans-serif, system-ui, -apple-system,
     'Segoe UI', sans-serif;
 
-  --radius-card: 1rem;
+  /*
+   * A marketplace's corners: 8px on a control and a card, a little more only on
+   * a large panel. The named radii are valued here once, so every `rounded-xl`
+   * and `rounded-2xl` in the application follows without being re-classed.
+   */
+  --radius-xl: 0.5rem;
+  --radius-2xl: 0.625rem;
+  --radius-3xl: 0.875rem;
+  --radius-card: 0.625rem;
 
   /* Restrained elevation: a card sits on the page, it does not float over it. */
   --shadow-soft: 0 1px 2px oklch(0.225 0.017 205 / 0.04), 0 1px 6px oklch(0.225 0.017 205 / 0.04);
@@ -183,6 +191,75 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+/**
+ * ==========================================================================
+ *  TWO TONES: A BRAND-COLOURED HEADER AND FOOT, A WHITE PLACE TO SHOP
+ * ==========================================================================
+ *
+ * The header and the footer are dark, brand-coloured bands; everything between
+ * them is white. Both bands are written with the same classes as the rest of
+ * the application — `text-ink`, `text-muted`, `border-border-strong`,
+ * `hover:bg-ink/5` — so rather than re-class every element inside them, the
+ * NEUTRAL TOKENS ARE RE-VALUED WITHIN THE BAND: ink is white there, a border is
+ * a faint white line, a quiet fill is a touch of white. One rule, and a link,
+ * a button or an icon placed in the header is legible without knowing it is in
+ * one.
+ *
+ * `.on-light` puts the page's own values back. Anything that is a white
+ * surface INSIDE a band needs it: the search field, and every menu and panel
+ * that opens from the header (they all carry the lift shadow, so that is how
+ * they are found).
+ *
+ * This is one light theme. Nothing here reads a system preference.
+ */
+.on-brand {
+  --color-ink: oklch(1 0 0);
+  --color-ink-soft: oklch(1 0 0 / 0.9);
+  --color-muted: oklch(1 0 0 / 0.74);
+  --color-surface: oklch(1 0 0 / 0.08);
+  --color-surface-muted: oklch(1 0 0 / 0.14);
+  --color-surface-sunken: oklch(1 0 0 / 0.1);
+  --color-border-subtle: oklch(1 0 0 / 0.16);
+  --color-border-strong: oklch(1 0 0 / 0.34);
+  color: var(--color-ink);
+}
+
+/* A focus ring in the brand colour would vanish on the brand colour. */
+.on-brand :focus-visible {
+  outline-color: oklch(1 0 0);
+}
+
+.on-light,
+.on-brand .shadow-lift {
+  --color-ink: oklch(0.225 0.017 205);
+  --color-ink-soft: oklch(0.37 0.016 205);
+  --color-muted: oklch(0.5 0.014 205);
+  --color-surface: oklch(1 0 0);
+  --color-surface-muted: oklch(0.977 0.004 190);
+  --color-surface-sunken: oklch(0.955 0.006 190);
+  --color-border-subtle: oklch(0.915 0.007 190);
+  --color-border-strong: oklch(0.835 0.011 190);
+  color: var(--color-ink);
+}
+
+.on-light :focus-visible,
+.on-brand .shadow-lift :focus-visible {
+  outline-color: var(--color-brand-600);
+}
+
+/**
+ * A CONTROL IS NOT A PILL. Links and buttons across the application were
+ * written `rounded-full`; here they take the control corner. Elements, not
+ * every `rounded-full`: a status dot, an avatar and a count are spans and stay
+ * round, and checkboxes and radios keep their own shape.
+ *
+ * Unlayered on purpose: it has to win over the utility it refines.
+ */
+:is(a, button, select, textarea, label).rounded-full,
+input:not([type='checkbox'], [type='radio']).rounded-full {
+  border-radius: 0.5rem;
 }
 
 @layer components {

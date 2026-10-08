@@ -889,10 +889,26 @@ describe('disputes', () => {
         orderId,
         reason: 'DAMAGED',
         description: 'Photographs of the crushed pallet attached.',
-        evidence: [{ publicId: 'b2b/disputes/secret-photo', filename: 'pallet.jpg' }],
       });
 
-    const item = res.body.data.dispute.evidence[0];
+    // Written directly: a reference is no longer accepted from a client (see
+    // privateAssetReferences.api.test.js), so this is the only way one exists.
+    await Dispute.updateOne(
+      { _id: res.body.data.dispute.id },
+      {
+        $push: {
+          evidence: {
+            publicId: 'b2b/disputes/secret-photo',
+            filename: 'pallet.jpg',
+            addedBy: buyer.user.id,
+            addedByType: 'BUYER',
+          },
+        },
+      },
+    );
+
+    const read = await authed(buyer.token).get(`${BUYER}/disputes/${res.body.data.dispute.id}`);
+    const item = read.body.data.dispute.evidence[0];
     expect(item.filename).toBe('pallet.jpg');
     expect(item).not.toHaveProperty('publicId');
     expect(item).not.toHaveProperty('url');

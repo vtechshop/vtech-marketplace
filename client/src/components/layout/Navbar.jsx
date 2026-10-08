@@ -179,7 +179,8 @@ function HeaderSearch() {
 
   return (
     <>
-      <form role="search" onSubmit={handleSearch} className="relative hidden lg:block">
+      {/* A white field on the brand band: its own contents read as they do on a page. */}
+      <form role="search" onSubmit={handleSearch} className="on-light relative hidden lg:block">
         <label htmlFor="header-search" className="sr-only">
           Search products
         </label>
@@ -189,7 +190,7 @@ function HeaderSearch() {
           type="search"
           placeholder={wholesale ? 'Search wholesale: name, brand, SKU' : 'Search products, brands, SKUs'}
           className={cn(
-            'h-10 w-56 rounded-full border bg-surface-muted pl-4 pr-11 text-sm text-ink xl:w-80',
+            'h-10 w-56 rounded-full border bg-surface pl-4 pr-11 text-sm text-ink xl:w-80',
             wholesale ? 'border-trade-300' : 'border-border-strong',
             'placeholder:text-muted transition-[border-color,box-shadow,background-color]',
             'hover:border-ink/30 focus:border-brand-600 focus:bg-surface focus:outline-none focus:ring-4 focus:ring-brand-600/15',
@@ -456,7 +457,8 @@ export function Navbar() {
   return (
     <header
       ref={workspaceHeaderRef}
-      className="sticky top-0 z-40 border-b border-border-subtle bg-surface/95 backdrop-blur-md"
+      // The brand band. `on-brand` re-values the neutral tokens for everything in it.
+      className="on-brand sticky top-0 z-40 border-b border-brand-900 bg-brand-700"
     >
       {/*
         THE ROW'S FIXED PARTS HAVE TO FIT A PHONE.
@@ -514,7 +516,8 @@ export function Navbar() {
             oneRow && 'sm:py-0',
           )}
         >
-          <BrandMark />
+          {/* A hairline keeps the teal mark from sinking into the teal band. */}
+          <BrandMark className="rounded-[9px] ring-1 ring-white/45" />
           <span className="truncate font-display text-lg leading-6 font-bold tracking-tight">
             {env.APP_NAME}
           </span>
@@ -553,10 +556,13 @@ export function Navbar() {
         <ul
           ref={linksRef}
           className={cn(
-            'order-last flex w-full min-w-0 items-center gap-1 overflow-x-auto pb-2',
+            'order-last flex min-w-0 items-center gap-1 overflow-x-auto',
+            // On a row of their own the links sit on a deeper strip that runs
+            // the full width of the band, edge to edge past the row's padding.
+            '-mx-4 w-[calc(100%+2rem)] bg-brand-800 px-4 py-1.5',
             oneRow
-              ? 'sm:order-none sm:w-auto sm:flex-1 sm:justify-center sm:overflow-x-visible sm:pb-0'
-              : 'sm:flex-wrap sm:overflow-x-visible',
+              ? 'sm:order-none sm:mx-0 sm:w-auto sm:flex-1 sm:justify-center sm:overflow-x-visible sm:bg-transparent sm:p-0'
+              : 'sm:-mx-6 sm:w-[calc(100%+3rem)] sm:flex-wrap sm:overflow-x-visible sm:px-6 lg:-mx-8 lg:w-[calc(100%+4rem)] lg:px-8',
           )}
         >
           {visibleLinks.map((link) => (
@@ -567,7 +573,8 @@ export function Navbar() {
                 className={({ isActive }) =>
                   cn(
                     'inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium no-underline transition-colors hover:no-underline',
-                    isActive ? 'bg-ink text-white' : 'text-ink-soft hover:bg-ink/5 hover:text-ink',
+                    // The page you are on: a white tab with the brand's own colour in it.
+                    isActive ? 'bg-white text-brand-800' : 'text-ink-soft hover:bg-ink/10 hover:text-ink',
                   )
                 }
               >
@@ -589,13 +596,13 @@ export function Navbar() {
                 className={cn(
                   'inline-flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors',
                   workspaces.open || inWorkspace
-                    ? 'bg-ink/[0.07] text-ink'
-                    : 'text-muted hover:bg-ink/5 hover:text-ink',
+                    ? 'bg-ink/15 text-ink'
+                    : 'text-ink-soft hover:bg-ink/10 hover:text-ink',
                 )}
               >
                 <span className="max-w-[9rem] truncate">{workspaceLabel}</span>
                 {/* Something inside is waiting on you. The item itself says what. */}
-                {waitingOnMe > 0 && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-brand-600" />}
+                {waitingOnMe > 0 && <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-accent-400" />}
                 <svg
                   viewBox="0 0 24 24"
                   fill="none"
@@ -670,7 +677,7 @@ export function Navbar() {
               {cartCount > 0 && (
                 <>
                   <span className="sr-only"> (</span>
-                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-brand-600 px-1.5 text-[0.6875rem] leading-5 font-bold text-white tabular-nums">
+                  <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-accent-400 px-1.5 text-[0.6875rem] leading-5 font-bold text-brand-950 tabular-nums">
                     {cartCount}
                   </span>
                   <span className="sr-only">)</span>
@@ -687,7 +694,8 @@ export function Navbar() {
             <Button variant="ghost" size="sm" onClick={() => navigate('/login')} className="max-sm:px-2.5">
               Sign in
             </Button>
-            <Button size="sm" onClick={() => navigate('/register')} className="max-sm:px-3">
+            {/* The one filled button on the band is white, so it stands off the teal. */}
+            <Button variant="secondary" size="sm" onClick={() => navigate('/register')} className="on-light border-transparent max-sm:px-3">
               Create account
             </Button>
           </div>

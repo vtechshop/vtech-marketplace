@@ -10,7 +10,7 @@ import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { assertMinor } from '../utils/money.js';
 import { getProvider } from './payment/providers/index.js';
-import { PROVIDER_OUTCOME } from './payment/provider.contract.js';
+import { PROVIDER_OUTCOME, REFUND_OUTCOME, normalizeRefundStatus } from './payment/provider.contract.js';
 import {
   ORDER_STATUS,
   PAYMENT_METHOD,
@@ -167,6 +167,23 @@ function completedRefundTotal(payment) {
 }
 
 /**
+ * Sum of refunds the gateway has been ASKED for and has not refused: completed
+ * ones, and ones still pending.
+ *
+ * This — not the completed total — is what a new refund is measured against. A
+ * pending refund is already with the gateway and will most likely go through;
+ * if it did not count, the same money could be requested a second time under a
+ * new key while the first was still on its way. A FAILED refund sent nothing
+ * and frees its headroom again.
+ */
+function initiatedRefundTotal(payment) {
+  return payment.refunds.reduce(
+    (sum, refund) => (refund.status === 'COMPLETED' || refund.status === 'PENDING' ? sum + refund.amount : sum),
+    0,
+  );
+}
+
+/**
  * Write one refund onto a payment and bring its totals and status with it.
  *
  * ONE implementation for both directions a refund can arrive from — the
@@ -205,15 +222,6 @@ function applyRefundToPayment(
   }
 
   return { fullyRefunded, created: payment.refunds[payment.refunds.length - 1] };
-}
-
-/** Has this exact gateway refund already been written down? */
-function alreadyRecorded(payment, { providerRefundId, idempotencyKey }) {
-  return payment.refunds.some(
-    (entry) =>
-      entry.idempotencyKey === idempotencyKey ||
-      (providerRefundId && entry.providerRefundId === providerRefundId),
-  );
 }
 
 /* ========================================================================== *
@@ -667,10 +675,24 @@ function moveOrder(order, next, note) {
  *   2. parse into this system's vocabulary
  *   3. INSERT the PaymentEvent                      — is this the first copy?
  *   4. apply the outcome
+ *   5. stamp the event `processedAt`                — it took effect
  *
  * Step 3 before step 4 is what makes redelivery safe: the unique index decides
- * which concurrent copy proceeds, and the loser returns success so the gateway
- * stops retrying rather than escalating.
+ * which copy is the first.
+ *
+ * A LATER COPY IS A DUPLICATE ONLY IF THE FIRST ONE FINISHED. The event row is
+ * written before the outcome is applied, so a failure in step 4 — a database
+ * blip, a transaction that could not commit — used to leave a row that said
+ * "seen" for an event that had changed nothing. The gateway retried, the retry
+ * was answered DUPLICATE_EVENT, and a payment the customer had made was never
+ * confirmed; the expiry sweep then failed it and gave the stock back.
+ *
+ * So a copy that finds the row already there reads `processedAt`. Stamped: it
+ * is a duplicate, as before. Not stamped: the earlier copy never took effect,
+ * and this one applies it. That cannot apply anything twice — `applyOutcome`
+ * re-reads the payment inside its transaction and does nothing once it is
+ * settled, and a gateway refund is de-duplicated on the provider's refund id —
+ * so two copies racing each other still settle the payment once.
  */
 export async function handleWebhook({ providerName, rawBody, headers, body } = {}) {
   const provider = getProvider(providerName);
@@ -730,7 +752,9 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     event.eventId ??
     `derived:${crypto
       .createHash('sha256')
-      .update(`${event.providerPaymentId}|${event.status}|${event.reference ?? ''}`)
+      // A refund reports REFUNDED whatever its own state, so that state is part
+      // of the id: "pending" and then "processed" for one refund are two events.
+      .update(`${event.providerPaymentId}|${event.status}|${event.reference ?? ''}|${event.refund?.status ?? ''}`)
       .digest('hex')
       .slice(0, 32)}`;
 
@@ -745,10 +769,21 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
       payload: { status: event.status, reference: event.reference ?? null, amount: event.amount ?? null },
     });
   } catch (error) {
-    if (isDuplicateKeyError(error)) {
+    if (!isDuplicateKeyError(error)) throw error;
+
+    const seen = await PaymentEvent.findOne({ provider: provider.name, eventId }).select('processedAt');
+
+    // Applied already: a genuine duplicate. Unchanged.
+    if (!seen || seen.processedAt) {
       return { processed: false, reason: 'DUPLICATE_EVENT', paymentId: payment._id.toString() };
     }
-    throw error;
+
+    // Recorded, never applied. This copy finishes what that one did not.
+    logger.warn('Webhook event was recorded but never applied; applying it now', {
+      failure: FAILURE.WEBHOOK,
+      provider: provider.name,
+      paymentId: payment._id.toString(),
+    });
   }
 
   /**
@@ -883,6 +918,10 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       duplicate: true,
       refundId: priorRefund._id.toString(),
       amount: priorRefund.amount,
+      // What became of it: the same key is never sent to the gateway twice,
+      // so this is the only answer a retry gets.
+      refundStatus: priorRefund.status,
+      pending: priorRefund.status === REFUND_OUTCOME.PENDING,
       status: payment.status,
       refundedAmount: payment.refundedAmount,
     };
@@ -892,7 +931,8 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
     throw ApiError.conflict(`A payment that is ${payment.status} cannot be refunded.`);
   }
 
-  const refundable = payment.amount - completedRefundTotal(payment);
+  // Measured against everything already asked of the gateway, pending included.
+  const refundable = payment.amount - initiatedRefundTotal(payment);
   const requested = amount === undefined || amount === null ? refundable : amount;
 
   assertMinor(requested, 'refund amount');
@@ -907,24 +947,43 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
   const provider = getProvider(payment.provider);
   const providerResult = await provider.refund({ payment, amount: requested, reason, idempotencyKey: key });
 
+  /**
+   * WHAT THE GATEWAY SAID, IN THREE WORDS (provider.contract REFUND_OUTCOME).
+   *
+   * Only COMPLETED moves anything. This used to read `=== 'COMPLETED'` against
+   * a provider that answered with a word of its own, so a refund the gateway
+   * had processed was written down as pending — and stayed there: the seller's
+   * earning was never reversed and the affiliate kept the commission.
+   */
+  const refundStatus = normalizeRefundStatus(providerResult?.status);
+
   const result = await withTransaction(async (session) => {
     const fresh = await Payment.findById(paymentId).session(session);
 
     // Re-check inside the transaction: a concurrent refund may have consumed
     // the headroom between the check above and here.
-    if (fresh.refunds.some((entry) => entry.idempotencyKey === key)) {
-      return { refunded: false, duplicate: true, status: fresh.status, refundedAmount: fresh.refundedAmount };
+    const raced = fresh.refunds.find((entry) => entry.idempotencyKey === key);
+    if (raced) {
+      return {
+        refunded: false,
+        duplicate: true,
+        refundStatus: raced.status,
+        pending: raced.status === REFUND_OUTCOME.PENDING,
+        status: fresh.status,
+        refundedAmount: fresh.refundedAmount,
+      };
     }
 
-    const remaining = fresh.amount - completedRefundTotal(fresh);
-    if (requested > remaining) {
+    // A refused refund sent nothing, so it is recorded whatever the headroom.
+    const remaining = fresh.amount - initiatedRefundTotal(fresh);
+    if (refundStatus !== REFUND_OUTCOME.FAILED && requested > remaining) {
       throw ApiError.conflict('Another refund used the remaining balance on this payment.');
     }
 
     const { fullyRefunded, created } = applyRefundToPayment(fresh, {
       amount: requested,
       reason,
-      status: providerResult.status === 'COMPLETED' ? 'COMPLETED' : 'PENDING',
+      status: refundStatus,
       providerRefundId: providerResult.providerRefundId ?? null,
       idempotencyKey: key,
       requestedBy: actorId ?? null,
@@ -942,7 +1001,11 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
     }
 
     return {
-      refunded: true,
+      // TRUE ONLY WHEN THE MONEY HAS GONE BACK. A pending refund is a request,
+      // and a caller that reads this as "refunded" would tell a customer so.
+      refunded: refundStatus === REFUND_OUTCOME.COMPLETED,
+      pending: refundStatus === REFUND_OUTCOME.PENDING,
+      refundStatus,
       duplicate: false,
       refundId: created._id.toString(),
       amount: requested,
@@ -951,17 +1014,45 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
     };
   }, { label: 'payment.refund' });
 
-  if (result.refunded) {
+  if (result.duplicate) return result;
+
+  if (refundStatus === REFUND_OUTCOME.FAILED) {
     await recordAudit({
       req,
       actor: actorId ?? null,
-      action: AUDIT_ACTIONS.REFUND_ISSUED,
+      action: AUDIT_ACTIONS.REFUND_FAILED,
       resourceType: 'Payment',
       resourceId: payment._id,
-      message: `Refund of ${requested} issued`,
-      after: { amount: requested, reason: reason ?? null, refundedTotal: result.refundedAmount },
+      message: `Refund of ${requested} was refused by the payment provider. Nothing was refunded.`,
+      after: { amount: requested, reason: reason ?? null, refundStatus, refundedTotal: result.refundedAmount },
     }).catch(() => {});
 
+    // The same answer a gateway error gives: nothing happened, and say so.
+    throw ApiError.serviceUnavailable(
+      'The payment provider refused the refund. Nothing was refunded; the payment is unchanged.',
+    );
+  }
+
+  await recordAudit({
+    req,
+    actor: actorId ?? null,
+    action: AUDIT_ACTIONS.REFUND_ISSUED,
+    resourceType: 'Payment',
+    resourceId: payment._id,
+    message:
+      refundStatus === REFUND_OUTCOME.COMPLETED
+        ? `Refund of ${requested} issued`
+        : `Refund of ${requested} sent to the payment provider; awaiting its confirmation`,
+    after: { amount: requested, reason: reason ?? null, refundStatus, refundedTotal: result.refundedAmount },
+  }).catch(() => {});
+
+  /**
+   * ONLY ONCE THE MONEY HAS GONE BACK. `order.refunded` is what reverses the
+   * seller's settlement and the affiliate's commission, and a pending refund
+   * can still fail. When it completes — the gateway's callback, in
+   * `recordGatewayRefund` — the event is raised there, once.
+   */
+  if (refundStatus === REFUND_OUTCOME.COMPLETED) {
     // After the commit. See the note in applyOutcome.
     await emit(ORDER_EVENTS.REFUNDED, {
       orderId: payment.order,
@@ -992,6 +1083,23 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
  * safe together: an administrator refunds through our endpoint, the gateway
  * then calls back about that same refund, and the callback finds it already
  * written down rather than reversing the seller twice.
+ *
+ * AND IT IS HOW A PENDING REFUND FINISHES. A refund we issued that the gateway
+ * had only accepted is on the payment as PENDING, carrying the gateway's refund
+ * id. The callback that says it was processed completes THAT row — it is not a
+ * second refund, and it is not "already recorded". This used to answer
+ * ALREADY_RECORDED for any row with a matching id, so a pending refund could
+ * never be completed by anything.
+ *
+ *   row PENDING   + callback COMPLETED  -> that row COMPLETED, books moved, once
+ *   row PENDING   + callback FAILED     -> that row FAILED, nothing moved
+ *   row PENDING   + callback PENDING    -> nothing to do yet
+ *   row COMPLETED + anything            -> already done
+ *   row FAILED    + anything            -> stays failed; a refund that failed is
+ *                                          not revived by a later message
+ *   no row        + COMPLETED / PENDING -> recorded as such (a refund made at the
+ *                                          gateway itself)
+ *   no row        + FAILED              -> nothing happened; nothing is written
  */
 export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK', req } = {}) {
   const providerRefundId = refund?.providerRefundId ?? null;
@@ -1007,6 +1115,8 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
   }
 
   const idempotencyKey = `gateway:${providerRefundId}`.slice(0, 128);
+  // The refund's own state. Missing or unrecognised is PENDING, never COMPLETED.
+  const reported = normalizeRefundStatus(refund?.status);
 
   const result = await withTransaction(async (session) => {
     const payment = await Payment.findById(paymentId).session(session);
@@ -1018,17 +1128,92 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
       return { recorded: false, reason: 'NOT_SETTLED', status: payment.status };
     }
 
-    if (alreadyRecorded(payment, { providerRefundId, idempotencyKey })) {
-      return {
+    const existing = payment.refunds.find(
+      (entry) => entry.providerRefundId === providerRefundId || entry.idempotencyKey === idempotencyKey,
+    );
+
+    if (existing) {
+      const unchanged = (reason) => ({
         recorded: false,
         duplicate: true,
-        reason: 'ALREADY_RECORDED',
+        reason,
+        refundStatus: existing.status,
         status: payment.status,
         refundedAmount: payment.refundedAmount,
+      });
+
+      if (existing.status === REFUND_OUTCOME.COMPLETED) return unchanged('ALREADY_RECORDED');
+
+      if (existing.status === REFUND_OUTCOME.FAILED) {
+        if (reported === REFUND_OUTCOME.COMPLETED) {
+          // Not acted on, and not quiet: the gateway and our record disagree
+          // about whether money left, and a person has to look.
+          logger.error('Gateway reports a refund completed that is recorded as failed', {
+            failure: FAILURE.WEBHOOK,
+            paymentId: payment._id.toString(),
+          });
+        }
+        return unchanged('REFUND_ALREADY_FAILED');
+      }
+
+      // PENDING from here.
+      if (reported === REFUND_OUTCOME.PENDING) return unchanged('STILL_PENDING');
+
+      if (reported === REFUND_OUTCOME.FAILED) {
+        existing.status = REFUND_OUTCOME.FAILED;
+        await payment.save({ session });
+        return {
+          recorded: false,
+          failed: true,
+          reason: 'REFUND_FAILED',
+          refundStatus: REFUND_OUTCOME.FAILED,
+          amount: existing.amount,
+          status: payment.status,
+          refundedAmount: payment.refundedAmount,
+          orderId: payment.order,
+        };
+      }
+
+      // COMPLETED: the same row, finished. The amount is the one WE asked for.
+      existing.status = REFUND_OUTCOME.COMPLETED;
+      existing.completedAt = new Date();
+      payment.refundedAmount = completedRefundTotal(payment);
+
+      const completesPayment = payment.refundedAmount >= payment.amount;
+      if (completesPayment && payment.status === PAYMENT_TXN_STATUS.PAID) {
+        transition(payment, PAYMENT_TXN_STATUS.REFUNDED, { note: 'Fully refunded', source });
+      }
+
+      await payment.save({ session });
+
+      await Order.updateOne(
+        { _id: payment.order },
+        {
+          $set: {
+            refundedAmount: payment.refundedAmount,
+            ...(completesPayment && { paymentStatus: PAYMENT_STATUS.REFUNDED }),
+          },
+        },
+        { session },
+      );
+
+      return {
+        recorded: true,
+        completedPending: true,
+        refundStatus: REFUND_OUTCOME.COMPLETED,
+        amount: existing.amount,
+        status: payment.status,
+        refundedAmount: payment.refundedAmount,
+        orderId: payment.order,
       };
     }
 
-    const refundable = payment.amount - completedRefundTotal(payment);
+    // No row of ours: a refund made at the gateway itself.
+    if (reported === REFUND_OUTCOME.FAILED) {
+      return { recorded: false, reason: 'REFUND_FAILED', refundStatus: reported, status: payment.status };
+    }
+
+    const refundable = payment.amount - initiatedRefundTotal(payment);
     if (refundable <= 0) {
       return { recorded: false, reason: 'NOTHING_REFUNDABLE', status: payment.status };
     }
@@ -1057,7 +1242,7 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
     const { fullyRefunded } = applyRefundToPayment(payment, {
       amount,
       reason: 'Refunded at the gateway',
-      status: 'COMPLETED',
+      status: reported,
       providerRefundId,
       idempotencyKey,
       requestedBy: null,
@@ -1075,13 +1260,30 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
     }
 
     return {
-      recorded: true,
+      // Recorded AS REFUNDED. A pending one is on the payment and holds its
+      // headroom, and moves nothing until the gateway says it is done.
+      recorded: reported === REFUND_OUTCOME.COMPLETED,
+      pending: reported === REFUND_OUTCOME.PENDING,
+      ...(reported === REFUND_OUTCOME.PENDING && { reason: 'PENDING' }),
+      refundStatus: reported,
       amount,
       status: payment.status,
       refundedAmount: payment.refundedAmount,
       orderId: payment.order,
     };
   }, { label: 'payment.recordGatewayRefund' });
+
+  if (result.failed) {
+    await recordAudit({
+      req,
+      actor: null,
+      action: AUDIT_ACTIONS.REFUND_FAILED,
+      resourceType: 'Payment',
+      resourceId: paymentId,
+      message: `Refund of ${result.amount} failed at the payment provider. Nothing was refunded.`,
+      after: { amount: result.amount, providerRefundId, refundedTotal: result.refundedAmount, source },
+    }).catch(() => {});
+  }
 
   if (result.recorded) {
     await recordAudit({

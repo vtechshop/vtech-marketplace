@@ -41,7 +41,17 @@ vi.mock('../../src/services/payment.service.js', () => ({
  * value is fixed, and `overrides` exists so the "switched off" case below can
  * re-import the module with a different one.
  */
-const overrides = { PAYMENT_SWEEP_INTERVAL_MS: 60_000, B2B_EXPIRY_SWEEP_INTERVAL_MS: 300_000 };
+const overrides = {
+  PAYMENT_SWEEP_INTERVAL_MS: 60_000,
+  B2B_EXPIRY_SWEEP_INTERVAL_MS: 300_000,
+  MONEY_RECONCILIATION_INTERVAL_MS: 900_000,
+};
+
+/** The sweep itself has its own suite; here it is only a job on a timer. */
+vi.mock('../../src/maintenance/moneyReconciliation.js', () => ({
+  runMoneyReconciliation: vi.fn(async () => ({ examined: 0, repaired: 0, failed: 0, unrepaired: 0 })),
+  isInteresting: (result) => (result?.repaired ?? 0) > 0 || (result?.failed ?? 0) > 0 || (result?.unrepaired ?? 0) > 0,
+}));
 
 /**
  * The second job: RFQs past their deadline and quotations past their validity.
@@ -71,12 +81,16 @@ vi.mock('../../src/config/env.js', async () => {
       get B2B_EXPIRY_SWEEP_INTERVAL_MS() {
         return overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS;
       },
+      get MONEY_RECONCILIATION_INTERVAL_MS() {
+        return overrides.MONEY_RECONCILIATION_INTERVAL_MS;
+      },
     },
   };
 });
 
 const { paymentService } = await import('../../src/services/payment.service.js');
 const { runB2BExpiry } = await import('../../src/maintenance/b2bExpiry.js');
+const { runMoneyReconciliation } = await import('../../src/maintenance/moneyReconciliation.js');
 const { startMaintenance, stopMaintenance, scheduledJobs } = await import(
   '../../src/maintenance/index.js'
 );
@@ -92,12 +106,19 @@ const B2B_INTERVAL = overrides.B2B_EXPIRY_SWEEP_INTERVAL_MS;
 const NOTHING_DUE = { rfqs: { expired: 0, examined: 0 }, quotations: { expired: 0, examined: 0 } };
 const b2bRuns = () => runB2BExpiry.mock.calls.length;
 
+const MONEY_JOB = 'money.reconcileOrderEffects';
+const MONEY_INTERVAL = overrides.MONEY_RECONCILIATION_INTERVAL_MS;
+const NOTHING_TO_REPAIR = { examined: 0, repaired: 0, failed: 0, unrepaired: 0 };
+const moneyRuns = () => runMoneyReconciliation.mock.calls.length;
+
 beforeEach(() => {
   vi.useFakeTimers();
   paymentService.expireStaleAttempts.mockReset();
   paymentService.expireStaleAttempts.mockResolvedValue({ expired: 0, examined: 0 });
   runB2BExpiry.mockReset();
   runB2BExpiry.mockResolvedValue(NOTHING_DUE);
+  runMoneyReconciliation.mockReset();
+  runMoneyReconciliation.mockResolvedValue(NOTHING_TO_REPAIR);
 });
 
 afterEach(() => {
@@ -214,7 +235,7 @@ describe('the maintenance scheduler', () => {
     startMaintenance();
 
     // One timer per job, however many times it is started.
-    expect(scheduledJobs()).toEqual(['payment.expireStaleAttempts', B2B_JOB]);
+    expect(scheduledJobs()).toEqual(['payment.expireStaleAttempts', B2B_JOB, MONEY_JOB]);
 
     await vi.advanceTimersByTimeAsync(BOOT_DELAY + INTERVAL);
     expect(sweeps(), 'a second start added a second timer').toBe(2);
@@ -288,7 +309,7 @@ describe('RFQ and quotation expiry is scheduled', () => {
       const b2b = await import('../../src/maintenance/b2bExpiry.js');
       const payments = await import('../../src/services/payment.service.js');
 
-      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts']);
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', MONEY_JOB]);
 
       await vi.advanceTimersByTimeAsync(BOOT_DELAY + B2B_INTERVAL * 2);
       expect(b2b.runB2BExpiry.mock.calls.length, 'a disabled job still ran').toBe(0);
@@ -343,5 +364,99 @@ describe('RFQ and quotation expiry is scheduled', () => {
     stopMaintenance();
     await vi.advanceTimersByTimeAsync(B2B_INTERVAL * 3);
     expect(b2bRuns(), 'the job fired after shutdown began').toBe(1);
+  });
+});
+
+describe('the money reconciliation job', () => {
+  it('is registered, runs once after boot and then on its own interval', async () => {
+    expect(startMaintenance()).toContain(MONEY_JOB);
+    expect(scheduledJobs()).toContain(MONEY_JOB);
+    expect(moneyRuns()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(moneyRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(MONEY_INTERVAL);
+    expect(moneyRuns()).toBe(2);
+  });
+
+  it('leaves the batch, the window and the clock to the sweep', async () => {
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+
+    expect(runMoneyReconciliation).toHaveBeenCalledWith();
+  });
+
+  it('a run that throws does not stop it, or the jobs beside it', async () => {
+    runMoneyReconciliation.mockRejectedValueOnce(new Error('database unavailable')).mockResolvedValue(NOTHING_TO_REPAIR);
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(moneyRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(MONEY_INTERVAL);
+    expect(moneyRuns(), 'one failed run stopped the schedule').toBe(2);
+    expect(sweeps(), 'a failing job took the payment sweep with it').toBeGreaterThan(1);
+    expect(b2bRuns()).toBeGreaterThan(1);
+  });
+
+  it('skips a tick that arrives while the previous run is still working', async () => {
+    let release;
+    runMoneyReconciliation.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY + MONEY_INTERVAL * 3);
+    expect(moneyRuns(), 'runs piled up on top of a slow one').toBe(1);
+
+    release(NOTHING_TO_REPAIR);
+    await vi.advanceTimersByTimeAsync(MONEY_INTERVAL);
+    expect(moneyRuns()).toBe(2);
+  });
+
+  it('is off wherever the payment sweep is off, whatever its own interval says', async () => {
+    // A machine that set PAYMENT_SWEEP_INTERVAL_MS=0 so as not to write to a
+    // shared database must not start writing money rows on a new default.
+    vi.resetModules();
+    overrides.PAYMENT_SWEEP_INTERVAL_MS = 0;
+
+    try {
+      const partial = await import('../../src/maintenance/index.js');
+      const money = await import('../../src/maintenance/moneyReconciliation.js');
+
+      expect(partial.startMaintenance()).toEqual([B2B_JOB]);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + MONEY_INTERVAL * 2);
+      expect(money.runMoneyReconciliation.mock.calls.length, 'it ran with maintenance handed off').toBe(0);
+
+      partial.stopMaintenance();
+    } finally {
+      overrides.PAYMENT_SWEEP_INTERVAL_MS = INTERVAL;
+      vi.resetModules();
+    }
+  });
+
+  it('can be switched off on its own, leaving the others running', async () => {
+    vi.resetModules();
+    overrides.MONEY_RECONCILIATION_INTERVAL_MS = 0;
+
+    try {
+      const partial = await import('../../src/maintenance/index.js');
+      const money = await import('../../src/maintenance/moneyReconciliation.js');
+
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', B2B_JOB]);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + MONEY_INTERVAL * 2);
+      expect(money.runMoneyReconciliation.mock.calls.length, 'a disabled job still ran').toBe(0);
+
+      partial.stopMaintenance();
+    } finally {
+      overrides.MONEY_RECONCILIATION_INTERVAL_MS = MONEY_INTERVAL;
+      vi.resetModules();
+    }
   });
 });

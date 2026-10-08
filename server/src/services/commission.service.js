@@ -15,6 +15,7 @@ import {
   AFFILIATE_STATUS,
   CHANNELS,
   COMMISSION_STATUS,
+  ORDER_STATUS,
   PAYMENT_STATUS,
   REFERRAL_STATUS,
 } from '../constants/status.js';
@@ -372,6 +373,37 @@ export async function approveForOrder(orderId, { req } = {}) {
  *
  * PAYABLE is as far as Phase H goes. Phase K owns PAID.
  */
+/**
+ * Before a commission becomes payable: take back whatever its order has had
+ * cancelled or refunded and this commission has not yet given up.
+ *
+ * Reversal normally arrives as an `order.cancelled` or `order.refunded` event,
+ * and an in-process event can be lost. Promotion looks only at how long ago the
+ * commission was approved, so without this a commission on a refunded order
+ * would become payable on schedule and be paid. `reverseForOrder` is the same
+ * cumulative, capped function the event calls; asked again it does nothing.
+ *
+ * Answers false when the order cannot be read or the reversal could not be
+ * applied. The caller then leaves the commission where it is — nothing is
+ * guessed, and nothing is promoted on the strength of a check that did not run.
+ */
+async function reversalSettledBeforePayable(commission) {
+  try {
+    const order = await Order.findById(commission.order).select('status');
+    if (!order) return false;
+
+    await reverseForOrder(
+      commission.order,
+      order.status === ORDER_STATUS.CANCELLED
+        ? { full: true, reason: 'Order cancelled' }
+        : { reason: 'Order refunded' },
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function promotePayable({ limit = 200, holdDays = env.AFFILIATE_HOLD_DAYS } = {}) {
   const cutoff = new Date(Date.now() - holdDays * 24 * 60 * 60 * 1000);
 
@@ -379,13 +411,24 @@ export async function promotePayable({ limit = 200, holdDays = env.AFFILIATE_HOL
     status: COMMISSION_STATUS.APPROVED,
     approvedAt: { $lte: cutoff },
   })
-    .select('_id affiliate orderNumber')
+    .select('_id affiliate order orderNumber')
     .limit(limit);
 
   let promoted = 0;
+  let withheld = 0;
   const touched = new Set();
 
   for (const commission of due) {
+    // A commission fully reversed here is no longer APPROVED, and the
+    // conditional update below then passes it by.
+    // eslint-disable-next-line no-await-in-loop
+    if (!(await reversalSettledBeforePayable(commission))) {
+      withheld += 1;
+      touched.add(commission.affiliate.toString());
+      continue;
+    }
+    touched.add(commission.affiliate.toString());
+
     const now = new Date();
     // eslint-disable-next-line no-await-in-loop
     const claim = await Commission.updateOne(
@@ -413,7 +456,7 @@ export async function promotePayable({ limit = 200, holdDays = env.AFFILIATE_HOL
     await affiliateService.recomputeStats(affiliateId).catch(() => {});
   }
 
-  return { promoted, examined: due.length };
+  return { promoted, examined: due.length, withheld };
 }
 
 /* ========================================================================== *

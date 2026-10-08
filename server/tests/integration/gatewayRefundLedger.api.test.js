@@ -231,7 +231,7 @@ describe('the gateway’s own refund callback', () => {
 
     // THE REGRESSION: this said PAID, and the refund entity was thrown away.
     expect(parsed.status).toBe(PROVIDER_OUTCOME.REFUNDED);
-    expect(parsed.refund).toEqual({ providerRefundId: 'rfnd_XYZ', amount: 920_000 });
+    expect(parsed.refund).toEqual({ providerRefundId: 'rfnd_XYZ', amount: 920_000, status: 'COMPLETED' });
     // The amount reported is the REFUND's, not the payment's — the two are only
     // equal for a full refund, and confusing them is how a partial refund
     // becomes a full one.

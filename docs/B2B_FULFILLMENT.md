@@ -241,7 +241,10 @@ everything unauthorized answers **404, never 403**.
 
 - **Evidence and attachment upload endpoints.** Storage, privacy rules, models
   and the signing endpoints all exist and are tested; the multipart upload route
-  lands with the media work. Evidence can be attached by `publicId` today.
+  lands with the media work. Until it does, a chat message and a dispute carry
+  words only: a `publicId` sent by a client is refused, because the server can
+  only vouch for an asset it stored itself. A reference already on a record is
+  signed only if it points into its own private folder.
 - **Administrative dispute resolution.** `disputeService.resolve()` exists as the
   seam and is not reachable from any Phase G route — Phase J.
 - **Carrier integration.** Deliberate; see above.

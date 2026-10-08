@@ -579,28 +579,124 @@ export async function listForBooking(bookingId, sellerId) {
  * no obvious meaning until pro-rata cancellation exists, and guessing at one
  * would bake a policy into plumbing.
  */
-export async function refund(paymentId, { reason, actorId, req } = {}) {
-  const payment = await SpacePayment.findById(paymentId);
-  if (!payment) throw ApiError.notFound('Payment not found');
+/**
+ * How long a refund claim blocks another before it is treated as abandoned.
+ *
+ * A claim is released when the gateway refuses. This covers the case where the
+ * process died between claiming and hearing back: the gateway call carries a
+ * fixed idempotency key, so asking again after this is the same refund, not a
+ * second one.
+ */
+export const REFUND_CLAIM_STALE_MS = 10 * 60 * 1000;
 
-  if (payment.status !== PAYMENT_TXN_STATUS.PAID) {
-    throw ApiError.conflict(`A payment that is ${payment.status} cannot be refunded.`);
+/**
+ * The refund, with what happened.
+ *
+ * ORDER OF OPERATIONS:
+ *
+ *   1. CLAIM the payment — one conditional write: still PAID, no refund in
+ *      flight. Two requests cannot both pass it, so the gateway is asked once.
+ *   2. ask the gateway, with a key derived from the payment
+ *   3. record the result, in one transaction with the booking and the auction
+ *
+ * The gateway call cannot be part of a database transaction, and this does not
+ * pretend it is. If step 2 fails or the gateway says no, the claim is released
+ * and the payment is exactly as it was — still PAID, still refundable — and the
+ * failure is raised, logged and audited. Nothing is reported as refunded that
+ * the gateway did not accept.
+ *
+ * Nothing here is taken from the caller but the payment id and a reason. The
+ * amount, the provider and the gateway's own id are the payment row's.
+ *
+ * @returns {{ payment, refunded: boolean }} `refunded: false` means it had
+ *   already been refunded and nothing was asked of the gateway.
+ */
+async function refundDetailed(paymentId, { reason, actorId, req } = {}) {
+  const now = new Date();
+  const staleBefore = new Date(now.getTime() - REFUND_CLAIM_STALE_MS);
+
+  const payment = await SpacePayment.findOneAndUpdate(
+    {
+      _id: paymentId,
+      status: PAYMENT_TXN_STATUS.PAID,
+      $or: [{ refundRequestedAt: null }, { refundRequestedAt: { $lt: staleBefore } }],
+    },
+    { $set: { refundRequestedAt: now } },
+    { returnDocument: 'after' },
+  );
+
+  if (!payment) {
+    const seen = await SpacePayment.findById(paymentId);
+    if (!seen) throw ApiError.notFound('Payment not found');
+
+    // Already done: the same answer again, and the gateway is not asked twice.
+    if (seen.status === PAYMENT_TXN_STATUS.REFUNDED) return { payment: seen, refunded: false };
+
+    if (seen.status !== PAYMENT_TXN_STATUS.PAID) {
+      throw ApiError.conflict(`A payment that is ${seen.status} cannot be refunded.`);
+    }
+    throw ApiError.conflict('A refund for this payment is already in progress.');
   }
 
-  const provider = getProvider(payment.provider);
-  const idempotencyKey = `adrefund:${payment._id}`;
+  /** Give the claim back: the payment is PAID and refundable again. */
+  const release = () =>
+    SpacePayment.updateOne(
+      { _id: payment._id, status: PAYMENT_TXN_STATUS.PAID, refundRequestedAt: now },
+      { $set: { refundRequestedAt: null } },
+    ).catch(() => {});
 
-  const result = await provider.refund({
-    payment: providerSubject(payment),
-    amount: payment.amount,
-    reason,
-    idempotencyKey,
-  });
+  let result;
+  try {
+    const provider = getProvider(payment.provider);
+    result = await provider.refund({
+      payment: providerSubject(payment),
+      amount: payment.amount,
+      reason,
+      idempotencyKey: `adrefund:${payment._id}`,
+    });
+
+    // A gateway that answers "failed" has not refunded anything.
+    if (result?.status === 'FAILED') {
+      throw new Error('The payment provider refused the refund.');
+    }
+  } catch (error) {
+    await release();
+
+    /**
+     * Loud, and on the record. Money the platform is holding for a placement
+     * the seller does not have is exactly what an operator needs to see — and
+     * a refund that quietly did not happen is how it stays held.
+     */
+    logger.error('Sponsored placement refund failed', {
+      paymentId: payment._id.toString(),
+      bookingId: payment.booking.toString(),
+      provider: payment.provider,
+      message: error?.message ?? String(error),
+    });
+
+    await recordAudit({
+      req,
+      actor: actorId,
+      seller: payment.seller,
+      action: AUDIT_ACTIONS.SPACE_PAYMENT_REFUND_FAILED,
+      resourceType: 'SpacePayment',
+      resourceId: payment._id,
+      message: `Refund of ${payment.amount} paise was NOT issued: the payment provider refused or could not be reached`,
+    }).catch(() => {});
+
+    throw ApiError.serviceUnavailable(
+      'The refund was not issued: the payment provider refused it or could not be reached. The payment is unchanged.',
+    );
+  }
+
+  let recorded = false;
 
   await withTransaction(
     async (session) => {
+      recorded = false;
+
       const claim = await SpacePayment.updateOne(
-        { _id: payment._id, status: PAYMENT_TXN_STATUS.PAID },
+        { _id: payment._id, status: PAYMENT_TXN_STATUS.PAID, refundRequestedAt: now },
         {
           $set: {
             status: PAYMENT_TXN_STATUS.REFUNDED,
@@ -617,9 +713,21 @@ export async function refund(paymentId, { reason, actorId, req } = {}) {
       );
 
       if (claim.modifiedCount === 0) return;
+      recorded = true;
 
+      /**
+       * The booking is un-paid only if THIS payment is the one that paid it.
+       *
+       * A payment that was captured but never applied — it arrived after the
+       * slot was released — paid for nothing, and refunding it must not touch a
+       * booking somebody else's money, or a later attempt, settled.
+       */
       const booking = await SpaceBooking.findById(payment.booking).session(session);
-      if (booking && booking.paymentStatus === BOOKING_PAYMENT_STATUS.PAID) {
+      if (
+        booking &&
+        booking.paymentStatus === BOOKING_PAYMENT_STATUS.PAID &&
+        String(booking.payment) === String(payment._id)
+      ) {
         spaceBookingService.moveBooking(booking, 'PAYMENT', BOOKING_PAYMENT_STATUS.REFUNDED, {
           by: actorId,
           byType: 'ADMIN',
@@ -631,10 +739,18 @@ export async function refund(paymentId, { reason, actorId, req } = {}) {
          * The slot is no longer settled, so the auction's seam is cleared too.
          * Leaving it set would mean a refunded placement that housekeeping
          * still believes is paid for.
+         *
+         * AND IT IS MARKED REFUNDED, in the same write. Clearing the seam alone
+         * left the auction looking exactly like an award nobody had paid for,
+         * and the unpaid-winner sweep then treated it as one: it retired the
+         * bid as "expired unpaid", told the seller they had not paid, and
+         * re-awarded the slot. What becomes of a refunded placement is a
+         * decision for a person; until one is made, nothing automatic happens
+         * to it. See `SpaceAuction.winnerRefundedAt`.
          */
         await SpaceAuction.updateOne(
           { _id: booking.auction },
-          { $set: { winnerSettledAt: null } },
+          { $set: { winnerSettledAt: null, winnerRefundedAt: new Date() } },
           { session },
         );
       }
@@ -642,17 +758,52 @@ export async function refund(paymentId, { reason, actorId, req } = {}) {
     { label: 'adPayment.refund' },
   );
 
-  await recordAudit({
-    req,
-    actor: actorId,
-    seller: payment.seller,
-    action: AUDIT_ACTIONS.SPACE_PAYMENT_REFUNDED,
-    resourceType: 'SpacePayment',
-    resourceId: payment._id,
-    message: `Payment of ${payment.amount} paise refunded`,
-  }).catch(() => {});
+  if (recorded) {
+    await recordAudit({
+      req,
+      actor: actorId,
+      seller: payment.seller,
+      action: AUDIT_ACTIONS.SPACE_PAYMENT_REFUNDED,
+      resourceType: 'SpacePayment',
+      resourceId: payment._id,
+      message: `Payment of ${payment.amount} paise refunded`,
+    }).catch(() => {});
+  }
 
-  return SpacePayment.findById(payment._id);
+  return { payment: await SpacePayment.findById(payment._id), refunded: recorded };
+}
+
+export async function refund(paymentId, options = {}) {
+  return (await refundDetailed(paymentId, options)).payment;
+}
+
+/* ========================================================================== *
+ * Administration
+ * ========================================================================== */
+
+/**
+ * Sponsored placement payments, for an operator.
+ *
+ * `notApplied` finds the ones that matter most: captured by the gateway for a
+ * placement that had already been released, and so applied to nothing. They are
+ * money the platform is holding and owes back.
+ */
+export async function listForAdmin({ page = 1, limit = 20, status, notApplied, bookingId, sellerId } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (notApplied) filter['failure.code'] = 'PLACEMENT_NOT_PAYABLE';
+  if (bookingId && mongoose.isValidObjectId(bookingId)) filter.booking = bookingId;
+  if (sellerId && mongoose.isValidObjectId(sellerId)) filter.seller = sellerId;
+
+  const [items, total] = await Promise.all([
+    SpacePayment.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit),
+    SpacePayment.countDocuments(filter),
+  ]);
+
+  return { items, total, page, limit };
 }
 
 export const adPaymentService = Object.freeze({
@@ -662,6 +813,8 @@ export const adPaymentService = Object.freeze({
   getForSeller,
   listForBooking,
   refund,
+  refundDetailed,
+  listForAdmin,
 });
 
 export default adPaymentService;

@@ -1093,6 +1093,97 @@ export async function update(productId, patch, sellerId, { req } = {}) {
   return toContractShape(product);
 }
 
+/* -------------------------------------------------------------------------- *
+ * Media
+ * -------------------------------------------------------------------------- */
+
+/**
+ * May this seller change this product's images right now?
+ *
+ * Called BEFORE anything is sent to storage, so a refused request uploads
+ * nothing. Ownership and the edit rule are the same two every other edit
+ * passes: `getDocumentForSeller`, then `assertEditable`.
+ */
+export async function assertMediaEditable(productId, sellerId) {
+  assertEditable(await getDocumentForSeller(productId, sellerId));
+}
+
+/**
+ * Attach an already-stored image to a product.
+ *
+ * An image is part of the listing a reviewer approved, so changing one is an
+ * edit like any other: refused while the product is under review or archived,
+ * and a live product goes back to DRAFT for re-review. Without that, a seller
+ * could pass review with one picture and swap in another afterwards.
+ *
+ * The product is loaded again here rather than trusted from the earlier check:
+ * the upload took time, and the product may have been submitted meanwhile. If
+ * this throws, the caller owns removing the asset it just stored.
+ *
+ * @param {object} asset  `{ url, publicId, bytes }` as storage returned it
+ */
+export async function addMedia(productId, asset, sellerId, { alt, position, req } = {}) {
+  const product = await getDocumentForSeller(productId, sellerId);
+  assertEditable(product);
+
+  product.media.push({
+    url: asset.url,
+    publicId: asset.publicId,
+    kind: 'IMAGE',
+    alt: alt ?? product.name,
+    position: position ?? product.media.length,
+    visibility: 'PUBLIC',
+  });
+
+  const demoted = demoteIfPublished(product);
+  await product.save();
+
+  await recordAudit({
+    req,
+    actor: req?.auth?.userId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.ATTACHMENT_UPLOADED,
+    resourceType: 'Product',
+    resourceId: product._id,
+    after: { publicId: asset.publicId, bytes: asset.bytes },
+    message: demoted ? 'Returned to draft for re-review after image change' : undefined,
+  });
+
+  return toContractShape(product);
+}
+
+/**
+ * Detach an image from a product. The same rule as `addMedia`.
+ *
+ * Only the reference is removed here; the caller removes the stored asset
+ * afterwards, once nothing points at it.
+ */
+export async function removeMedia(productId, publicId, sellerId, { req } = {}) {
+  const product = await getDocumentForSeller(productId, sellerId);
+  assertEditable(product);
+
+  const index = product.media.findIndex((asset) => asset.publicId === publicId);
+  if (index === -1) throw ApiError.notFound('Image not found on this product');
+
+  product.media.splice(index, 1);
+
+  const demoted = demoteIfPublished(product);
+  await product.save();
+
+  await recordAudit({
+    req,
+    actor: req?.auth?.userId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.PRODUCT_UPDATED,
+    resourceType: 'Product',
+    resourceId: product._id,
+    before: { publicId },
+    message: demoted ? 'Image removed; returned to draft for re-review' : 'Image removed',
+  });
+
+  return toContractShape(product);
+}
+
 /**
  * Add, remove or replace a channel configuration.
  *
@@ -1444,6 +1535,9 @@ export const productService = Object.freeze({
   configureChannel,
   setB2CConfig,
   setB2BConfig,
+  assertMediaEditable,
+  addMedia,
+  removeMedia,
   transitionStatus,
   submitForApproval,
   reviewProduct,

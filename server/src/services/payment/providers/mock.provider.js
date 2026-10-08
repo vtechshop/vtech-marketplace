@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import env from '../../../config/env.js';
 import logger from '../../../config/logger.js';
-import { PROVIDER_OUTCOME } from '../provider.contract.js';
+import { PROVIDER_OUTCOME, REFUND_OUTCOME, normalizeRefundStatus } from '../provider.contract.js';
 
 /**
  * ==========================================================================
@@ -244,6 +244,10 @@ const mockProvider = {
         ? {
             providerRefundId: event.refund.providerRefundId ?? null,
             amount: Number.isInteger(event.refund.amount) ? event.refund.amount : undefined,
+            // The mock's refunds complete at once unless a test says otherwise.
+            status: event.refund.status
+              ? normalizeRefundStatus(event.refund.status)
+              : REFUND_OUTCOME.COMPLETED,
           }
         : null;
 
@@ -275,7 +279,7 @@ const mockProvider = {
       .digest('hex')
       .slice(0, 20)}`;
 
-    return { providerRefundId, status: 'COMPLETED', amount };
+    return { providerRefundId, status: REFUND_OUTCOME.COMPLETED, amount };
   },
 };
 

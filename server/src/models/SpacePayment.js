@@ -109,6 +109,12 @@ const spacePaymentSchema = new Schema(
     /* --- Refund foundation ------------------------------------------------- */
 
     refundedAmount: moneyField({ required: true, default: 0 }),
+    /**
+     * Set when a refund is CLAIMED, before the gateway is asked. One refund may
+     * be in flight per payment; a second request finds this set and is refused
+     * rather than asking the gateway again. Cleared if the gateway refuses.
+     */
+    refundRequestedAt: { type: Date, default: null },
     providerRefundId: { type: String, default: null, trim: true },
     refundedAt: { type: Date, default: null },
     refundReason: { type: String, trim: true, maxlength: 300, default: null },
@@ -127,13 +133,30 @@ spacePaymentSchema.index(
 );
 
 /**
- * The webhook's lookup. Sparse because an attempt exists locally for a moment
- * before the gateway has given it an id, and several such rows must not collide
- * on null.
+ * The webhook's lookup: a gateway id identifies exactly one attempt.
+ *
+ * PARTIAL, ON A REAL ID ONLY. An attempt exists locally before the gateway has
+ * given it an id, and one the gateway could not be reached for never gets one;
+ * several such rows must not collide.
+ *
+ * This used to be `sparse`, on the belief that sparse does that. It does not:
+ * a sparse index skips a document that LACKS the field, and this field is
+ * always present — it defaults to null — so every id-less row was indexed under
+ * null and the second one was a duplicate key. One attempt the gateway could
+ * not be reached for was therefore enough to refuse every later attempt, by any
+ * seller. The filter names what uniqueness is actually about: a non-empty
+ * string. It is the same shape `Payment` uses for the same reason.
+ *
+ * Renamed, because an index cannot change its options under the same name.
+ * Migration 023 drops the old one.
  */
 spacePaymentSchema.index(
   { providerPaymentId: 1 },
-  { unique: true, sparse: true, name: 'one_payment_per_provider_id' },
+  {
+    unique: true,
+    name: 'one_payment_per_real_provider_id',
+    partialFilterExpression: { providerPaymentId: { $type: 'string', $gt: '' } },
+  },
 );
 
 /** A booking's attempts, newest first. */
@@ -200,6 +223,8 @@ spacePaymentSchema.methods.toAdminJSON = function toAdminJSON() {
     providerOrderId: this.providerOrderId,
     providerRefundId: this.providerRefundId,
     refundReason: this.refundReason,
+    refundRequestedAt: this.refundRequestedAt,
+    bookingId: this.booking?.toString() ?? null,
     timeline: this.statusHistory.map((event) => ({
       status: event.status,
       at: event.at,

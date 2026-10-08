@@ -96,6 +96,25 @@ export function resolveVisibility(folder, requested) {
 }
 
 /**
+ * Is this public id an asset inside ONE of our folders?
+ *
+ * A check on where a stored reference points, made before signing it. It is
+ * NOT an authorisation: being in the right folder says nothing about whose the
+ * asset is, and the caller must already have established that from a record the
+ * server wrote. What it stops is a reference in one place (a chat message)
+ * being used to reach an asset that lives in another (a seller's documents).
+ *
+ * Exactly `<root>/<folder>/<name>`: no deeper path, no traversal, no URL.
+ */
+export function isAssetInFolder(publicId, folder) {
+  if (typeof publicId !== 'string' || !folder) return false;
+  const prefix = `${env.CLOUDINARY_FOLDER}/${folder}/`;
+  if (!publicId.startsWith(prefix)) return false;
+  const name = publicId.slice(prefix.length);
+  return /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name) && !name.includes('..');
+}
+
+/**
  * Upload a buffer.
  *
  * For PRIVATE assets the returned object deliberately has NO `url` — there is
@@ -209,4 +228,4 @@ export async function deleteAsset(publicId, { resourceType = 'image', visibility
   }
 }
 
-export default { uploadAsset, signPrivateUrl, deleteAsset, VISIBILITY, FOLDERS, resolveVisibility };
+export default { uploadAsset, signPrivateUrl, deleteAsset, VISIBILITY, FOLDERS, resolveVisibility, isAssetInFolder };

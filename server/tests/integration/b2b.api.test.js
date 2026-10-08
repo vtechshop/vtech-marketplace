@@ -1131,21 +1131,25 @@ describe('conversation', () => {
     const { buyer, rfqId } = await submittedRfq();
     const conversationId = (await Conversation.findOne({ rfq: rfqId }))._id.toString();
 
-    await authed(buyer.token)
-      .post(`${BUYER}/conversations/${conversationId}/messages`)
-      .send({
-        body: 'Spec sheet attached',
-        attachments: [{ publicId: 'b2b/chat/secret-doc', filename: 'spec.pdf', resourceType: 'raw' }],
-      });
+    // Written directly: a reference is no longer accepted from a client (see
+    // privateAssetReferences.api.test.js), so this is the only way one exists.
+    await Message.create({
+      conversation: conversationId,
+      sender: buyer.user.id,
+      senderType: 'BUYER',
+      type: 'ATTACHMENT',
+      body: 'Spec sheet attached',
+      attachments: [{ publicId: 'b2b/chat/secret-doc', filename: 'spec.pdf', resourceType: 'raw' }],
+    });
 
     const thread = await authed(buyer.token).get(`${BUYER}/conversations/${conversationId}/messages`);
-    const attachment = thread.body.data[0].attachments[0];
+    const attachment = thread.body.data.find((message) => message.attachments.length > 0).attachments[0];
 
     expect(attachment.filename).toBe('spec.pdf');
     expect(attachment).not.toHaveProperty('publicId');
     expect(attachment).not.toHaveProperty('url');
     // And it is genuinely stored privately: a publicId, never a URL.
-    const stored = await Message.findOne({ conversation: conversationId });
+    const stored = await Message.findOne({ conversation: conversationId, type: 'ATTACHMENT' });
     expect(stored.attachments[0].publicId).toBe('b2b/chat/secret-doc');
     expect(stored.attachments[0].toObject()).not.toHaveProperty('url');
   });

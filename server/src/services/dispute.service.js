@@ -9,7 +9,7 @@ import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
-import { signPrivateUrl, FOLDERS } from '../config/storage.js';
+import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
 import { DISPUTE_OUTCOME, DISPUTE_STATUS, ORDER_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -133,11 +133,25 @@ function assertLive(dispute) {
  * the buyer's point of view the button worked, once. A resolved dispute
  * legitimately leaves a row behind, which is why the index is partial.
  */
+/**
+ * Evidence is a private asset id, and one that arrives in a request is one the
+ * server never stored. It used to be filed as given and then signed on demand,
+ * which let a party name any private asset as their "evidence" and be handed a
+ * link to it. Refused here as well as at validation, so no caller of this
+ * service can do that. Evidence returns with a real upload route.
+ */
+function assertNoEvidenceByReference(input) {
+  if ((input?.evidence ?? []).length > 0) {
+    throw ApiError.badRequest('Evidence files cannot be attached yet');
+  }
+}
+
 export async function open(orderId, buyerId, input, { req } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
   const order = await Order.findOne({ _id: orderId, user: buyerId });
   if (!order) throw ApiError.notFound('Order not found');
+  assertNoEvidenceByReference(input);
 
   // An existing live case is the answer, not an error.
   const existing = await Dispute.findOne({ order: order._id, status: { $in: Dispute.LIVE } });
@@ -172,14 +186,7 @@ export async function open(orderId, buyerId, input, { req } = {}) {
             statusHistory: [
               { status: DISPUTE_STATUS.OPEN, at: new Date(), by: buyerId, byType: 'BUYER', note: 'Raised by buyer' },
             ],
-            evidence: (input.evidence ?? []).map((item) => ({
-              publicId: item.publicId,
-              filename: item.filename ?? null,
-              contentType: item.contentType ?? null,
-              resourceType: item.resourceType ?? 'image',
-              addedBy: buyerId,
-              addedByType: 'BUYER',
-            })),
+            evidence: [],
             orderStatusBefore: order.status,
           },
         ],
@@ -245,6 +252,7 @@ export async function open(orderId, buyerId, input, { req } = {}) {
 export async function respondAsSeller(disputeId, sellerId, input, { actorId, req } = {}) {
   const dispute = await getForSeller(disputeId, sellerId);
   assertLive(dispute);
+  assertNoEvidenceByReference(input);
 
   dispute.responses.push({
     author: actorId,
@@ -253,17 +261,6 @@ export async function respondAsSeller(disputeId, sellerId, input, { actorId, req
     proposedResolution: input.proposedResolution ?? null,
     at: new Date(),
   });
-
-  for (const item of input.evidence ?? []) {
-    dispute.evidence.push({
-      publicId: item.publicId,
-      filename: item.filename ?? null,
-      contentType: item.contentType ?? null,
-      resourceType: item.resourceType ?? 'image',
-      addedBy: actorId,
-      addedByType: 'SELLER',
-    });
-  }
 
   move(dispute, DISPUTE_STATUS.SELLER_RESPONDED, {
     by: actorId,
@@ -290,6 +287,7 @@ export async function respondAsSeller(disputeId, sellerId, input, { actorId, req
 export async function respondAsBuyer(disputeId, buyerId, input, { req } = {}) {
   const dispute = await getForBuyer(disputeId, buyerId);
   assertLive(dispute);
+  assertNoEvidenceByReference(input);
 
   dispute.responses.push({
     author: buyerId,
@@ -297,17 +295,6 @@ export async function respondAsBuyer(disputeId, buyerId, input, { req } = {}) {
     body: input.body,
     at: new Date(),
   });
-
-  for (const item of input.evidence ?? []) {
-    dispute.evidence.push({
-      publicId: item.publicId,
-      filename: item.filename ?? null,
-      contentType: item.contentType ?? null,
-      resourceType: item.resourceType ?? 'image',
-      addedBy: buyerId,
-      addedByType: 'BUYER',
-    });
-  }
 
   await dispute.save();
 
@@ -664,6 +651,13 @@ export async function signEvidence(disputeId, { buyerId, sellerId, evidenceId } 
 
   const item = dispute.evidence.id(evidenceId);
   if (!item) throw ApiError.notFound('Evidence not found');
+
+  // A stored reference is signed only if it points into the evidence folder.
+  // Rows written before references stopped being accepted from clients may
+  // name anything; one that names an asset elsewhere is treated as not there.
+  if (!isAssetInFolder(item.publicId, EVIDENCE_FOLDER)) {
+    throw ApiError.notFound('Evidence not found');
+  }
 
   return {
     url: signPrivateUrl(item.publicId, { resourceType: item.resourceType }),

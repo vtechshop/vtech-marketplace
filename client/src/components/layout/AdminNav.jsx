@@ -55,6 +55,11 @@ export function AdminNav({ variant }) {
  * viewport below the global header. That height is MEASURED from the header,
  * not assumed: the header grows to two rows when its links do not fit one,
  * and a hard-coded offset would leave a gap or hide the bottom links then.
+ *
+ * THE COLUMN IS TINTED, THE WORKSPACE IS NOT. Under the deep brand header the
+ * sidebar takes the palest step of the same brand colour, so it reads as the
+ * console's navigation rather than as more page; the workspace beside it stays
+ * white. The current section is the one solid brand item in the column.
  */
 function SidebarConsoleNav({ groups }) {
   const top = useStickyHeaderHeight();
@@ -62,7 +67,7 @@ function SidebarConsoleNav({ groups }) {
   return (
     <nav
       aria-label="Console sections"
-      className="hidden w-56 shrink-0 border-r border-border-subtle bg-surface lg:block xl:w-60"
+      className="hidden w-56 shrink-0 border-r border-brand-200 bg-brand-50 lg:block xl:w-60"
     >
       <div
         className="sticky flex flex-col"
@@ -70,7 +75,7 @@ function SidebarConsoleNav({ groups }) {
         // at the footer, and the panel must end there too, not run over it.
         style={{ top, height: `calc(100dvh - ${top}px)`, maxHeight: '100%' }}
       >
-        <div className="flex items-center gap-2.5 border-b border-border-subtle px-4 py-3">
+        <div className="flex items-center gap-2.5 border-b border-brand-200 px-4 py-3">
           <span
             aria-hidden="true"
             className="grid size-8 shrink-0 place-items-center rounded-lg bg-brand-900 text-white"
@@ -79,7 +84,7 @@ function SidebarConsoleNav({ groups }) {
           </span>
           <span className="flex min-w-0 flex-col leading-tight">
             <span className="text-sm font-semibold text-ink">Console</span>
-            <span className="truncate text-xs text-muted">Platform administration</span>
+            <span className="truncate text-xs text-brand-800">Platform administration</span>
           </span>
         </div>
 
@@ -87,8 +92,8 @@ function SidebarConsoleNav({ groups }) {
             simply the rest of the column. */}
         <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3 [scrollbar-width:thin]">
           {groups.map((group) => (
-            <div key={group.key} className="border-b border-border-subtle/70 py-2 last:border-0">
-              <p className="px-2.5 pb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted">
+            <div key={group.key} className="border-b border-brand-200/70 py-2 last:border-0">
+              <p className="px-2.5 pb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-brand-800">
                 {group.label}
               </p>
               <ul className="flex flex-col gap-0.5">
@@ -101,8 +106,8 @@ function SidebarConsoleNav({ groups }) {
                           'relative flex items-center gap-2.5 rounded-lg px-2.5 py-[0.3125rem] text-sm no-underline transition-colors hover:no-underline',
                           'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600',
                           isActive
-                            ? 'bg-brand-50 font-semibold text-brand-900 before:absolute before:inset-y-1 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-brand-600'
-                            : 'font-medium text-ink-soft hover:bg-surface-muted hover:text-ink',
+                            ? 'bg-brand-700 font-semibold text-white hover:text-white'
+                            : 'font-medium text-ink-soft hover:bg-brand-100 hover:text-ink',
                         )
                       }
                     >
@@ -110,7 +115,7 @@ function SidebarConsoleNav({ groups }) {
                         <>
                           <SectionIcon
                             name={section.to}
-                            className={cn('size-4', isActive ? 'text-brand-700' : 'text-muted')}
+                            className={cn('size-4', isActive ? 'text-white' : 'text-brand-700')}
                           />
                           {section.label}
                         </>
@@ -184,20 +189,20 @@ function CompactConsoleNav({ groups, visible }) {
   }, [open]);
 
   return (
-    <nav aria-label="Console sections" className="border-b border-border-subtle bg-surface lg:hidden">
+    <nav aria-label="Console sections" className="border-b border-brand-200 bg-brand-50 lg:hidden">
       <div ref={rootRef} className="relative mx-auto w-full max-w-7xl px-4 py-2 sm:px-6 lg:px-8">
         <button
           type="button"
           aria-expanded={open}
           aria-controls={panelId}
           onClick={() => setOpenOn(open ? null : pathname)}
-          className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-border-subtle bg-surface-muted px-3 py-2 text-left transition-colors hover:border-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:w-auto sm:min-w-72"
+          className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-brand-200 bg-surface px-3 py-2 text-left transition-colors hover:border-brand-400 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 sm:w-auto sm:min-w-72"
         >
           <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand-900 text-white">
             <SectionIcon name="console" className="size-3.5" />
           </span>
           <span className="flex min-w-0 flex-1 flex-col leading-tight">
-            <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted">
+            <span className="text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-brand-800">
               Console
             </span>
             <span className="truncate text-sm font-semibold text-ink">{current.label}</span>
@@ -219,12 +224,12 @@ function CompactConsoleNav({ groups, visible }) {
         {open && (
           <div
             id={panelId}
-            className="absolute inset-x-4 top-full z-30 mt-1 max-h-[70vh] overflow-y-auto rounded-2xl border border-border-subtle bg-surface p-3 shadow-lift sm:inset-x-6 lg:inset-x-8"
+            className="absolute inset-x-4 top-full z-30 mt-1 max-h-[70vh] overflow-y-auto rounded-2xl border border-brand-200 bg-brand-50 p-3 shadow-lift sm:inset-x-6 lg:inset-x-8"
           >
             <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
               {groups.map((group) => (
                 <div key={group.key} className="min-w-0">
-                  <p className="px-2 pb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-muted">
+                  <p className="px-2 pb-1 text-[0.6875rem] font-semibold uppercase tracking-[0.08em] text-brand-800">
                     {group.label}
                   </p>
                   <ul className="flex flex-col gap-0.5">
@@ -237,13 +242,20 @@ function CompactConsoleNav({ groups, visible }) {
                               'flex items-center gap-2.5 rounded-lg px-2 py-2 text-sm no-underline hover:no-underline',
                               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-600',
                               isActive
-                                ? 'bg-brand-50 font-semibold text-brand-900'
-                                : 'font-medium text-ink-soft hover:bg-surface-muted hover:text-ink',
+                                ? 'bg-brand-700 font-semibold text-white hover:text-white'
+                                : 'font-medium text-ink-soft hover:bg-brand-100 hover:text-ink',
                             )
                           }
                         >
-                          <SectionIcon name={section.to} className="size-4 text-muted" />
-                          {section.label}
+                          {({ isActive }) => (
+                            <>
+                              <SectionIcon
+                                name={section.to}
+                                className={cn('size-4', isActive ? 'text-white' : 'text-brand-700')}
+                              />
+                              {section.label}
+                            </>
+                          )}
                         </NavLink>
                       </li>
                     ))}

@@ -36,7 +36,7 @@ export function WholesaleProductCard({ product, onQuickView, quoteAction = false
     <article
       className={cn(
         'group flex h-full flex-col rounded-xl border border-border-subtle bg-surface p-2 text-ink sm:p-2.5',
-        'transition-[border-color,box-shadow] duration-200 hover:border-brand-300 hover:shadow-lift',
+        'transition-[border-color,box-shadow] duration-200 hover:border-brand-400 hover:shadow-soft',
         className,
       )}
     >

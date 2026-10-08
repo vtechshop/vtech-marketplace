@@ -1,11 +1,11 @@
 import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
+import { buttonClassName } from '@/components/ui/buttonStyles';
 import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { Alert } from '@/components/ui/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
-import { ProductImage } from '@/features/catalog/ProductImage';
 import { useHome, useCategoryTree, useSearchFacets } from '@/features/catalog/useCatalog';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
@@ -21,9 +21,10 @@ import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
  *
  * The category row is the catalogue's own category tree — the same query the
  * product listing makes, with the same visible-product counts — and each tile
- * opens the listing already filtered to it. The hero's picture wall is made
- * from the products this page already loaded; it is decoration, so it is not a
- * second set of links to them.
+ * opens the listing already filtered to it. The hero's showcase is two of the
+ * products this page already loaded, drawn with the storefront's own product
+ * card — real listings with their real names, pictures and prices, and nothing
+ * made up to fill the space.
  *
  * An empty storefront says so plainly rather than rendering a hollow grid.
  */
@@ -44,40 +45,40 @@ export function Home() {
     (category) => category.productCount == null || category.productCount > 0,
   );
 
-  // Up to four distinct products that actually have a picture, for the hero.
-  const pictured = [];
-  for (const product of [...deals, ...newArrivals]) {
-    const image = product.media?.find((asset) => asset.kind === 'IMAGE');
-    if (image?.url && !pictured.some((entry) => entry.id === product.id)) {
-      pictured.push({ id: product.id, url: image.url });
-    }
-    if (pictured.length === 4) break;
-  }
-  const showWall = pictured.length === 4;
+  // Two distinct products for the hero's showcase: a deal before a new arrival,
+  // and one with a photograph before one without. A product with no photograph
+  // is still shown — as the card every listing without one gets — rather than
+  // dressed with a picture it does not have.
+  const hasPicture = (product) => product.media?.some((asset) => asset.kind === 'IMAGE' && asset.url);
+  const candidates = [...deals, ...newArrivals].filter(
+    (product, index, all) => all.findIndex((other) => other.id === product.id) === index,
+  );
+  const showcase = [...candidates.filter(hasPicture), ...candidates.filter((product) => !hasPicture(product))].slice(0, 2);
+  const showShowcase = showcase.length > 0;
 
   return (
     <div className="flex flex-col gap-14 pb-6 sm:gap-16">
-      {/* `-mt-8` cancels the shell's top padding, so the hero band meets the
-          navbar instead of leaving a strip above it. */}
-      <section className="relative -mt-8 overflow-hidden border-b border-border-subtle bg-brand-50/70">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-accent-100/70 blur-3xl"
-        />
+      {/* `-mt-8` cancels the shell's top padding, so the hero meets the header
+          instead of leaving a strip above it.
+
+          The header above is the brand's colour; the hero is the first of the
+          white shopping area. So the brand appears here only as an accent — a
+          rule, a label, the one button — and the photographs carry the rest. */}
+      <section className="relative -mt-8 -mb-4 border-b border-border-subtle bg-surface sm:-mb-6">
         <Container
-          className={`relative grid items-center gap-10 py-12 sm:py-16 ${showWall ? 'lg:grid-cols-[1.1fr_1fr]' : ''}`}
+          className={`grid items-center gap-6 py-5 sm:py-6 ${showShowcase ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] md:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-12' : ''}`}
         >
           <div
-            className={`flex flex-col gap-6 ${showWall ? 'items-start text-left' : 'mx-auto max-w-2xl items-center text-center'}`}
+            className={`flex flex-col gap-3 ${showShowcase ? 'items-start text-left' : 'mx-auto max-w-2xl items-center text-center'}`}
           >
-            <p className="inline-flex items-center gap-2 rounded-full border border-brand-200 bg-surface/80 px-3 py-1 text-xs font-semibold tracking-wide text-brand-800">
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-400" />
+            <p className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.1em] text-brand-700">
+              <span aria-hidden="true" className="h-0.5 w-5 bg-brand-600" />
               Shop the storefront
             </p>
-            <h1 className="max-w-2xl text-[2.25rem] font-semibold leading-[1.08] tracking-tight text-ink sm:text-5xl">
+            <h1 className="max-w-xl text-[1.75rem] font-semibold leading-[1.14] tracking-tight text-ink sm:text-[2.25rem] sm:leading-[1.12] xl:max-w-2xl xl:text-[2.625rem] xl:leading-[1.1]">
               Find it, add it to your cart, and it&apos;s on its way
             </h1>
-            <p className="max-w-xl text-base leading-relaxed text-ink-soft">
+            <p className="max-w-xl text-[0.9375rem] leading-relaxed text-ink-soft sm:text-base">
               Approved listings from sellers on {env.APP_NAME}, with today&apos;s deals, the newest
               arrivals and every category — and tax and delivery shown before you pay.
             </p>
@@ -86,7 +87,7 @@ export function Home() {
             {data?.totalPublished > 0 && (
               <Link
                 to="/products"
-                className="mt-1 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700"
+                className={buttonClassName({ className: 'mt-1 gap-2 no-underline hover:text-white hover:no-underline max-sm:w-full' })}
               >
                 Browse all {data.totalPublished} products
                 <span aria-hidden="true">→</span>
@@ -94,17 +95,24 @@ export function Home() {
             )}
           </div>
 
-          {showWall && (
-            <div aria-hidden="true" className="hidden grid-cols-2 gap-4 lg:grid">
-              {pictured.map((entry, index) => (
-                <span
-                  key={entry.id}
-                  className={`block aspect-square overflow-hidden rounded-[1.75rem] bg-surface shadow-lift ring-1 ring-ink/5 ${index % 2 === 1 ? 'translate-y-8' : ''}`}
-                >
-                  <ProductImage src={entry.url} alt="" />
-                </span>
-              ))}
-            </div>
+          {/* The showcase: the storefront's own product card, so a listing looks
+              here exactly as it does everywhere else and links to its page. */}
+          {showShowcase && (
+            <section aria-labelledby="home-showcase" className="flex min-w-0 flex-col gap-2.5 max-md:max-w-md">
+              <h2
+                id="home-showcase"
+                className="font-sans text-xs font-bold uppercase tracking-[0.1em] text-muted"
+              >
+                On the storefront now
+              </h2>
+              <ul className={`grid gap-3 ${showcase.length > 1 ? 'grid-cols-2' : 'max-w-[13rem] grid-cols-1'}`}>
+                {showcase.map((product) => (
+                  <li key={product.id} className="min-w-0">
+                    <ProductCard product={product} />
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
         </Container>
       </section>
@@ -128,20 +136,20 @@ export function Home() {
               description="Every category with something in it right now."
             />
             <ul className="scroll-row -mx-4 flex gap-3 overflow-x-auto px-4 pb-1 sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0 lg:grid-cols-4 xl:grid-cols-6">
-              {categories.map((category, index) => (
+              {categories.map((category) => (
                 <li key={category.id} className="w-40 shrink-0 sm:w-auto">
                   <Link
                     to={`/products?category=${category.id}`}
-                    className="group flex h-full flex-col gap-3 rounded-2xl border border-border-subtle bg-surface p-4 no-underline shadow-soft transition-[border-color,box-shadow] hover:border-brand-300 hover:no-underline hover:shadow-lift"
+                    className="group flex h-full items-center gap-3 rounded-lg border border-border-subtle bg-surface p-3.5 no-underline transition-[border-color,box-shadow] hover:border-brand-500 hover:no-underline hover:shadow-soft"
                   >
                     <span
                       aria-hidden="true"
-                      className={`grid size-11 place-items-center rounded-full font-display text-lg font-bold ${TILE_TONES[index % TILE_TONES.length]}`}
+                      className="grid size-10 shrink-0 place-items-center rounded-lg bg-brand-50 font-display text-base font-bold text-brand-700"
                     >
                       {category.name.trim().charAt(0).toUpperCase()}
                     </span>
-                    <span className="flex flex-col">
-                      <span className="text-sm font-semibold text-ink group-hover:text-brand-800">
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate text-sm font-semibold text-ink group-hover:text-brand-800">
                         {category.name}
                       </span>
                       {category.productCount != null && (
@@ -256,17 +264,9 @@ export function Home() {
   );
 }
 
-/** Tints for the category tiles' initials, cycled so neighbours differ. */
-const TILE_TONES = [
-  'bg-brand-100 text-brand-800',
-  'bg-accent-100 text-accent-800',
-  'bg-surface-sunken text-ink-soft',
-  'bg-brand-50 text-brand-700',
-];
-
 function SectionHeading({ id, eyebrow, accent = false, title, description, action }) {
   return (
-    <header className="flex flex-wrap items-end justify-between gap-3">
+    <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border-subtle pb-3">
       <div>
         {eyebrow && (
           <p

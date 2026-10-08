@@ -33,7 +33,7 @@ const SIZES = {
  */
 export function buttonClassName({ variant = 'primary', size = 'md', fullWidth = false, className } = {}) {
   return cn(
-    'inline-flex items-center justify-center rounded-full font-semibold leading-tight text-center',
+    'inline-flex items-center justify-center rounded-lg font-semibold leading-tight text-center',
     'transition-[background-color,border-color,color,box-shadow] duration-150 cursor-pointer',
     'disabled:cursor-not-allowed disabled:opacity-60',
     VARIANTS[variant],
