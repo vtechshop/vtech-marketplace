@@ -26,6 +26,11 @@ import { defineConfig, devices } from '@playwright/test';
 const WEB_PORT = Number(process.env.E2E_WEB_PORT ?? 5199);
 const API_PORT = Number(process.env.E2E_API_PORT ?? 5099);
 
+/** The specs written for a phone: `NN-mobile-*.spec.js`. */
+const MOBILE_SPECS = /[\\/]\d+-mobile-[^\\/]+\.spec\.js$/;
+/** The one of them that sets its own device, and so belongs to no phone project. */
+const SELF_PROFILED_SPECS = /[\\/]43-mobile-navigation\.spec\.js$/;
+
 export default defineConfig({
   testDir: './tests/e2e/specs',
   outputDir: './test-results/artifacts',
@@ -61,7 +66,46 @@ export default defineConfig({
 
   globalSetup: './tests/e2e/global-setup.mjs',
 
-  projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+  projects: [
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+
+    /**
+     * Two phones, for the specs written to be taken by touch.
+     *
+     * Playwright's own device profiles, unaltered: Pixel 5 is Chromium at
+     * 393 × 727 and a scale of 2.75; iPhone 13 is WebKit at 390 × 664 and a
+     * scale of 3. Both are mobile, with touch and the device's user agent.
+     *
+     * THEY RUN THE PHONE SPECS AND NOTHING ELSE (`MOBILE_SPECS`). The rest of
+     * the suite is the desktop project's, and running all of it three times
+     * would triple a serial run to say the same thing. Those phone specs skip
+     * themselves under a project that is not a phone, so each one runs once
+     * per phone and never on the desktop.
+     *
+     * 43-mobile-navigation is left to the desktop project: it carries its own
+     * Pixel 5 profile, so it is a phone wherever it runs, and it already does.
+     */
+    {
+      name: 'mobile-pixel-chromium',
+      testMatch: MOBILE_SPECS,
+      testIgnore: SELF_PROFILED_SPECS,
+      use: { ...devices['Pixel 5'] },
+    },
+    // CI installs Chromium only (see the workflow's "Install Chromium" step),
+    // and a project whose browser is missing fails every test in it. So the
+    // WebKit phone runs wherever WebKit is installed, and not in CI until that
+    // step installs it too — at which point this condition should go.
+    ...(process.env.CI
+      ? []
+      : [
+          {
+            name: 'mobile-iphone-webkit',
+            testMatch: MOBILE_SPECS,
+            testIgnore: SELF_PROFILED_SPECS,
+            use: { ...devices['iPhone 13'] },
+          },
+        ]),
+  ],
 
   /**
    * Vite, pointed at the ephemeral API.
