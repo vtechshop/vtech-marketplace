@@ -151,6 +151,14 @@ const viewOrder = (page, order) => main(page).getByRole('link', { name: `View or
 const row = (page, label) => main(page).getByText(label, { exact: true }).locator('xpath=following-sibling::*[1]');
 const progress = (page) => main(page).getByRole('list', { name: 'Order progress' });
 
+/** Sign out the way a person on a phone does — see 20-cash-on-delivery for why it comes first. */
+async function signOutByTapping(page) {
+  const signOut = page.getByRole('button', { name: /^sign out$/i });
+  await expectInsideTheScreen(page, signOut, 'Sign out');
+  await signOut.tap();
+  await expect(signOut).toHaveCount(0, { timeout: 15_000 });
+}
+
 /** The list's card for this order says what the server's order says. */
 async function expectCardMatches(page, order) {
   const it = card(page, order);
@@ -282,6 +290,7 @@ test.describe('a customer’s orders on a phone', () => {
     page.expectClean();
 
     // SOMEBODY ELSE, on the same phone, with order history of their own.
+    await signOutByTapping(page);
     await signIn('affiliate');
     await page.goto('/orders');
     await settled(page);
