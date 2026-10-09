@@ -175,7 +175,13 @@ test.describe('B2B: a wholesale procurement portal', () => {
     // No permanent sidebar: the filters live behind the toolbar's button.
     await expect(page.getByRole('radiogroup', { name: 'Category' })).toHaveCount(0);
     const filters = page.getByRole('button', { name: /^filters/i });
-    await filters.click();
+    // Opened from the keyboard, because what is checked below is the keyboard's
+    // contract: the drawer hands focus back to where it was taken from. A
+    // pointer press does not put focus on a button in every browser — WebKit
+    // leaves it on the page — so a click here would test the browser, not this.
+    await filters.focus();
+    await expect(filters).toBeFocused();
+    await page.keyboard.press('Enter');
     const drawer = page.getByRole('dialog', { name: 'Filters' });
     await expect(drawer).toBeVisible();
 

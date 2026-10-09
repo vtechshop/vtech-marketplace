@@ -122,7 +122,9 @@ test('a customer places an order, and the browser cannot mark its own payment pa
     ),
     check.click(),
   ]);
-  expect(read.status()).toBe(200);
+  // A read, answered: 200 with the payment, or — when the browser revalidates the
+  // copy it already holds, as WebKit does — 304, the server saying it is unchanged.
+  expect([200, 304], `the status read answered ${read.status()}`).toContain(read.status());
   await expect(page.getByRole('status').filter({ hasText: /checked at/i })).toBeVisible();
   await expect(page.getByText(/waiting for your payment to be confirmed/i), 'checking the status changed it').toBeVisible();
   await expect(page.getByText(/could not be verified/i)).toHaveCount(0);
