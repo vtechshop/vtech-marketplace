@@ -152,6 +152,37 @@ export function useRfq(rfqId) {
   });
 }
 
+/**
+ * Become a business buyer, on the account already signed in.
+ *
+ * NOTHING IS SENT. The server adds the role to whoever the session belongs to;
+ * there is no user, role or permission for this to name, so it names none.
+ *
+ * The server grants the role, so the signed-in user held in AuthProvider is
+ * stale the moment this succeeds — it is re-read from the server (`refreshUser`),
+ * never edited here. What the buyer may now do is whatever that answer says.
+ *
+ * A failed re-read is caught, as in `useRegisterSeller`, and only here: the
+ * upgrade itself SUCCEEDED, and reporting it as failed would be untrue. The
+ * mutation resolves with `refreshed: false` so the screen can say that a reload
+ * is needed, rather than pretending either way.
+ */
+export function useBecomeBusinessBuyer() {
+  const queryClient = useQueryClient();
+  const { refreshUser } = useAuth();
+
+  return useMutation({
+    mutationFn: async () => {
+      const result = await api.post(ENDPOINTS.customer.b2b.register);
+      const fresh = await refreshUser().catch(() => null);
+      return { ...result, refreshed: Boolean(fresh) };
+    },
+    // Everything wholesale was fetched — or refused — as a browse-only account.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+    retry: false,
+  });
+}
+
 export function useCreateRfq() {
   const queryClient = useQueryClient();
   return useMutation({

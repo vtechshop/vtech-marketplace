@@ -63,6 +63,18 @@ const router = Router();
 
 router.use(authenticate);
 
+/* --- Becoming a business buyer --------------------------------------------- */
+
+/**
+ * Authenticated, and nothing more — on purpose. Every other route below asks
+ * for a permission the caller must already hold; this is the one that GIVES
+ * the business buyer permissions, so it cannot require them. It acts on the
+ * caller's own account only (the controller passes `req.auth.userId` and reads
+ * no id from the request), and grants exactly what choosing "Business buyer" at
+ * signup grants. See services/businessBuyer.service.js.
+ */
+router.post('/register', controller.registerBuyer);
+
 /* --- Wholesale catalogue --------------------------------------------------- */
 
 /**

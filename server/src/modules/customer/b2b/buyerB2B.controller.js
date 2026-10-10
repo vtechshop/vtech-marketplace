@@ -4,6 +4,7 @@ import rfqService from '../../../services/rfq.service.js';
 import quotationService from '../../../services/quotation.service.js';
 import conversationService from '../../../services/conversation.service.js';
 import rfqThreadService, { AUDIENCE } from '../../../services/rfqThread.service.js';
+import businessBuyerService from '../../../services/businessBuyer.service.js';
 import { QUOTE_STATUS } from '../../../constants/status.js';
 
 /**
@@ -308,4 +309,27 @@ export const signAttachment = asyncHandler(async (req, res) => {
     req.validated.params,
   );
   return sendSuccess(res, { message: 'Attachment link created', data: { asset } });
+});
+
+/* ========================================================================== *
+ * Becoming a business buyer
+ * ========================================================================== */
+
+/**
+ * POST /customer/b2b/register
+ *
+ * Adds the business buyer role to the SIGNED-IN account. No body is read and no
+ * id is accepted: the account is `req.auth.userId`, which only `authenticate`
+ * can set. Answers 200 either way — the first call adds the role, any later one
+ * finds it already there — so a double click or a retried request is harmless.
+ */
+export const registerBuyer = asyncHandler(async (req, res) => {
+  const { user, changed } = await businessBuyerService.registerBusinessBuyer(req.auth.userId, { req });
+
+  return sendSuccess(res, {
+    message: changed
+      ? 'Business buyer access added to your account.'
+      : 'This account already has business buyer access.',
+    data: { user: user.toPublicJSON(), changed },
+  });
 });

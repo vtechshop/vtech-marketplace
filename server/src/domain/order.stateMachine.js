@@ -84,12 +84,27 @@ export const ORDER_TRANSITIONS = Object.freeze({
    * buyer's remedy is cancellation, and offering both would let a buyer
    * escalate something they could simply undo. DELIVERED is the restore target
    * when an administrator rejects a dispute (Phase J).
+   *
+   * THE WAY BACK IS EVERY STATE A DISPUTE CAN BE RAISED FROM. A dispute that
+   * closes without refunding the order in full puts it back where it stood —
+   * and it can be raised from SHIPPED, IN_TRANSIT and REFUND_REQUESTED as well
+   * as DELIVERED. Those three were inbound edges with no matching edge out, so
+   * an order disputed before it arrived could never leave DISPUTED: its dispute
+   * was withdrawn or decided, and the order stayed frozen for good.
+   *
+   * These are reachable only through `dispute.service`, which reads the target
+   * from `statusBeforeDispute` — the state the order itself recorded on the way
+   * in. Nothing a client sends chooses it. An order refunded IN FULL does not
+   * come back this way at all: it ends at REFUNDED.
    */
   [ORDER_STATUS.DISPUTED]: [
     ORDER_STATUS.REFUNDED,
     ORDER_STATUS.COMPLETED,
     ORDER_STATUS.DELIVERED,
     ORDER_STATUS.RETURNED,
+    ORDER_STATUS.SHIPPED,
+    ORDER_STATUS.IN_TRANSIT,
+    ORDER_STATUS.REFUND_REQUESTED,
   ],
 });
 

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Dispute from '../models/Dispute.js';
 import Order from '../models/Order.js';
+import Payment from '../models/Payment.js';
 import inventoryService from './inventory.service.js';
 import fulfillmentService from './fulfillment.service.js';
 import ApiError from '../utils/ApiError.js';
@@ -10,7 +11,7 @@ import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
-import { DISPUTE_OUTCOME, DISPUTE_STATUS, ORDER_STATUS } from '../constants/status.js';
+import { DISPUTE_OUTCOME, DISPUTE_STATUS, ORDER_STATUS, PAYMENT_TXN_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
@@ -337,7 +338,7 @@ export async function withdraw(disputeId, buyerId, { reason, req } = {}) {
     live.closedAt = new Date();
     await live.save({ session });
 
-    await restoreOrder(live, { session, actorId: buyerId, note: 'Dispute withdrawn' });
+    await releaseOrder(live, { session, actorId: buyerId, note: 'Dispute withdrawn' });
   }, { label: 'dispute.withdraw' });
 
   Object.assign(dispute, await Dispute.findById(dispute._id));
@@ -355,26 +356,78 @@ export async function withdraw(disputeId, buyerId, { reason, req } = {}) {
 }
 
 /**
- * Put a disputed order back where it was.
+ * Release an order from its dispute, once the dispute is closed.
  *
- * `statusBeforeDispute` is read rather than assumed. Guessing DELIVERED would
- * be wrong for an order that was still in transit when the case opened, and an
- * order in the wrong state is a fulfilment bug that shows up weeks later.
+ * A dispute freezes its order at DISPUTED and remembers where it stood. When
+ * the dispute closes — withdrawn, or decided either way — the order has to
+ * leave DISPUTED again, and there are exactly two places it can go:
+ *
+ *   REFUNDED          when nothing is left to refund. The buyer has all their
+ *                     money back, so the order is over. It does NOT go back to
+ *                     SHIPPED, IN_TRANSIT or DELIVERED: a fully refunded order
+ *                     that could still be "confirmed delivered" would be an
+ *                     order nobody paid for being fulfilled.
+ *
+ *   where it stood    in every other case — withdrawn, decided for the seller,
+ *                     or settled with a partial allowance. `statusBeforeDispute`
+ *                     is read rather than assumed: guessing DELIVERED would be
+ *                     wrong for an order that was still in transit when the
+ *                     case opened.
+ *
+ * "NOTHING LEFT TO REFUND" IS READ FROM THE PAYMENT, never from the outcome's
+ * name. A partial award that happens to return everything still refundable is a
+ * full refund; a "buyer favoured" decision on money that has not actually come
+ * back yet is not. The Payment is the authority on what was paid and returned.
+ *
+ * IT DOES NOT FAIL QUIETLY. This used to return without a word when the state
+ * machine refused the move, which is how an order disputed while SHIPPED stayed
+ * DISPUTED for ever with its dispute long closed. An illegal move now throws,
+ * inside the caller's transaction — so the dispute is not recorded as closed
+ * unless its order is released with it.
+ *
+ * THE LINK GOES WITH IT. `order.dispute` is what marks an order as having a
+ * dispute in progress: the order pages announce it and hold fulfilment on it.
+ * Left set, a closed dispute kept announcing itself. The Dispute row still names
+ * the order, so nothing about the history is lost.
  */
-async function restoreOrder(dispute, { session, actorId, note }) {
+async function releaseOrder(dispute, { session, actorId, note }) {
   const order = await Order.findById(dispute.order).session(session);
-  if (!order || order.status !== ORDER_STATUS.DISPUTED) return;
+  if (!order) return;
 
-  const target = order.statusBeforeDispute ?? ORDER_STATUS.DELIVERED;
-  if (!orderStateMachine.can(ORDER_STATUS.DISPUTED, target)) return;
+  const isTheirs = order.dispute?.toString() === dispute._id.toString();
+
+  // Not frozen: already released, by an earlier attempt at this same closure.
+  // Only the link can still be standing.
+  if (order.status !== ORDER_STATUS.DISPUTED) {
+    if (isTheirs) {
+      order.dispute = null;
+      await order.save({ session });
+    }
+    return;
+  }
+
+  const payment = await Payment.findOne({
+    order: order._id,
+    status: { $in: [PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED] },
+  })
+    .sort({ createdAt: -1 })
+    .session(session);
+  const fullyRefunded = Boolean(payment) && payment.refundableAmount === 0;
+
+  const target = fullyRefunded
+    ? ORDER_STATUS.REFUNDED
+    : (order.statusBeforeDispute ?? ORDER_STATUS.DELIVERED);
+
+  orderStateMachine.assertTransition(ORDER_STATUS.DISPUTED, target);
 
   order.status = target;
   order.statusBeforeDispute = null;
+  order.dispute = null;
   order.statusHistory.push({
     status: target,
     at: new Date(),
     by: actorId ?? null,
-    note: note ?? 'Dispute closed',
+    note: fullyRefunded ? `${note ?? 'Dispute closed'} — refunded in full` : (note ?? 'Dispute closed'),
   });
   await order.save({ session });
 }
@@ -490,35 +543,55 @@ export async function resolve(
 
   const now = new Date();
 
-  const claim = await Dispute.updateOne(
-    { _id: dispute._id, status: { $in: Dispute.LIVE } },
-    {
-      $set: {
-        status: target,
-        closedAt: now,
-        resolution: {
-          outcome,
-          note: note ?? null,
-          ...(refunded > 0 && { refundAmount: refunded }),
-          decidedBy: decidedBy ?? null,
-          decidedAt: now,
-        },
-      },
-      $push: {
-        statusHistory: {
+  /**
+   * The decision and the order's release are ONE transaction.
+   *
+   * They used to be two: the claim was written, and the order was put back in a
+   * separate step whose failure was swallowed. So a dispute could read RESOLVED
+   * while its order was still DISPUTED, and nothing said so. Now either both
+   * happen or neither does — if the order cannot be released, the dispute is not
+   * recorded as decided, and the administrator is told.
+   *
+   * The refund above stays outside, as the header explains: it is a call to a
+   * payment provider, and it is idempotent on the dispute, so deciding again
+   * after a failure here asks for the same refund and moves no more money.
+   */
+  const claimed = await withTransaction(async (session) => {
+    const claim = await Dispute.updateOne(
+      { _id: dispute._id, status: { $in: Dispute.LIVE } },
+      {
+        $set: {
           status: target,
-          at: now,
-          by: decidedBy ?? null,
-          byType: 'ADMIN',
-          note: note ?? null,
+          closedAt: now,
+          resolution: {
+            outcome,
+            note: note ?? null,
+            ...(refunded > 0 && { refundAmount: refunded }),
+            decidedBy: decidedBy ?? null,
+            decidedAt: now,
+          },
+        },
+        $push: {
+          statusHistory: {
+            status: target,
+            at: now,
+            by: decidedBy ?? null,
+            byType: 'ADMIN',
+            note: note ?? null,
+          },
         },
       },
-    },
-  );
+      { session },
+    );
+    if (claim.matchedCount === 0) return false;
+
+    await releaseOrder(dispute, { session, actorId: decidedBy, note: `Dispute ${outcome}` });
+    return true;
+  }, { label: 'dispute.resolve' });
 
   const settled = await Dispute.findById(disputeId);
 
-  if (claim.matchedCount === 0) {
+  if (!claimed) {
     // Lost the race. The winner's decision stands, and the refund we asked for
     // was the same idempotent one they asked for — so no money moved twice.
     return { dispute: settled, changed: false, alreadyResolved: true };
@@ -537,14 +610,6 @@ export async function resolve(
       })
       .catch(() => {});
   }
-
-  await withTransaction(async (session) => {
-    await restoreOrder(settled, {
-      session,
-      actorId: decidedBy,
-      note: `Dispute ${outcome}`,
-    });
-  }, { label: 'dispute.resolve.restore' }).catch(() => {});
 
   await recordAudit({
     req,
@@ -687,6 +752,16 @@ export async function getForSeller(disputeId, sellerId) {
   return dispute;
 }
 
+/**
+ * Whether an order has ever had a dispute — live or long closed.
+ *
+ * For deciding what to OFFER (the buyer order page's "Open a dispute"), not what
+ * is allowed: `open` above makes that decision for itself.
+ */
+export async function hasDisputeFor(orderId) {
+  return Boolean(await Dispute.exists({ order: orderId }));
+}
+
 export async function listForBuyer(buyerId, { page = 1, limit = 20, status } = {}) {
   const filter = { buyer: buyerId };
   if (status) filter.status = status;
@@ -727,6 +802,7 @@ export const disputeService = Object.freeze({
   getForSeller,
   listForBuyer,
   listForSeller,
+  hasDisputeFor,
 });
 
 export default disputeService;

@@ -14,6 +14,7 @@ import { cn } from '@/lib/cn';
 import { useMyRfqs, useRfqSummary, useWholesaleProducts } from '@/features/b2b/useB2B';
 import { useCategories } from '@/features/catalog/useCatalog';
 import { WholesaleProductCard } from '@/features/b2b/WholesaleProductCard';
+import { BecomeBusinessBuyer } from '@/features/b2b/BecomeBusinessBuyer';
 import { groupWholesaleCategories } from '@/features/b2b/wholesale';
 import { RfqList, RfqRow } from '@/features/b2b/rfq/RfqList';
 
@@ -106,6 +107,9 @@ function WorkspaceUnavailable() {
         You can browse the wholesale catalogue with this account, but requesting quotes and
         negotiating with suppliers are business buyer features.
       </Alert>
+
+      {/* The way to get one, on this same account. */}
+      <BecomeBusinessBuyer />
 
       <div>
         <Link to="/b2b/products">
@@ -220,6 +224,7 @@ function B2BHome() {
                 You can browse every wholesale listing here. Requesting quotes, negotiating and
                 placing wholesale orders need a business buyer account.
               </p>
+              <BecomeBusinessBuyer tone="dark" className="mt-4" />
               <Link
                 to="/b2b/products"
                 className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"

@@ -3,6 +3,7 @@ import { buttonClassName } from '@/components/ui/buttonStyles';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { cn } from '@/lib/cn';
+import { BecomeBusinessBuyer } from '@/features/b2b/BecomeBusinessBuyer';
 
 /**
  * "Request a quote" for one wholesale listing — the wholesale card's and quick
@@ -29,10 +30,13 @@ export function RequestQuoteAction({ product, compact = false, describedBy, clas
   if (!canRequestQuote) {
     if (compact) return null;
     return (
-      <p className={cn('rounded-lg bg-trade-50 px-3 py-2.5 text-sm leading-relaxed text-ink-soft', className)}>
-        You can compare wholesale terms with this account. Requesting a quote needs a business buyer
-        account.
-      </p>
+      <div className={cn('flex flex-col gap-3', className)}>
+        <p className="rounded-lg bg-trade-50 px-3 py-2.5 text-sm leading-relaxed text-ink-soft">
+          You can compare wholesale terms with this account. Requesting a quote needs a business buyer
+          account.
+        </p>
+        <BecomeBusinessBuyer />
+      </div>
     );
   }
 
