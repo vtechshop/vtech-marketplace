@@ -181,6 +181,78 @@ async function placeWholesaleOrder(request) {
   return order.id;
 }
 
+/** The seeded wholesale helmet every wholesale order here is for, with the stock it started with. */
+async function wholesaleHelmet(request, { buyerToken, vendorToken }) {
+  const products = (await (await request.get(`${API}/customer/b2b/products?q=GuardPro&limit=10`, bearer(buyerToken))).json()).data;
+  const found = products.find((entry) => entry.sku === 'AUD-A-HELM-01');
+  expect(found, 'the seeded GuardPro helmet').toBeTruthy();
+  return { id: found.id, name: found.name, onHand: (await stockOf(request, vendorToken, found.id)).onHand };
+}
+
+/** A request with one submitted quotation on it, not accepted — something to compare. */
+async function quotedRequest(request, { buyerToken, vendorToken }, helmet) {
+  const raised = await request.post(`${API}/customer/b2b/rfqs`, {
+    ...bearer(buyerToken),
+    data: { lines: [{ productId: helmet.id, quantity: 150, targetUnitPrice: 50000 }], requirements: 'ISI marked, palletised.' },
+  });
+  expect(raised.status(), await raised.text()).toBe(201);
+  const { rfq } = (await raised.json()).data;
+  const quoted = await request.post(`${API}/vendor/b2b/rfqs/${rfq.id}/quotations`, {
+    ...bearer(vendorToken),
+    data: {
+      lines: [{ productId: helmet.id, quantity: 150, unitPrice: 51250 }],
+      terms: { deliveryDays: 12, paymentTerms: '45 days net, 2% early settlement' },
+      submit: true,
+    },
+  });
+  expect(quoted.status(), await quoted.text()).toBeLessThan(300);
+  return rfq;
+}
+
+/** The supplier's own fulfilment calls, as far as a dispatched consignment. */
+async function shipOrder(request, vendorToken, orderId) {
+  const base = `${API}/vendor/b2b/orders/${orderId}`;
+  const step = async (label, promise) => {
+    const response = await promise;
+    expect(response.status(), `${label}: ${await response.text()}`).toBeLessThan(300);
+    return response.json();
+  };
+  await step('process', request.post(`${base}/process`, { ...bearer(vendorToken), data: {} }));
+  await step('ready to ship', request.post(`${base}/ready-to-ship`, { ...bearer(vendorToken), data: {} }));
+  const created = await step(
+    'create shipment',
+    request.post(`${base}/shipments`, { ...bearer(vendorToken), data: { idempotencyKey: `narrow-ship-${orderId}` } }),
+  );
+  const consignment = { carrier: 'Narrow Width Freight & Logistics', tracking: `NRW-${orderId.slice(-8).toUpperCase()}` };
+  await step(
+    'mark shipped',
+    request.post(`${base}/shipments/${created.data.shipment.id}/ship`, {
+      ...bearer(vendorToken),
+      data: { carrier: consignment.carrier, trackingReference: consignment.tracking },
+    }),
+  );
+  return { ...consignment, shipmentNumber: created.data.shipment.shipmentNumber };
+}
+
+/** A dispute the buyer raises on their own order, with one answer from the supplier. */
+async function openDispute(request, { buyerToken, vendorToken }, orderId) {
+  const description =
+    'Twelve of the hundred helmets arrived with cracked shells and the outer cartons were crushed on one side.';
+  const opened = await request.post(`${API}/customer/b2b/disputes`, {
+    ...bearer(buyerToken),
+    data: { orderId, reason: 'DAMAGED', description },
+  });
+  expect(opened.status(), await opened.text()).toBeLessThan(300);
+  const { dispute } = (await opened.json()).data;
+  const reply = 'We are sorry to hear it. Please send photographs of the cartons and we will arrange replacements.';
+  const answered = await request.post(`${API}/vendor/b2b/disputes/${dispute.id}/responses`, {
+    ...bearer(vendorToken),
+    data: { body: reply, proposedResolution: 'Replace the twelve damaged units at no charge.' },
+  });
+  expect(answered.status(), await answered.text()).toBeLessThan(300);
+  return { id: dispute.id, disputeNumber: dispute.disputeNumber, description, reply };
+}
+
 /** The document at this width: its sideways scroll, and what causes it. */
 async function measure(page) {
   return page.evaluate(() => {
@@ -254,6 +326,8 @@ const main = (page) => page.locator('#main-content');
 test.describe('at 320, 360 and 390 pixels', () => {
   let vendorToken;
   let product;
+  /** The wholesale product, once a test here has set its stock — put back with the rest. */
+  let helmet = null;
 
   /**
    * The customer's orders are for a product whose stock this spec sets itself.
@@ -271,6 +345,7 @@ test.describe('at 320, 360 and 390 pixels', () => {
     // Leave the stock as the other specs expect it.
     const request = await playwright.request.newContext();
     await restore(request, vendorToken, product);
+    if (helmet) await restore(request, vendorToken, helmet);
     await request.dispose();
   });
 
@@ -308,6 +383,11 @@ test.describe('at 320, 360 and 390 pixels', () => {
 
   test('the wholesale buyer: one wholesale order, and the request-for-quote form', async ({ page, signIn, request }) => {
     test.setTimeout(180_000);
+    // The helmet's stock is set here, like the retail product's above: by now the
+    // shared database holds whatever earlier specs — and earlier projects — left.
+    const buyerToken = await tokenFor(request, 'b2bBuyer');
+    helmet ??= await wholesaleHelmet(request, { buyerToken, vendorToken });
+    await setAvailable(request, vendorToken, helmet, 500);
     const orderId = await placeWholesaleOrder(request);
     await signIn('b2bBuyer');
     await sweep(page, [`/b2b/orders/${orderId}`, '/b2b/rfqs/new']);
@@ -322,6 +402,189 @@ test.describe('at 320, 360 and 390 pixels', () => {
         await card.scrollIntoViewIfNeeded();
         await expectInside(page, card, `the “${title}” card`);
       }
+    }
+    page.expectClean();
+  });
+
+  test('the wholesale buyer’s other screens: comparing quotations, orders and disputes with rows in them, a shipped order, a dispute, and paying', async ({
+    page,
+    signIn,
+    request,
+  }) => {
+    test.setTimeout(300_000);
+    const buyerToken = await tokenFor(request, 'b2bBuyer');
+    const adminToken = await tokenFor(request, 'admin');
+    const tokens = { buyerToken, vendorToken };
+    helmet ??= await wholesaleHelmet(request, tokens);
+    await setAvailable(request, vendorToken, helmet, 1000);
+
+    // What there is to look at: a request with a quotation to compare, an order
+    // still unpaid, and an order paid and shipped — placed, paid for and
+    // dispatched by the accounts that own each step.
+    const compared = await quotedRequest(request, tokens, helmet);
+    const unpaidId = await placeWholesaleOrder(request);
+    const shippedId = await placeWholesaleOrder(request);
+    await payAtGateway(request, { customerToken: buyerToken, adminToken }, shippedId);
+    const consignment = await shipOrder(request, vendorToken, shippedId);
+    const numberOf = async (id) =>
+      (await (await request.get(`${API}/customer/b2b/orders/${id}`, bearer(buyerToken))).json()).data.order.orderNumber;
+    const unpaidNumber = await numberOf(unpaidId);
+    const shippedNumber = await numberOf(shippedId);
+
+    const comparePage = `/b2b/rfqs/${compared.id}/compare`;
+    const shippedPage = `/b2b/orders/${shippedId}`;
+    const card = (title) =>
+      main(page).locator('.rounded-card').filter({ has: page.getByRole('heading', { name: title, exact: true }) });
+    const checkoutSteps = page.getByRole('list', { name: 'Checkout progress' });
+
+    await signIn('b2bBuyer');
+
+    // COMPARING, THE ORDER LIST, THE SHIPPED ORDER, AND BOTH PAYMENT PAGES.
+    await sweep(page, [
+      comparePage,
+      '/b2b?tab=compare',
+      '/b2b/orders',
+      shippedPage,
+      `/orders/${unpaidId}/pay`,
+      `/orders/${shippedId}/pay`,
+    ]);
+
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+
+      // The comparison is a wide table on purpose. It scrolls INSIDE its own
+      // card, which sits on the screen — it does not make the page any wider.
+      await page.goto(comparePage);
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1, name: 'Compare quotations' })).toBeVisible();
+      await expect(main(page)).toContainText(compared.rfqNumber);
+      const scroller = main(page).locator('.overflow-x-auto').filter({ has: page.locator('table') }).first();
+      await expectInside(page, scroller, 'the comparison table’s own scroll area');
+      const table = await scroller.evaluate((el) => ({ content: el.scrollWidth, shown: el.clientWidth }));
+      expect.soft(table.content, `at ${width}px the comparison table does not scroll within its card`).toBeGreaterThan(table.shown + 1);
+      // Under it, what each listing publishes — cards that must be whole.
+      const published = main(page).getByRole('heading', { name: 'Published wholesale terms' });
+      await published.scrollIntoViewIfNeeded();
+      await expectInside(page, published, 'the published-terms heading');
+      const terms = await main(page).locator('section ul > li .rounded-card').all();
+      expect(terms.length, 'the comparison shows no published-terms card').toBeGreaterThan(0);
+      for (const item of terms) {
+        await item.scrollIntoViewIfNeeded();
+        await expectInside(page, item, 'a published-terms card');
+      }
+      await expectFits(page, 'the comparison, after its table is measured');
+
+      // The workspace tab that lists what there is to compare.
+      await page.goto('/b2b?tab=compare');
+      await settled(page);
+      await expect(main(page)).toContainText(compared.rfqNumber);
+      await expectInside(page, main(page).getByRole('link', { name: 'Compare', exact: true }).first(), 'the Compare tab');
+
+      // The order list, with both orders in it.
+      await page.goto('/b2b/orders');
+      await settled(page);
+      for (const number of [unpaidNumber, shippedNumber]) {
+        const row = main(page).locator('li, article, .rounded-card').filter({ hasText: number }).last();
+        await row.scrollIntoViewIfNeeded();
+        await expectInside(page, row, `order ${number} in the list`);
+        await expectInside(page, main(page).getByText(number).first(), `order number ${number}`);
+      }
+
+      // The shipped order: its consignment, who carries it, and its reference.
+      await page.goto(shippedPage);
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1 })).toHaveText(shippedNumber);
+      await expect(main(page).locator('h1 + *').first()).toHaveText('Shipped');
+      for (const title of ['What you ordered', 'Consignments', 'History', 'Payment', 'Delivering to']) {
+        await card(title).scrollIntoViewIfNeeded();
+        await expectInside(page, card(title), `the “${title}” card`);
+      }
+      await expect(card('Consignments')).toContainText(consignment.shipmentNumber);
+      await expectInside(page, card('Consignments').getByText(consignment.carrier, { exact: true }), 'the carrier');
+      await expectInside(page, card('Consignments').getByText(consignment.tracking, { exact: true }), 'the tracking reference');
+      for (const name of ['Confirm delivery', 'Open a dispute']) {
+        const button = main(page).getByRole('button', { name, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expectInside(page, button, name);
+      }
+
+      // "OPEN A DISPUTE": the dialog and everything in it, on the screen.
+      await main(page).getByRole('button', { name: 'Open a dispute', exact: true }).tap();
+      const dialog = page.getByRole('dialog', { name: 'Open a dispute' });
+      await expectInside(page, dialog, 'the dispute dialog');
+      await expectInside(page, dialog.getByLabel('Reason'), 'the dispute’s Reason');
+      await expectInside(page, dialog.getByLabel('What happened?'), 'the dispute’s description field');
+      for (const name of ['Cancel', 'Open the dispute']) {
+        const button = dialog.getByRole('button', { name, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expectInside(page, button, `the dialog’s ${name}`);
+      }
+      // Closed without raising anything: this dispute is not the one looked at below.
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).tap();
+      await expect(dialog).toHaveCount(0);
+      await expectFits(page, 'the shipped order, after its dispute dialog is closed');
+
+      // PAYING, unpaid: the wholesale variant — no retail checkout steps, the
+      // ways to pay within reach, and the way back still the wholesale order.
+      await page.goto(`/orders/${unpaidId}/pay`);
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1, name: /^payment$/i })).toBeVisible();
+      await expect(main(page)).toContainText(unpaidNumber);
+      await expect(checkoutSteps, `at ${width}px a wholesale order was shown the retail checkout steps`).toHaveCount(0);
+      const upi = main(page).getByRole('radio', { name: /upi/i });
+      await expectInside(page, main(page).locator('label').filter({ has: page.getByRole('radio', { name: /upi/i }) }), 'the UPI option');
+      await expect(upi).not.toBeChecked();
+      await expectInside(page, main(page).getByRole('button', { name: /^continue$/i }), 'Continue');
+      const back = main(page).getByRole('link', { name: /back to the order/i });
+      await expectInside(page, back, 'Back to the order');
+      await expect(back).toHaveAttribute('href', `/b2b/orders/${unpaidId}`);
+
+      // PAYING, already paid: it says so, and offers nothing to pay.
+      await page.goto(`/orders/${shippedId}/pay`);
+      await settled(page);
+      await expectInside(page, main(page).getByText(/payment received/i), 'the paid notice');
+      await expect(checkoutSteps).toHaveCount(0);
+      await expect(main(page).getByRole('radio')).toHaveCount(0);
+      await expect(main(page).locator(`a[href="/orders/${shippedId}"]`)).toHaveCount(0);
+    }
+    page.expectClean();
+
+    // A DISPUTE, raised by the buyer and answered by the supplier.
+    const dispute = await openDispute(request, tokens, shippedId);
+    const disputePage = `/b2b/disputes/${dispute.id}`;
+    await sweep(page, ['/b2b/disputes', disputePage]);
+
+    for (const width of WIDTHS) {
+      await page.setViewportSize({ width, height: 800 });
+
+      // The list, with the dispute in it.
+      await page.goto('/b2b/disputes');
+      await settled(page);
+      const row = main(page).locator('.rounded-card').filter({ hasText: dispute.disputeNumber });
+      await expectInside(page, row, 'the dispute in the list');
+      await expectInside(page, row.getByRole('link', { name: dispute.disputeNumber }), 'the dispute’s number');
+      await expectInside(page, row.getByRole('button', { name: 'Open', exact: true }), 'the dispute’s Open');
+
+      // The dispute itself: what was said, the answer, and the way to reply.
+      await page.goto(disputePage);
+      await settled(page);
+      await expect(main(page)).toContainText(dispute.disputeNumber);
+      await expectInside(page, main(page).getByText(dispute.description), 'the dispute’s description');
+      await expectInside(page, main(page).getByText(dispute.reply), 'the supplier’s answer');
+      await expectInside(page, main(page).getByRole('button', { name: 'Open the order', exact: true }), 'Open the order');
+      const response = main(page).getByLabel('Your response');
+      await response.scrollIntoViewIfNeeded();
+      await expectInside(page, response, 'the reply field');
+      for (const name of ['Withdraw the dispute', 'Send']) {
+        const button = main(page).getByRole('button', { name, exact: true });
+        await button.scrollIntoViewIfNeeded();
+        await expectInside(page, button, name);
+      }
+      for (const item of await main(page).locator('.rounded-card').all()) {
+        await item.scrollIntoViewIfNeeded();
+        await expectInside(page, item, 'a card on the dispute page');
+      }
+      await expectFits(page, 'the dispute, scrolled to its reply form');
     }
     page.expectClean();
   });
