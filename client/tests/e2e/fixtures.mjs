@@ -57,9 +57,41 @@ function isExpectedFailure(url, status) {
   return EXPECTED_FAILURES.some((e) => e.url.test(url) && e.status === status);
 }
 
+/**
+ * WebKit's report of an XMLHttpRequest that a navigation cancelled.
+ *
+ * When a test moves to the next page while the app's own requests are still in
+ * flight, WebKit logs each one as
+ *
+ *   XMLHttpRequest cannot load http://host/path due to access control checks.
+ *
+ * and Playwright delivers that line as a page error, split at its first colon:
+ * `name` is "XMLHttpRequest cannot load http", `message` is the rest. It is the
+ * same event the `requestfailed` recorder below already sets aside as
+ * `ERR_ABORTED` (Chromium) or "Load request cancelled" (WebKit).
+ *
+ * THE WORDING ALONE IS NOT ENOUGH. A genuine CORS failure in WebKit is reported
+ * in exactly these words, so this answers true only when the URL in the line is
+ * on the APPLICATION'S OWN ORIGIN — a same-origin request is never subject to an
+ * access-control check, so there it can only be a cancellation. For any other
+ * origin, any other browser and any other message it answers false, and the
+ * error is recorded as before.
+ */
+export function isWebKitSameOriginAbort(error, { browserName, appOrigin }) {
+  if (browserName !== 'webkit' || !appOrigin) return false;
+  const scheme = /^XMLHttpRequest cannot load (https?)$/.exec(error?.name ?? '');
+  const rest = /^\/(\/?[^\s/][^\s]*) due to access control checks\.$/.exec(error?.message ?? '');
+  if (!scheme || !rest) return false;
+  try {
+    return new URL(`${scheme[1]}://${rest[1].replace(/^\//, '')}`).origin === new URL(appOrigin).origin;
+  } catch {
+    return false;
+  }
+}
+
 export const test = base.extend({
   /** A page that records console errors and failed API responses. */
-  page: async ({ page }, use) => {
+  page: async ({ page, browserName, baseURL }, use) => {
     const consoleErrors = [];
     const networkFailures = [];
 
@@ -71,13 +103,16 @@ export const test = base.extend({
     });
 
     page.on('pageerror', (error) => {
+      // WebKit only, and only for the application's own origin — see the helper.
+      if (isWebKitSameOriginAbort(error, { browserName, appOrigin: baseURL })) return;
       consoleErrors.push(`uncaught: ${error.message}`);
     });
 
     page.on('requestfailed', (request) => {
       const failure = request.failure()?.errorText ?? 'unknown';
-      // A navigation the test itself aborted is not a failure.
-      if (/ERR_ABORTED/.test(failure)) return;
+      // A navigation the test itself aborted is not a failure. Chromium calls
+      // it `net::ERR_ABORTED`; WebKit calls the same thing "Load request cancelled".
+      if (/ERR_ABORTED|^Load request cancelled$/.test(failure)) return;
       networkFailures.push(`${request.method()} ${request.url()} — ${failure}`);
     });
 

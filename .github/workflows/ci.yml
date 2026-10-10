@@ -153,8 +153,8 @@ jobs:
     # The suite runs serially (one worker, one seeded database): 262 tests took
     # about 31 minutes on a hosted runner, behind well under a minute of setup
     # and stack boot. 30 minutes cancelled passing runs before the last specs;
-    # 45 leaves room for the suite to grow and for a cache-miss browser download.
-    timeout-minutes: 45
+    # 75 leaves room for the suite to grow and for a cache-miss browser download.
+    timeout-minutes: 75
 
     steps:
       - uses: actions/checkout@v4
