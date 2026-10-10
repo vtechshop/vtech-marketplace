@@ -271,3 +271,150 @@ describe('the routes either side of it', () => {
     expect(read.status).toBe(200);
   });
 });
+
+/* ========================================================================== *
+ * 5. The other direction: the RETAIL list does not show wholesale orders
+ *
+ * Everything above closes the wholesale desk to retail orders. The retail
+ * history had the mirror-image gap: it listed on the owner alone, so a buyer's
+ * wholesale orders appeared there too, beside retail actions the server refuses
+ * for them. The LIST is now retail only. The single-order lookup behind it is
+ * deliberately NOT narrowed — a wholesale order is read and paid for through it.
+ * ========================================================================== */
+
+/** One account holding both: a retail order and a wholesale order of its own. */
+async function buyerWithBoth(supplier) {
+  const { buyer, orderId: wholesaleId } = await wholesaleOrder(supplier);
+
+  const product = await makeProduct({
+    seller: supplier.seller,
+    channels: [CHANNELS.B2C],
+    b2c: b2cConfig({ mrp: toMinor('1000.00'), retailPrice: toMinor('800.00') }),
+  });
+  product.status = PRODUCT_STATUS.PUBLISHED;
+  product.publishedAt = new Date();
+  await product.save();
+  await stocked(product);
+
+  await authed(buyer.token).post(`${CART}/items`).send({ productId: product.id, quantity: 1 });
+  const placed = await authed(buyer.token).post(RETAIL_ORDERS).send({ shippingAddressId: buyer.addressId });
+  expect(placed.status, JSON.stringify(placed.body)).toBe(201);
+
+  return { buyer, wholesaleId, retailId: placed.body.data.order.id };
+}
+
+describe('GET /customer/orders — the retail history', () => {
+  it('lists the retail order and leaves the wholesale one out', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, wholesaleId, retailId } = await buyerWithBoth(supplier);
+
+    // The account really does own one of each.
+    expect((await Order.findById(wholesaleId)).channel).toBe(CHANNELS.B2B);
+    expect((await Order.findById(retailId)).channel).toBe(CHANNELS.B2C);
+    expect(await Order.countDocuments({ user: buyer.user.id })).toBe(2);
+
+    const list = await authed(buyer.token).get(RETAIL_ORDERS);
+
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((order) => order.id)).toEqual([retailId]);
+    expect(list.body.data.map((order) => order.channel)).toEqual([CHANNELS.B2C]);
+    expect(list.body.data.map((order) => order.id)).not.toContain(wholesaleId);
+  });
+
+  it('counts and pages retail orders only', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, retailId } = await buyerWithBoth(supplier);
+
+    const first = await authed(buyer.token).get(RETAIL_ORDERS).query({ page: 1, limit: 1 });
+    expect(first.body.data.map((order) => order.id)).toEqual([retailId]);
+    expect(first.body.meta.pagination).toMatchObject({ page: 1, limit: 1, total: 1, totalPages: 1 });
+    expect(first.body.meta.pagination.hasNextPage).toBe(false);
+
+    // There is no second page for the wholesale order to be hiding on.
+    const second = await authed(buyer.token).get(RETAIL_ORDERS).query({ page: 2, limit: 1 });
+    expect(second.status).toBe(200);
+    expect(second.body.data).toEqual([]);
+    expect(second.body.meta.pagination.total).toBe(1);
+  });
+
+  it('leaves it out under a status filter too', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, wholesaleId, retailId } = await buyerWithBoth(supplier);
+
+    // Both orders are awaiting payment, so the status alone would match both.
+    expect((await Order.findById(wholesaleId)).status).toBe(ORDER_STATUS.PAYMENT_PENDING);
+    expect((await Order.findById(retailId)).status).toBe(ORDER_STATUS.PAYMENT_PENDING);
+
+    const list = await authed(buyer.token).get(RETAIL_ORDERS).query({ status: ORDER_STATUS.PAYMENT_PENDING });
+    expect(list.body.data.map((order) => order.id)).toEqual([retailId]);
+    expect(list.body.meta.pagination.total).toBe(1);
+  });
+
+  it('still lists an order written before `channel` existed', async () => {
+    const supplier = await approvedSellerAccount();
+    const { shopper, orderId } = await retailOrder(supplier.seller);
+
+    // As such an order is stored: with no `channel` at all. The schema default
+    // only applies when a document is created, so this is done on the stored
+    // document itself, past the model.
+    await Order.collection.updateOne({ _id: (await Order.findById(orderId))._id }, { $unset: { channel: '' } });
+    expect((await Order.collection.findOne({ orderNumber: (await Order.findById(orderId)).orderNumber })).channel).toBeUndefined();
+
+    const list = await authed(shopper.token).get(RETAIL_ORDERS);
+    expect(list.body.data.map((order) => order.id)).toEqual([orderId]);
+    expect(list.body.meta.pagination.total).toBe(1);
+  });
+
+  it('keeps the wholesale list exactly as it was', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, wholesaleId, retailId } = await buyerWithBoth(supplier);
+
+    const list = await authed(buyer.token).get(`${BUYER_B2B}/orders`);
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((order) => order.id)).toEqual([wholesaleId]);
+    expect(list.body.data.map((order) => order.id)).not.toContain(retailId);
+  });
+});
+
+describe('a wholesale order outside the retail list', () => {
+  it('is still read through GET /customer/orders/:id by its owner', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, wholesaleId } = await buyerWithBoth(supplier);
+
+    const read = await authed(buyer.token).get(`${RETAIL_ORDERS}/${wholesaleId}`);
+
+    expect(read.status).toBe(200);
+    expect(read.body.data.order.id).toBe(wholesaleId);
+    expect(read.body.data.order.channel).toBe(CHANNELS.B2B);
+  });
+
+  it('is still paid for through the existing payment flow', async () => {
+    const supplier = await approvedSellerAccount();
+    const { buyer, wholesaleId } = await buyerWithBoth(supplier);
+    const order = await Order.findById(wholesaleId);
+
+    const options = await authed(buyer.token).get(`${RETAIL_ORDERS}/${wholesaleId}/payment-options`);
+    expect(options.status).toBe(200);
+
+    const payment = await authed(buyer.token)
+      .post('/api/v1/customer/payments')
+      .send({ orderId: wholesaleId, method: 'UPI' });
+
+    expect(payment.status, JSON.stringify(payment.body)).toBe(200);
+    const stored = await Payment.findById(payment.body.data.payment.paymentId);
+    expect(stored.order.toString()).toBe(wholesaleId);
+    expect(stored.amount).toBe(order.totals.grandTotal);
+  });
+
+  it('is still refused to another buyer through that lookup', async () => {
+    const supplier = await approvedSellerAccount();
+    const { wholesaleId } = await buyerWithBoth(supplier);
+    const stranger = await registerAndLogin({ role: ROLES.B2B_BUYER });
+
+    const read = await authed(stranger.token).get(`${RETAIL_ORDERS}/${wholesaleId}`);
+    expect(read.status).toBe(404);
+
+    const list = await authed(stranger.token).get(RETAIL_ORDERS);
+    expect(list.body.data).toEqual([]);
+  });
+});

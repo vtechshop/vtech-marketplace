@@ -368,8 +368,25 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
  * Reads — ownership enforced
  * ========================================================================== */
 
+/**
+ * The customer's RETAIL order history.
+ *
+ * A wholesale order — one created by accepting a quotation — has its own list
+ * (`fulfillmentService.listForBuyer`, behind `/customer/b2b/orders`), its own
+ * detail page and its own rules. Listed here as well, it showed up twice, and
+ * the retail screens this list feeds offered it actions the server refuses for
+ * a wholesale order.
+ *
+ * "NOT B2B", NOT "IS B2C". `channel` defaults to B2C, but a default is applied
+ * when a document is created: an order written before the field existed has no
+ * `channel` at all, and `{ channel: 'B2C' }` would silently hide it from the
+ * customer who placed it. Everything that is not wholesale is retail.
+ *
+ * ONLY THE LIST. `getForCustomer` below stays channel-agnostic on purpose — a
+ * wholesale order is read and paid for through it.
+ */
 export async function listForCustomer(userId, { page = 1, limit = 10, status } = {}) {
-  const filter = { user: userId };
+  const filter = { user: userId, channel: { $ne: CHANNELS.B2B } };
   if (status) filter.status = status;
 
   const [orders, total] = await Promise.all([

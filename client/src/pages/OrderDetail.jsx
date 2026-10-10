@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -58,6 +58,16 @@ export function OrderDetail() {
   }
 
   const { order, canCancel, canConfirmDelivery } = data;
+
+  /**
+   * A wholesale order has its own page. This one is the retail order page, and
+   * its actions are retail actions the server refuses for a wholesale order —
+   * so once the order is KNOWN to be wholesale, the buyer is sent to the page
+   * that is actually about it. `replace`, so Back does not return here and
+   * bounce again. Nothing is decided before the order has loaded, and the
+   * wholesale page never sends anyone back, so this cannot loop.
+   */
+  if (order.channel === 'B2B') return <Navigate to={`/b2b/orders/${order.id}`} replace />;
 
   return (
     <Container className="flex flex-col gap-6">
