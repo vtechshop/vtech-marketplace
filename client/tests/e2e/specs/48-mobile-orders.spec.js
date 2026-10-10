@@ -49,12 +49,43 @@ async function customerOrder(request, customerToken, orderId) {
   return (await response.json()).data.order;
 }
 
-/** The customer's own cart, address and order, over the customer's own API. */
-async function placeOrderAsCustomer(request, customerToken, quantity) {
+/** A retail product the seeded vendor owns, with the stock it started with. */
+async function vendorProduct(request, vendorToken) {
   const home = (await (await request.get(`${API}/catalog/home`)).json()).data;
-  const product = home.newArrivals[0];
-  expect(product, 'the seeded catalogue has no product to order').toBeTruthy();
+  const stock = await request.get(`${API}/vendor/inventory?limit=100`, bearer(vendorToken));
+  const owned = new Map((await stock.json()).data.filter((row) => row.product).map((row) => [row.product.id, row]));
+  const product = home.newArrivals.find((item) => {
+    const row = owned.get(item.id);
+    return row && row.mode === 'SHARED' && row.trackInventory;
+  });
+  expect(product, 'no tracked retail product owned by the seeded vendor').toBeTruthy();
+  return { id: product.id, name: product.name, onHand: owned.get(product.id).buckets.ALL.onHand };
+}
 
+async function stockOf(request, vendorToken, productId) {
+  const response = await request.get(`${API}/vendor/inventory/${productId}`, bearer(vendorToken));
+  return (await response.json()).data.inventory.buckets.ALL;
+}
+
+async function setAvailable(request, vendorToken, product, available) {
+  const { reserved } = await stockOf(request, vendorToken, product.id);
+  const response = await request.post(`${API}/vendor/inventory/${product.id}/adjust`, {
+    ...bearer(vendorToken),
+    data: { setTo: reserved + available, reason: 'E2E mobile orders check' },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function restore(request, vendorToken, product) {
+  const { reserved } = await stockOf(request, vendorToken, product.id);
+  await request.post(`${API}/vendor/inventory/${product.id}/adjust`, {
+    ...bearer(vendorToken),
+    data: { setTo: Math.max(product.onHand, reserved), reason: 'E2E mobile orders check — restore' },
+  });
+}
+
+/** The customer's own cart, address and order, over the customer's own API. */
+async function placeOrderAsCustomer(request, customerToken, product, quantity) {
   await request.delete(`${API}/customer/cart`, bearer(customerToken));
   const added = await request.post(`${API}/customer/cart/items`, {
     ...bearer(customerToken),
@@ -199,6 +230,29 @@ async function expectDetailMatches(page, order) {
 }
 
 test.describe('a customer’s orders on a phone', () => {
+  let vendorToken;
+  let product;
+
+  /**
+   * The order is for a product whose stock this spec sets itself. The suite
+   * shares one database, and by the time this runs the catalogue's own stock is
+   * whatever earlier specs left of it — which, for a product seeded with two
+   * units, is nothing.
+   */
+  test.beforeAll(async ({ playwright }) => {
+    const request = await playwright.request.newContext();
+    vendorToken = await tokenFor(request, 'vendor');
+    product = await vendorProduct(request, vendorToken);
+    await request.dispose();
+  });
+
+  test.afterAll(async ({ playwright }) => {
+    // Leave the stock as the other specs expect it.
+    const request = await playwright.request.newContext();
+    await restore(request, vendorToken, product);
+    await request.dispose();
+  });
+
   test('the order is in the list, opens, shows the server’s figures, follows its payment, and is nobody else’s — by tapping', async ({
     page,
     signIn,
@@ -213,7 +267,8 @@ test.describe('a customer’s orders on a phone', () => {
     const customerToken = await tokenFor(request, 'customer');
     const adminToken = await tokenFor(request, 'admin');
     const QUANTITY = 2;
-    const orderId = await placeOrderAsCustomer(request, customerToken, QUANTITY);
+    await setAvailable(request, vendorToken, product, 20);
+    const orderId = await placeOrderAsCustomer(request, customerToken, product, QUANTITY);
     let order = await customerOrder(request, customerToken, orderId);
     expect(order.status).toBe('PAYMENT_PENDING');
     expect(order.items).toHaveLength(1);

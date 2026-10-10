@@ -59,13 +59,47 @@ async function defaultAddress(request, token) {
   return addresses.find((a) => a.isDefault) ?? addresses[0];
 }
 
-/** A retail order of the customer's, placed over the customer's own API. */
-async function placeRetailOrder(request, customerToken) {
+/** A retail product the seeded vendor owns, with the stock it started with. */
+async function vendorProduct(request, vendorToken) {
   const home = (await (await request.get(`${API}/catalog/home`)).json()).data;
+  const stock = await request.get(`${API}/vendor/inventory?limit=100`, bearer(vendorToken));
+  const owned = new Map((await stock.json()).data.filter((row) => row.product).map((row) => [row.product.id, row]));
+  const product = home.newArrivals.find((item) => {
+    const row = owned.get(item.id);
+    return row && row.mode === 'SHARED' && row.trackInventory;
+  });
+  expect(product, 'no tracked retail product owned by the seeded vendor').toBeTruthy();
+  return { id: product.id, name: product.name, onHand: owned.get(product.id).buckets.ALL.onHand };
+}
+
+async function stockOf(request, vendorToken, productId) {
+  const response = await request.get(`${API}/vendor/inventory/${productId}`, bearer(vendorToken));
+  return (await response.json()).data.inventory.buckets.ALL;
+}
+
+async function setAvailable(request, vendorToken, product, available) {
+  const { reserved } = await stockOf(request, vendorToken, product.id);
+  const response = await request.post(`${API}/vendor/inventory/${product.id}/adjust`, {
+    ...bearer(vendorToken),
+    data: { setTo: reserved + available, reason: 'E2E narrow-phone check' },
+  });
+  expect(response.status()).toBe(200);
+}
+
+async function restore(request, vendorToken, product) {
+  const { reserved } = await stockOf(request, vendorToken, product.id);
+  await request.post(`${API}/vendor/inventory/${product.id}/adjust`, {
+    ...bearer(vendorToken),
+    data: { setTo: Math.max(product.onHand, reserved), reason: 'E2E narrow-phone check — restore' },
+  });
+}
+
+/** A retail order of the customer's, placed over the customer's own API. */
+async function placeRetailOrder(request, customerToken, product) {
   await request.delete(`${API}/customer/cart`, bearer(customerToken));
   const added = await request.post(`${API}/customer/cart/items`, {
     ...bearer(customerToken),
-    data: { productId: home.newArrivals[0].id, quantity: 1 },
+    data: { productId: product.id, quantity: 1 },
   });
   expect(added.status(), await added.text()).toBe(201);
   const address = await defaultAddress(request, customerToken);
@@ -218,12 +252,35 @@ async function sweep(page, paths) {
 const main = (page) => page.locator('#main-content');
 
 test.describe('at 320, 360 and 390 pixels', () => {
+  let vendorToken;
+  let product;
+
+  /**
+   * The customer's orders are for a product whose stock this spec sets itself.
+   * The suite shares one database, and by the time this runs the catalogue's
+   * own stock is whatever earlier specs left of it.
+   */
+  test.beforeAll(async ({ playwright }) => {
+    const request = await playwright.request.newContext();
+    vendorToken = await tokenFor(request, 'vendor');
+    product = await vendorProduct(request, vendorToken);
+    await request.dispose();
+  });
+
+  test.afterAll(async ({ playwright }) => {
+    // Leave the stock as the other specs expect it.
+    const request = await playwright.request.newContext();
+    await restore(request, vendorToken, product);
+    await request.dispose();
+  });
+
   test('the customer: one order, its payment page, and the cancel confirmation', async ({ page, signIn, request }) => {
     test.setTimeout(180_000);
     const customerToken = await tokenFor(request, 'customer');
     const adminToken = await tokenFor(request, 'admin');
-    const unpaid = await placeRetailOrder(request, customerToken);
-    const paid = await placeRetailOrder(request, customerToken);
+    await setAvailable(request, vendorToken, product, 20);
+    const unpaid = await placeRetailOrder(request, customerToken, product);
+    const paid = await placeRetailOrder(request, customerToken, product);
     await payAtGateway(request, { customerToken, adminToken }, paid);
 
     await signIn('customer');
