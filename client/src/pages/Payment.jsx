@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Container } from '@/components/layout/Container';
 import { CheckoutSteps } from '@/components/layout/CheckoutSteps';
 import { Card } from '@/components/ui/Card';
@@ -118,6 +119,19 @@ const METHODS = [
   { value: 'COD', label: 'Cash on Delivery', hint: 'Pay in cash when your order is delivered.' },
 ];
 
+/**
+ * Where an order's own page is.
+ *
+ * A wholesale order — one created by accepting a quotation — is paid for on this
+ * same page, but it lives in the B2B area: its detail page, its actions and its
+ * rules are the wholesale ones. Sending its buyer to the retail order page after
+ * paying shows them an order with the wrong controls.
+ */
+const isWholesale = (order) => order?.channel === 'B2B';
+/** Every wholesale order query of the buyer's — the prefix of `fulfillmentKeys` for that side. */
+const WHOLESALE_BUYER_ORDERS = ['b2b', 'fulfillment', 'customer'];
+const orderPath = (order) => (isWholesale(order) ? `/b2b/orders/${order.id}` : `/orders/${order.id}`);
+
 export function Payment() {
   const { orderId } = useParams();
   const navigate = useNavigate();
@@ -183,6 +197,21 @@ export function Payment() {
   const offered = options.isSuccess
     ? (options.data?.methods ?? []).filter((m) => m.available).map((m) => m.method)
     : [];
+
+  /**
+   * A wholesale order's own page keeps its own copy of the order, read before
+   * the buyer came here to pay. Once this payment is confirmed that copy is out
+   * of date — it still says "Payment Pending" and still offers "Pay now" — so it
+   * is dropped, and the page the buyer goes back to asks the server again.
+   *
+   * Wholesale only, and only the wholesale copies. The retail order this page
+   * itself is drawn from is left alone, so nothing about a retail payment moves.
+   */
+  const queryClient = useQueryClient();
+  const paidWholesale = payment?.status === 'PAID' && isWholesale(order);
+  useEffect(() => {
+    if (paidWholesale) queryClient.invalidateQueries({ queryKey: WHOLESALE_BUYER_ORDERS });
+  }, [paidWholesale, queryClient]);
 
   // A gateway with a hosted page: send the customer there, once.
   const redirectedTo = useRef(null);
@@ -253,7 +282,9 @@ export function Payment() {
 
   return (
     <Container size="form" className="flex flex-col gap-6">
-      <CheckoutSteps current={2} />
+      {/* The cart → details → payment steps describe a retail checkout. A wholesale
+          order came from an accepted quotation, not a cart, so it has none. */}
+      {!isWholesale(order) && <CheckoutSteps current={2} />}
       <PageHeader
         title="Payment"
         description={`Order ${order.orderNumber} · ${formatMoney(order.totals.grandTotal)}`}
@@ -357,13 +388,13 @@ export function Payment() {
             )}
 
             {payment?.status === 'PAID' && (
-              <Button fullWidth onClick={() => navigate(`/orders/${orderId}`)}>
+              <Button fullWidth onClick={() => navigate(orderPath(order))}>
                 View your order
               </Button>
             )}
 
             <Link
-              to={`/orders/${orderId}`}
+              to={orderPath(order)}
               className="text-center text-xs font-semibold text-muted underline underline-offset-2 hover:text-ink"
             >
               Back to the order
@@ -408,7 +439,7 @@ function NothingToPayPanel({ order, cancelled = false }) {
       </Card.Body>
 
       <Card.Footer>
-        <Link to={`/orders/${order.id}`}>
+        <Link to={orderPath(order)}>
           <Button fullWidth size="lg">View your order</Button>
         </Link>
       </Card.Footer>
@@ -542,7 +573,7 @@ function CashOnDeliveryPanel({ order, collected }) {
       </Card.Body>
 
       <Card.Footer>
-        <Link to={`/orders/${order.id}`}>
+        <Link to={orderPath(order)}>
           <Button fullWidth size="lg">View your order</Button>
         </Link>
       </Card.Footer>
