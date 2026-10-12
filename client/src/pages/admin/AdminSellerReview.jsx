@@ -147,11 +147,33 @@ function ReviewPanel({ verificationId, onDecided }) {
       <Card>
         <Card.Header title={seller.businessName} description={seller.sellerType} />
         <Card.Body>
+          {/*
+            THE FIVE MANDATORY ITEMS, AS SUBMITTED.
+            Name, email, phone, GST and PAN are all required for approval, so a
+            reviewer has to be able to read each one here.
+
+            Preferring `submittedSnapshot` over the live `seller` matters: the
+            snapshot is what was sent for THIS round, and a seller may have
+            edited their profile since. Falling back to the live value keeps
+            rounds recorded before those snapshot fields existed readable
+            instead of showing them as blank.
+          */}
           <dl className="grid gap-3 sm:grid-cols-2 text-sm">
+            <Field
+              label="Full name"
+              value={submittedSnapshot.contactPerson || seller.contactPerson || '—'}
+            />
+            <Field
+              label="Email"
+              value={submittedSnapshot.businessEmail || seller.businessEmail || '—'}
+            />
+            <Field
+              label="Phone"
+              value={submittedSnapshot.businessPhone || seller.businessPhone || '—'}
+            />
             <Field label="GSTIN" value={submittedSnapshot.gstNumber || '—'} />
+            <Field label="PAN" value={submittedSnapshot.panNumber || seller.panNumber || '—'} />
             <Field label="Registration" value={submittedSnapshot.businessRegistrationNumber || '—'} />
-            <Field label="Contact" value={seller.contactPerson || '—'} />
-            <Field label="Phone" value={seller.businessPhone || '—'} />
             <Field
               label="Location"
               value={[seller.address?.city, seller.address?.state].filter(Boolean).join(', ') || '—'}

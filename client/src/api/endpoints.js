@@ -282,6 +282,12 @@ export const ENDPOINTS = Object.freeze({
     // picker lists only what this vendor owns; it authorises nothing.
     pickProducts: '/vendor/pickers/products',
     pickCategories: '/vendor/pickers/categories',
+    /**
+     * Add a category the product form is missing. CREATE ONLY — there is no
+     * vendor path that renames, moves or removes one; that is the admin
+     * surface under `admin.categories`, behind a different permission.
+     */
+    categories: '/vendor/categories',
 
     inventory: '/vendor/inventory',
     inventoryByProduct: (id) => `/vendor/inventory/${id}`,

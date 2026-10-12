@@ -31,6 +31,7 @@ import {
   useUploadDocument,
   useDeleteDocument,
   useSubmitVerification,
+  useUpdateSellerProfile,
   useDocumentLink,
 } from '@/features/vendor/useVendor';
 
@@ -91,7 +92,22 @@ export function VendorOnboarding() {
 
   if (!data.isSeller) return <RegisterForm />;
 
-  return <OnboardingStatus seller={data.seller} documents={data.documents} verifications={data.verifications} />;
+  return (
+    <OnboardingStatus
+      seller={data.seller}
+      documents={data.documents}
+      verifications={data.verifications}
+      /**
+       * Decided by the SERVER. `/vendor/me` evaluates
+       * `seller.service.js::VERIFICATION_REQUIREMENTS` and sends the result, so
+       * this page never holds its own idea of what verification needs. An older
+       * API that does not send it yields an empty list, which gates nothing —
+       * the submit endpoint still refuses, so the rule is never lost, only its
+       * preview.
+       */
+      checklist={data.verificationChecklist ?? []}
+    />
+  );
 }
 
 /* -------------------------------------------------------------------------- */
@@ -278,7 +294,7 @@ function RegisterForm() {
  * not record the data behind them, and a tile with nothing real under it would
  * be a lie with a design.
  */
-function OnboardingStatus({ seller, documents, verifications }) {
+function OnboardingStatus({ seller, documents, verifications, checklist }) {
   const { hasPermission } = useAuth();
   const setChannels = useSetChannels();
   const uploadDocument = useUploadDocument();
@@ -317,6 +333,14 @@ function OnboardingStatus({ seller, documents, verifications }) {
 
   const latest = verifications[0];
   const canSubmit = ['PENDING', 'CHANGES_REQUIRED', 'REJECTED'].includes(seller.status);
+
+  /**
+   * What is still outstanding, straight from the server's evaluated checklist.
+   * Nothing here re-derives it from `seller` and `documents` — that would be a
+   * second rule, and the day the two disagreed this page would offer a button
+   * the API refuses.
+   */
+  const missing = checklist.filter((item) => !item.satisfied);
   /**
    * A suspended account is readable but not editable — the server refuses every
    * onboarding write while the suspension stands, and it is lifted by an
@@ -463,6 +487,10 @@ function OnboardingStatus({ seller, documents, verifications }) {
       </dl>
 
       <div className="flex flex-col gap-4 px-4 py-4 sm:px-5">
+        <RequirementChecklist items={checklist} />
+
+        {canEdit && <RequiredDetailsForm seller={seller} checklist={checklist} />}
+
         {documents.length === 0 ? (
           <p className="text-sm text-muted">No documents uploaded yet.</p>
         ) : (
@@ -554,15 +582,21 @@ function OnboardingStatus({ seller, documents, verifications }) {
             <div className="min-w-0">
               <p className="text-sm font-semibold text-ink">Submit for verification</p>
               <p className="text-xs text-muted">
-                {documents.length === 0
-                  ? 'Upload at least one document first.'
+                {missing.length > 0
+                  ? `Still needed: ${missing.map((item) => item.label).join(', ')}.`
                   : 'Our team reviews your documents and business details.'}
               </p>
             </div>
+            {/*
+              Disabled while ANYTHING on the server's checklist is unmet. This
+              is a courtesy, not the rule: `POST /vendor/verification/submit`
+              refuses the same submission, so a direct API call meets the same
+              bar as this button.
+            */}
             <Button
               onClick={() => submitVerification.mutate({})}
               isLoading={submitVerification.isPending}
-              disabled={documents.length === 0 || busy}
+              disabled={missing.length > 0 || busy}
               className="shrink-0"
             >
               {latest ? 'Resubmit for review' : 'Submit for review'}
@@ -677,6 +711,219 @@ const STATUS_PILL_DOT = {
  * make — it is drawn only for an account that may see it, and says so honestly
  * when it cannot be loaded.
  */
+/**
+ * ==========================================================================
+ *  WHAT VERIFICATION STILL NEEDS
+ * ==========================================================================
+ *
+ * Rendered from the server's evaluated list, so the five mandatory items are
+ * named by the same code that enforces them. Each row says whether it is a
+ * detail to type or a file to attach, because the two are fixed in different
+ * places on this page.
+ */
+function RequirementChecklist({ items }) {
+  if (items.length === 0) return null;
+
+  const outstanding = items.filter((item) => !item.satisfied).length;
+
+  return (
+    <div className="rounded-xl border border-border-subtle">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle px-3.5 py-2.5">
+        <p className="text-sm font-semibold text-ink">Required for verification</p>
+        {outstanding === 0 ? (
+          <Badge tone="success">All supplied</Badge>
+        ) : (
+          <Badge tone="warning">
+            {outstanding} of {items.length} still needed
+          </Badge>
+        )}
+      </div>
+
+      <ul className="grid gap-x-4 gap-y-1.5 px-3.5 py-3 sm:grid-cols-2">
+        {items.map((item) => (
+          <li key={item.key} className="flex items-start gap-2 text-sm">
+            <span
+              aria-hidden="true"
+              className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[0.625rem] font-bold ${
+                item.satisfied ? 'bg-success/10 text-success' : 'bg-surface-sunken text-muted'
+              }`}
+            >
+              {item.satisfied ? '\u2713' : '\u2022'}
+            </span>
+            <span className={item.satisfied ? 'text-muted' : 'font-medium text-ink'}>
+              {item.label}
+              {!item.satisfied && (
+                <span className="ml-1.5 text-xs font-normal text-muted">
+                  {item.kind === 'DOCUMENT' ? '— attach below' : '— fill in below'}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * ==========================================================================
+ *  THE MANDATORY DETAILS
+ * ==========================================================================
+ *
+ * Name, email, phone, GST number and PAN number, through the PATCH endpoint
+ * that already existed for exactly these fields (`useUpdateSellerProfile` ->
+ * `PATCH /vendor/profile`). No new write path, and nothing here validates
+ * FORMAT: `vendor.validation.js` owns the GSTIN and PAN patterns, and a second
+ * copy on this side would be a rule that could disagree with the first.
+ *
+ * Until this existed, these fields could only be set during registration and
+ * there was no screen to change them afterwards — a seller who skipped the
+ * optional GST field had no way back to it. That is also why the new mandatory
+ * checklist could not have shipped without this form: it would have blocked
+ * exactly those sellers permanently.
+ *
+ * All five are sent on every save. Blank is not the same as unchanged to a
+ * reader, but it is to the server: `optionalFormatted` maps an empty string to
+ * null, and the PATCH schema needs at least one key.
+ */
+function RequiredDetailsForm({ seller, checklist }) {
+  const update = useUpdateSellerProfile();
+  const complete = checklist
+    .filter((item) => item.kind === 'FIELD')
+    .every((item) => item.satisfied);
+
+  const [open, setOpen] = useState(!complete);
+  const [form, setForm] = useState({
+    contactPerson: seller.contactPerson ?? '',
+    businessEmail: seller.businessEmail ?? '',
+    businessPhone: seller.businessPhone ?? '',
+    gstNumber: seller.gstNumber ?? '',
+    panNumber: seller.panNumber ?? '',
+  });
+  const [saved, setSaved] = useState(false);
+
+  const change = (event) => {
+    const { name, value } = event.target;
+    setForm((current) => ({ ...current, [name]: value }));
+    setSaved(false);
+  };
+
+  // Field-level messages from the server, keyed by field — the only source.
+  const fieldErrors = update.error?.fieldErrors ?? {};
+
+  const save = async (event) => {
+    event.preventDefault();
+    setSaved(false);
+
+    try {
+      await update.mutateAsync(form);
+      setSaved(true);
+    } catch {
+      // Rendered below from `update.error`; nothing to do here.
+    }
+  };
+
+  if (!open) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border-subtle px-3.5 py-2.5">
+        <p className="text-sm text-muted">
+          Name, email, phone, GST and PAN are on file.
+        </p>
+        <Button variant="secondary" size="sm" onClick={() => setOpen(true)}>
+          Edit details
+        </Button>
+      </div>
+    );
+  }
+
+  return (
+    <form
+      onSubmit={save}
+      className="flex flex-col gap-3 rounded-xl border border-border-subtle p-3.5"
+    >
+      <div>
+        <p className="text-sm font-semibold text-ink">Your details</p>
+        <p className="text-xs text-muted">
+          All five are required before you can submit for verification.
+        </p>
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Input
+          label="Full name"
+          name="contactPerson"
+          value={form.contactPerson}
+          onChange={change}
+          error={fieldErrors.contactPerson}
+          required
+          maxLength={120}
+        />
+        <Input
+          label="Email"
+          name="businessEmail"
+          type="email"
+          value={form.businessEmail}
+          onChange={change}
+          error={fieldErrors.businessEmail}
+          required
+          maxLength={254}
+        />
+        <Input
+          label="Phone number"
+          name="businessPhone"
+          inputMode="tel"
+          value={form.businessPhone}
+          onChange={change}
+          error={fieldErrors.businessPhone}
+          required
+          maxLength={20}
+        />
+        <Input
+          label="GST number"
+          name="gstNumber"
+          value={form.gstNumber}
+          onChange={change}
+          error={fieldErrors.gstNumber}
+          required
+          maxLength={20}
+          hint="15 characters, e.g. 33ABCDE1234F1Z5"
+        />
+        <Input
+          label="PAN number"
+          name="panNumber"
+          value={form.panNumber}
+          onChange={change}
+          error={fieldErrors.panNumber}
+          required
+          maxLength={10}
+          hint="10 characters, e.g. ABCDE1234F"
+        />
+      </div>
+
+      {update.isError && Object.keys(fieldErrors).length === 0 && (
+        <Alert tone="danger">{update.error.message}</Alert>
+      )}
+      {saved && <Alert tone="success">Details saved.</Alert>}
+
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        {complete && (
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => setOpen(false)}
+            disabled={update.isPending}
+          >
+            Done
+          </Button>
+        )}
+        <Button type="submit" isLoading={update.isPending}>
+          Save details
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function SellerHeader({ seller, access }) {
   const initial = (seller.businessName?.trim()?.[0] ?? 'S').toUpperCase();
   const typeLabel = SELLER_TYPES.find((type) => type.value === seller.sellerType)?.label;

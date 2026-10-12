@@ -1,4 +1,6 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api } from '@/api/client';
+import { ENDPOINTS } from '@/api/endpoints';
 import * as catalogApi from './catalog.api';
 
 /**
@@ -97,6 +99,34 @@ export function useCategories() {
     queryKey: catalogKeys.flatCategories,
     queryFn: catalogApi.categories,
     staleTime: 10 * 60_000,
+  });
+}
+
+/**
+ * Add a category from the seller's product form.
+ *
+ * Lives beside `useCategories` deliberately: it exists to invalidate that exact
+ * query, and a mutation whose whole purpose is refreshing a cache belongs next
+ * to the cache it refreshes.
+ *
+ * `retry: false` because a failed create must not be retried silently — the
+ * server refuses a duplicate with a 409, and repeating the request would turn
+ * one clear conflict into several.
+ *
+ * Both category cache keys are invalidated: `flatCategories` is what the
+ * product form reads, and `catalogKeys.all` covers the storefront trees that
+ * also list categories.
+ */
+export function useCreateVendorCategory() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    retry: false,
+    mutationFn: (name) => api.post(ENDPOINTS.vendor.categories, { name }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: catalogKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['categories'] });
+    },
   });
 }
 

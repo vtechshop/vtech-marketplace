@@ -4,6 +4,7 @@ import { api, registerAndLogin, authed } from '../helpers/api.js';
 import SellerProfile from '../../src/models/SellerProfile.js';
 import SellerVerification from '../../src/models/SellerVerification.js';
 import SellerDocument from '../../src/models/SellerDocument.js';
+import { satisfyVerification } from '../helpers/factories.js';
 import User from '../../src/models/User.js';
 import { withTransaction } from '../../src/utils/withTransaction.js';
 import * as sellerService from '../../src/services/seller.service.js';
@@ -144,6 +145,8 @@ async function pendingSeller() {
     storage: { publicId: `retry/${sellerId}/gst`, resourceType: 'image', format: 'png' },
   });
 
+  await satisfyVerification(sellerId, vendor.user.id);
+
   return { vendor, sellerId };
 }
 
@@ -233,7 +236,12 @@ describe('submitVerification survives a transaction retry', () => {
     const response = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
 
     expect(response.status).toBe(400);
-    expect(response.body.message).toMatch(/document/i);
+
+    // The refusal names WHICH documents are missing rather than the word
+    // "document": this fixture supplies every field, so these two are all that
+    // is outstanding, and the message says exactly that.
+    expect(response.body.message).toMatch(/GST certificate/i);
+    expect(response.body.message).toMatch(/PAN card/i);
   });
 });
 
