@@ -1,0 +1,59 @@
+# ==========================================================================
+#  AFFILIATE / lib — the seller opens the referred customer's order
+# ==========================================================================
+#
+#   - runFlow:
+#       file: lib/vendor-open-order.yaml
+#       env:
+#         STATUS: CONFIRMED          # the server's status, for the filter
+#         STATUS_WORDS: confirmed    # the same, as the row reads it aloud
+#
+# The seller's RETAIL orders, narrowed by the server to STATUS, newest first.
+# The newest is opened, and is then checked to be the order this journey
+# placed: its "Deliver to" names the recipient this run created
+# ("Maestro Ref <RUN_ID>"). An order number cannot be carried from the
+# customer's flow into this one and the list names no buyer — so the row is
+# chosen by position and PROVED by the address, before anything is pressed.
+#
+# Must already be signed in as the seller. Ends on the order, at its top.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2C
+- extendedWaitUntil:
+    visible:
+      id: "vendor-orders-status"
+    timeout: 60000
+- assertVisible: "Retail orders"
+- tapOn:
+    id: "vendor-orders-status"
+- tapOn:
+    id: ${'vendor-orders-status-option-' + STATUS}
+- extendedWaitUntil:
+    visible:
+      id: "vendor-order-.*"
+      text: ${'Order .*, ' + STATUS_WORDS + ', .*'}
+      index: 0
+    timeout: 30000
+- tapOn:
+    id: "vendor-order-.*"
+    text: ${'Order .*, ' + STATUS_WORDS + ', .*'}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "vendor-order-number"
+    timeout: 30000
+# This is the order this run placed, and nobody else's.
+- scrollUntilVisible:
+    element:
+      text: ${'Maestro Ref ' + RUN_ID}
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Deliver to"
+- scrollUntilVisible:
+    element:
+      id: "vendor-order-number"
+    direction: UP
+    timeout: 60000

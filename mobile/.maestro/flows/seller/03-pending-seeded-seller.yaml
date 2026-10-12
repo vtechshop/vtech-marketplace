@@ -1,0 +1,139 @@
+# ==========================================================================
+#  SELLER 03 — what a not-yet-approved seller is shown (the seeded one)
+# ==========================================================================
+#
+# PROVES   for the seeded PENDING seller "Audit Vendor Pending Co":
+#            - Profile → Seller console opens ONBOARDING, never the dashboard
+#            - the account's standing is drawn as the server holds it: Pending,
+#              Manufacturer, both channels, Coimbatore, no documents
+#            - nothing can be submitted without a document
+#            - every seller screen opened by its route shows the server's
+#              refusal rather than an empty workspace or somebody else's data
+# NEEDS    seed: audit.vendor.pending@example.com registered as a seller and
+#          left at PENDING (onboardVendor … outcome PROFILE_ONLY), no document.
+# LEAVES   nothing changed. READ ONLY — no channel is touched on this account.
+appId: host.exp.exponent
+name: Seller 03 - the seeded pending seller sees onboarding, not a workspace
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_PENDING_EMAIL}
+
+# ----------------------------------------------------------------- through the visible navigation
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-VENDOR"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-workspace-VENDOR"
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertNotVisible:
+    id: "seller-home-header"
+- assertNotVisible:
+    id: "hub-area-catalogue"
+
+# ----------------------------------------------------------------- where the account stands
+- assertVisible: "Audit Vendor Pending Co"
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "seller-status"
+- assertVisible: "Manufacturer"
+- assertVisible: "Coimbatore, Tamil Nadu"
+- assertNotVisible:
+    id: "seller-go-dashboard"
+# None of the other standings' notices.
+- assertNotVisible:
+    id: "seller-under-review"
+- assertNotVisible:
+    id: "seller-rejected"
+- assertNotVisible:
+    id: "seller-changes-required"
+- assertNotVisible:
+    id: "seller-suspended"
+- takeScreenshot: 03-pending-header
+
+- scrollUntilVisible:
+    element:
+      id: "seller-channel-B2C-B2B"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Currently selling:.*Retail and Wholesale"
+- takeScreenshot: 03-pending-channels
+
+- scrollUntilVisible:
+    element:
+      id: "seller-submit-verification"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No documents uploaded yet\\."
+- assertVisible: "Upload at least one document first\\."
+- assertVisible:
+    id: "seller-submit-verification"
+    text: "Submit for review"
+    enabled: false
+- assertNotVisible:
+    id: "seller-review-history"
+- takeScreenshot: 03-pending-documents
+
+# ----------------------------------------------------------------- the workspace is closed, screen by screen
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertNotVisible:
+    id: "hub-area-catalogue"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-error"
+    timeout: 60000
+- assertVisible: "Your seller account is still under review"
+- takeScreenshot: 03-pending-products-refused
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/inventory
+- extendedWaitUntil:
+    visible:
+      id: "inventory-error"
+    timeout: 60000
+- assertVisible: "Could not load inventory"
+- assertVisible: "Your seller account is still under review"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2C
+- extendedWaitUntil:
+    visible:
+      id: "vendor-orders-error"
+    timeout: 60000
+- assertVisible: "Could not load your orders"
+- assertVisible: "Your seller account is still under review"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "vendor-earnings-error"
+    timeout: 60000
+- assertVisible: "Could not load your earnings"
+- assertVisible: "Your seller account is still under review"
+- takeScreenshot: 03-pending-earnings-refused

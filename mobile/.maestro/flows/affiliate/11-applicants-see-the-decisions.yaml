@@ -1,0 +1,79 @@
+# ==========================================================================
+#  AFFILIATE 11 — the two applicants see what was decided
+# ==========================================================================
+#
+# PROVES
+#   - the ACTIVATED applicant (B) is now "Active": no review notice, the link
+#     "is attributed to you" sentence, and the earnings card quotes the rate
+#     and attribution window the administrator set in flow 10 (7.5%, 45 days)
+#     — the app shows the server's configuration, not a default of its own
+#   - the REJECTED applicant (A) reads "Not approved", is not told their link
+#     works, and is not shown the join form again (the account is registered)
+#
+# PRECONDITIONS
+#   Flow 10 in this run (A rejected; B active at 750 bp with a 45-day window).
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as applicant A.
+appId: host.exp.exponent
+name: Affiliate 11 - the activated and the rejected applicant see the decision
+---
+- evalScript: ${output.emailA = 'maestro.' + RUN_ID + '.affa@example.test'; output.emailB = 'maestro.' + RUN_ID + '.affb@example.test'}
+
+# ------------------------------------------------------------- B: activated
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.emailB}
+- runFlow: lib/affiliate-home.yaml
+- assertVisible: ${'Maestro Aff ' + RUN_ID + ' B'}
+- assertVisible:
+    text: "Active"
+    childOf:
+      id: "affiliate-status"
+- assertNotVisible:
+    id: "affiliate-pending"
+- assertNotVisible:
+    id: "affiliate-suspended"
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- assertVisible:
+    id: "share-referral"
+    text: "Share your link"
+- takeScreenshot: affiliate-11-b-active
+- scrollUntilVisible:
+    element:
+      text: '7\.5% of the goods value on eligible orders\.'
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: ".*A referral keeps tracking for 45 days.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-11-b-configured-rate-and-window
+
+# -------------------------------------------------------------- A: rejected
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.emailA}
+- runFlow: lib/affiliate-home.yaml
+- assertVisible: ${'Maestro Aff ' + RUN_ID + ' A'}
+- assertVisible:
+    text: "Not approved"
+    childOf:
+      id: "affiliate-status"
+- assertNotVisible: "Join the affiliate programme"
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'This starts working once your account is approved\.'
+- assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- takeScreenshot: affiliate-11-a-not-approved

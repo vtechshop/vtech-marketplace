@@ -1,0 +1,123 @@
+# ==========================================================================
+#  AFFILIATE 23 — the seller ships the referred order and records the cash
+# ==========================================================================
+#
+# WHY THE SELLER IS IN THE AFFILIATE'S JOURNEY (server/src/services)
+#   A commission is created on `order.paid`. For cash on delivery that event
+#   is raised when the CASH IS RECORDED (cashOnDelivery.service.js collect),
+#   which the server allows once the order is SHIPPED. It is approved on
+#   `order.delivered` (flow 25).
+#
+#   THE ORDER OF THE TWO MATTERS. Cash is recorded here BEFORE delivery, so
+#   the commission exists (PENDING) when the delivery event arrives and is
+#   approved by it. Recorded the other way round, the delivery event finds no
+#   commission and nothing approves it afterwards on this stack — see the
+#   suspected defect in the report.
+#
+# PROVES
+#   - the seller finds the new retail order (status filter), and it is the one
+#     delivering to "Maestro Ref <RUN_ID>"
+#   - Start processing → Mark ready to ship → Create a shipment (carrier and
+#     tracking) → Mark dispatched → the order is Shipped
+#   - "Cash collected" asks first, and afterwards the order reads
+#     "Cash on delivery · cash collected" and the button is gone
+#
+# PRECONDITIONS
+#   Flow 22 in this run, and no newer CONFIRMED retail order for
+#   ${VENDOR_EMAIL} (run 22 → 23 back to back).
+#
+# LEAVES BEHIND
+#   The order SHIPPED with its cash recorded (payment VERIFIED), and so a
+#   PENDING commission for the seeded affiliate. Signed in as the seller.
+appId: host.exp.exponent
+name: Affiliate 23 - seller ships the referred order and records the cash
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: lib/vendor-open-order.yaml
+    env:
+      STATUS: CONFIRMED
+      STATUS_WORDS: confirmed
+- assertVisible: ".*Cash on delivery · cash due on delivery.*"
+- takeScreenshot: affiliate-23-order-confirmed
+
+- tapOn:
+    id: "process-order"
+- extendedWaitUntil:
+    visible:
+      id: "ready-to-ship"
+    timeout: 30000
+- tapOn:
+    id: "ready-to-ship"
+- extendedWaitUntil:
+    visible:
+      id: "open-shipment-form"
+    timeout: 30000
+- tapOn:
+    id: "open-shipment-form"
+- extendedWaitUntil:
+    visible:
+      id: "carrier"
+    timeout: 30000
+- tapOn:
+    id: "carrier"
+- inputText: "Maestro Courier"
+- hideKeyboard
+- tapOn:
+    id: "tracking"
+- inputText: ${'MST' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "create-shipment"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "create-shipment"
+- assertNotVisible:
+    id: "shipment-error"
+
+# The consignment is created, not yet dispatched.
+- scrollUntilVisible:
+    element:
+      text: "Mark dispatched"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-23-consignment-created
+- tapOn: "Mark dispatched"
+
+# Shipped: recording the cash is now offered.
+- scrollUntilVisible:
+    element:
+      id: "collect-cash"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "vendor-order-action-error"
+- assertVisible:
+    text: "Shipped"
+    childOf:
+      id: "vendor-order-status"
+- tapOn:
+    id: "collect-cash"
+- extendedWaitUntil:
+    visible: 'Record the cash as collected\?'
+    timeout: 15000
+- assertVisible: 'Confirm you have received ₹[0-9,]+\.[0-9]{2} in cash for order .+'
+- takeScreenshot: affiliate-23-cash-confirm
+- tapOn:
+    id: "collect-cash-dialog-confirm"
+- extendedWaitUntil:
+    visible: ".*Cash on delivery · cash collected.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "collect-cash"
+- assertNotVisible:
+    id: "vendor-order-action-error"
+# Delivery is still to come (flow 25).
+- assertVisible:
+    id: "record-delivery"
+- takeScreenshot: affiliate-23-shipped-cash-collected

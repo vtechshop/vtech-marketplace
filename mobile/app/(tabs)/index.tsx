@@ -1,147 +1,370 @@
 import React, { useCallback } from 'react';
-import { FlatList, RefreshControl, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
-import { useHome, useSponsored, useCategories } from '../../src/features/catalog/useCatalog';
+import {
+  useCategories,
+  useFacets,
+  useHome,
+  useReportAdEvent,
+  useSponsored,
+  useSponsoredImpressions,
+} from '../../src/features/catalog/useCatalog';
 import { ProductCard } from '../../src/components/ProductCard';
 import {
+  Alert,
   AppText,
   Badge,
+  Button,
   Card,
-  ErrorState,
-  Loading,
+  Chip,
+  EmptyState,
   Row,
+  SectionHeader,
+  Skeleton,
   colors,
+  radius,
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
-import type { ProductDTO, SponsoredPlacement } from '../../src/api/types';
+import type { ProductDTO } from '../../src/api/types';
 
 /**
  * ==========================================================================
- *  HOME  (Phase P7, P11)
+ *  HOME — the storefront, as the website has it
  * ==========================================================================
  *
- * Sponsored placements are rendered in their OWN section, above the organic
- * ones, labelled, and never concatenated into `newArrivals` or `deals`. That
- * separation is structural here — the two come from different queries and are
- * held in different variables, so there is no expression in this file that
- * could merge them by accident.
+ * The same page as `client/src/pages/Home.jsx`, in the same order, from the
+ * same four reads — `/catalog/home`, `/catalog/categories/tree`,
+ * `/catalog/search/facets` and `/ads/sponsored`:
+ *
+ *   the opening        what this is, and the way into the whole catalogue
+ *   sponsored          paid placements, marked as such, in a block of their own
+ *   shop by category   every category with something in it, and how many
+ *   today's deals      below their usual price
+ *   new arrivals       the most recently published
+ *   shop by brand      brands with products here now, and how many
+ *   how it works       the two things the marketplace promises
+ *
+ * NOTHING HERE IS THE APP'S OPINION. Which products are deals, how many a
+ * category holds and which brands exist are the server's answers; an empty
+ * category is left out because the server counted nothing in it, exactly as on
+ * the website.
+ *
+ * WHAT IS ADAPTED FOR A PHONE: the wide page's four columns of products are
+ * two, its row of category tiles is two to a row, and "View all" leads to the
+ * Search tab already sorted or filtered — the catalogue page of this app.
+ *
+ * SPONSORED STAYS APART. It has its own request, its own section and its own
+ * label, and is never mixed into the deals or the arrivals below it.
  */
 
-type Section =
-  | { kind: 'sponsored'; items: SponsoredPlacement[] }
-  | { kind: 'categories'; items: { id: string; name: string }[] }
-  | { kind: 'products'; title: string; items: ProductDTO[] };
+const PAGE_PADDING = spacing.lg;
+const GRID_GAP = spacing.md;
+
+/** Two to a row; the cards in a row stand as tall as each other. */
+function Grid({ children }: { children: React.ReactNode }) {
+  return <View style={styles.grid}>{children}</View>;
+}
+
+/** The storefront while it loads: its own shape, so nothing jumps when it lands. */
+function HomeSkeleton({ cardWidth }: { cardWidth: number }) {
+  return (
+    <View style={{ padding: PAGE_PADDING, gap: spacing.xl }} accessibilityLabel="Loading the storefront">
+      <View style={{ gap: spacing.sm }}>
+        <Skeleton width={140} height={12} />
+        <Skeleton height={30} />
+        <Skeleton width="80%" height={30} />
+        <Skeleton height={48} rounded={radius.md} style={{ marginTop: spacing.sm }} />
+      </View>
+      <Skeleton width={180} height={24} />
+      <Grid>
+        {[0, 1, 2, 3].map((key) => (
+          <View key={key} style={{ width: cardWidth, gap: spacing.sm }}>
+            <Skeleton height={cardWidth} rounded={radius.lg} />
+            <Skeleton width="50%" height={12} />
+            <Skeleton height={16} />
+            <Skeleton width="60%" height={20} />
+          </View>
+        ))}
+      </Grid>
+    </View>
+  );
+}
+
+function Assurance({ title, text }: { title: string; text: string }) {
+  return (
+    <Card style={{ gap: spacing.xs }}>
+      <AppText variant="bodyStrong">{title}</AppText>
+      <AppText variant="small" color={colors.muted}>
+        {text}
+      </AppText>
+    </Card>
+  );
+}
 
 export default function HomeScreen() {
   const router = useRouter();
+  const { width } = useWindowDimensions();
+
+  /**
+   * Products sit two to a row, as the storefront shows them on a phone.
+   *
+   * The width is worked out rather than given as a percentage: a percentage
+   * cannot account for the gap between the two, and "48%" either leaves a
+   * ragged gutter or wraps the second card onto its own row. Floored, so a
+   * fractional width can never add up to more than the row.
+   */
+  const cardWidth = Math.floor((width - PAGE_PADDING * 2 - GRID_GAP) / 2);
+
   const home = useHome();
   const sponsored = useSponsored();
   const categories = useCategories();
+  // No filters: the brands across the whole storefront, with their counts.
+  const facets = useFacets();
+
+  // Each ad shown is reported once; a tap on one is reported as a click.
+  useSponsoredImpressions(sponsored.data?.sponsored);
+  const { mutate: reportAdEvent } = useReportAdEvent();
 
   const onRefresh = useCallback(() => {
     void home.refetch();
     void sponsored.refetch();
-  }, [home, sponsored]);
+    void categories.refetch();
+    void facets.refetch();
+  }, [home, sponsored, categories, facets]);
 
-  if (home.isPending) return <Loading label="Loading the storefront…" />;
-
-  if (home.isError) {
-    const error = home.error as ApiError;
+  if (home.isPending) {
     return (
-      <ErrorState
-        message={error.message}
-        onRetry={error.isRetryable ? () => void home.refetch() : undefined}
-        testID="home-error"
-      />
+      <ScrollView style={styles.page}>
+        <HomeSkeleton cardWidth={cardWidth} />
+      </ScrollView>
     );
   }
 
-  const sections: Section[] = [];
+  // Every press is a new visit: the catalogue shows what THIS button names,
+  // whatever was searched or filtered there since the last time.
+  const toCatalogue = (params: Record<string, string> = {}) =>
+    router.push({ pathname: '/(tabs)/search', params: { ...params, visit: String(Date.now()) } });
 
-  const categoryList = categories.data?.categories ?? [];
-  if (categoryList.length > 0) {
-    sections.push({
-      kind: 'categories',
-      items: categoryList.slice(0, 8).map((c) => ({ id: c.id, name: c.name })),
-    });
-  }
+  const products = (items: ProductDTO[]) => (
+    <Grid>
+      {items.map((product) => (
+        <View key={product.id} style={{ width: cardWidth }}>
+          <ProductCard product={product} />
+        </View>
+      ))}
+    </Grid>
+  );
 
-  // Its own section. Never merged with the two below.
+  const error = home.isError ? (home.error as ApiError) : null;
+  const total = home.data?.totalPublished ?? 0;
+  const deals = home.data?.deals ?? [];
+  const arrivals = home.data?.newArrivals ?? [];
   const placements = sponsored.data?.sponsored ?? [];
-  if (placements.length > 0) sections.push({ kind: 'sponsored', items: placements });
-
-  if (home.data?.newArrivals?.length) {
-    sections.push({ kind: 'products', title: 'New arrivals', items: home.data.newArrivals });
-  }
-  if (home.data?.deals?.length) {
-    sections.push({ kind: 'products', title: 'Deals', items: home.data.deals });
-  }
+  // Only categories with something in them — the server's count, not a guess.
+  const shelves = (categories.data?.categories ?? []).filter((category) => (category.productCount ?? 0) > 0);
+  const brands = facets.data?.brands ?? [];
 
   return (
-    <FlatList
-      data={sections}
-      keyExtractor={(section, index) => `${section.kind}-${index}`}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.xl }}
-      refreshControl={
-        <RefreshControl refreshing={home.isRefetching} onRefresh={onRefresh} />
-      }
-      ListEmptyComponent={
-        <ErrorState title="Nothing to show yet" message="The catalogue is empty right now." />
-      }
-      renderItem={({ item: section }) => {
-        if (section.kind === 'categories') {
-          return (
-            <View style={{ gap: spacing.sm }}>
-              <AppText variant="heading">Browse</AppText>
-              <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
-                {section.items.map((category) => (
-                  <Card
-                    key={category.id}
-                    onPress={() =>
-                      router.push({ pathname: '/(tabs)/search', params: { category: category.id } })
-                    }
-                    accessibilityLabel={`Browse ${category.name}`}
-                    style={{ paddingVertical: spacing.sm, paddingHorizontal: spacing.md }}
-                  >
-                    <AppText variant="caption">{category.name}</AppText>
-                  </Card>
-                ))}
-              </Row>
-            </View>
-          );
-        }
+    <ScrollView
+      style={styles.page}
+      contentContainerStyle={{ paddingBottom: spacing.xxl }}
+      refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
+      testID="home"
+    >
+      {/* ------------------------------------------------------------ the opening */}
+      <View style={styles.hero}>
+        <Row gap={spacing.sm}>
+          <View style={styles.rule} />
+          <AppText variant="overline" color={colors.primaryPressed} style={{ textTransform: 'uppercase' }}>
+            Shop the storefront
+          </AppText>
+        </Row>
+        <AppText variant="display" accessibilityRole="header">
+          Find it, add it to your cart, and it’s on its way
+        </AppText>
+        <AppText variant="small" color={colors.inkSoft}>
+          Approved listings from sellers on Marketplace, with today’s deals, the newest arrivals and
+          every category — and tax and delivery shown before you pay.
+        </AppText>
+        {total > 0 ? (
+          <View style={{ marginTop: spacing.xs }}>
+            <Button
+              title={`Browse all ${total} products  →`}
+              onPress={() => toCatalogue()}
+              testID="home-browse-all"
+            />
+          </View>
+        ) : null}
+      </View>
 
-        if (section.kind === 'sponsored') {
-          return (
-            <View style={{ gap: spacing.sm }}>
-              <Row justify="space-between">
-                <AppText variant="heading">Sponsored</AppText>
-                <Badge label="Ad" tone="sponsored" />
-              </Row>
-              <AppText variant="caption" color={colors.muted}>
-                Paid placements from sellers on this marketplace.
+      <View style={styles.sections}>
+        {error ? (
+          <Alert tone="danger" title="Could not load the storefront" testID="home-error">
+            <AppText variant="small" color={colors.inkSoft}>
+              {error.message}
+            </AppText>
+            {error.isRetryable ? (
+              <View style={{ marginTop: spacing.sm }}>
+                <Button title="Try again" variant="secondary" fullWidth={false} onPress={() => void home.refetch()} />
+              </View>
+            ) : null}
+          </Alert>
+        ) : null}
+
+        {!error && total === 0 && arrivals.length === 0 ? (
+          <EmptyState
+            title="No products published yet"
+            description="Once sellers publish and admins approve their listings, they appear here."
+          />
+        ) : null}
+
+        {/* ---------------------------------------------------------- sponsored */}
+        {placements.length > 0 ? (
+          <View style={styles.sponsored}>
+            <Row justify="space-between">
+              <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }}>
+                Sponsored
               </AppText>
-              {section.items.map((placement) => (
-                <ProductCard
-                  key={placement.placementToken}
-                  product={placement.product}
-                  sponsored
+              <Badge label="Ad" tone="sponsored" />
+            </Row>
+            <AppText variant="caption" color={colors.muted}>
+              Paid placement by the seller. It does not affect what is shown below.
+            </AppText>
+            <Grid>
+              {placements.map((placement) => (
+                <View key={placement.placement.placementId} style={{ width: cardWidth - spacing.md }}>
+                  <ProductCard
+                    product={placement.product}
+                    sponsored
+                    onPress={() => {
+                      reportAdEvent({ placement: placement.placement, type: 'CLICK' });
+                      router.push(`/product/${placement.product.id}`);
+                    }}
+                  />
+                </View>
+              ))}
+            </Grid>
+          </View>
+        ) : null}
+
+        {/* ---------------------------------------------------- shop by category */}
+        {shelves.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader
+              title="Shop by category"
+              description="Every category with something in it right now."
+            />
+            <Grid>
+              {shelves.map((category) => (
+                <View key={category.id} style={{ width: cardWidth }}>
+                  <Card
+                    onPress={() => toCatalogue({ category: category.id, categoryName: category.name })}
+                    accessibilityLabel={`Browse ${category.name}, ${category.productCount} ${category.productCount === 1 ? 'product' : 'products'}`}
+                    testID={`home-category-${category.id}`}
+                    style={styles.category}
+                  >
+                    <AppText variant="smallStrong" numberOfLines={2}>
+                      {category.name}
+                    </AppText>
+                    <AppText variant="caption" color={colors.muted}>
+                      {category.productCount} {category.productCount === 1 ? 'product' : 'products'}
+                    </AppText>
+                  </Card>
+                </View>
+              ))}
+            </Grid>
+          </View>
+        ) : null}
+
+        {/* ------------------------------------------------------- today's deals */}
+        {deals.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader
+              title="Today's deals"
+              description="Everything here is below its usual price."
+              actionLabel="View all"
+              onAction={() => toCatalogue({ sort: 'discount' })}
+              testID="home-deals-all"
+            />
+            {products(deals)}
+          </View>
+        ) : null}
+
+        {/* -------------------------------------------------------- new arrivals */}
+        {arrivals.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader
+              title="New arrivals"
+              description="The most recently published products."
+              actionLabel="View all"
+              onAction={() => toCatalogue({ sort: 'newest' })}
+              testID="home-arrivals-all"
+            />
+            {products(arrivals)}
+          </View>
+        ) : null}
+
+        {/* ------------------------------------------------------- shop by brand */}
+        {brands.length > 0 ? (
+          <View style={styles.section}>
+            <SectionHeader
+              title="Shop by brand"
+              description="Brands with products in the storefront right now."
+            />
+            <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+              {brands.map((brand) => (
+                <Chip
+                  key={brand.name}
+                  label={`${brand.name} · ${brand.count}`}
+                  accessibilityLabel={`Browse ${brand.name}, ${brand.count} ${brand.count === 1 ? 'product' : 'products'}`}
+                  onPress={() => toCatalogue({ brand: brand.name })}
+                  testID={`home-brand-${brand.name}`}
                 />
               ))}
-            </View>
-          );
-        }
-
-        return (
-          <View style={{ gap: spacing.sm }}>
-            <AppText variant="heading">{section.title}</AppText>
-            {section.items.map((product) => (
-              <ProductCard key={product.id} product={product} />
-            ))}
+            </Row>
           </View>
-        );
-      }}
-    />
+        ) : null}
+
+        {/* -------------------------------------------------------- how it works */}
+        <View style={{ gap: spacing.md }} accessibilityLabel="How this marketplace works">
+          <Assurance
+            title="Listings are reviewed"
+            text="A product appears here only after the platform has approved it."
+          />
+          <Assurance
+            title="The full price, before you pay"
+            text="Tax and delivery are itemised on the product page and at checkout."
+          />
+        </View>
+      </View>
+    </ScrollView>
   );
 }
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  // The first of the white shopping area, under the brand's header.
+  hero: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    padding: PAGE_PADDING,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.xl,
+    gap: spacing.md,
+  },
+  rule: { width: 20, height: 2, backgroundColor: colors.primary },
+  sections: { padding: PAGE_PADDING, gap: spacing.xxl },
+  section: { gap: spacing.md },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: spacing.lg },
+  sponsored: {
+    backgroundColor: colors.surfaceSunken,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.lg,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  category: { minHeight: 76, justifyContent: 'center', gap: 2 },
+});

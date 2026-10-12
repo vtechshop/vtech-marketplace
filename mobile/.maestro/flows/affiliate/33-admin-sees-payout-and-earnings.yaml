@@ -1,0 +1,133 @@
+# ==========================================================================
+#  AFFILIATE 33 — the console: the affiliate's payout, and their earnings
+# ==========================================================================
+#
+# PROVES
+#   - Console → Payouts (navigation), narrowed to "Affiliates" by the server's
+#     payee filter: the payout of flow 32 is there — "Paid", marked
+#     "Affiliate", paid to "Maestro Payee <RUN_ID>" with the masked account
+#     ••••9012 and never the full number
+#   - a paid payout offers no Retry and no Cancel; "View details" opens it
+#   - Console → Affiliates → Active → "Anita Link": the review screen shows
+#     the same story from the other side — conversions, an amount under
+#     "Paid", and the commission in "Recent commissions" marked "Paid"
+#
+# PRECONDITIONS
+#   Flow 32 in this run.
+#
+# LEAVES BEHIND
+#   Nothing: this flow only reads. Signed in as the administrator.
+appId: host.exp.exponent
+name: Affiliate 33 - admin sees the affiliate payout and the affiliate's earnings
+---
+- evalScript: ${output.holder = 'Maestro Payee ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ------------------------------------------------------------------ payouts
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-payouts"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "admin-nav-payouts"
+- extendedWaitUntil:
+    visible:
+      id: "payouts-payee"
+    timeout: 30000
+- assertVisible: ".*Money leaving the business.*"
+- tapOn:
+    id: "payouts-payee"
+- tapOn:
+    id: "payouts-payee-option-AFFILIATE"
+- extendedWaitUntil:
+    visible:
+      id: "payouts-payee"
+      text: "Payee: Affiliates"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ${output.holder + ' ••••9012 · via .+'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Affiliate"
+- assertVisible: "Paid"
+- assertVisible: '.+ · [0-9]+ items? · .+'
+- assertNotVisible: "Seller"
+- assertNotVisible: ".*123456789012.*"
+# Paid: nothing left for an operator to do to it.
+- assertNotVisible:
+    id: "payout-retry-.*"
+- assertNotVisible:
+    id: "payout-cancel-.*"
+- takeScreenshot: affiliate-33-admin-payouts-affiliate
+
+- tapOn:
+    id: "payout-open-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "payout-amount"
+    timeout: 30000
+- assertVisible:
+    text: "Paid"
+    childOf:
+      id: "payout-status"
+- takeScreenshot: affiliate-33-admin-payout-detail
+- back
+
+# ------------------------------------------------------ the affiliate's record
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/affiliates
+- extendedWaitUntil:
+    visible:
+      id: "affiliates-status"
+    timeout: 30000
+- tapOn:
+    id: "affiliates-status"
+- tapOn:
+    id: "affiliates-status-option-ACTIVE"
+- scrollUntilVisible:
+    element:
+      text: "Anita Link, Active"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "Anita Link, Active"
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-status"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Lifetime earned"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Referrals"
+- assertVisible: "Conversions"
+- assertVisible: 'Recomputed from the commission rows on every read\.'
+- takeScreenshot: affiliate-33-admin-affiliate-earnings
+- scrollUntilVisible:
+    element:
+      text: "Ten most recent, newest first\\."
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: "Paid"
+      childOf:
+        id: "affiliate-commissions"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "affiliate-commissions-error"
+- takeScreenshot: affiliate-33-admin-affiliate-commissions

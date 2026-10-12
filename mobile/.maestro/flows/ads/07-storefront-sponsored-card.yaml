@@ -1,0 +1,98 @@
+# ==========================================================================
+#  ADS 07 — the approved campaign is served: a sponsored card on Home and Search
+# ==========================================================================
+#
+# PROVES   A shopper sees the campaign's product in the "Sponsored" block on Home,
+#          marked as paid placement, and opening it lands on that product; Search
+#          carries the same marked block above its own results, and the product
+#          is still listed organically below (a placement never replaces a result).
+#
+# WHY IT IS SERVED IN THIS STATE (adServing.service.js `selectForListing`)
+#          The campaign is RUNNING, retail, started today (start <= now < end),
+#          has 1,000.00 left against 25.00 per click, its seller is approved and
+#          its product is published and visible. The seed has no other campaign,
+#          and one placement per seller is served, so this is the only card.
+#
+# NEEDS    Flow 06 ("Maestro Ad ${RUN_ID}" RUNNING on "GuardPro Safety Helmet").
+# LEAVES   One CLICK charged to the campaign (25.00) and at least two impressions
+#          — flow 08 reads them on the seller's performance card.
+appId: host.exp.exponent
+name: Ads 07 - shopper sees the sponsored card on Home and Search
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+
+# ------------------------------------------------------------ Home
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 90000
+# Pull to refresh, as a shopper would: Home may have been loaded before the
+# campaign was approved, and placements are not re-read on their own.
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "GuardPro Safety Helmet, .*, sponsored"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Sponsored"
+- assertVisible: "Ad"
+- assertVisible: "Paid placement by the seller\\. It does not affect what is shown below\\."
+- takeScreenshot: ads-07-home-sponsored-block
+
+# Tapping it is the click the seller pays for; it opens that product.
+- tapOn:
+    id: "product-card-.*"
+    text: "GuardPro Safety Helmet, .*, sponsored"
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+    timeout: 30000
+- assertVisible: "GuardPro Safety Helmet"
+- takeScreenshot: ads-07-product-from-sponsored-card
+
+# ------------------------------------------------------------ Search
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search
+- scrollUntilVisible:
+    element:
+      id: "search-input"
+    direction: UP
+    timeout: 90000
+- tapOn:
+    id: "search-input"
+- eraseText: 40
+- inputText: "GuardPro"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "GuardPro Safety Helmet, .*, sponsored"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Paid placement by the seller\\. It does not affect the ranking below\\."
+- takeScreenshot: ads-07-search-sponsored-block
+# The same product is still an ordinary result further down.
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "GuardPro Safety Helmet, (?!.*sponsored).*"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-07-search-organic-result

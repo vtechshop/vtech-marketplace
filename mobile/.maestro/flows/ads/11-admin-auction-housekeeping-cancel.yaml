@@ -1,0 +1,180 @@
+# ==========================================================================
+#  ADS 11 — housekeeping generates the new space's auctions; one is cancelled
+# ==========================================================================
+#
+# PROVES   "Run housekeeping" reports what it generated / opened / closed /
+#          awarded, and the new space now has an OPEN auction for each of the
+#          three upcoming months; an auction's details show its reserve and an
+#          empty bid history; "Cancel auction" asks first ("Keep it" keeps it),
+#          and confirmed with a reason the auction leaves the Open filter and is
+#          found under Cancelled.
+# NEEDS    Flow 10 (active space "Maestro Space ${RUN_ID}", reserve 500.00).
+# LEAVES   Month 1 and month 3 auctions of that space OPEN (month 1 is bid on in
+#          flows 12-14); month 2 CANCELLED.
+appId: host.exp.exponent
+name: Ads 11 - admin runs auction housekeeping and cancels one auction
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/ad-auctions
+- extendedWaitUntil:
+    visible:
+      id: "auctions-housekeeping"
+    timeout: 60000
+
+# ------------------------------------------------------------ housekeeping
+- tapOn:
+    id: "auctions-housekeeping"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-housekeeping-done"
+    timeout: 60000
+- assertVisible: "Generated [0-9]+ . opened [0-9]+ . closed [0-9]+ . awarded [0-9]+"
+- assertNotVisible:
+    id: "auctions-housekeeping-error"
+- takeScreenshot: ads-11-housekeeping-done
+
+# ------------------------------------------------------------ the three months, open
+- tapOn:
+    id: "auctions-status"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status-option-OPEN"
+    timeout: 30000
+- tapOn:
+    id: "auctions-status-option-OPEN"
+- scrollUntilVisible:
+    element:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period3}
+        - text: "Open"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+        - text: "Open"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-11-auctions-open
+# Month 2 sits between them (newest month first).
+- scrollUntilVisible:
+    element:
+      id: "auction-toggle-[0-9a-f]{24}"
+      childOf:
+        id: "auction-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+          - text: ${output.period2}
+    direction: UP
+    timeout: 90000
+
+# ------------------------------------------------------------ details of month 2
+- tapOn:
+    id: "auction-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period2}
+- scrollUntilVisible:
+    element: "Bid history"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No bids were placed\\."
+- takeScreenshot: ads-11-auction-details
+- scrollUntilVisible:
+    element:
+      id: "auction-close-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "auction-reason-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "auction-reason-[0-9a-f]{24}"
+- inputText: ${'Maestro cancel ' + RUN_ID + ' - month withdrawn'}
+- hideKeyboard
+
+# ------------------------------------------------------------ cancel: asked first
+- scrollUntilVisible:
+    element:
+      id: "auction-cancel-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "auction-cancel-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      id: "auction-cancel-confirm-[0-9a-f]{24}-confirm"
+    timeout: 30000
+- assertVisible: "Cancel this auction\\?"
+- assertVisible:
+    text: ${output.spaceName + ' . ' + output.period2 + '. There is no way to reopen a cancelled auction from the console.'}
+- takeScreenshot: ads-11-cancel-confirm
+- tapOn:
+    id: "auction-cancel-confirm-[0-9a-f]{24}-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "auction-cancel-confirm-[0-9a-f]{24}-confirm"
+    timeout: 30000
+# Kept: still open, still offering Close bidding.
+- assertVisible:
+    id: "auction-cancel-[0-9a-f]{24}"
+
+- tapOn:
+    id: "auction-cancel-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      id: "auction-cancel-confirm-[0-9a-f]{24}-confirm"
+    timeout: 30000
+- tapOn:
+    id: "auction-cancel-confirm-[0-9a-f]{24}-confirm"
+# Cancelled: it is no longer among the open auctions.
+- extendedWaitUntil:
+    notVisible:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period2}
+    timeout: 30000
+- assertNotVisible:
+    id: "auction-failure-[0-9a-f]{24}"
+
+# ------------------------------------------------------------ found under Cancelled
+- scrollUntilVisible:
+    element:
+      id: "auctions-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auctions-status"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status-option-CANCELLED"
+    timeout: 30000
+- tapOn:
+    id: "auctions-status-option-CANCELLED"
+- scrollUntilVisible:
+    element:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period2}
+        - text: "Cancelled"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-11-auction-cancelled

@@ -1,0 +1,200 @@
+# ==========================================================================
+#  AFFILIATE 01 — a customer applies to the programme from their Profile
+# ==========================================================================
+#
+# PROVES
+#   - an ordinary customer finds the programme under Profile → "Do more" →
+#     "Affiliate programme" (navigation, not a route)
+#   - the application form: Apply is unavailable with no display name; a name
+#     the server refuses (one character — it asks for two) is refused IN THE
+#     SERVER'S WORDS and nobody is joined; a proper application is accepted
+#   - the applicant is then told they are being reviewed: "Awaiting approval",
+#     "Your application is being reviewed", and a referral code that is issued
+#     but "starts working once your account is approved"
+#
+# PRECONDITIONS
+#   None. Opens its own throwaway account:
+#     maestro.<RUN_ID>.affa@example.test   display name "Maestro Aff <RUN_ID> A"
+#
+# LEAVES BEHIND
+#   That account, signed in, with a PENDING affiliate application. Flow 10
+#   rejects it and flow 11 looks at what the applicant then sees.
+#
+# RE-RUN WITH THE SAME RUN_ID: the account already exists and has applied, so
+# the form is not there to fill in; the flow then checks only the state the
+# application is in (pending, or whatever an administrator has since decided).
+appId: host.exp.exponent
+name: Affiliate 01 - customer applies from Profile
+---
+- evalScript: ${output.email = 'maestro.' + RUN_ID + '.affa@example.test'; output.display = 'Maestro Aff ' + RUN_ID + ' A'}
+
+- runFlow:
+    file: lib/register.yaml
+    env:
+      REG_ROUTE: /register
+      FIRST: Maestro
+      LAST: ${'AffA ' + RUN_ID}
+      REG_EMAIL: ${output.email}
+      AFF_DISPLAY: ''
+
+# ------------------------------------------------- Profile → Affiliate programme
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 60000
+- assertVisible: ${output.email}
+
+# "Affiliate programme" under Do more — or, on a re-run, the workspace this
+# account already holds. Whichever of the two this account has.
+- scrollUntilVisible:
+    element:
+      id: "profile-affiliate|profile-workspace-AFFILIATE"
+    direction: DOWN
+    timeout: 60000
+
+- runFlow:
+    when:
+      visible:
+        id: "profile-affiliate"
+    commands:
+      - assertVisible:
+          id: "profile-affiliate"
+          text: "Affiliate programme"
+      - takeScreenshot: affiliate-01-profile-do-more
+      - tapOn:
+          id: "profile-affiliate"
+
+      # -------------------------------------------------------- the form
+      - extendedWaitUntil:
+          visible: "Join the affiliate programme"
+          timeout: 30000
+      - assertVisible: ".*Applications are reviewed by our team\\. You cannot earn from your own orders\\..*"
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-apply"
+          direction: DOWN
+          timeout: 30000
+      # Nothing to send yet.
+      - assertVisible:
+          id: "affiliate-apply"
+          enabled: false
+      - takeScreenshot: affiliate-01-join-form-empty
+
+      # One character: the form lets it go, the server does not (two at least).
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-display-name"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "affiliate-display-name"
+      - inputText: "X"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-apply"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "affiliate-apply"
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-join-error"
+          direction: UP
+          timeout: 30000
+      - assertVisible: "Request validation failed"
+      # Refused means not joined: the form is still the screen.
+      - assertVisible: "Join the affiliate programme"
+      - assertNotVisible: "Your application is being reviewed"
+      - takeScreenshot: affiliate-01-join-refused-by-server
+
+      # A proper application.
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-display-name"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "affiliate-display-name"
+      - eraseText: 10
+      - inputText: ${output.display}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-website"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "affiliate-website"
+      - inputText: "https://example.test/maestro"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-promotion-method"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "affiliate-promotion-method"
+      - inputText: "A newsletter for workshop owners"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "affiliate-apply"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "affiliate-apply"
+          enabled: true
+      - takeScreenshot: affiliate-01-join-form-filled
+      - tapOn:
+          id: "affiliate-apply"
+
+# Re-run: already an affiliate, so Profile lists the workspace instead.
+- runFlow:
+    when:
+      visible:
+        id: "profile-workspace-AFFILIATE"
+    commands:
+      - tapOn:
+          id: "profile-workspace-AFFILIATE"
+
+# --------------------------------------------------------- what they are told
+- extendedWaitUntil:
+    visible:
+      id: "referral-code"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "affiliate-status"
+    direction: UP
+    timeout: 30000
+- assertVisible: ${output.display}
+# The code is issued by the server, in its own alphabet (no 0/O, no 1/I/L).
+- assertVisible:
+    id: "referral-code"
+    text: "[A-HJKMNP-Z2-9]{8}"
+
+# First run, and until an administrator decides: pending.
+- runFlow:
+    when:
+      visible:
+        id: "affiliate-pending"
+    commands:
+      - assertVisible:
+          text: "Awaiting approval"
+          childOf:
+            id: "affiliate-status"
+      - assertVisible: "Your application is being reviewed"
+      - assertVisible: 'Your referral link starts working once you are approved\. Nothing is tracked until then\.'
+      - assertVisible: 'This starts working once your account is approved\.'
+      - assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- takeScreenshot: affiliate-01-application-state
+# Not silently approved: a new application is never Active by itself.
+- assertNotVisible:
+    text: "Active"
+    childOf:
+      id: "affiliate-status"

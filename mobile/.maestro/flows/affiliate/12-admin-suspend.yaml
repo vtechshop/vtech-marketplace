@@ -1,0 +1,128 @@
+# ==========================================================================
+#  AFFILIATE 12 — the administrator suspends an active affiliate, with a reason
+# ==========================================================================
+#
+# PROVES
+#   - the list's status filter: applicant B is found under "Active"
+#   - SUSPEND asks first and says what it means for money ("A suspended
+#     affiliate cannot be paid"); with the reason typed, the account reads
+#     "Suspended" and the reason is kept on the account, where the next
+#     reviewer sees it
+#   - the account moved lists: no longer under Active, now under Suspended
+#
+# PRECONDITIONS
+#   Flow 10 in this run: "Maestro Aff <RUN_ID> B" is ACTIVE.
+#
+# LEAVES BEHIND
+#   B: SUSPENDED, reason "Maestro suspension <RUN_ID>". Signed in as the
+#   administrator. No seeded account is touched.
+appId: host.exp.exponent
+name: Affiliate 12 - admin suspends an affiliate with a reason
+---
+- evalScript: ${output.b = 'Maestro Aff ' + RUN_ID + ' B'; output.reason = 'Maestro suspension ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/affiliates
+- extendedWaitUntil:
+    visible:
+      id: "affiliates-status"
+    timeout: 60000
+- tapOn:
+    id: "affiliates-status"
+- tapOn:
+    id: "affiliates-status-option-ACTIVE"
+- extendedWaitUntil:
+    visible:
+      id: "affiliates-status"
+      text: "Show: Active"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      text: ${output.b + ', Active'}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-12-list-active
+- tapOn: ${output.b + ', Active'}
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-status"
+    timeout: 30000
+- assertVisible: ${output.b}
+
+- scrollUntilVisible:
+    element:
+      id: "affiliate-reason"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "affiliate-reason"
+- inputText: ${output.reason}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "affiliate-suspend"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "affiliate-suspend"
+- extendedWaitUntil:
+    visible: 'Suspend this affiliate\?'
+    timeout: 15000
+- assertVisible: 'A suspended affiliate cannot be paid\. The decision is recorded in the audit trail\.'
+- takeScreenshot: affiliate-12-suspend-confirm
+- tapOn:
+    id: "affiliate-decision-confirm-confirm"
+- scrollUntilVisible:
+    element:
+      id: "affiliate-decision-done"
+    direction: UP
+    timeout: 60000
+- assertVisible: 'The account is now: Suspended\.'
+
+# On the account: the status, and the reason that was given.
+- scrollUntilVisible:
+    element:
+      id: "affiliate-status"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    text: "Suspended"
+    childOf:
+      id: "affiliate-status"
+- scrollUntilVisible:
+    element:
+      text: ${output.reason}
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: affiliate-12-suspended-with-reason
+
+# It moved lists.
+- back
+- extendedWaitUntil:
+    visible:
+      id: "affiliates-status"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "affiliates-status"
+    direction: UP
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: ${output.b + ', Active'}
+    timeout: 30000
+- tapOn:
+    id: "affiliates-status"
+- tapOn:
+    id: "affiliates-status-option-SUSPENDED"
+- scrollUntilVisible:
+    element:
+      text: ${output.b + ', Suspended'}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-12-list-suspended

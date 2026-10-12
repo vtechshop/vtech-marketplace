@@ -1,0 +1,126 @@
+# ==========================================================================
+#  SELLER 54 — the administrator's Payouts screen shows the seller's request
+# ==========================================================================
+#
+# PROVES   Admin → Payouts lists the payout 53 made: a rupee amount, "Paid",
+#          payee "Seller", NOT marked "manual" (the seller asked for it), the
+#          holder's name with the last four digits, and "via mock" with the
+#          provider's reference. The filters are the server's: Paid + Sellers
+#          keeps it; Affiliates removes it. Its detail screen opens and
+#          agrees. A settled payout offers nothing to retry or cancel.
+# NEEDS    53 (a PAID seller payout to "Asha Industrial Supplies ••••7812").
+# LEAVES   nothing changed. READ ONLY.
+appId: host.exp.exponent
+name: Seller 54 - admin payouts screen shows the seller payout
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payouts
+- extendedWaitUntil:
+    visible:
+      id: "payouts-status"
+    timeout: 60000
+- assertVisible: "Money leaving the business\\. Amounts are computed from the payable balance — nobody types one\\."
+
+# ----------------------------------------------------------------- paid, to sellers
+- tapOn:
+    id: "payouts-status"
+- extendedWaitUntil:
+    visible:
+      id: "payouts-status-option-PAID"
+    timeout: 15000
+- tapOn:
+    id: "payouts-status-option-PAID"
+- scrollUntilVisible:
+    element:
+      id: "payouts-payee"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "payouts-payee"
+- extendedWaitUntil:
+    visible:
+      id: "payouts-payee-option-SELLER"
+    timeout: 15000
+- tapOn:
+    id: "payouts-payee-option-SELLER"
+- scrollUntilVisible:
+    element: "Asha Industrial Supplies ••••7812 · via mock.*"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-[0-9a-f]{24}"
+    containsDescendants:
+      - text: "Asha Industrial Supplies ••••7812 · via mock.*"
+      - text: "₹[0-9,]+\\.[0-9]{2}"
+      - text: "Paid"
+      - text: "Seller"
+- assertNotVisible:
+    text: "manual"
+    childOf:
+      id: "payout-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "Asha Industrial Supplies ••••7812 · via mock.*"
+- assertNotVisible:
+    id: "payouts-error"
+- takeScreenshot: 54-admin-payouts-paid-sellers
+
+# ----------------------------------------------------------------- its detail
+- scrollUntilVisible:
+    element:
+      id: "payout-open-[0-9a-f]{24}"
+      childOf:
+        id: "payout-[0-9a-f]{24}"
+        containsDescendants:
+          - text: "Asha Industrial Supplies ••••7812 · via mock.*"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "payout-open-[0-9a-f]{24}"
+    childOf:
+      id: "payout-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "Asha Industrial Supplies ••••7812 · via mock.*"
+- extendedWaitUntil:
+    visible:
+      id: "payout-amount"
+    timeout: 60000
+- assertVisible:
+    text: "Paid"
+    childOf:
+      id: "payout-status"
+- assertVisible:
+    id: "payout-payee-id"
+- assertNotVisible:
+    id: "payout-error"
+- takeScreenshot: 54-admin-payout-detail
+- back
+
+# ----------------------------------------------------------------- not an affiliate's
+- extendedWaitUntil:
+    visible:
+      id: "payouts-status"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "payouts-payee"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "payouts-payee"
+- tapOn:
+    id: "payouts-payee-option-AFFILIATE"
+- extendedWaitUntil:
+    visible:
+      id: "payouts-payee"
+      text: "Payee: Affiliates"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: "Asha Industrial Supplies ••••7812 · via mock.*"
+    timeout: 30000
+- takeScreenshot: 54-admin-payouts-affiliates

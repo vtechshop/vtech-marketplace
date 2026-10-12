@@ -1,0 +1,50 @@
+# ==========================================================================
+#  ADMIN (effect) — a new category is offered in the seller's product editor
+# ==========================================================================
+#
+# PROVES  the category an administrator added in 09 is one a SELLER can file a
+#   product under: in the seller's "New product" form, the Category chooser
+#   lists "Maestro Cat ${RUN_ID}" beside the seeded tree.
+#
+# PRECONDITIONS  09-categories-add-edit.yaml ran in this run; the category is
+#   ACTIVE. ${VENDOR_EMAIL} is an approved seller.
+# LEAVES BEHIND  nothing: the chooser is opened and closed, no product is saved.
+#   The phone is signed in as the seller, on an untouched "New product" form.
+appId: host.exp.exponent
+name: Admin effect - seller is offered the new category
+---
+- evalScript: ${output.cat = 'Maestro Cat ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/product/new
+- scrollUntilVisible:
+    element:
+      id: "product-category"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "category-error"
+- tapOn:
+    id: "product-category"
+
+# The chooser: the seeded root, and the new one.
+- extendedWaitUntil:
+    visible: "Industrial Supplies"
+    timeout: 30000
+- scrollUntilVisible:
+    element: ${output.cat}
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: admin-10-seller-category-chooser-has-new
+# Android's back closes the chooser without choosing.
+- back
+- extendedWaitUntil:
+    visible:
+      id: "product-category"
+    timeout: 15000

@@ -1,0 +1,225 @@
+# ==========================================================================
+#  SELLER 10 — the approved seller's dashboard: figures, setup, panels
+# ==========================================================================
+#
+# PROVES   Profile → "Seller console" opens the WORKSPACE for an approved
+#          seller (not onboarding), and that it draws, from the server:
+#            - who it is: business name, "Approved seller", type, both
+#              channels, the city
+#            - the payout balance card
+#            - setup progress: all four steps complete, nothing required
+#            - the snapshot tiles: products, live, under review, low stock,
+#              orders (retail · wholesale)
+#            - "Needs attention" (the seed's two drafts are waiting)
+#            - one hub card per area this account's permissions allow — a
+#              seeded vendor holds them all, so all seven are present
+#            - recent orders, the catalogue's per-status counts and its
+#              recently updated products, and inventory alerts
+#          Counts are matched as numbers, not as particular values: other
+#          flows add products and orders.
+# NEEDS    seed: audit.vendor.a@example.com approved, both channels, 10
+#          products (8 live, 2 draft), a document on file.
+# LEAVES   nothing changed. READ ONLY.
+#
+# NOT TESTABLE WITH THE SEED: a seller account that LACKS a permission (so a
+# hub card is absent). Every seller role holds the full set; what a
+# not-approved seller is shown instead is flows 01-04.
+appId: host.exp.exponent
+name: Seller 10 - dashboard figures, setup steps and panels
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+# ----------------------------------------------------------------- in by the visible way
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-VENDOR"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-workspace-VENDOR"
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 60000
+
+# ----------------------------------------------------------------- who it is
+- assertVisible: "Audit Vendor A Industries"
+- assertVisible:
+    text: "Approved seller"
+    childOf:
+      id: "seller-home-status"
+- assertVisible: "Manufacturer"
+- assertVisible: "Coimbatore, Tamil Nadu"
+- assertVisible: "Manage your products, keep stock in step with orders, and answer quotation requests\\."
+- assertVisible:
+    id: "hub-add-product"
+    text: "Add product"
+- assertVisible:
+    id: "hub-account-settings"
+    text: "Account settings"
+- takeScreenshot: 10-dashboard-header
+
+# ----------------------------------------------------------------- balance
+- scrollUntilVisible:
+    element:
+      id: "hub-balance"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "hub-balance"
+    text: "Payout balance\\. View earnings"
+
+# ----------------------------------------------------------------- setup
+- scrollUntilVisible:
+    element:
+      id: "hub-setup"
+    direction: DOWN
+    timeout: 60000
+# An approved seller with channels and a document has nothing left to do.
+- assertNotVisible:
+    id: "hub-action-required"
+- assertNotVisible:
+    id: "hub-setup-error"
+- scrollUntilVisible:
+    element: "Verified by our team, complete"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Business profile, complete"
+- assertVisible: "Selling channels chosen, complete"
+- assertVisible: "Documents uploaded, complete"
+- assertNotVisible: ".*, not complete"
+- takeScreenshot: 10-dashboard-setup
+
+# ----------------------------------------------------------------- snapshot
+- scrollUntilVisible:
+    element:
+      id: "tile-orders"
+    direction: DOWN
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "tile-products"
+      text: "Products, [0-9]+\\. In your catalogue"
+    timeout: 30000
+- assertVisible:
+    id: "tile-live"
+    text: "Live, [0-9]+\\. Published on the storefront"
+- assertVisible:
+    id: "tile-under-review"
+    text: "Under review, [0-9]+\\. Waiting on our team"
+- assertVisible:
+    id: "tile-low-stock"
+    text: "Low stock, [0-9]+\\. At or under threshold"
+- assertVisible:
+    id: "tile-orders"
+    text: "Orders, [0-9]+\\. [0-9]+ retail · [0-9]+ wholesale"
+- assertNotVisible: "Unavailable right now"
+- takeScreenshot: 10-dashboard-tiles
+
+# ----------------------------------------------------------------- attention
+- scrollUntilVisible:
+    element:
+      id: "hub-attention"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Needs attention"
+- scrollUntilVisible:
+    element:
+      id: "attention-drafts"
+      text: "Drafts not yet submitted, [0-9]+"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 10-dashboard-attention
+
+# ----------------------------------------------------------------- the seven areas
+- scrollUntilVisible:
+    element:
+      id: "hub-area-catalogue"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "List products and submit them for review\\."
+- scrollUntilVisible:
+    element:
+      id: "hub-area-stock"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "hub-area-retail"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Orders placed from the storefront by shoppers\\."
+- scrollUntilVisible:
+    element:
+      id: "hub-area-wholesale"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "hub-area-advertising"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "hub-area-earnings"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "What your orders have earned, what is still on hold, and your payouts\\."
+- scrollUntilVisible:
+    element:
+      id: "hub-area-account"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Selling channels, verification documents and your review history\\."
+- takeScreenshot: 10-dashboard-areas
+
+# ----------------------------------------------------------------- recent orders
+- scrollUntilVisible:
+    element:
+      id: "hub-recent-orders"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Recent orders"
+- extendedWaitUntil:
+    visible: "No orders yet|Retail [0-9]+ · Wholesale [0-9]+ · All orders [0-9]+"
+    timeout: 30000
+- assertNotVisible: "Your orders could not be loaded just now\\."
+
+# ----------------------------------------------------------------- catalogue
+- scrollUntilVisible:
+    element:
+      id: "catalogue-count-ARCHIVED"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "catalogue-count-PUBLISHED"
+- assertVisible:
+    id: "catalogue-count-PENDING_REVIEW"
+- assertVisible:
+    id: "catalogue-count-DRAFT"
+- assertVisible:
+    id: "catalogue-count-REJECTED"
+- assertNotVisible: "Your products could not be loaded just now\\."
+- scrollUntilVisible:
+    element:
+      id: "hub-product-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "RECENTLY UPDATED"
+- takeScreenshot: 10-dashboard-catalogue
+
+# ----------------------------------------------------------------- inventory alerts
+- scrollUntilVisible:
+    element:
+      id: "hub-inventory-alerts"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Inventory alerts"
+- extendedWaitUntil:
+    visible: "No tracked product is at or under its low-stock threshold\\.|[0-9]+ available"
+    timeout: 30000
+- assertNotVisible: "Stock levels could not be loaded just now\\."
+- takeScreenshot: 10-dashboard-inventory-alerts

@@ -1,0 +1,78 @@
+# ==========================================================================
+#  CUSTOMER 39 — a declined payment, part 2 of 3: the failure story, then RETRY
+# ==========================================================================
+#
+# PROVES  · The decline reaches the screen by its own polling (no navigation
+#           before the verdict): status Failed, "Payment failed", "Nothing has
+#           been charged and your order is still waiting.", and the gateway's
+#           own reason, "The payment was declined."
+#         · A retry is DELIBERATE: "Try again" returns to "how to pay" with
+#           nothing chosen; choosing UPI and pressing Continue opens a NEW
+#           attempt (Pending again, by UPI this time).
+#
+# NEEDS   customer/38 immediately before, the phone untouched, then
+#           PASSWORD=… node <scratch>/t-customer-b/gateway.mjs failure
+# LEAVES  the same order with a FAILED attempt and a second attempt IN FLIGHT;
+#         the phone ON the waiting screen. Do not touch the phone.
+#
+# THEN    PASSWORD=… node <scratch>/t-customer-b/gateway.mjs success
+#         and run customer/40 at once.
+appId: host.exp.exponent
+name: Customer 39 - declined payment 2/3 - failure shown, retry opened
+---
+- extendedWaitUntil:
+    visible:
+      id: "payment-outcome"
+    timeout: 45000
+- assertVisible:
+    text: "Failed"
+    childOf:
+      id: "payment-status"
+- assertVisible: "Payment failed"
+- assertVisible: "Nothing has been charged and your order is still waiting\\."
+- assertVisible: "The payment was declined\\."
+- assertNotVisible: "Payment received"
+- assertNotVisible:
+    id: "check-payment"
+- assertNotVisible:
+    id: "cancel-payment"
+- assertVisible:
+    id: "try-again"
+    text: "Try again"
+- assertVisible:
+    id: "back-to-order"
+- takeScreenshot: customer-39-01-payment-failed
+
+# ----------------------------------------------------------------- a fresh, deliberate attempt
+- tapOn:
+    id: "try-again"
+- extendedWaitUntil:
+    visible: "You are about to pay [^0-9]*733\\.95\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "payment-outcome"
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+# Nothing carried over from the failed attempt.
+- assertVisible:
+    id: "pay-continue"
+    enabled: false
+- scrollUntilVisible:
+    element:
+      id: "method-UPI"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "method-CARD"
+    selected: false
+- runFlow:
+    file: parts-b/open-attempt.yaml
+    env:
+      METHOD: UPI
+- assertVisible:
+    text: "UPI / GPay"
+    rightOf: "Method"
+- takeScreenshot: customer-39-02-retry-waiting

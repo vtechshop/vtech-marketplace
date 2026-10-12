@@ -1,0 +1,149 @@
+# ==========================================================================
+#  WHOLESALE 29 — a dispute the buyer opens, then WITHDRAWS
+# ==========================================================================
+#
+# PROVES: a dispute can be raised while the goods are still on their way
+# (Shipped); the buyer can withdraw it — the app asks first, "Keep it open"
+# keeps it — and withdrawing closes the case and puts the order back exactly
+# where it stood (Shipped, delivery still to confirm). As the withdrawal
+# warning says, the order then offers no second dispute.
+#
+# PRECONDITIONS: 28 (the buyer's newest order is Shipped).
+# LEAVES BEHIND: a Closed dispute "Maestro dispute withdrawn <RUN_ID> …"; the
+# second order back at Shipped.
+appId: host.exp.exponent
+name: Wholesale 29 - buyer opens a dispute on a shipped order and withdraws it
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/orders
+- extendedWaitUntil:
+    visible: "Track order .*, Shipped"
+    timeout: 60000
+- tapOn:
+    text: "Track order .*, Shipped"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "open-dispute"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "ProDrill 12V Compact Drill"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "DTDC"
+    direction: DOWN
+    timeout: 60000
+
+# ---------------------------------------------------------------- open it
+- scrollUntilVisible:
+    element:
+      id: "open-dispute"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "open-dispute"
+- extendedWaitUntil:
+    visible:
+      id: "dispute-description"
+    timeout: 30000
+- tapOn:
+    id: "dispute-reason"
+- tapOn:
+    id: "dispute-reason-option-NOT_DELIVERED"
+- tapOn:
+    id: "dispute-description"
+- inputText: "Maestro dispute withdrawn ${RUN_ID} no sign of the goods"
+- hideKeyboard
+- tapOn:
+    id: "dispute-submit"
+- extendedWaitUntil:
+    visible:
+      id: "b2b-order-open-dispute"
+    timeout: 60000
+- assertVisible: "Disputed"
+- assertNotVisible:
+    id: "confirm-delivery"
+- tapOn:
+    id: "b2b-order-open-dispute"
+- extendedWaitUntil:
+    visible:
+      id: "dispute-open-order"
+    timeout: 60000
+- assertVisible: "Never arrived"
+- assertVisible: "Maestro dispute withdrawn ${RUN_ID} no sign of the goods"
+- takeScreenshot: b2b-29-dispute-open
+
+# ---------------------------------------------------------------- withdraw it
+- scrollUntilVisible:
+    element:
+      id: "dispute-withdraw"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispute-withdraw"
+- extendedWaitUntil:
+    visible: "Withdraw the dispute\\?"
+    timeout: 30000
+- assertVisible: "This closes the case and the order goes back to where it stood. A dispute cannot be raised on this order again."
+- takeScreenshot: b2b-29-withdraw-question
+- tapOn:
+    id: "dispute-withdraw-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Withdraw the dispute\\?"
+    timeout: 30000
+- assertVisible:
+    id: "dispute-withdraw"
+
+- tapOn:
+    id: "dispute-withdraw"
+- extendedWaitUntil:
+    visible: "Withdraw the dispute\\?"
+    timeout: 30000
+- tapOn:
+    id: "dispute-withdraw-dialog-confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "dispute-withdraw"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Closed"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "dispute-response-input"
+- takeScreenshot: b2b-29-dispute-closed
+
+# ---------------------------------------------------------------- the order, released
+- scrollUntilVisible:
+    element:
+      id: "dispute-open-order"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "dispute-open-order"
+- extendedWaitUntil:
+    visible:
+      id: "confirm-delivery"
+    timeout: 60000
+- assertVisible: "Shipped"
+- assertNotVisible:
+    id: "b2b-order-open-dispute"
+- assertNotVisible:
+    id: "open-dispute"
+- takeScreenshot: b2b-29-order-released
+
+# In the list of cases.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/disputes
+- extendedWaitUntil:
+    visible: "Open dispute .*, Closed"
+    timeout: 60000

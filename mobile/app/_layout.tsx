@@ -3,10 +3,14 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { fontFiles } from '../src/ui/fonts';
+import { headerColors } from '../src/components/AppHeader';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { ApiError } from '../src/api/client';
 import { useNotificationRouting } from '../src/features/notifications/usePush';
+import { ReferralCapture } from '../src/features/affiliate/ReferralCapture';
 import { Loading } from '../src/ui';
 import { colors } from '../src/ui/theme';
 
@@ -66,6 +70,17 @@ const queryClient = new QueryClient({
  *
  * So it waits for `isRestoring` to finish, and only then decides.
  */
+const PROTECTED_GROUPS = new Set([
+  'account',
+  'checkout',
+  'notifications',
+  'order',
+  'vendor',
+  'b2b',
+  'affiliate',
+  'admin',
+]);
+
 function NavigationGate({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isRestoring } = useAuth();
   const segments = useSegments();
@@ -84,7 +99,11 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
     if (isRestoring) return;
 
     const inAuthGroup = segments[0] === '(auth)';
-    const inProtectedGroup = segments[0] === 'account' || segments[0] === 'checkout';
+    // Everything that belongs to an account. The workspaces are here too: the
+    // website asks for a sign-in before any of them, and so does the server.
+    // This is where a signed-out visitor is SENT; it is not what keeps anybody
+    // out — each of those screens asks the server, which decides.
+    const inProtectedGroup = PROTECTED_GROUPS.has(segments[0] as string);
 
     if (!isAuthenticated && inProtectedGroup) {
       // The destination is preserved so the user lands where they were going
@@ -104,18 +123,24 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  // The website's typefaces, before the first screen is drawn — so no screen
+  // is ever seen in one typeface and then redrawn in another. If the files
+  // cannot be loaded the app goes ahead in the platform's typeface.
+  const [fontsLoaded, fontsError] = useFonts(fontFiles);
+  if (!fontsLoaded && !fontsError) return null;
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
+            {/* A referral link that opened the app is claimed once somebody is signed in. */}
+            <ReferralCapture />
             <NavigationGate>
               <Stack
                 screenOptions={{
-                  headerStyle: { backgroundColor: colors.background },
-                  headerTintColor: colors.ink,
-                  headerTitleStyle: { fontWeight: '600' },
+                  ...headerColors,
                   // Android's hardware back button is handled by expo-router
                   // through the native stack; nothing custom is needed.
                   headerBackButtonDisplayMode: 'minimal',
@@ -124,6 +149,12 @@ export default function RootLayout() {
               >
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+                {/* Each workspace is a stack with a bar of its own; this one must not draw a second above it. */}
+                <Stack.Screen name="vendor" options={{ headerShown: false }} />
+                <Stack.Screen name="b2b" options={{ headerShown: false }} />
+                <Stack.Screen name="affiliate" options={{ headerShown: false }} />
+                <Stack.Screen name="admin" options={{ headerShown: false }} />
+                <Stack.Screen name="legal" options={{ headerShown: false }} />
                 <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
                 <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
                 <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />

@@ -1,0 +1,165 @@
+# ==========================================================================
+#  CUSTOMER 29 — a customer who HAS received a product reviews it
+# ==========================================================================
+#
+# !! BLOCKED UNTIL ITS PRECONDITION EXISTS - RUN IT LAST, NOT IN SEQUENCE.
+#
+# PRECONDITION (the coordinator must have run these first)
+#   ${CUSTOMER_EMAIL} has an order containing the product named in
+#   REVIEW_PRODUCT whose status is DELIVERED (or BUYER_CONFIRMED / COMPLETED):
+#   that is the server's only test for "may review"
+#   (server/src/services/review.service.js). In flow terms: the customer's
+#   checkout + payment flow for that product, then the seller's fulfil / ship /
+#   deliver flow for that order.
+#     -e REVIEW_PRODUCT="GuardPro Safety Helmet"   (the default if not passed;
+#        plain words only - it is used as a pattern for the card's label)
+#     -e REVIEW_SKU=AUD-A-HELM-01                   (the default if not passed)
+#
+# PROVES
+#   - For that customer the product's page offers "Write a review".
+#   - The form cannot be sent with no rating or with fewer than 10 characters
+#     ("Write at least 10 characters").
+#   - A rating and a proper review are posted; the review appears on the page
+#     with "Verified purchase", the author as first name and initial, the
+#     rating summary counts it, and the customer is told they have reviewed it.
+#   - Run again, it finds "You have reviewed this product. Thank you." and no
+#     button: one review per customer per product.
+#
+# LEAVES BEHIND  one review of that product by ${CUSTOMER_EMAIL} (permanent in
+#   this database; a second run only checks it). Signed in as that customer.
+appId: host.exp.exponent
+name: Customer 29 - Review a delivered product (needs a delivered order)
+---
+- evalScript: ${output.reviewProduct = 'GuardPro Safety Helmet'; if (typeof REVIEW_PRODUCT !== 'undefined' && REVIEW_PRODUCT) { output.reviewProduct = REVIEW_PRODUCT }}
+- evalScript: ${output.reviewSku = 'AUD-A-HELM-01'; if (typeof REVIEW_SKU !== 'undefined' && REVIEW_SKU) { output.reviewSku = REVIEW_SKU }}
+- evalScript: ${output.reviewBody = 'Arrived as described and does the job. Run ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: ${output.reviewSku}
+      NAME: ${output.reviewProduct}
+
+- scrollUntilVisible:
+    element: "Ratings and reviews"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element: "Write a review|You have reviewed this product. Thank you.|You can review this product once an order containing it has been delivered to you."
+    direction: DOWN
+    timeout: 90000
+# The precondition: without a delivered order the server offers nothing to press.
+- assertNotVisible: "You can review this product once an order containing it has been delivered to you."
+
+# ----------------------------------------------------------------- first run: write it
+- runFlow:
+    when:
+      visible:
+        id: "write-review"
+    commands:
+      - takeScreenshot: customer-29-write-review-offered
+      - tapOn:
+          id: "write-review"
+      - scrollUntilVisible:
+          element:
+            id: "review-submit"
+          direction: DOWN
+          timeout: 60000
+      # No rating, no words: cannot be sent.
+      - assertVisible:
+          id: "review-submit"
+          enabled: false
+      - scrollUntilVisible:
+          element:
+            id: "review-star-4"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "review-star-4"
+      - scrollUntilVisible:
+          element:
+            id: "review-body"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "review-body"
+      - inputText: "Too short"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element: "Write at least 10 characters"
+          direction: DOWN
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "review-submit"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "review-submit"
+          enabled: false
+      - takeScreenshot: customer-29-review-too-short
+      - scrollUntilVisible:
+          element:
+            id: "review-body"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "review-body"
+      - eraseText: 20
+      - inputText: ${output.reviewBody}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "review-title"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "review-title"
+      - inputText: ${'Maestro review ' + RUN_ID}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "review-submit"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "review-submit"
+          enabled: true
+      - takeScreenshot: customer-29-review-ready
+      - tapOn:
+          id: "review-submit"
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          notVisible:
+            id: "review-submit"
+          timeout: 45000
+      # This run's own words are on the page.
+      - scrollUntilVisible:
+          element: ${output.reviewBody}
+          direction: UP
+          timeout: 60000
+      - assertVisible: ${'Maestro review ' + RUN_ID}
+
+# ----------------------------------------------------------------- either run: it is there, once
+- scrollUntilVisible:
+    element: "You have reviewed this product. Thank you."
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "write-review"
+- scrollUntilVisible:
+    element: "Verified purchase"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Chitra K. · .*"
+- takeScreenshot: customer-29-review-posted
+- scrollUntilVisible:
+    element: "[0-9]+ reviews?"
+    direction: UP
+    timeout: 60000
+- assertNotVisible: "No reviews yet"
+- takeScreenshot: customer-29-rating-summary

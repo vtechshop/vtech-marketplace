@@ -1,0 +1,29 @@
+# ==========================================================================
+#  COMMON — open the app at a route
+# ==========================================================================
+#
+# Opens the project in Expo Go at ROUTE, the way a link to that screen would:
+#
+#   - runFlow:
+#       file: ../common/open.yaml
+#       env:
+#         ROUTE: /vendor/products
+#
+# ROUTE is the app's own path. "/" is Home — sent as "/(tabs)", because a link to
+# the bare root does not navigate when the project is already open. Opening a route is NAVIGATION and
+# nothing else: the screen that opens asks the server for its data like any
+# other visit, and the navigation gate still sends a signed-out visitor to
+# sign in. That is exactly why the access flows use it — to arrive at a
+# protected screen without a button that leads there.
+appId: host.exp.exponent
+---
+- openLink: "${EXPO_URL + '/--' + (ROUTE == '/' ? '/(tabs)' : ROUTE)}"
+# Expo Go keeps its error screen up if Metro was restarted since the project
+# was last open. Reloading is the button Expo Go itself offers for that.
+- runFlow:
+    when:
+      visible: "Something went wrong."
+    commands:
+      - tapOn:
+          id: "host.exp.exponent:id/reload_button"
+      - openLink: "${EXPO_URL + '/--' + (ROUTE == '/' ? '/(tabs)' : ROUTE)}"

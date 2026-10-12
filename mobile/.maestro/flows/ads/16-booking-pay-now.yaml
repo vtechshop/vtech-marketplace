@@ -1,0 +1,169 @@
+# ==========================================================================
+#  ADS 16 — the winner finds the placement they won and starts paying for it
+# ==========================================================================
+#
+# PROVES   "Recent results" tells the winner they won, with the winning bid and
+#          a way to pay; the auction's own screen says the same, refuses further
+#          bids, and "Go to payment" opens Sponsored placements; the booking is
+#          there with its winning bid, "Upcoming" / "Payment due", its month,
+#          the payment deadline, and no creative editor before payment; "Pay
+#          now" opens a payment attempt for exactly the winning bid, shown as
+#          Pending with "Refresh status" — the app itself never marks it paid.
+# NEEDS    Flow 15 (auction awarded to ${VENDOR_EMAIL} at 900.00).
+# LEAVES   One PENDING payment attempt of 900.00 on that booking.
+#
+# >>> COORDINATOR, AFTER THIS FLOW AND BEFORE FLOW 17: act as the gateway —
+#     node <scratch>/t-ads/gateway.mjs     (with RUN_ID and PASSWORD in the env)
+#
+# NOTE     The mock gateway has no hosted page unless the server sets
+#          PAYMENT_MOCK_CHECKOUT_URL. If it does, "Pay now" leaves the app for a
+#          browser; the flow then comes back with the back button.
+appId: host.exp.exponent
+name: Ads 16 - winner finds the booking and starts the payment
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-auctions
+- extendedWaitUntil:
+    visible:
+      id: "auctions-tab-all"
+    timeout: 60000
+
+# ------------------------------------------------------------ Recent results: you won
+- tapOn:
+    id: "auctions-tab-all"
+- scrollUntilVisible:
+    element:
+      id: "auction-pay-[0-9a-f]{24}"
+      childOf:
+        id: "auction-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.auction1}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "auction-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.auction1}
+      - text: ${'You won ' + output.month1}
+      - text: "Winning bid .*900\\.00.*pay by .*"
+- takeScreenshot: ads-16-you-won-on-list
+
+# ------------------------------------------------------------ the auction's own screen
+- scrollUntilVisible:
+    element:
+      text: ${output.auction1}
+    direction: UP
+    timeout: 60000
+- tapOn:
+    text: ${output.auction1}
+- extendedWaitUntil:
+    visible:
+      id: "auction-name"
+    timeout: 30000
+- assertVisible:
+    text: "Awarded"
+    childOf:
+      id: "auction-status"
+- scrollUntilVisible:
+    element:
+      id: "auction-go-to-payment"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "You won this placement"
+- assertVisible: "Your winning bid was .*900\\.00\\. Pay by .* to keep it\\."
+- takeScreenshot: ads-16-you-won-detail
+- scrollUntilVisible:
+    element:
+      id: "bidding-closed"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "This auction is awarded and is not accepting bids\\."
+- assertNotVisible:
+    id: "bid-submit"
+- scrollUntilVisible:
+    element:
+      id: "auction-go-to-payment"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auction-go-to-payment"
+
+# ------------------------------------------------------------ the booking
+- extendedWaitUntil:
+    visible: "The placements you have won\\..*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "booking-pay-[0-9a-f]{24}"
+      childOf:
+        id: "booking-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "booking-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: ${output.spaceKey}
+      - text: ".*900\\.00"
+      - text: "Upcoming"
+      - text: "Payment due"
+      - text: ${output.month1}
+      - text: "Pay by .* to keep this placement.*"
+      - text: "Content can be added once payment is complete\\."
+# Not paid: no creative yet.
+- assertNotVisible:
+    id: "booking-content-[0-9a-f]{24}"
+    childOf:
+      id: "booking-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- takeScreenshot: ads-16-booking-payment-due
+
+# ------------------------------------------------------------ Pay now
+- tapOn:
+    id: "booking-pay-[0-9a-f]{24}"
+    childOf:
+      id: "booking-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    visible:
+      id: "booking-refresh-[0-9a-f]{24}"
+    timeout: 20000
+    optional: true
+# Only if a hosted checkout page took the phone to a browser: come back.
+- runFlow:
+    when:
+      notVisible:
+        id: "booking-payments-toggle-[0-9a-f]{24}"
+    commands:
+      - back
+- scrollUntilVisible:
+    element:
+      id: "booking-refresh-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+# One attempt, for the winning bid, not settled.
+- assertVisible:
+    id: "booking-payments-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ".*900\\.00"
+      - text: "Pending"
+- assertNotVisible:
+    id: "booking-pay-error-[0-9a-f]{24}"
+# Nothing the phone did has paid for it.
+- assertVisible:
+    id: "booking-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: "Payment due"
+- takeScreenshot: ads-16-payment-attempt-pending

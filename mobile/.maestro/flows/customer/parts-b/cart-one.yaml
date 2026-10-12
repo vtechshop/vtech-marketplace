@@ -1,0 +1,72 @@
+# ==========================================================================
+#  CUSTOMER (part) — the cart holds exactly ONE unit of PRODUCT
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts-b/cart-one.yaml
+#       env:
+#         PRODUCT: "GuardPro Safety Helmet"
+#
+# NOT A TEST BY ITSELF. Used by customer/32..50 so that the figures on the
+# checkout, payment and order screens are known in advance.
+#
+# NEEDS   somebody signed in who may shop. PRODUCT is a seeded product's exact
+#         name (server/scripts/seed-demo.js) with no regex characters in it.
+# DOES    empties the cart with the app's own "Clear cart" (and its confirm),
+#         finds the product through Search, opens its page, taps "Add to cart".
+# LEAVES  one line in the cart, quantity 1, and the phone on the product page.
+#
+# IT EMPTIES THE CART ON PURPOSE: a checkout total can only be asserted to the
+# paisa when the cart is known. Nothing but the app's own buttons is used.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "cart-clear"
+    commands:
+      - tapOn:
+          id: "cart-clear"
+      - extendedWaitUntil:
+          visible:
+            id: "cart-clear-dialog-confirm"
+          timeout: 15000
+      - tapOn:
+          id: "cart-clear-dialog-confirm"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 30000
+
+# Through Search, by name. The card's own text is "<name>, <price>".
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: ${'/search?q=' + encodeURIComponent(PRODUCT)}
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: ${PRODUCT + ', .*'}
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: ${PRODUCT + ', .*'}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+      text: "Add to cart"
+    timeout: 30000
+- tapOn:
+    id: "add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+      text: "Added to cart"
+    timeout: 30000

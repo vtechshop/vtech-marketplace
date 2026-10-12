@@ -2,6 +2,7 @@ import React from 'react';
 import { FlatList, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useQuotations } from '../../src/features/b2b/useB2B';
+import { quoteLabel, quoteTone, shortDate } from '../../src/features/b2b/display';
 import { formatMoney } from '../../src/lib/money';
 import {
   AppText,
@@ -14,25 +15,16 @@ import {
   colors,
   spacing,
 } from '../../src/ui';
-import { ApiError } from '../../src/api/client';
+import type { ApiError } from '../../src/api/client';
 
 /**
- * Supplier answers awaiting a decision.
+ * Every quotation a supplier has sent this buyer.
  *
- * The status is the server's. Whether a quotation may still be accepted is
- * decided per-quotation on the detail screen, from `canAccept` — this list
- * does not infer it from the label, because a quotation can lapse between the
- * list being fetched and a row being tapped.
+ * The status is the server's, in the website's words. Whether a quotation may
+ * still be accepted is decided on the request it belongs to — which is where a
+ * row leads — not inferred here from the label: a quotation can lapse between
+ * the list being fetched and a row being tapped.
  */
-function tone(status: string) {
-  if (status === 'ACCEPTED') return 'success' as const;
-  if (status === 'REJECTED' || status === 'EXPIRED' || status === 'WITHDRAWN') {
-    return 'danger' as const;
-  }
-  if (status === 'COUNTERED' || status === 'REVISED') return 'warning' as const;
-  return 'info' as const;
-}
-
 export default function B2BQuotations() {
   const router = useRouter();
   const quotations = useQuotations();
@@ -49,43 +41,52 @@ export default function B2BQuotations() {
     );
   }
 
-  const list = quotations.data?.data ?? [];
+  const list = quotations.data.pages.flatMap((page) => page.items);
 
   return (
     <FlatList
       data={list}
       keyExtractor={(quotation) => quotation.id}
       contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
-      refreshing={quotations.isRefetching}
+      refreshing={quotations.isRefetching && !quotations.isFetchingNextPage}
       onRefresh={() => void quotations.refetch()}
       initialNumToRender={10}
       windowSize={7}
-      removeClippedSubviews
+      onEndReachedThreshold={0.6}
+      onEndReached={() => {
+        if (quotations.hasNextPage && !quotations.isFetchingNextPage) void quotations.fetchNextPage();
+      }}
       ListEmptyComponent={
         <EmptyState
           title="No quotations yet"
           description="When a supplier prices one of your requests, their answer appears here."
         />
       }
+      ListFooterComponent={quotations.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
       renderItem={({ item }) => (
         <Card
           onPress={() => router.push(`/b2b/quotation/${item.id}`)}
-          accessibilityLabel={`Quotation ${item.quotationNumber}, ${item.status.toLowerCase()}`}
+          accessibilityLabel={`Quotation ${item.quotationNumber}, ${quoteLabel(item.status)}`}
           testID={`quotation-${item.id}`}
         >
           <Row justify="space-between">
-            <AppText variant="bodyStrong">{item.quotationNumber}</AppText>
-            <Badge label={item.status.replace(/_/g, ' ')} tone={tone(item.status)} />
+            <AppText variant="bodyStrong" style={{ flex: 1 }}>
+              {item.quotationNumber}
+            </AppText>
+            <Badge label={quoteLabel(item.status)} tone={quoteTone(item.status)} />
           </Row>
 
           <Row justify="space-between" style={{ marginTop: spacing.sm }}>
             <View style={{ flex: 1, paddingRight: spacing.md }}>
               <AppText variant="caption" color={colors.muted}>
-                Version {item.version} · {item.lines?.length ?? 0} line
-                {(item.lines?.length ?? 0) === 1 ? '' : 's'}
+                v{item.versionCount}
+                {item.isFinal ? ' · final' : ''}
+                {item.validUntil ? ` · valid until ${shortDate(item.validUntil)}` : ''}
               </AppText>
             </View>
-            <AppText variant="bodyStrong">{formatMoney(item.totals?.grandTotal)}</AppText>
+            <AppText variant="bodyStrong" style={{ fontVariant: ['tabular-nums'] }}>
+              {formatMoney(item.grandTotal)}
+            </AppText>
           </Row>
         </Card>
       )}

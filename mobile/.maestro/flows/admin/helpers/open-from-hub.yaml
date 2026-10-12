@@ -1,0 +1,49 @@
+# ==========================================================================
+#  HELPER — open one console screen FROM THE HUB, check it, and come back
+# ==========================================================================
+#
+#   - runFlow:
+#       file: helpers/open-from-hub.yaml
+#       env:
+#         NAV: users              # the hub row is admin-nav-<NAV>
+#         TITLE: "Users"          # the screen's own heading (a regex)
+#
+# Starts and ends on the platform console (/admin). Scrolls DOWN to the hub
+# row, taps it as a person would, and requires of the screen that opens:
+#   - its heading is shown
+#   - its first read has finished ("Loading…"/"Checking…" is gone)
+#   - it is not an error state ("Could not load …") and not "Access denied"
+# then takes a screenshot (admin-hub-<NAV>) and goes back with Android's back.
+#
+# The hub lists its rows top to bottom, and the console keeps its scroll
+# position, so callers ask for rows in the hub's own order.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${'admin-nav-' + NAV}
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: ${'admin-nav-' + NAV}
+# The console has been left (its hub row is gone) before the heading is looked
+# for: several headings ("Users", "Orders") are also words on the console.
+- extendedWaitUntil:
+    notVisible:
+      id: ${'admin-nav-' + NAV}
+    timeout: 30000
+- extendedWaitUntil:
+    visible: ${TITLE}
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading.*|Checking.*"
+    timeout: 45000
+- assertNotVisible: "Could not .*"
+- assertNotVisible:
+    id: "admin-forbidden"
+- takeScreenshot: ${'admin-hub-' + NAV}
+- back
+- extendedWaitUntil:
+    visible:
+      id: ${'admin-nav-' + NAV}
+    timeout: 30000

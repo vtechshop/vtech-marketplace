@@ -1,0 +1,75 @@
+# ==========================================================================
+#  ADMIN — every hub entry opens its screen: Money, Operations and System
+# ==========================================================================
+#
+# PROVES  the second half of the hub walk (see 02): each row under MONEY,
+#   OPERATIONS and SYSTEM, tapped from the hub, opens its own screen with its
+#   heading, finishes its first read, and is neither an error state nor
+#   "Access denied":
+#     Payments, Settlement, Payouts, Reconciliation,
+#     Delivery, Templates, Audit, Settings
+#   A screenshot of each is taken (admin-hub-<row>).
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  nothing. Every screen is only opened and read.
+appId: host.exp.exponent
+name: Admin - hub walk, Money, Operations and System screens
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+
+# MONEY
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: payments
+      TITLE: "Payments"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: settlements
+      TITLE: "Settlement"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: payouts
+      TITLE: "Payouts"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: reconciliation
+      TITLE: "Reconciliation"
+
+# OPERATIONS
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: notification-delivery
+      TITLE: "Notification delivery"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: notification-templates
+      TITLE: "Notification templates"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: audit
+      TITLE: "Audit log"
+
+# SYSTEM
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      NAV: settings
+      TITLE: "Platform settings"

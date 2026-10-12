@@ -1,0 +1,36 @@
+# ==========================================================================
+#  PART (customer A) — the signed-in account's cart, emptied
+# ==========================================================================
+#
+#   - runFlow: parts-a/empty-cart.yaml
+#
+# With the cart's own "Clear cart" button and its confirmation. Only ever used
+# for the run's throwaway shopper (parts-a/shopper.yaml) - never for a seeded
+# account, whose cart another flow may be relying on.
+#
+# LEAVES: the Cart tab, saying "Your cart is empty".
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "cart-clear"
+    commands:
+      - tapOn:
+          id: "cart-clear"
+      - extendedWaitUntil:
+          visible:
+            id: "cart-clear-dialog-confirm"
+          timeout: 15000
+      - tapOn:
+          id: "cart-clear-dialog-confirm"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 30000

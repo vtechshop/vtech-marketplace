@@ -1,0 +1,223 @@
+# ==========================================================================
+#  CUSTOMER 46 — a brand-new account: the signed-out hub, registering, every empty state
+# ==========================================================================
+#
+# PROVES  · Signed out, the Profile tab offers Sign in and "Create an account",
+#           and Help and legal is still there.
+#         · Registering a Customer through the form signs the person in.
+#         · A new account's hub: "No orders yet", "Nothing saved yet",
+#           "Nothing in your cart yet" — each with a way out, none a blank box.
+#         · Orders tab: "No orders yet". Addresses: "No addresses yet".
+#         · Checkout with an EMPTY cart says so ("Your cart is empty").
+#         · Checkout with NO ADDRESS: "You need a delivery address before you
+#           can place an order.", "Add an address", and Place order unavailable.
+#
+# NEEDS   nothing but the seed (the helmet in stock). RUN_ID must be new: the
+#         account maestro.<RUN_ID>.acct@example.test is registered here.
+# LEAVES  THE THROWAWAY ACCOUNT used by customer/47..52 (password: the shared
+#         ${PASSWORD} until customer/52 changes it), signed in, with one helmet
+#         in its cart and no address.
+appId: host.exp.exponent
+name: Customer 46 - new account and its empty states
+---
+- evalScript: ${output.acct = ('maestro.' + RUN_ID + '.acct@example.test').toLowerCase()}
+- runFlow: ../common/sign-out.yaml
+
+# ----------------------------------------------------------------- the hub, signed out
+- assertVisible: "Sign in to see your orders, addresses and saved items\\."
+- assertVisible: "Sign in"
+- scrollUntilVisible:
+    element:
+      id: "profile-help-refund-policy"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-help-contact"
+- assertNotVisible:
+    id: "sign-out"
+- takeScreenshot: customer-46-01-hub-signed-out
+- scrollUntilVisible:
+    element:
+      id: "profile-register"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "profile-register"
+
+# ----------------------------------------------------------------- register
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 30000
+- assertVisible: "Create your account"
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: register-firstName
+      VALUE: Maestro
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: register-lastName
+      VALUE: Drill
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: register-email
+      VALUE: ${output.acct}
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: register-password
+      VALUE: ${PASSWORD}
+- scrollUntilVisible:
+    element:
+      id: "register-role"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-role"
+    text: "Account type: Customer"
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-submit"
+    enabled: true
+- tapOn:
+    id: "register-submit"
+- extendedWaitUntil:
+    notVisible:
+      id: "register-submit"
+    timeout: 45000
+- assertNotVisible:
+    id: "register-error"
+
+# ----------------------------------------------------------------- the hub of a new account
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 60000
+- assertVisible: ${output.acct}
+- assertVisible: "Welcome back, Maestro"
+- assertVisible:
+    text: "Maestro Drill"
+    childOf:
+      id: "profile-account"
+- assertVisible:
+    text: "Customer"
+    childOf:
+      id: "profile-account"
+- scrollUntilVisible:
+    element:
+      id: "profile-start-shopping"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No orders yet"
+- assertVisible: "Your purchases will appear here\\."
+- assertNotVisible:
+    id: "profile-recent-orders-all"
+- scrollUntilVisible:
+    element: "Nothing saved yet"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Tap the heart on a product to keep it here for later\\."
+- scrollUntilVisible:
+    element:
+      id: "profile-continue-retail"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Nothing in your cart yet"
+- assertVisible: "Continue shopping where you left off\\."
+- takeScreenshot: customer-46-02-hub-empty-panels
+- scrollUntilVisible:
+    element:
+      id: "profile-start-shopping"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "profile-start-shopping"
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+
+# ----------------------------------------------------------------- no orders, no addresses
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /orders
+- extendedWaitUntil:
+    visible: "No orders yet"
+    timeout: 60000
+- assertVisible: "Your purchases will appear here, with what you bought and where each order has got to\\."
+- assertNotVisible:
+    id: "orders-total"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/addresses
+- extendedWaitUntil:
+    visible: "No addresses yet"
+    timeout: 60000
+- assertVisible: "Add one so your orders have somewhere to go\\."
+
+# ----------------------------------------------------------------- checkout, empty cart
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 60000
+- assertVisible: "Add something to your cart before checking out\\."
+- assertNotVisible:
+    id: "place-order"
+- takeScreenshot: customer-46-03-checkout-empty-cart
+
+# ----------------------------------------------------------------- checkout, no address
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GuardPro Safety Helmet"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 60000
+- assertVisible: "You need a delivery address before you can place an order\\."
+- assertVisible:
+    id: "checkout-add-address"
+    text: "Add an address"
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "checkout-total"
+    text: "[^0-9]*733\\.95"
+- assertVisible:
+    id: "place-order"
+    enabled: false
+- takeScreenshot: customer-46-04-checkout-no-address
+- scrollUntilVisible:
+    element:
+      id: "checkout-add-address"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "checkout-add-address"
+- extendedWaitUntil:
+    visible: "No addresses yet"
+    timeout: 60000

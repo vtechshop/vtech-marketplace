@@ -1,0 +1,98 @@
+# ==========================================================================
+#  AFFILIATE 26 — delivered: the commission is approved, and not yet payable
+# ==========================================================================
+#
+# PROVES
+#   - the newest commission now reads "Approved"; its detail explains "The
+#     goods were delivered. It clears once the return window closes." and its
+#     HISTORY has both steps — "Awaiting delivery" (Order … paid) and
+#     "Approved" (Order delivered) — nothing rewritten, one added
+#   - the dashboard's "Approved" figure is not ₹0.00
+#   - the money screen shows it as Approved, "Earned, waiting for the return
+#     window to close" — earned, but NOT available: approval alone does not
+#     make it payable
+#
+# PRECONDITIONS
+#   Flow 25 in this run. Run before the coordinator's "promote" step.
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 26 - commission approved on delivery, held for the return window
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow: lib/affiliate-home.yaml
+
+- scrollUntilVisible:
+    element:
+      text: 'Approved: ₹[0-9,]+\.[0-9]{2}\. Clears [0-9]+ days after delivery'
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: 'Approved: ₹0\.00\. Clears [0-9]+ days after delivery'
+- takeScreenshot: affiliate-26-earnings-approved
+- scrollUntilVisible:
+    element:
+      id: "recent-commission-.*"
+      text: 'Commission on .+, ₹[0-9,]+\.[0-9]{2}, Approved'
+      index: 0
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-26-recent-commission-approved
+- tapOn:
+    id: "recent-commission-.*"
+    text: 'Commission on .+, ₹[0-9,]+\.[0-9]{2}, Approved'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "commission-order-number"
+    timeout: 30000
+- assertVisible:
+    text: "Approved"
+    childOf:
+      id: "commission-status"
+- assertVisible: 'The goods were delivered\. It clears once the return window closes\.'
+- scrollUntilVisible:
+    element:
+      text: "Order delivered"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Order .+ paid'
+- assertVisible:
+    text: "Awaiting delivery"
+    childOf:
+      id: "commission-history"
+- assertVisible:
+    text: "Approved"
+    childOf:
+      id: "commission-history"
+- takeScreenshot: affiliate-26-detail-history-two-steps
+- back
+
+# The money screen: earned, not available.
+- scrollUntilVisible:
+    element:
+      id: "affiliate-payouts"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "affiliate-payouts"
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "payout-approved"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "payout-approved"
+    text: '₹[0-9,]+\.[0-9]{2}'
+- assertNotVisible:
+    id: "payout-approved"
+    text: '₹0\.00'
+- assertVisible: 'Earned, waiting for the return window to close\.'
+- takeScreenshot: affiliate-26-payouts-approved-not-available

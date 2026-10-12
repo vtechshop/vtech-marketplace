@@ -1,0 +1,228 @@
+# ==========================================================================
+#  CUSTOMER 45 — the profile hub: every remaining row leads somewhere
+# ==========================================================================
+#
+# PROVES  each row of Account, Do more and Help and legal opens its own screen,
+#         and "Account access" opens and closes the list of permissions.
+#         A plain customer has no "Your workspaces" group (those rows are
+#         covered where the account holds the role: seller, b2b, affiliate, admin).
+#
+# NEEDS   the seeded customer (a CUSTOMER only: not a seller, not an affiliate).
+# LEAVES  nothing.
+appId: host.exp.exponent
+name: Customer 45 - profile hub rows navigate
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+
+# ----------------------------------------------------------------- Account
+- scrollUntilVisible:
+    element:
+      id: "profile-details"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-details"
+    text: "Personal information"
+- tapOn:
+    id: "profile-details"
+- extendedWaitUntil:
+    visible:
+      id: "profile-firstName"
+    timeout: 60000
+- assertVisible: "How your name appears on orders and receipts\\."
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-security"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-security"
+- extendedWaitUntil:
+    visible: "Change password"
+    timeout: 60000
+- assertVisible: "You will be signed out everywhere"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-addresses"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-addresses"
+- extendedWaitUntil:
+    visible: "Delivery addresses"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-notifications"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-notifications"
+    text: "Notifications(, [0-9]+)?"
+- tapOn:
+    id: "profile-notifications"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-all"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-notification-settings"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-notification-settings"
+- extendedWaitUntil:
+    visible: "What we tell you about"
+    timeout: 60000
+- takeScreenshot: customer-45-01-notification-settings
+
+# ----------------------------------------------------------------- Do more
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-sell"
+    direction: DOWN
+    timeout: 60000
+# A customer holds no workspace.
+- assertNotVisible: "Your workspaces"
+- assertVisible:
+    id: "profile-sell"
+    text: "Sell on Marketplace"
+- takeScreenshot: customer-45-02-account-and-do-more
+- tapOn:
+    id: "profile-sell"
+- extendedWaitUntil:
+    visible: "Sell on the marketplace"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-affiliate"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-affiliate"
+- extendedWaitUntil:
+    visible: "Join the affiliate programme"
+    timeout: 60000
+
+# ----------------------------------------------------------------- Help and legal
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-contact"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-contact"
+- extendedWaitUntil:
+    visible: "Contact Us"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-terms"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-terms"
+- extendedWaitUntil:
+    visible: "Terms & Conditions"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-privacy"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-privacy"
+- extendedWaitUntil:
+    visible: "Privacy Policy"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-refund-policy"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-refund-policy"
+- extendedWaitUntil:
+    visible: "Refund & Cancellation Policy"
+    timeout: 60000
+
+# ----------------------------------------------------------------- Account access
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-access-toggle"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-access-toggle"
+- scrollUntilVisible:
+    element: "order:read:own"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-access"
+- takeScreenshot: customer-45-03-account-access
+- scrollUntilVisible:
+    element:
+      id: "profile-access-toggle"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "profile-access-toggle"
+- assertNotVisible:
+    id: "profile-access"
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "sign-out"
+    text: "Sign out"

@@ -1,0 +1,108 @@
+# ==========================================================================
+#  CUSTOMER 36 — online payment, part 1 of 2: an attempt is opened (UPI)
+# ==========================================================================
+#
+# PROVES  · Choosing UPI and pressing Continue opens ONE attempt; the screen
+#           becomes "Waiting for your payment to be confirmed…" with the status
+#           Pending, the amount, the method and the attempt deadline.
+#         · WHAT HAPPENS WITH THE GATEWAY PAGE, PRECISELY: in this environment
+#           the mock provider returns NO redirectUrl (PAYMENT_MOCK_CHECKOUT_URL
+#           is not set — server mock.provider.js createPayment), so the app
+#           opens NOTHING: no browser, no other app. The screen says so —
+#           "No hosted checkout is configured for the mock provider" — and has
+#           no "Open the payment page" button. The app never leaves the
+#           foreground; the verdict arrives only by the screen asking the server.
+#         · "Check payment status" only READS: the attempt is still Pending
+#           afterwards, with a "Checked at …" line. It claims nothing.
+#
+# NEEDS   the seeded customer, its address, the seeded helmet (733.95).
+# LEAVES  one order waiting for payment with ONE attempt IN FLIGHT, and the
+#         phone ON the waiting screen. Do not touch the phone.
+#
+# THEN    the coordinator acts as the gateway, and runs customer/37 at once:
+#           PASSWORD=… node <scratch>/t-customer-b/gateway.mjs success
+#         (the attempt is held for 15 minutes — PAYMENT_ATTEMPT_TTL_MINUTES).
+appId: host.exp.exponent
+name: Customer 36 - online payment 1/2 - attempt opened and waiting
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GuardPro Safety Helmet"
+- runFlow: parts-b/place-order.yaml
+
+- assertVisible: "You are about to pay [^0-9]*733\\.95\\."
+- runFlow:
+    file: parts-b/open-attempt.yaml
+    env:
+      METHOD: UPI
+
+# ----------------------------------------------------------------- waiting
+- assertVisible: "Order .* [^0-9]*733\\.95"
+- assertVisible:
+    text: "[^0-9]*733\\.95"
+    rightOf: "Amount"
+- assertVisible:
+    text: "UPI / GPay"
+    rightOf: "Method"
+- assertVisible: "You can safely leave this screen open\\. If you completed the payment elsewhere, this will update on its own.*confirmation comes from the payment provider, not from this app\\."
+- assertVisible: "This attempt is held until .*If nothing has confirmed it by then it is closed, and you can start a new one\\."
+# Method choice is over: one attempt at a time.
+- assertNotVisible: "You are about to pay .*"
+- assertNotVisible:
+    id: "pay-continue"
+- takeScreenshot: customer-36-01-waiting
+
+# No gateway page exists here, so none is opened and none is offered.
+- assertNotVisible:
+    id: "open-payment-page"
+- scrollUntilVisible:
+    element: "No hosted checkout is configured for the mock provider\\..*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "No hosted checkout is configured for the mock provider\\. Checking asks the server for this payment.s current status\\. Only the payment provider.s signed confirmation can change it\\."
+
+# ----------------------------------------------------------------- checking only reads
+- scrollUntilVisible:
+    element:
+      id: "check-payment"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "check-payment"
+- scrollUntilVisible:
+    element:
+      id: "payment-checked-at"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "payment-checked-at"
+    text: "Checked at .* the payment provider has not confirmed this payment yet\\."
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "payment-status"
+- assertNotVisible:
+    id: "payment-outcome"
+- assertNotVisible: "Payment received"
+- scrollUntilVisible:
+    element:
+      id: "cancel-payment"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "cancel-payment"
+    text: "Cancel payment"
+- assertVisible:
+    id: "back-to-order"
+# Back to the top, where the verdict will be drawn. The phone stays here.
+- scrollUntilVisible:
+    element:
+      id: "payment-status"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: customer-36-02-checked-still-pending

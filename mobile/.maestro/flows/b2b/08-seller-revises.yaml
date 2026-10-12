@@ -1,0 +1,108 @@
+# ==========================================================================
+#  WHOLESALE 08 — the supplier answers the counter-offer with revised terms
+# ==========================================================================
+#
+# PROVES: the buyer's counter is the supplier's move ("Counter-offer
+# received") with its three answers — accept, counter, reject; the counter
+# form shows what the buyer proposed and starts from it, keeping the
+# supplier's own terms; and sending a revised price (6,700.00) puts v3 on the
+# table with the move back with the buyer.
+#
+# (Accepting a counter-offer outright is 23; the buyer's "Reject" is 19.)
+#
+# PRECONDITIONS: 07. LEAVES BEHIND: quotation v3 from the supplier at 6,700.00.
+appId: host.exp.exponent
+name: Wholesale 08 - supplier counters the buyer's counter-offer
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "ProDrill 18V Cordless Drill"
+      STAGE: "Counter-offer received"
+      TAG: "Maestro main ${RUN_ID}"
+
+- scrollUntilVisible:
+    element:
+      id: "rfq-current-unit-price"
+      text: ".*6,600.00.*"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "rfq-accept-counter"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "rfq-decline"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-08-counter-received
+
+- tapOn:
+    id: "rfq-counter"
+- extendedWaitUntil:
+    visible:
+      id: "quote-unit-price-0"
+    timeout: 30000
+- assertVisible: "Buyer proposed"
+- assertVisible:
+    id: "quote-unit-price-0"
+    text: "6600.00"
+- tapOn:
+    id: "quote-unit-price-0"
+- eraseText: 12
+- inputText: "6700"
+- hideKeyboard
+# The supplier's own lead time came back with the form.
+- scrollUntilVisible:
+    element:
+      id: "quote-lead-time"
+      text: "7"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "quote-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-message"
+- inputText: "Revised ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-final"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "quote-submit"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Send counter offer"
+- takeScreenshot: b2b-08-revise-form
+- tapOn:
+    id: "quote-submit"
+
+# v3, the supplier's, with the buyer.
+- extendedWaitUntil:
+    visible: "Counter-offer sent"
+    timeout: 60000
+- assertVisible:
+    id: "rfq-current-unit-price"
+    text: ".*6,700.00.*"
+- scrollUntilVisible:
+    element:
+      id: "rfq-decline"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "rfq-revise"
+- assertNotVisible:
+    id: "rfq-accept-counter"
+- takeScreenshot: b2b-08-revised-terms-sent

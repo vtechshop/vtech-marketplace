@@ -1,0 +1,49 @@
+# ==========================================================================
+#  CUSTOMER 33 — (administrator) cash on delivery is switched ON
+# ==========================================================================
+#
+# PROVES  nothing about the customer by itself: it is the precondition of
+#         customer/34. Cash on delivery is OFF by default
+#         (PlatformSetting.cod.enabled) and the seed does not turn it on; only
+#         an administrator can, on Platform settings.
+# NEEDS   the seeded administrator.
+# LEAVES  cash on delivery ON, with whatever ceiling was already set. If it was
+#         already on (seller/00 does the same), nothing is changed.
+#
+# The check box's state is read from the accessibility `checked` attribute
+# (src/ui Checkbox sets accessibilityState.checked).
+appId: host.exp.exponent
+name: Customer 33 - admin switches cash on delivery on
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "admin-settings-cod-enabled"
+    text: "Cash on delivery available"
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-cod-enabled"
+        checked: false
+    commands:
+      - tapOn:
+          id: "admin-settings-cod-enabled"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-cod-enabled"
+      checked: true
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- takeScreenshot: customer-33-cod-switched-on

@@ -1,0 +1,149 @@
+# ==========================================================================
+#  ADMIN — role management: the warnings, a grant, and its effect in Profile
+# ==========================================================================
+#
+# PROVES
+#   - Roles on an account's row opens the role editor ("Roles for <name>"),
+#     which says the saved list REPLACES the current one and ends sessions
+#   - WARNING 1: with every role unticked the editor says "Every account keeps
+#     at least one role." and Save roles does nothing
+#   - WARNING 2: ticking ADMIN on an account that is not one shows "This grants
+#     full platform access" and what an administrator can reach
+#   - saving CUSTOMER + B2B_BUYER + ADMIN updates the row's role list
+#   - THE EFFECT, after that account signs in again: its Profile shows the
+#     Business buyer and Administrator badges and the Wholesale and
+#     Administration workspace rows, and Administration opens the platform
+#     console naming it as the operator
+#
+# THE ACCOUNT is the throwaway maestro.${RUN_ID}.adm@example.test. Granting
+# ADMIN to it is deliberate (it is the only grant with the danger warning) and
+# 08-user-roles-revoke.yaml takes it away again. No seeded account is touched.
+#
+# PRECONDITIONS  05 and 06 ran in this run: the throwaway exists, ACTIVE, with
+#   the single role CUSTOMER.
+# LEAVES BEHIND  the throwaway holding CUSTOMER, B2B_BUYER, ADMIN — RUN 08 NEXT.
+#   An audit entry "Roles changed to CUSTOMER, B2B_BUYER, ADMIN". The phone is
+#   signed in as the throwaway.
+appId: host.exp.exponent
+name: Admin - grant roles to the throwaway account, Profile shows them
+---
+- evalScript: ${output.tEmail = 'maestro.' + RUN_ID + '.adm@example.test'}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: helpers/find-user.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "CUSTOMER . joined .*"
+
+# ------------------------------------------------ the role editor
+- tapOn:
+    id: "admin-user-.*-roles"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-roles-save"
+    timeout: 15000
+- assertVisible: "Roles for Maestro Drill"
+- assertVisible: "Tick every role this account should have\\. The list you save replaces what it has now, and the change ends the person.s current sessions\\."
+- assertVisible:
+    id: "admin-user-role-CUSTOMER"
+- assertVisible:
+    id: "admin-user-role-B2B_BUYER"
+- assertVisible:
+    id: "admin-user-role-VENDOR"
+- assertVisible:
+    id: "admin-user-role-AFFILIATE"
+- assertVisible:
+    id: "admin-user-role-ADMIN"
+- takeScreenshot: admin-07-role-editor
+
+# WARNING 1 — no role at all.
+- tapOn:
+    id: "admin-user-role-CUSTOMER"
+- scrollUntilVisible:
+    element: "Every account keeps at least one role\\."
+    direction: DOWN
+    timeout: 20000
+- takeScreenshot: admin-07-roles-none-warning
+- tapOn:
+    id: "admin-user-roles-save"
+# Nothing was saved: the editor is still open, and still says so.
+- assertVisible:
+    id: "admin-user-roles-save"
+- assertVisible: "Every account keeps at least one role\\."
+- assertNotVisible:
+    id: "admin-user-roles-error"
+
+# Back to CUSTOMER, plus business buyer.
+- scrollUntilVisible:
+    element:
+      id: "admin-user-role-CUSTOMER"
+    direction: UP
+    timeout: 20000
+- tapOn:
+    id: "admin-user-role-CUSTOMER"
+- extendedWaitUntil:
+    notVisible: "Every account keeps at least one role\\."
+    timeout: 10000
+- tapOn:
+    id: "admin-user-role-B2B_BUYER"
+
+# WARNING 2 — granting ADMIN.
+- assertNotVisible: "This grants full platform access"
+- tapOn:
+    id: "admin-user-role-ADMIN"
+- scrollUntilVisible:
+    element: "This grants full platform access"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: "An administrator can reach every order, every payment and every account on the platform\\."
+- takeScreenshot: admin-07-roles-admin-warning
+
+- tapOn:
+    id: "admin-user-roles-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-user-roles-save"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "CUSTOMER, B2B_BUYER, ADMIN . joined .*"
+    timeout: 30000
+- takeScreenshot: admin-07-roles-saved-on-row
+
+# ------------------------------------------------ the effect, in its Profile
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "Customer"
+- assertVisible: "Business buyer"
+- assertVisible: "Administrator"
+- takeScreenshot: admin-07-profile-new-badges
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-ADMIN"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-workspace-B2B_BUYER"
+    text: "Wholesale"
+- assertVisible:
+    id: "profile-workspace-ADMIN"
+    text: "Administration"
+- takeScreenshot: admin-07-profile-new-workspaces
+
+- tapOn:
+    id: "profile-workspace-ADMIN"
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+- assertVisible:
+    id: "admin-operator"
+    text: "Maestro Drill . Administrator"
+- assertNotVisible:
+    id: "admin-forbidden"
+- takeScreenshot: admin-07-granted-account-in-console

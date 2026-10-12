@@ -1,20 +1,37 @@
-import React from 'react';
-import { ScrollView, Share, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import React, { useState } from 'react';
+import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
+import { useAuth } from '../../src/auth/AuthProvider';
 import {
+  useAffiliateDashboard,
   useAffiliateProfile,
-  useCommissions,
-  useReferrals,
+  useRegisterAffiliate,
 } from '../../src/features/affiliate/useAffiliate';
 import {
+  AFFILIATE_PERMISSIONS,
+  affiliateLabel,
+  affiliateTone,
+  commissionLabel,
+  commissionTone,
+  formatDate,
+  formatRateBasisPoints,
+  referralLabel,
+  referralTone,
+} from '../../src/features/affiliate/affiliateDisplay';
+import type { AffiliateDashboard, AffiliateProfile } from '../../src/features/affiliate/types';
+import { StatTile } from '../../src/components/affiliate/StatTile';
+import { formatMoney } from '../../src/lib/money';
+import {
+  Alert,
   AppText,
   Badge,
   Button,
   Card,
   Divider,
-  EmptyState,
   ErrorState,
+  Input,
   Loading,
+  PageHeader,
   Row,
   colors,
   spacing,
@@ -23,148 +40,484 @@ import { ApiError } from '../../src/api/client';
 
 /**
  * ==========================================================================
- *  AFFILIATE DASHBOARD  (Phase P C4)
+ *  THE AFFILIATE'S HOME — `pages/affiliate/AffiliateDashboard.jsx`
  * ==========================================================================
  *
- * A referral link to share, and what it has earned.
+ * ONE SCREEN, THREE STATES
+ * ------------------------
+ * Not registered, awaiting approval, and active. `GET /affiliate/me` answers
+ * for all three in one call — `isRegistered: false` rather than a 404 — so the
+ * screen never has to treat an error as a state.
  *
- * ---------------------------------------------------------------------------
- * WHAT IS NOT HERE, AND WHY
- * ---------------------------------------------------------------------------
- * No customer names. No order contents. No addresses. An affiliate is paid for
- * introducing somebody to the marketplace, not entitled to watch them shop —
- * and the server's DTO enforces that, so this screen could not show it even if
- * somebody added the markup.
+ * WHAT THE EARNINGS BREAKDOWN IS FOR
+ * ----------------------------------
+ * "Awaiting delivery", "Approved" and "Cleared" are the difference between
+ * money an affiliate has earned and money they can be paid. One total would be
+ * friendlier, and would start a support conversation every time a return moved
+ * the number.
  *
- * The referral count is a COUNT. Turning a referral programme into a list of
- * identifiable people is the failure this boundary prevents.
+ * NO CUSTOMER NAMES, NO ORDER CONTENTS. A referral is shown by an opaque
+ * suffix and a commission by an order number, because that is all the server
+ * sends — an affiliate is paid for an introduction, not shown somebody's
+ * shopping.
  */
-export default function AffiliateDashboard() {
-  const router = useRouter();
-
+export default function AffiliateHome() {
   const profile = useAffiliateProfile();
-  const commissions = useCommissions();
-  const referrals = useReferrals();
+  const isRegistered = profile.data?.isRegistered ?? false;
 
-  if (profile.isPending) return <Loading label="Loading your dashboard…" />;
+  // Only for an account that has joined: the route needs an affiliate
+  // permission, so asking for everybody would be a refusal on every visit.
+  const dashboard = useAffiliateDashboard(isRegistered);
+
+  if (profile.isPending) return <Loading />;
 
   if (profile.isError) {
     const error = profile.error as ApiError;
     return (
       <ErrorState
+        title="Could not load the affiliate programme"
         message={error.message}
         onRetry={error.isRetryable ? () => void profile.refetch() : undefined}
+        testID="affiliate-error"
       />
     );
   }
 
-  // The endpoint answers for a non-affiliate too, so this is a state rather
-  // than an error.
-  if (!profile.data?.isRegistered || !profile.data.affiliate) {
-    return (
-      <EmptyState
-        title="You are not in the affiliate programme"
-        description="Applications are made from the web console, and reviewed before a referral code becomes active."
-      />
-    );
-  }
-
-  const affiliate = profile.data.affiliate;
-  const commissionList = commissions.data?.data ?? [];
-  const referralCount = referrals.data?.data?.length ?? 0;
-
-  const isActive = affiliate.status === 'ACTIVE';
+  if (!isRegistered || !profile.data.affiliate) return <JoinProgramme />;
 
   return (
-    <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-      <Card>
-        <Row justify="space-between">
-          <AppText variant="title" numberOfLines={1} style={{ flex: 1 }}>
-            {affiliate.displayName}
+    <Dashboard
+      profile={profile.data.affiliate}
+      dashboard={dashboard}
+      refreshing={profile.isRefetching || dashboard.isRefetching}
+      onRefresh={() => {
+        void profile.refetch();
+        void dashboard.refetch();
+      }}
+    />
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ * Not registered
+ * -------------------------------------------------------------------------- */
+
+function JoinProgramme() {
+  const register = useRegisterAffiliate();
+  const [form, setForm] = useState({ displayName: '', website: '', promotionMethod: '' });
+
+  const error = register.error as ApiError | null;
+  const serverField = (field: string) =>
+    error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
+
+  const submit = () => {
+    const website = form.website.trim();
+    const promotionMethod = form.promotionMethod.trim();
+    // Exactly the three fields the server reads. An optional one left empty is
+    // not sent; the rate, the code and the status are never the applicant's.
+    register.mutate({
+      displayName: form.displayName.trim(),
+      ...(website ? { website } : {}),
+      ...(promotionMethod ? { promotionMethod } : {}),
+    });
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: colors.background }}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    >
+      <Stack.Screen options={{ title: 'Affiliate programme' }} />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxxl }}
+        keyboardShouldPersistTaps="handled"
+      >
+        <PageHeader
+          title="Join the affiliate programme"
+          description="Promote listings with your own referral link and earn a commission on orders that come through it. You keep the account you already have — this adds a capability to it."
+        />
+
+        {error ? (
+          <Alert tone="danger" testID="affiliate-join-error">
+            {error.message}
+          </Alert>
+        ) : null}
+
+        <Card>
+          <Input
+            label="Display name"
+            value={form.displayName}
+            onChangeText={(displayName) => setForm((previous) => ({ ...previous, displayName }))}
+            maxLength={120}
+            hint="How you appear in reports. Not shown to customers."
+            error={serverField('displayName')}
+            testID="affiliate-display-name"
+          />
+          <Input
+            label="Website or channel"
+            value={form.website}
+            onChangeText={(website) => setForm((previous) => ({ ...previous, website }))}
+            placeholder="https://"
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={300}
+            hint="Optional."
+            error={serverField('website')}
+            testID="affiliate-website"
+          />
+          <Input
+            label="How will you promote?"
+            value={form.promotionMethod}
+            onChangeText={(promotionMethod) => setForm((previous) => ({ ...previous, promotionMethod }))}
+            multiline
+            maxLength={1000}
+            hint="Optional. Helps the review go faster."
+            error={serverField('promotionMethod')}
+            testID="affiliate-promotion-method"
+          />
+          <Button
+            title="Apply"
+            onPress={submit}
+            loading={register.isPending}
+            disabled={!form.displayName.trim()}
+            testID="affiliate-apply"
+          />
+        </Card>
+
+        <AppText variant="caption" color={colors.muted}>
+          Applications are reviewed by our team. You cannot earn from your own orders.
+        </AppText>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ * Registered
+ * -------------------------------------------------------------------------- */
+
+function Dashboard({
+  profile,
+  dashboard,
+  refreshing,
+  onRefresh,
+}: {
+  profile: AffiliateProfile;
+  dashboard: ReturnType<typeof useAffiliateDashboard>;
+  refreshing: boolean;
+  onRefresh: () => void;
+}) {
+  const router = useRouter();
+  const { user } = useAuth();
+
+  /**
+   * Which ways out to offer. The website guards these pages on the permission
+   * their API routes check, not on the affiliate's status: a suspended
+   * affiliate can still read what they were already paid. Hiding a button is
+   * presentation only — the server decides every request either way.
+   */
+  // A session restored without its permission list is not a refusal: offer the
+  // way in and let the server answer.
+  const may = (permission: string) => user?.permissions?.includes(permission) ?? true;
+  const dashboardError = dashboard.error as ApiError | null;
+
+  return (
+    <ScrollView
+      contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxxl }}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+    >
+      <View style={{ gap: spacing.xs }}>
+        <Row justify="space-between" align="flex-start">
+          <AppText variant="display" accessibilityRole="header" style={{ flex: 1 }}>
+            Affiliate
           </AppText>
           <Badge
-            label={affiliate.status.replace(/_/g, ' ')}
-            tone={isActive ? 'success' : affiliate.status === 'PENDING' ? 'warning' : 'danger'}
+            label={affiliateLabel(profile.status)}
+            tone={affiliateTone(profile.status)}
+            testID="affiliate-status"
           />
         </Row>
-
-        {!isActive ? (
-          <AppText variant="caption" color={colors.onMuted} style={{ marginTop: spacing.xs }}>
-            {affiliate.status === 'PENDING'
-              ? 'Your application is being reviewed. Your code starts attributing once it is approved.'
-              : 'Your code is not attributing referrals at the moment.'}
-          </AppText>
-        ) : null}
-      </Card>
-
-      <Card>
-        <AppText variant="heading">Your referral code</AppText>
-        <Divider />
-        <AppText variant="display" style={{ letterSpacing: 2 }} testID="referral-code">
-          {affiliate.referralCode}
+        <AppText variant="small" color={colors.muted}>
+          {profile.displayName}
         </AppText>
+      </View>
 
-        {affiliate.referralUrl ? (
-          <>
-            <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-              {affiliate.referralUrl}
-            </AppText>
-            <View style={{ marginTop: spacing.md }}>
+      {may(AFFILIATE_PERMISSIONS.commissionRead) || may(AFFILIATE_PERMISSIONS.payoutRead) ? (
+        <Row gap={spacing.md}>
+          {may(AFFILIATE_PERMISSIONS.commissionRead) ? (
+            <View style={{ flex: 1 }}>
               <Button
-                title="Share your link"
-                onPress={() => {
-                  void Share.share({
-                    message: `Shop with me on the marketplace: ${affiliate.referralUrl}`,
-                  });
-                }}
-                testID="share-referral"
-                accessibilityHint="Opens the system share sheet"
+                title="All commissions"
+                variant="secondary"
+                onPress={() => router.push('/affiliate/commissions')}
+                testID="affiliate-all-commissions"
               />
             </View>
-          </>
-        ) : (
-          <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-            A shareable link appears once the programme base URL is configured.
+          ) : null}
+          {may(AFFILIATE_PERMISSIONS.payoutRead) ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Payouts"
+                variant="secondary"
+                onPress={() => router.push('/affiliate/payouts')}
+                testID="affiliate-payouts"
+              />
+            </View>
+          ) : null}
+        </Row>
+      ) : null}
+
+      {profile.status === 'PENDING' ? (
+        <Alert tone="warning" title="Your application is being reviewed" testID="affiliate-pending">
+          Your referral link starts working once you are approved. Nothing is tracked until then.
+        </Alert>
+      ) : null}
+
+      {profile.status === 'SUSPENDED' ? (
+        <Alert tone="danger" title="Your account is suspended" testID="affiliate-suspended">
+          {`${profile.suspensionReason ?? 'Contact support for details.'} New referrals are not being tracked. Commissions already earned are unaffected.`}
+        </Alert>
+      ) : null}
+
+      <ReferralCard profile={profile} />
+
+      {dashboard.isPending ? <Loading label="Loading your earnings…" /> : null}
+
+      {dashboardError ? (
+        <Alert tone="danger" title="Could not load your earnings" testID="affiliate-earnings-error">
+          {`${dashboardError.message}${dashboardError.isRetryable ? ' Pull down to try again.' : ''}`}
+        </Alert>
+      ) : null}
+
+      {dashboard.data ? (
+        <Earnings data={dashboard.data} canOpenCommissions={may(AFFILIATE_PERMISSIONS.commissionRead)} />
+      ) : null}
+    </ScrollView>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ * Referral link
+ * -------------------------------------------------------------------------- */
+
+function ReferralCard({ profile }: { profile: AffiliateProfile }) {
+  const isActive = profile.status === 'ACTIVE';
+  // The link when there is one; the code works on its own when there is not.
+  const shareable = profile.referralUrl ?? profile.referralCode;
+
+  /**
+   * The website has a Copy button. This app carries no clipboard module, so
+   * the same job is done two ways: the system share sheet — which offers Copy
+   * alongside every app the link could be sent through — and text that can be
+   * selected and copied by holding it.
+   */
+  const share = () => {
+    // Dismissing the sheet is not an error, and neither is having nowhere to
+    // send it: the code and the link stay on screen either way.
+    Share.share({ message: shareable }).catch(() => undefined);
+  };
+
+  return (
+    <Card testID="affiliate-referral-card">
+      <AppText variant="heading" accessibilityRole="header">
+        Your referral link
+      </AppText>
+      <AppText variant="small" color={colors.muted}>
+        {isActive
+          ? 'Anyone who follows this and signs in is attributed to you.'
+          : 'This starts working once your account is approved.'}
+      </AppText>
+      <Divider />
+
+      <AppText variant="overline" color={colors.muted}>
+        REFERRAL CODE
+      </AppText>
+      <AppText variant="title" selectable style={{ letterSpacing: 2 }} testID="referral-code">
+        {profile.referralCode}
+      </AppText>
+
+      {profile.referralUrl ? (
+        <View style={{ marginTop: spacing.md }}>
+          <AppText variant="overline" color={colors.muted}>
+            LINK
           </AppText>
+          <AppText variant="small" selectable testID="referral-link">
+            {profile.referralUrl}
+          </AppText>
+        </View>
+      ) : (
+        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
+          No public link is configured yet. Share the code — it works on its own.
+        </AppText>
+      )}
+
+      <View style={{ marginTop: spacing.md }}>
+        <Button
+          title={profile.referralUrl ? 'Share your link' : 'Share your code'}
+          onPress={share}
+          testID="share-referral"
+          accessibilityHint="Opens the share sheet, where it can also be copied"
+        />
+      </View>
+      <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
+        To copy it, choose Copy in the share sheet, or press and hold the text above.
+      </AppText>
+
+      <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.md }} testID="referral-stats">
+        {profile.clickCount} {profile.clickCount === 1 ? 'visit' : 'visits'} · {profile.stats.referrals}{' '}
+        referred · {profile.stats.conversions} converted
+        {profile.codeLocked ? ' · this code is now in circulation and cannot be changed' : ''}
+      </AppText>
+    </Card>
+  );
+}
+
+/* -------------------------------------------------------------------------- *
+ * Earnings
+ * -------------------------------------------------------------------------- */
+
+function Earnings({ data, canOpenCommissions }: { data: AffiliateDashboard; canOpenCommissions: boolean }) {
+  const router = useRouter();
+  const { affiliate, effectiveRateBasisPoints, holdDays, attributionWindowDays } = data;
+  const { stats } = affiliate;
+
+  return (
+    <>
+      <Card testID="affiliate-earnings">
+        <AppText variant="heading" accessibilityRole="header">
+          Earnings
+        </AppText>
+        <AppText variant="small" color={colors.muted}>
+          {formatRateBasisPoints(effectiveRateBasisPoints)} of the goods value on eligible orders.
+        </AppText>
+        <Divider />
+
+        <View style={{ gap: spacing.lg }}>
+          <Row gap={spacing.lg} align="flex-start">
+            <StatTile
+              label="Awaiting delivery"
+              amount={stats.pendingAmount}
+              note="Confirmed once the goods arrive"
+              testID="affiliate-stat-pending"
+            />
+            <StatTile
+              label="Approved"
+              amount={stats.approvedAmount}
+              note={`Clears ${holdDays} days after delivery`}
+              testID="affiliate-stat-approved"
+            />
+          </Row>
+          <Row gap={spacing.lg} align="flex-start">
+            <StatTile
+              label="Cleared"
+              amount={stats.payableAmount}
+              note="Ready to be paid"
+              emphasis
+              testID="affiliate-stat-cleared"
+            />
+            <StatTile label="Paid" amount={stats.paidAmount} note="Settled" testID="affiliate-stat-paid" />
+          </Row>
+        </View>
+
+        {stats.reversedAmount > 0 ? (
+          <>
+            <Divider />
+            <AppText variant="small" color={colors.muted}>
+              {formatMoney(stats.reversedAmount)} was reversed from cancelled or refunded orders.
+            </AppText>
+          </>
+        ) : null}
+
+        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.md }}>
+          A referral keeps tracking for {attributionWindowDays} days, and a newer link replaces an
+          older one. Commission is calculated on the goods value — not tax or delivery.
+        </AppText>
+      </Card>
+
+      <Card testID="affiliate-recent-referrals">
+        <AppText variant="heading" accessibilityRole="header">
+          Recent referrals
+        </AppText>
+        <Divider />
+        {data.recentReferrals.length === 0 ? (
+          <InlineEmpty title="No referrals yet" description="Share your link and they will appear here." />
+        ) : (
+          <View style={{ gap: spacing.md }}>
+            {data.recentReferrals.map((referral) => (
+              <Row key={referral.id} justify="space-between">
+                <View style={{ flex: 1 }}>
+                  {/* An opaque suffix, so two rows can be told apart without naming anybody. */}
+                  <AppText variant="small">Customer …{referral.customerRef}</AppText>
+                  <AppText variant="caption" color={colors.muted}>
+                    {formatDate(referral.attributedAt)}
+                    {referral.source ? ` · ${referral.source}` : ''}
+                  </AppText>
+                </View>
+                <Badge label={referralLabel(referral.status)} tone={referralTone(referral.status)} />
+              </Row>
+            ))}
+          </View>
         )}
       </Card>
 
-      <Row gap={spacing.md}>
-        <Card style={{ flex: 1 }}>
-          <AppText variant="caption" color={colors.muted}>
-            Referrals
-          </AppText>
-          <AppText variant="title">{referralCount}</AppText>
-        </Card>
-        <Card style={{ flex: 1 }}>
-          <AppText variant="caption" color={colors.muted}>
-            Commissions
-          </AppText>
-          <AppText variant="title">{commissionList.length}</AppText>
-        </Card>
-      </Row>
-
-      <Card
-        onPress={() => router.push('/affiliate/commissions')}
-        accessibilityLabel="Commissions"
-      >
-        <AppText variant="bodyStrong">Commissions</AppText>
-        <AppText variant="caption" color={colors.muted}>
-          What each referral has earned, and where it is in the payout cycle
+      <Card testID="affiliate-recent-commissions">
+        <AppText variant="heading" accessibilityRole="header">
+          Recent commissions
         </AppText>
+        <Divider />
+        {data.recentCommissions.length === 0 ? (
+          <InlineEmpty
+            title="Nothing earned yet"
+            description="A commission appears when a referred order is paid for."
+          />
+        ) : (
+          <View style={{ gap: spacing.sm }}>
+            {data.recentCommissions.map((commission) => (
+              <Card
+                key={commission.id}
+                style={{ padding: spacing.md }}
+                onPress={
+                  canOpenCommissions
+                    ? () => router.push(`/affiliate/commission/${commission.id}` as never)
+                    : undefined
+                }
+                accessibilityLabel={`Commission on ${commission.orderNumber ?? 'an order'}, ${formatMoney(
+                  commission.netAmount,
+                )}, ${commissionLabel(commission.status)}`}
+                testID={`recent-commission-${commission.id}`}
+              >
+                <Row justify="space-between">
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="smallStrong">{commission.orderNumber ?? '—'}</AppText>
+                    <AppText variant="caption" color={colors.muted}>
+                      {formatDate(commission.createdAt)}
+                    </AppText>
+                  </View>
+                  <View style={{ alignItems: 'flex-end', gap: spacing.xs }}>
+                    <AppText variant="smallStrong" style={{ fontVariant: ['tabular-nums'] }}>
+                      {formatMoney(commission.netAmount)}
+                    </AppText>
+                    <Badge label={commissionLabel(commission.status)} tone={commissionTone(commission.status)} />
+                  </View>
+                </Row>
+              </Card>
+            ))}
+          </View>
+        )}
       </Card>
+    </>
+  );
+}
 
-      <Card onPress={() => router.push('/affiliate/payouts')} accessibilityLabel="Payouts">
-        <AppText variant="bodyStrong">Payouts</AppText>
-        <AppText variant="caption" color={colors.muted}>
-          What has been paid, and what is on its way
-        </AppText>
-      </Card>
-
+/** An empty list inside a card: said in place, not as a whole empty screen. */
+function InlineEmpty({ title, description }: { title: string; description: string }) {
+  return (
+    <View style={{ paddingVertical: spacing.sm }}>
+      <AppText variant="smallStrong">{title}</AppText>
       <AppText variant="caption" color={colors.muted}>
-        Earnings are held until each order&apos;s return window closes, so a refunded order does
-        not become a commission that has to be clawed back.
+        {description}
       </AppText>
-    </ScrollView>
+    </View>
   );
 }

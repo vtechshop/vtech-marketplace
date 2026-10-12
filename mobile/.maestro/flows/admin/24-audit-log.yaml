@@ -1,0 +1,172 @@
+# ==========================================================================
+#  ADMIN — Audit log: the record-type filter, paging, and this run's actions
+# ==========================================================================
+#
+# PROVES
+#   - the audit log lists entries: action, record type, who and when, message
+#   - it is read only: no control edits or removes an entry
+#   - PAGING (25 an entry page): "Page 1 of n · m entries", Next shows page 2,
+#     Previous returns to page 1
+#   - THE RECORD-TYPE FILTER, and that actions taken in this run are recorded,
+#     by the administrator who took them:
+#       Users      "Suspended: Maestro drill ${RUN_ID}"            (flow 05)
+#                  "Account reactivated"                           (flow 06)
+#                  "Roles changed to CUSTOMER, B2B_BUYER, ADMIN"   (flow 07)
+#       Inventory  "Platform correction: Maestro count ${RUN_ID} plus one"
+#                                                                  (flow 16)
+#       Settings   "Platform settings updated"                     (flow 18)
+#     and that a filter shows only its own record type
+#
+# PRECONDITIONS  flows 05, 06, 07, 08, 16 and 18 ran in THIS run (same RUN_ID),
+#   and the log holds more than 25 entries (the seed alone writes that many:
+#   seller reviews, product approvals, opening stock).
+# LEAVES BEHIND  nothing. Read only. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - audit log filter, paging, this run's actions recorded
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/audit
+- extendedWaitUntil:
+    visible:
+      id: "admin-audit-resource"
+    timeout: 45000
+- assertVisible: "Who did what, and when\\. Entries cannot be edited or removed by anybody, including an administrator . a trail you can rewrite is not a trail\\."
+- assertVisible:
+    id: "admin-audit-resource"
+    text: "Filter by record type: Everything"
+- extendedWaitUntil:
+    visible:
+      id: "admin-audit-[0-9a-f]{24}"
+      index: 0
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-audit-error"
+- assertVisible:
+    text: ".* \\(.*@.*\\) . .*|System . .*"
+    index: 0
+- assertNotVisible: "Delete|Remove|Edit"
+- takeScreenshot: admin-24-audit-everything
+
+# ------------------------------------------------ Users
+- tapOn:
+    id: "admin-audit-resource"
+- tapOn:
+    id: "admin-audit-resource-option-User"
+- assertVisible:
+    id: "admin-audit-resource"
+    text: "Filter by record type: Users"
+# Newest first, so going down the list: the grant (07), the reactivation (06),
+# then the suspension (05).
+- scrollUntilVisible:
+    element: "Roles changed to CUSTOMER, B2B_BUYER, ADMIN"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "user roles changed"
+# Only user records under this filter.
+- assertNotVisible: "Inventory|Product|PlatformSetting|SellerProfile|Order|Payment"
+- takeScreenshot: admin-24-audit-user-roles-changed
+- scrollUntilVisible:
+    element: "Account reactivated"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element: "${'Suspended: Maestro drill ' + RUN_ID}"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "user suspended"
+# Recorded against the administrator who did it.
+- assertVisible:
+    text: "Ava Admin \\(audit\\.admin@example\\.com\\) . .*"
+    index: 0
+- takeScreenshot: admin-24-audit-user-suspended
+
+# ------------------------------------------------ Inventory
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-resource"
+    direction: UP
+    timeout: 90000
+- tapOn:
+    id: "admin-audit-resource"
+- tapOn:
+    id: "admin-audit-resource-option-Inventory"
+- assertVisible:
+    id: "admin-audit-resource"
+    text: "Filter by record type: Inventory"
+- scrollUntilVisible:
+    element: "${'Platform correction: Maestro count ' + RUN_ID + ' plus one'}"
+    direction: DOWN
+    timeout: 90000
+- assertNotVisible: "User|Product|PlatformSetting|SellerProfile|Order|Payment"
+- takeScreenshot: admin-24-audit-inventory-correction
+
+# ------------------------------------------------ Settings
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-resource"
+    direction: UP
+    timeout: 90000
+- tapOn:
+    id: "admin-audit-resource"
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-resource-option-PlatformSetting"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "admin-audit-resource-option-PlatformSetting"
+- assertVisible:
+    id: "admin-audit-resource"
+    text: "Filter by record type: Settings"
+- extendedWaitUntil:
+    visible:
+      text: "Platform settings updated"
+      index: 0
+    timeout: 45000
+- assertVisible:
+    text: "PlatformSetting"
+    index: 0
+- assertNotVisible: "User|Product|Inventory|SellerProfile|Order|Payment"
+- takeScreenshot: admin-24-audit-settings
+
+# ------------------------------------------------ paging, over everything
+- tapOn:
+    id: "admin-audit-resource"
+- tapOn:
+    id: "admin-audit-resource-option-none"
+- assertVisible:
+    id: "admin-audit-resource"
+    text: "Filter by record type: Everything"
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-pager-summary"
+    direction: DOWN
+    timeout: 180000
+- assertVisible:
+    id: "admin-audit-pager-summary"
+    text: "Page 1 of [0-9]+ . [0-9]+ entries"
+- tapOn:
+    id: "admin-audit-pager-next"
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-pager-summary"
+      text: "Page 2 of [0-9]+ . [0-9]+ entries"
+    direction: DOWN
+    timeout: 180000
+- assertNotVisible:
+    id: "admin-audit-error"
+- takeScreenshot: admin-24-audit-page-2
+- tapOn:
+    id: "admin-audit-pager-previous"
+- scrollUntilVisible:
+    element:
+      id: "admin-audit-pager-summary"
+      text: "Page 1 of [0-9]+ . [0-9]+ entries"
+    direction: DOWN
+    timeout: 180000

@@ -26,6 +26,9 @@ export const ENDPOINTS = {
     logoutAll: '/auth/logout-all',
     me: '/auth/me',
     changePassword: '/auth/change-password',
+    /** Public, and deliberately vague about whether the address has an account. */
+    forgotPassword: '/auth/forgot-password',
+    resetPassword: '/auth/reset-password',
   },
 
   users: {
@@ -37,6 +40,8 @@ export const ENDPOINTS = {
     products: '/catalog/products',
     productById: (productId: string) => `/catalog/products/${productId}`,
     related: (productId: string) => `/catalog/products/${productId}/related`,
+    /** Public, like the product. Writing one is under `customer.reviews`. */
+    reviews: (productId: string) => `/catalog/products/${productId}/reviews`,
     search: '/catalog/search',
     searchFacets: '/catalog/search/facets',
     facets: '/catalog/facets',
@@ -63,13 +68,19 @@ export const ENDPOINTS = {
     cart: {
       base: '/customer/cart',
       items: '/customer/cart/items',
-      item: (productId: string) => `/customer/cart/items/${productId}`,
+      /** The cart LINE's id — `line.id` — not the product's. */
+      item: (lineId: string) => `/customer/cart/items/${lineId}`,
     },
     wishlist: {
       base: '/customer/wishlist',
       item: (productId: string) => `/customer/wishlist/${productId}`,
       status: (productId: string) => `/customer/wishlist/${productId}/status`,
       moveToCart: (productId: string) => `/customer/wishlist/${productId}/move-to-cart`,
+    },
+    /** Writing a review, and whether this account may. Reading is `catalog.reviews`. */
+    reviews: {
+      eligibility: (productId: string) => `/customer/reviews/products/${productId}/eligibility`,
+      create: (productId: string) => `/customer/reviews/products/${productId}`,
     },
     addresses: {
       base: '/customer/addresses',
@@ -83,6 +94,10 @@ export const ENDPOINTS = {
       cancel: (orderId: string) => `/customer/orders/${orderId}/cancel`,
       confirmDelivery: (orderId: string) => `/customer/orders/${orderId}/confirm-delivery`,
       initiatePayment: (orderId: string) => `/customer/orders/${orderId}/payment/initiate`,
+      /** How THIS order may be paid, as the server sees it. */
+      paymentOptions: (orderId: string) => `/customer/orders/${orderId}/payment-options`,
+      /** Choose cash on delivery. No body: the method is the route. */
+      cashOnDelivery: (orderId: string) => `/customer/orders/${orderId}/cod`,
     },
     payments: {
       base: '/customer/payments',
@@ -166,7 +181,8 @@ export const ENDPOINTS = {
     rfqById: (rfqId: string) => `/vendor/b2b/rfqs/${rfqId}`,
     quotations: '/vendor/b2b/quotations',
     settlements: '/vendor/settlements',
-    balance: '/vendor/balance',
+    /** Under `/settlements`. There is no `/vendor/balance`. */
+    balance: '/vendor/settlements/balance',
     payouts: '/vendor/payouts',
     campaigns: '/vendor/ads/campaigns',
     campaignById: (id: string) => `/vendor/ads/campaigns/${id}`,

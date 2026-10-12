@@ -1,0 +1,56 @@
+# ==========================================================================
+#  PART — the administrator records the COD cash of `output.orderNumber`
+# ==========================================================================
+#
+# The platform holds the cash, so the sale settles to the seller exactly as an
+# online payment does (cashOnDelivery.service.js `collect`, cashHeldBy PLATFORM).
+# NEEDS `output.orderNumber` and an order that has been dispatched.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /admin/orders
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 60000
+- tapOn:
+    id: "admin-orders-search"
+- eraseText: 40
+- inputText: ${output.orderNumber}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-order-[0-9a-f]{24}-collect"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: ${output.orderNumber}
+- assertVisible:
+    text: "COD · cash due"
+    childOf:
+      id: "admin-order-[0-9a-f]{24}-cod"
+- takeScreenshot: admin-order-cash-due
+- tapOn:
+    id: "admin-order-[0-9a-f]{24}-collect"
+- extendedWaitUntil:
+    visible: "Record the cash as collected\\?"
+    timeout: 15000
+- assertVisible: ${'.*in cash for order ' + output.orderNumber + '. The payment is marked paid and the seller is settled their share, as for an online payment.'}
+- tapOn:
+    id: "admin-orders-collect-confirm-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "COD · collected"
+      childOf:
+        id: "admin-order-[0-9a-f]{24}-cod"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-order-[0-9a-f]{24}-collect"
+- assertNotVisible:
+    id: "admin-orders-collect-error"
+- takeScreenshot: admin-order-cash-collected

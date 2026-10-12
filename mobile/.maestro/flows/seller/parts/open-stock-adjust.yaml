@@ -1,0 +1,43 @@
+# ==========================================================================
+#  PART — the signed-in seller opens "Adjust" for the product named PRODUCT
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts/open-stock-adjust.yaml
+#       env:
+#         PRODUCT: GuardPro Vented Helmet
+#
+# Inventory → that product's own card (found by its name) → Adjust. Ends on
+# the adjust panel with the product's three figures loaded.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/inventory
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+# If the list was left on the adjust panel by an earlier visit, this is the list again.
+- scrollUntilVisible:
+    element:
+      id: "inventory-adjust-[0-9a-f]{24}"
+      childOf:
+        id: "inventory-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${PRODUCT}
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "inventory-adjust-[0-9a-f]{24}"
+    childOf:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${PRODUCT}
+- extendedWaitUntil:
+    visible:
+      id: "inventory-adjust-value"
+    timeout: 60000
+- assertVisible: ${PRODUCT}
+- assertVisible: "Reserved units belong to live orders and cannot be removed here\\."

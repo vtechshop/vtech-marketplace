@@ -1,0 +1,306 @@
+# ==========================================================================
+#  ADS 03 — a seller creates a sponsored campaign for one product
+# ==========================================================================
+#
+# PROVES   The "New campaign" form: Cancel leaves it; saving it empty names every
+#          missing field; a date that does not exist (2026-02-31) is refused; a
+#          draft product is not offered by the product picker; saving with no
+#          product is refused by the SERVER against the picker; a cost per click
+#          larger than the budget is refused in the server's words; a valid form
+#          is saved as a DRAFT and appears in the list and on its own screen.
+# NEEDS    Seed state: ${VENDOR_EMAIL} owns the published retail product
+#          "GuardPro Safety Helmet" and the unpublished "Unreleased Impact Wrench".
+# LEAVES   A DRAFT campaign "Maestro Ad ${RUN_ID}" (budget 500.00, 5.00 per click,
+#          today -> today + 30 days) for flow 05.
+appId: host.exp.exponent
+name: Ads 03 - seller creates a product campaign (validation, pickers, draft)
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 60000
+
+# ------------------------------------------------------------ Cancel leaves the form
+- tapOn:
+    id: "campaign-new"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-target-type"
+    timeout: 30000
+- assertVisible: "Your campaign is saved as a draft\\. It only starts running once you submit it and our team approves it\\."
+- scrollUntilVisible:
+    element:
+      id: "campaign-cancel"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 30000
+
+# ------------------------------------------------------------ saved empty: every field is named
+- tapOn:
+    id: "campaign-new"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-target-type"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- scrollUntilVisible:
+    element: "Enter a date as YYYY-MM-DD"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Enter an amount in rupees, e\\.g\\. 10\\.00"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Enter an amount in rupees, e\\.g\\. 1000\\.00"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-03-form-empty-errors
+- scrollUntilVisible:
+    element: "Give the campaign a name"
+    direction: UP
+    timeout: 60000
+# Nothing was sent: there is no server error on the form.
+- assertNotVisible:
+    id: "campaign-create-error"
+
+# ------------------------------------------------------------ fill it in, top to bottom
+- tapOn:
+    id: "campaign-name"
+- inputText: ${output.adName}
+- hideKeyboard
+
+# The picker searches this seller's own PUBLISHED products: a draft is not offered.
+- scrollUntilVisible:
+    element:
+      id: "campaign-product-search"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-product-search"
+- inputText: "Unreleased"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "No products match that\\."
+    timeout: 30000
+- assertNotVisible: "Unreleased Impact Wrench"
+- takeScreenshot: ads-03-picker-draft-not-offered
+# Left with no product chosen, on purpose — the server is asked first.
+- tapOn:
+    id: "campaign-product-search"
+- eraseText: 20
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "campaign-budget"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-budget"
+- inputText: "500"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-bid"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-bid"
+# More than the whole budget — refused later, by the server.
+- inputText: "600"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-starts"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-starts"
+# A date that looks right and does not exist.
+- inputText: "2026-02-31"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-ends"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-ends"
+- inputText: ${output.endDate}
+- hideKeyboard
+
+# ------------------------------------------------------------ 31 February is not a date
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- scrollUntilVisible:
+    element: "Enter a date as YYYY-MM-DD"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-03-form-impossible-date
+- scrollUntilVisible:
+    element:
+      id: "campaign-starts"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-starts"
+- eraseText: 15
+- inputText: ${output.startDate}
+- hideKeyboard
+
+# ------------------------------------------------------------ no product: the server says which field
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- scrollUntilVisible:
+    element: "Choose the product or the category you are advertising"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-03-form-no-product
+- scrollUntilVisible:
+    element:
+      id: "campaign-create-error"
+    direction: UP
+    timeout: 60000
+
+# ------------------------------------------------------------ choose the product
+- scrollUntilVisible:
+    element:
+      id: "campaign-product-search"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-product-search"
+- inputText: "GuardPro Safety"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "campaign-product-option-.*"
+      text: "GuardPro Safety Helmet"
+    timeout: 30000
+- takeScreenshot: ads-03-picker-results
+- tapOn:
+    id: "campaign-product-option-.*"
+    text: "GuardPro Safety Helmet"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-product-selected"
+      text: "GuardPro Safety Helmet"
+    timeout: 30000
+- assertVisible: "AUD-A-HELM-01"
+- assertVisible:
+    id: "campaign-product-change"
+
+# ------------------------------------------------------------ bid above budget: the server's words
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- scrollUntilVisible:
+    element: "The bid cannot be larger than the whole budget\\."
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-03-form-bid-over-budget
+
+- scrollUntilVisible:
+    element:
+      id: "campaign-bid"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-bid"
+- eraseText: 10
+- inputText: "5"
+- hideKeyboard
+
+# ------------------------------------------------------------ saved as a draft
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ${output.adLink}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-03-list-with-draft
+
+# ------------------------------------------------------------ its own screen
+- tapOn:
+    text: ${output.adLink}
+- extendedWaitUntil:
+    visible:
+      id: "campaign-submit"
+    timeout: 30000
+- assertVisible:
+    id: "campaign-name"
+    text: ${output.adName}
+- assertVisible:
+    text: "Draft"
+    childOf:
+      id: "campaign-status"
+- assertNotVisible:
+    id: "campaign-live"
+- assertVisible: "Not submitted yet\\. Nothing is running and nothing is being spent\\."
+- scrollUntilVisible:
+    element:
+      id: "campaign-remaining"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-spent"
+    text: ".*0\\.00 of .*500\\.00"
+- assertVisible:
+    id: "campaign-remaining"
+    text: ".*500\\.00"
+- assertVisible: ".*5\\.00 per click\\. The campaign ends automatically.*"
+- takeScreenshot: ads-03-draft-detail
+- scrollUntilVisible:
+    element:
+      id: "campaign-targeting"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "One product"
+    direction: DOWN
+    timeout: 60000

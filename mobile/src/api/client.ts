@@ -306,12 +306,20 @@ async function execute<T>(path: string, options: RequestOptions, isRetry: boolea
    * it a revoked account refreshes and retries for ever.
    */
   if (response.status === 401 && !isRetry && !options.anonymous) {
+    const failure = await toApiError(response);
+
+    // NOT EVERY 401 IS A STALE SESSION. "Change password" answers 401
+    // INVALID_CREDENTIALS when the CURRENT password typed into the form is
+    // wrong — the session is fine. Refreshing and replaying that would send the
+    // wrong password a second time, and count twice against the account.
+    if (failure.code === 'INVALID_CREDENTIALS') throw failure;
+
     const renewed = await refreshSession();
     if (renewed) return execute<T>(path, options, true);
 
     accessToken = null;
     onSessionLost?.();
-    throw await toApiError(response);
+    throw failure;
   }
 
   if (!response.ok) throw await toApiError(response);
@@ -329,9 +337,17 @@ async function execute<T>(path: string, options: RequestOptions, isRetry: boolea
 export async function requestEnvelope<T>(
   path: string,
   options: RequestOptions = {},
+  isRetry = false,
 ): Promise<ApiEnvelope<T>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeout ?? DEFAULT_TIMEOUT_MS);
+
+  // A caller-supplied signal (a list whose filter changed, a screen unmounting)
+  // must also abort, as it does for every other request.
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
 
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Client': 'mobile' };
   if (!options.anonymous && accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -343,11 +359,14 @@ export async function requestEnvelope<T>(
       signal: controller.signal,
     });
 
-    if (response.status === 401 && !options.anonymous) {
+    // The same loop guard as `execute`: refresh ONCE, replay ONCE. A second 401
+    // after a successful refresh means the session is finished — without the
+    // guard a list screen would refresh and retry for ever.
+    if (response.status === 401 && !isRetry && !options.anonymous) {
       const renewed = await refreshSession();
       if (renewed) {
         clearTimeout(timeout);
-        return requestEnvelope<T>(path, { ...options, anonymous: false });
+        return requestEnvelope<T>(path, { ...options, anonymous: false }, true);
       }
       accessToken = null;
       onSessionLost?.();

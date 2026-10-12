@@ -1,0 +1,204 @@
+# ==========================================================================
+#  CUSTOMER 12 — from Home into the catalogue, by every way Home offers
+# ==========================================================================
+#
+# PROVES (each by tapping what is on Home - nothing is opened by route)
+#   - "Browse all N products" opens the catalogue with nothing applied, and the
+#     catalogue's own total is the N the button said.
+#   - A category tile opens the catalogue filtered to that category, shown as a
+#     chip that can be taken off.
+#   - "View all" on Today's deals opens it sorted "Biggest discount", and the
+#     first product there is the first deal Home showed.
+#   - "View all" on New arrivals opens it sorted "Newest first", and the first
+#     product there is the first arrival Home showed.
+#   - A brand chip opens it filtered to that brand.
+#
+# PRECONDITIONS  the demo seed. Works signed in or signed out; does not change
+#   who is signed in.
+# LEAVES BEHIND  nothing on the server. The Search tab is left filtered to a
+#   brand (the next flow that needs it clean resets it itself).
+#
+# SEED DEPENDENCY  "first deal = first of Biggest discount" holds because the
+#   largest reduction in the seed (GuardPro Safety Helmet) is a genuine offer.
+#   Home lists only genuine offers as deals; the sort ranks every product by
+#   how far it is below its list price.
+appId: host.exp.exponent
+name: Customer 12 - Home leads into the catalogue
+---
+# The Search tab remembers what was last done in it; start it clean.
+- runFlow: parts-a/reset-search.yaml
+
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+
+# ----------------------------------------------------------------- Browse all
+- copyTextFrom:
+    id: "home-browse-all"
+- evalScript: ${output.totalPublished = maestro.copiedText.replace(/[^0-9]/g, '')}
+- tapOn:
+    id: "home-browse-all"
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: ${'Showing [0-9]+ of ' + output.totalPublished + ' products?'}
+    timeout: 45000
+- assertVisible:
+    id: "search-sort"
+    text: "Sort by: Relevance"
+- assertVisible:
+    id: "search-filters"
+    text: "Filters"
+- assertNotVisible:
+    id: "filter-clear-all"
+- takeScreenshot: customer-12-browse-all
+
+# ----------------------------------------------------------------- a category tile
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-category-.*"
+      text: "Browse Angle Grinders, [0-9]+ products?"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "home-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Angle Grinders"
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products? in Angle Grinders"
+    timeout: 45000
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(1\)'
+- assertVisible:
+    id: "product-card-.*"
+    text: "CutMaster 850W Angle Grinder, .*"
+- takeScreenshot: customer-12-category-tile
+
+# ----------------------------------------------------------------- View all: Today's deals
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "Today.s deals"
+    direction: DOWN
+    timeout: 60000
+- copyTextFrom:
+    id: "product-card-.*"
+    below: "Today.s deals"
+    index: 0
+- evalScript: ${output.firstDeal = maestro.copiedText}
+- tapOn:
+    id: "home-deals-all"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Biggest discount"
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+# Arriving with an order chosen takes the earlier category filter off.
+- assertNotVisible:
+    id: "filter-chip-category"
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- assertTrue:
+    condition: ${maestro.copiedText === output.firstDeal}
+    label: "The first product under Biggest discount is the first deal Home showed"
+- takeScreenshot: customer-12-view-all-deals
+
+# ----------------------------------------------------------------- View all: New arrivals
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+- copyTextFrom:
+    id: "product-card-.*"
+    below: "New arrivals"
+    index: 0
+- evalScript: ${output.firstArrival = maestro.copiedText}
+- tapOn:
+    id: "home-arrivals-all"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Newest first"
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- assertTrue:
+    condition: ${maestro.copiedText === output.firstArrival}
+    label: "The first product under Newest first is the first arrival Home showed"
+- takeScreenshot: customer-12-view-all-arrivals
+
+# ----------------------------------------------------------------- a brand chip
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-brand-GuardPro"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "home-brand-GuardPro"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-brand"
+      text: "Remove filter: GuardPro"
+    timeout: 45000
+- assertVisible:
+    id: "search-sort"
+    text: "Sort by: Relevance"
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "GuardPro (Safety|Vented) Helmet, .*"
+    timeout: 45000
+- assertNotVisible:
+    id: "product-card-.*"
+    text: "(RivalTech|ProDrill|CutMaster|GripSafe) .*"
+- takeScreenshot: customer-12-brand-chip

@@ -1,0 +1,80 @@
+# ==========================================================================
+#  ACCESS — seller A cannot open seller B's product by its route
+# ==========================================================================
+#
+# PROVES  signed in as seller A (${VENDOR_EMAIL}), opening the product EDITOR
+#   for a product that belongs to seller B, by route:
+#     /vendor/product/${OTHER_PRODUCT_ID}
+#   shows "Product not found — This product does not exist, or it is not
+#   yours." and none of that product: no name, no editor fields, no Save.
+#   The server answers 404, not 403 (it does not confirm the product exists),
+#   so the answer is word for word the one a made-up id gets — which the flow
+#   also opens, to show the two cannot be told apart.
+#
+# REQUIRES  -e OTHER_PRODUCT_ID=<24-hex id of a product owned by seller B>
+#   A flow cannot type an id it has not been shown, so the coordinator passes
+#   it. Read-only way to get it (the isolated API):
+#     1. POST /api/v1/auth/login {email: audit.vendor.b@example.com, password}
+#     2. GET  /api/v1/vendor/products?limit=5  with that bearer token
+#        -> data[0].id   (seller B has 3: RivalTech Hammer Drill / Industrial
+#           Helmet / Welding Gloves)
+#   Optional -e OTHER_PRODUCT_NAME=<that product's name> is asserted absent;
+#   without it the flow asserts no "RivalTech…" text (all of B's seeded names).
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  nothing.
+appId: host.exp.exponent
+name: Access - seller cannot open another seller's product
+---
+- assertTrue: ${OTHER_PRODUCT_ID.length == 24}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+# ------------------------------------------------ seller B's product
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: ${'/vendor/product/' + OTHER_PRODUCT_ID}
+- extendedWaitUntil:
+    visible:
+      id: "product-load-error"
+    timeout: 45000
+- assertVisible: "Product not found"
+- assertVisible: "This product does not exist, or it is not yours\\."
+- assertNotVisible:
+    id: "product-name"
+- assertNotVisible:
+    id: "product-category"
+- assertNotVisible: ".*RivalTech.*"
+- assertNotVisible: "Try again"
+- takeScreenshot: rbac-05-seller-other-sellers-product-not-found
+
+# ------------------------------------------------ an id that belongs to nobody
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/product/64b7f0c2a1d3e4f5a6b7c8d9
+- extendedWaitUntil:
+    visible:
+      id: "product-load-error"
+    timeout: 45000
+- assertVisible: "Product not found"
+- assertVisible: "This product does not exist, or it is not yours\\."
+- takeScreenshot: rbac-05-seller-nobody-product-not-found
+
+# ------------------------------------------------ and the seller's own list
+# still holds only their own catalogue.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-total"
+    timeout: 45000
+- assertNotVisible:
+    id: "vendor-product-error"
+- assertNotVisible: ".*RivalTech.*"

@@ -1,0 +1,46 @@
+# ==========================================================================
+#  CUSTOMER 40 — a declined payment, part 3 of 3: the retry is confirmed
+# ==========================================================================
+#
+# PROVES  the second attempt settles like any other — "Payment received" by
+#         the screen's own polling — and the order is Confirmed and Verified
+#         with no trace of the earlier decline left asking for action.
+#
+# NEEDS   customer/39 immediately before, the phone untouched, then
+#           PASSWORD=… node <scratch>/t-customer-b/gateway.mjs success
+# LEAVES  a second CONFIRMED, paid order (helmet, 733.95).
+appId: host.exp.exponent
+name: Customer 40 - declined payment 3/3 - retry paid
+---
+- extendedWaitUntil:
+    visible: "Payment received"
+    timeout: 45000
+- assertVisible: "Paid"
+- assertVisible: "Order .* is confirmed \\(reference maestro_ref_[0-9]+\\)\\."
+- assertNotVisible:
+    id: "try-again"
+- takeScreenshot: customer-40-01-retry-paid
+- tapOn:
+    id: "view-order"
+- extendedWaitUntil:
+    visible:
+      text: "Confirmed"
+      childOf:
+        id: "order-status"
+    timeout: 60000
+- assertVisible: "Payment: Verified"
+- assertNotVisible:
+    id: "order-payment-failed"
+- assertNotVisible:
+    id: "order-stock-not-reserved"
+- assertNotVisible:
+    id: "pay-now"
+- scrollUntilVisible:
+    element:
+      id: "order-payment-status"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "order-payment-status"
+    text: "Verified"
+- takeScreenshot: customer-40-02-order-verified

@@ -1,0 +1,33 @@
+# ==========================================================================
+#  PART — the signed-in shopper's cart is empty
+# ==========================================================================
+#
+# With the cart's own "Clear cart" button and its confirmation. If the cart is
+# already empty nothing happens. Used before a flow that must place an order
+# for ONE product: whatever an earlier flow left in the cart would otherwise
+# ride along into the order (and an order with two sellers' goods cannot be
+# processed by either seller).
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "cart-clear"
+    commands:
+      - tapOn:
+          id: "cart-clear"
+      - extendedWaitUntil:
+          visible: "Clear your cart\\?"
+          timeout: 15000
+      - tapOn:
+          id: "cart-clear-dialog-confirm"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 30000

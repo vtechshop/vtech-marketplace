@@ -1,0 +1,69 @@
+# ==========================================================================
+#  WHOLESALE 17 — a request to the second supplier (start of REJECT branch)
+# ==========================================================================
+#
+# BRANCH 17 -> 19: RivalTech Hammer Drill, supplier B.
+#
+# PROVES: a request for another supplier's product goes to THAT supplier, and
+# appears on the wholesale home under "Your recent requests". LAST: the list
+# row's own "Withdraw" asks before doing anything, and "Cancel" leaves the
+# request as it was.
+#
+# PRECONDITIONS: seed only.
+# LEAVES BEHIND: the buyer's newest request — 10 x RivalTech Hammer Drill,
+# "Maestro reject <RUN_ID>" — at "Quote requested".
+appId: host.exp.exponent
+name: Wholesale 17 - a request to the second supplier
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/create-rfq.yaml
+    env:
+      SEARCH: "RivalTech Hammer"
+      PRODUCT: "RivalTech Hammer Drill"
+      HINT: "Minimum order 10 "
+      QTY: "10"
+      TARGET: "6300"
+      TAG: "Maestro reject ${RUN_ID}"
+- assertVisible: ".*Supplier: Audit Vendor B Traders.*"
+- takeScreenshot: b2b-17-request-to-supplier-b
+
+# On the wholesale home.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- scrollUntilVisible:
+    element: "Your recent requests"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element: "Open RFQ .*, Quote requested"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-17-recent-requests
+
+# The row's own Withdraw: a question first, and "Cancel" changes nothing.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs
+- extendedWaitUntil:
+    visible: "Open RFQ .*, Quote requested"
+    timeout: 60000
+- tapOn:
+    id: "withdraw-rfq-.*"
+    index: 0
+- extendedWaitUntil:
+    visible: "Withdraw this request\\?"
+    timeout: 30000
+- takeScreenshot: b2b-17-withdraw-question
+- tapOn:
+    id: "withdraw-rfq-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Withdraw this request\\?"
+    timeout: 30000
+- assertVisible: "Open RFQ .*, Quote requested"

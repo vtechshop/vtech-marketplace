@@ -1,0 +1,241 @@
+# ==========================================================================
+#  CUSTOMER 24 — saved items: save, list and count, move to cart, remove
+# ==========================================================================
+#
+# PROVES
+#   - An empty saved list says so and offers the catalogue.
+#   - "Save for later" on a product saves it (the button becomes "Saved -
+#     remove from saved items"), and the same button un-saves it again.
+#   - The header's heart opens the saved list, which counts what is in it and
+#     shows each product with today's price; Profile's "Saved items" row shows
+#     the same count and opens the same list.
+#   - "Move to cart" takes a product OFF the saved list and puts it IN the cart.
+#   - "Remove" takes a product off the list; the list is empty again.
+#
+# PRECONDITIONS  none beyond the demo seed (the run's shopper is registered on
+#   demand). Anything the shopper already has saved or in the cart is removed
+#   first, with the screens' own buttons.
+# LEAVES BEHIND  the shopper with nothing saved and an empty cart.
+#
+# "Move to cart" is only ever pressed on a product that IS in the saved list.
+appId: host.exp.exponent
+name: Customer 24 - Saved items
+---
+- runFlow: parts-a/shopper.yaml
+- runFlow: parts-a/empty-cart.yaml
+
+# ----------------------------------------------------------------- start with nothing saved
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/saved
+- extendedWaitUntil:
+    visible: "Nothing saved yet|[0-9]+ saved items?( of [0-9]+)?"
+    timeout: 45000
+- repeat:
+    times: 10
+    while:
+      visible:
+        id: "saved-remove-.*"
+    commands:
+      - tapOn:
+          id: "saved-remove-.*"
+          index: 0
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          visible: "Nothing saved yet|[0-9]+ saved items?( of [0-9]+)?"
+          timeout: 15000
+- extendedWaitUntil:
+    visible: "Nothing saved yet"
+    timeout: 30000
+- assertVisible: "Save a product from its page and it will be waiting here, on every device."
+- takeScreenshot: customer-24-saved-empty
+- tapOn: "Browse products"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+
+# ----------------------------------------------------------------- save one, from its page
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-HELM-01
+      NAME: "GuardPro Safety Helmet"
+- scrollUntilVisible:
+    element:
+      id: "save-for-later"
+    direction: DOWN
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+      text: "Save for later"
+    timeout: 30000
+- tapOn:
+    id: "save-for-later"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+      text: "Saved . remove from saved items"
+    timeout: 30000
+- takeScreenshot: customer-24-product-saved
+# The same button takes it off again...
+- tapOn:
+    id: "save-for-later"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+      text: "Save for later"
+    timeout: 30000
+# ...and puts it back.
+- tapOn:
+    id: "save-for-later"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+      text: "Saved . remove from saved items"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the heart opens the list
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- extendedWaitUntil:
+    visible:
+      id: "header-saved"
+    timeout: 60000
+- tapOn:
+    id: "header-saved"
+- extendedWaitUntil:
+    visible:
+      id: "saved-count"
+      text: "1 saved item( of [0-9]+)?"
+    timeout: 45000
+- assertVisible: "GuardPro Safety Helmet"
+- assertVisible: "₹699.00"
+- assertVisible: "₹899.00"
+- assertVisible:
+    id: "saved-move-.*"
+    text: "Move to cart"
+- assertVisible:
+    id: "saved-remove-.*"
+    text: "Remove"
+- takeScreenshot: customer-24-saved-one
+
+# ----------------------------------------------------------------- Profile shows the same count
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-saved"
+      text: "Saved items, 1"
+    timeout: 45000
+- takeScreenshot: customer-24-profile-saved-count
+- tapOn:
+    id: "profile-saved"
+- extendedWaitUntil:
+    visible:
+      id: "saved-count"
+      text: "1 saved item( of [0-9]+)?"
+    timeout: 45000
+
+# ----------------------------------------------------------------- save a second
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-GLOVE-01
+      NAME: "GripSafe Cut-Resistant Gloves"
+- scrollUntilVisible:
+    element:
+      id: "save-for-later"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "save-for-later"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+      text: "Saved . remove from saved items"
+    timeout: 30000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/saved
+- extendedWaitUntil:
+    visible:
+      id: "saved-count"
+      text: "2 saved items( of [0-9]+)?"
+    timeout: 45000
+- assertVisible: "GuardPro Safety Helmet"
+- assertVisible: "GripSafe Cut-Resistant Gloves"
+- takeScreenshot: customer-24-saved-two
+
+# ----------------------------------------------------------------- move one to the cart
+- tapOn:
+    id: "saved-move-.*"
+    below: "GripSafe Cut-Resistant Gloves"
+    index: 0
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "saved-count"
+      text: "1 saved item( of [0-9]+)?"
+    timeout: 45000
+- assertNotVisible: "GripSafe Cut-Resistant Gloves"
+- assertVisible: "GuardPro Safety Helmet"
+- takeScreenshot: customer-24-after-move-to-cart
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GripSafe Cut-Resistant Gloves"
+    timeout: 45000
+- assertVisible: 'Your cart \(1\)'
+- assertNotVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: "GuardPro Safety Helmet"
+- takeScreenshot: customer-24-moved-item-in-cart
+
+# ----------------------------------------------------------------- remove the other
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/saved
+- extendedWaitUntil:
+    visible:
+      id: "saved-count"
+      text: "1 saved item( of [0-9]+)?"
+    timeout: 45000
+- tapOn:
+    id: "saved-remove-.*"
+    index: 0
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Nothing saved yet"
+    timeout: 30000
+- takeScreenshot: customer-24-saved-empty-again
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-saved"
+      text: "Saved items"
+    timeout: 45000
+
+# ----------------------------------------------------------------- tidy up
+- runFlow: parts-a/empty-cart.yaml

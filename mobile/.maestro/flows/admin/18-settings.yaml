@@ -1,0 +1,315 @@
+# ==========================================================================
+#  ADMIN — Platform settings: validation, "Settings saved", persistence
+# ==========================================================================
+#
+# PROVES
+#   - the screen shows General, Registration, Cash on delivery, Maintenance
+#     mode and the read-only Settlement terms, and says credentials are not
+#     editable here
+#   - CASH ON DELIVERY ceiling: "0" is explained under the field and Save does
+#     nothing; "4999.50" saves -> "Settings saved", and the field's note reads
+#     "Now ₹4,999.50…"; REOPENING the screen still reads it (persisted, and
+#     no stale "Settings saved"); the original value is then put back
+#   - GENERAL: an invalid support email is refused BY THE SERVER with its
+#     message under the field and nothing is saved; a valid one saves ->
+#     "Settings saved" and is there on reopening; the original is put back
+#   - REGISTRATION: "Affiliate registration open" saves as it is changed —
+#     off, then on again — the box following the stored value each time
+#   - MAINTENANCE: "Turn maintenance on" asks first; Cancel leaves it off.
+#     (Switching it on and off again is 25-maintenance-on-off.yaml.)
+#
+# Nothing is left changed: every value written here is restored in this flow.
+# Cash on delivery itself (on/off) and seller registration are NOT touched —
+# other flows depend on them.
+#
+# PRECONDITIONS  the seeded stack; maintenance mode OFF.
+# LEAVES BEHIND  settings as they were. Audit entries "Platform settings
+#   updated" (24 looks for one). Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - settings validation, save, persistence, restore
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-platform-name"
+    timeout: 45000
+- assertVisible: "Platform settings"
+- assertNotVisible:
+    id: "admin-settings-error"
+- assertNotVisible:
+    id: "admin-settings-saved"
+- assertNotVisible:
+    id: "admin-settings-read-only"
+- assertNotVisible:
+    id: "admin-settings-maintenance-on"
+- assertVisible: "General"
+- takeScreenshot: admin-18-settings-top
+
+# What the two fields hold now, to put back at the end. An empty field reads
+# back as its label, which has no "@" and no digit.
+- copyTextFrom:
+    id: "admin-settings-support-email"
+- evalScript: "${output.origEmail = maestro.copiedText.indexOf('@') > 0 ? maestro.copiedText : ''}"
+
+# =============================================================== GENERAL
+# An address the server refuses.
+- tapOn:
+    id: "admin-settings-support-email"
+- eraseText: 80
+- inputText: "not-an-email"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-general-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-general-save"
+- extendedWaitUntil:
+    visible: ".*[Ii]nvalid email.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-saved"
+- takeScreenshot: admin-18-settings-email-refused
+
+# A valid one.
+- tapOn:
+    id: "admin-settings-support-email"
+- eraseText: 80
+- inputText: ${'maestro.' + RUN_ID + '@example.test'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-general-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-general-save"
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-saved"
+    direction: UP
+    timeout: 45000
+- assertVisible: "Settings saved"
+- assertVisible: "The change is live for everyone from now\\."
+- takeScreenshot: admin-18-settings-saved
+
+# ============================================================ REGISTRATION
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-affiliate-registration"
+    direction: DOWN
+    timeout: 45000
+- assertVisible: "Who may apply to join the platform\\. Each switch saves as you change it\\."
+- assertVisible:
+    id: "admin-settings-affiliate-registration"
+    checked: true
+- tapOn:
+    id: "admin-settings-affiliate-registration"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-affiliate-registration"
+      checked: false
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-registration-error"
+- takeScreenshot: admin-18-settings-affiliate-registration-closed
+# And open again, in the same breath.
+- tapOn:
+    id: "admin-settings-affiliate-registration"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-affiliate-registration"
+      checked: true
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-registration-error"
+
+# ======================================================== CASH ON DELIVERY
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-max"
+    direction: DOWN
+    timeout: 45000
+- copyTextFrom:
+    id: "admin-settings-cod-max"
+- evalScript: "${output.origCodMax = '0123456789'.indexOf(maestro.copiedText.charAt(0)) >= 0 ? maestro.copiedText : ''}"
+
+# Not a positive amount: explained, and Save does nothing.
+- tapOn:
+    id: "admin-settings-cod-max"
+- eraseText: 20
+- inputText: "0"
+- hideKeyboard
+- assertVisible: "Enter an amount in rupees, like 5000 or 4999\\.50 . or leave it empty for no maximum\\."
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-cod-save"
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- assertNotVisible: "Now .*0\\.00\\. Leave empty for no maximum\\."
+- takeScreenshot: admin-18-settings-cod-max-invalid
+
+# A real ceiling.
+- tapOn:
+    id: "admin-settings-cod-max"
+- eraseText: 20
+- inputText: "4999.50"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-cod-save"
+- extendedWaitUntil:
+    visible: "Now .*4,999\\.50\\. Leave empty for no maximum\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- takeScreenshot: admin-18-settings-cod-max-saved
+
+# ============================================================= MAINTENANCE
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-maintenance-toggle"
+    direction: DOWN
+    timeout: 45000
+- assertVisible:
+    id: "admin-settings-maintenance-toggle"
+    text: "Turn maintenance on"
+- tapOn:
+    id: "admin-settings-maintenance-toggle"
+- extendedWaitUntil:
+    visible: "Take the platform down for maintenance\\?"
+    timeout: 15000
+- assertVisible: "Customers will not be able to place orders, pay, or change anything until you turn this off\\. They will still be able to browse and sign in\\."
+- assertVisible:
+    id: "admin-settings-maintenance-confirm-confirm"
+    text: "Yes, enable it"
+- takeScreenshot: admin-18-settings-maintenance-question
+- tapOn:
+    id: "admin-settings-maintenance-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Take the platform down for maintenance\\?"
+    timeout: 15000
+- assertVisible:
+    id: "admin-settings-maintenance-toggle"
+    text: "Turn maintenance on"
+- assertNotVisible:
+    id: "admin-settings-maintenance-on"
+
+# Settlement terms: shown, with no control to change them.
+- scrollUntilVisible:
+    element: "Payouts to suspended sellers"
+    direction: DOWN
+    timeout: 45000
+- assertVisible: "Seller hold"
+- assertVisible: "Minimum payout"
+- takeScreenshot: admin-18-settings-settlement-terms
+- scrollUntilVisible:
+    element: "Database credentials, signing secrets and API keys are read from the server environment and cannot be set here\\..*"
+    direction: DOWN
+    timeout: 30000
+
+# ================================================= PERSISTED, ON REOPENING
+# Leave the screen (Android back destroys it) and open it afresh.
+- back
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-platform-name"
+    timeout: 45000
+# A screen just opened has saved nothing, and says nothing of the kind.
+- assertNotVisible:
+    id: "admin-settings-saved"
+- assertVisible:
+    id: "admin-settings-support-email"
+    text: "maestro\\..*@example\\.test"
+- scrollUntilVisible:
+    element: "Now .*4,999\\.50\\. Leave empty for no maximum\\."
+    direction: DOWN
+    timeout: 45000
+- assertVisible:
+    id: "admin-settings-cod-max"
+    text: "4999\\.50"
+- takeScreenshot: admin-18-settings-persisted
+
+# ======================================================= PUT EVERYTHING BACK
+# The support email first: its save is this fresh screen's first, so the
+# "Settings saved" receipt appearing is the server's confirmation of it.
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-support-email"
+    direction: UP
+    timeout: 45000
+- tapOn:
+    id: "admin-settings-support-email"
+- eraseText: 80
+- runFlow:
+    when:
+      true: ${output.origEmail.length > 0}
+    commands:
+      - inputText: ${output.origEmail}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-general-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-general-save"
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-saved"
+    direction: UP
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-settings-general-error"
+- assertNotVisible:
+    id: "admin-settings-support-email"
+    text: "maestro\\..*@example\\.test"
+
+# Then the cash-on-delivery ceiling: its note stops reading 4,999.50.
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-max"
+    direction: DOWN
+    timeout: 45000
+- tapOn:
+    id: "admin-settings-cod-max"
+- eraseText: 20
+- runFlow:
+    when:
+      true: ${output.origCodMax.length > 0}
+    commands:
+      - inputText: ${output.origCodMax}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-settings-cod-save"
+- extendedWaitUntil:
+    notVisible: "Now .*4,999\\.50\\. Leave empty for no maximum\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- takeScreenshot: admin-18-settings-restored

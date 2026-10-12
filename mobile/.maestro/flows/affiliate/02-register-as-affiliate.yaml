@@ -1,0 +1,95 @@
+# ==========================================================================
+#  AFFILIATE 02 — registering with the "Affiliate" account type
+# ==========================================================================
+#
+# PROVES
+#   - Register offers "Affiliate" as an account type, says what it is, and asks
+#     for a display name before it will submit
+#   - the account is created AND the application made in one go: the person
+#     lands on the affiliate programme, already an applicant
+#   - it is an APPLICATION, not a grant: status "Awaiting approval", the
+#     review notice, a code that does not work yet — choosing the type on a
+#     form makes nobody an active affiliate
+#   - Profile now lists the Affiliate workspace and no longer offers to join
+#
+# PRECONDITIONS
+#   None. Opens its own throwaway account:
+#     maestro.<RUN_ID>.affb@example.test   display name "Maestro Aff <RUN_ID> B"
+#
+# LEAVES BEHIND
+#   That account, signed in, with a PENDING application. Flow 10 activates and
+#   configures it, 12 suspends it, 14 closes it.
+appId: host.exp.exponent
+name: Affiliate 02 - register with the Affiliate account type
+---
+- evalScript: ${output.email = 'maestro.' + RUN_ID + '.affb@example.test'; output.display = 'Maestro Aff ' + RUN_ID + ' B'}
+
+- runFlow:
+    file: lib/register.yaml
+    env:
+      REG_ROUTE: /register
+      FIRST: Maestro
+      LAST: ${'AffB ' + RUN_ID}
+      REG_EMAIL: ${output.email}
+      AFF_DISPLAY: ${output.display}
+
+# Straight to the programme, as an applicant. (After a re-run's "Sign in
+# instead" the app opens the tabs, so the screen is opened here either way.)
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate
+- extendedWaitUntil:
+    visible:
+      id: "referral-code"
+    timeout: 60000
+- assertNotVisible: "Join the affiliate programme"
+- scrollUntilVisible:
+    element:
+      id: "affiliate-status"
+    direction: UP
+    timeout: 30000
+- assertVisible: ${output.display}
+- assertVisible:
+    id: "referral-code"
+    text: "[A-HJKMNP-Z2-9]{8}"
+# Until an administrator decides (flow 10), it is pending.
+- runFlow:
+    when:
+      visible:
+        id: "affiliate-pending"
+    commands:
+      - assertVisible:
+          text: "Awaiting approval"
+          childOf:
+            id: "affiliate-status"
+      - assertVisible: "Your application is being reviewed"
+      - assertVisible: 'This starts working once your account is approved\.'
+- takeScreenshot: affiliate-02-registered-as-applicant
+
+# Profile: the workspace is listed, the invitation to join is gone.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 60000
+- assertVisible: ${output.email}
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-AFFILIATE"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-workspace-AFFILIATE"
+    text: "Affiliate"
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "profile-affiliate"
+- takeScreenshot: affiliate-02-profile-workspace

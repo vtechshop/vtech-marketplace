@@ -1,16 +1,34 @@
-import React from 'react';
-import { ScrollView, View } from 'react-native';
-import { usePayouts, useSellerBalance, useSettlements } from '../../src/features/vendor/useVendor';
+import React, { useState } from 'react';
+import { FlatList, StyleSheet, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
+import {
+  ENTRY_TONES,
+  STATE_FILTERS,
+  STATE_TONES,
+  TYPE_FILTERS,
+  entryLabel,
+  stateLabel,
+  useSellerEarnings,
+  useSellerPayoutList,
+  useSellerStatement,
+  type StatementEntry,
+} from '../../src/features/vendor/sellerPayouts';
+import { formatRate, shortDate } from '../../src/features/vendor/sellerFormat';
+import { PayoutDestinationForm, PayoutGetPaidCard, PayoutRow } from '../../src/components/vendor/PayoutPanels';
 import { formatMoney } from '../../src/lib/money';
 import {
+  Alert,
   AppText,
   Badge,
+  Button,
   Card,
-  Divider,
   EmptyState,
   ErrorState,
   Loading,
+  PageHeader,
   Row,
+  SectionHeader,
+  Select,
   colors,
   spacing,
 } from '../../src/ui';
@@ -18,142 +36,302 @@ import { ApiError } from '../../src/api/client';
 
 /**
  * ==========================================================================
- *  SETTLEMENT  (Phase P C2)
+ *  THE SELLER'S MONEY — `pages/vendor/VendorSettlements.jsx`
  * ==========================================================================
  *
- * READ ONLY. A seller sees what they have earned, what is on hold, what is
- * payable and what has been paid — and nothing on this screen moves money.
+ * FOUR FIGURES, NOT ONE. "Balance: ₹40,000" is the display this screen refuses
+ * to be. A seller needs to know which part they can have today, which is inside
+ * the return window, and which is already on its way to their bank — three
+ * different answers one number hides. So each gets its own card, with the
+ * reason underneath it.
  *
- * WHY NO "REQUEST PAYOUT" BUTTON HERE
- * -----------------------------------
- * A payout is the single most consequential action in the platform. It claims
- * ledger entries, contacts a provider and moves real money, and Phase K built
- * four separate mechanisms to stop it happening twice. Putting it behind a
- * thumb on a bus is not where that belongs — it stays in the web console, with
- * the destination confirmation flow beside it.
+ * EVERY FIGURE COMES FROM THE SERVER. Nothing here adds two amounts together.
  *
- * NO BANK DETAIL APPEARS ANYWHERE. The platform never stores a full account
- * number in any form, and the payout DTO exposes only a last-4 (Phase K).
+ * THE TERMS ARE SHOWN WHERE THE MONEY IS. The fee rate, the hold period and the
+ * minimum payout are on this screen: a seller whose payout button is disabled
+ * needs to know why, or the refusal is inexplicable.
+ *
+ * The statement is PAGED and FILTERED on the server — neither filter is applied
+ * on the phone.
  */
+
+type Tone = 'neutral' | 'success' | 'warning' | 'brand';
+
+function MoneyCard({
+  label,
+  amount,
+  description,
+  tone = 'neutral',
+  emphasis = false,
+  testID,
+}: {
+  label: string;
+  amount: number;
+  description: string;
+  tone?: Tone;
+  emphasis?: boolean;
+  testID: string;
+}) {
+  return (
+    <Card style={emphasis ? { borderColor: colors.brandBorder } : undefined}>
+      <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+        <AppText variant={emphasis ? 'display' : 'title'} style={styles.figures} testID={testID}>
+          {formatMoney(amount)}
+        </AppText>
+        {tone !== 'neutral' ? <Badge label={label} tone={tone} /> : null}
+      </Row>
+      {tone === 'neutral' ? (
+        <AppText variant="smallStrong" style={{ marginTop: spacing.xs }}>
+          {label}
+        </AppText>
+      ) : null}
+      <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
+        {description}
+      </AppText>
+    </Card>
+  );
+}
+
+function StatementRow({ entry }: { entry: StatementEntry }) {
+  const debit = entry.signedAmount < 0;
+
+  return (
+    <Card testID={`statement-entry-${entry.id}`}>
+      <Row justify="space-between" align="flex-start" gap={spacing.md}>
+        <View style={{ flex: 1, gap: spacing.xs }}>
+          <Row gap={spacing.xs} style={{ flexWrap: 'wrap' }}>
+            <Badge label={entryLabel(entry.type)} tone={ENTRY_TONES[entry.type] ?? 'neutral'} />
+            <Badge label={stateLabel(entry.state)} tone={STATE_TONES[entry.state] ?? 'neutral'} />
+          </Row>
+          <AppText variant="caption" color={colors.muted}>
+            {entry.orderNumber ?? '—'} · {shortDate(entry.createdAt)}
+          </AppText>
+        </View>
+        {/* The server's sign, shown; the figure beside it is the same amount, unsigned. */}
+        <AppText variant="bodyStrong" color={debit ? colors.danger : colors.ink} style={styles.figures}>
+          {debit ? '−' : '+'}
+          {formatMoney(Math.abs(entry.signedAmount))}
+        </AppText>
+      </Row>
+    </Card>
+  );
+}
+
 export default function VendorSettlements() {
-  const balance = useSellerBalance();
-  const settlements = useSettlements();
-  const payouts = usePayouts();
+  const router = useRouter();
 
-  if (balance.isPending) return <Loading label="Loading your balance…" />;
+  const [editingDestination, setEditingDestination] = useState(false);
+  const [entryState, setEntryState] = useState('');
+  const [entryType, setEntryType] = useState('');
 
-  if (balance.isError) {
-    const error = balance.error as ApiError;
+  const earnings = useSellerEarnings();
+  const statement = useSellerStatement({ state: entryState || undefined, type: entryType || undefined });
+  // The ten most recent, as on the website; the whole history is one tap away.
+  const payouts = useSellerPayoutList(10);
+
+  if (earnings.isPending) {
     return (
-      <ErrorState
-        message={error.message}
-        onRetry={error.isRetryable ? () => void balance.refetch() : undefined}
-      />
+      <>
+        <Stack.Screen options={{ title: 'Earnings' }} />
+        <Loading label="Loading your earnings…" />
+      </>
     );
   }
 
-  const money = balance.data?.balance;
-  const ledger = settlements.data?.data ?? [];
-  const payoutList = (payouts.data?.data ?? []) as Record<string, unknown>[];
+  if (earnings.isError) {
+    const error = earnings.error as ApiError;
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Earnings' }} />
+        <ErrorState
+          title="Could not load your earnings"
+          message={error.message}
+          onRetry={error.isRetryable ? () => void earnings.refetch() : undefined}
+          testID="vendor-earnings-error"
+        />
+      </>
+    );
+  }
+
+  const { balance, terms, destination } = earnings.data;
+
+  if (editingDestination) {
+    return <PayoutDestinationForm destination={destination} onDone={() => setEditingDestination(false)} />;
+  }
+
+  const entries = statement.data?.pages.flatMap((page) => page.items) ?? [];
+  const statementError = statement.error as ApiError | null;
+  const payoutsError = payouts.error as ApiError | null;
+  const recent = payouts.data?.pages[0]?.items ?? [];
+  const narrowed = Boolean(entryState || entryType);
 
   return (
-    <ScrollView
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
-      refreshControl={undefined}
-    >
-      <Card>
-        <AppText variant="heading">Your balance</AppText>
-        <Divider />
+    <>
+      <Stack.Screen options={{ title: 'Earnings' }} />
+      <FlatList
+        data={statement.isPending || statementError ? [] : entries}
+        keyExtractor={(entry) => entry.id}
+        style={{ backgroundColor: colors.background }}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+        onEndReachedThreshold={0.6}
+        onEndReached={() => {
+          if (statement.hasNextPage && !statement.isFetchingNextPage) void statement.fetchNextPage();
+        }}
+        refreshing={earnings.isRefetching}
+        onRefresh={() => {
+          void earnings.refetch();
+          void statement.refetch();
+          void payouts.refetch();
+        }}
+        ListHeaderComponent={
+          <View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
+            <PageHeader
+              title="Earnings"
+              description={`You earn when an order is delivered. We take ${formatRate(
+                terms.platformFeeBasisPoints,
+              )} of the goods value, and the rest is yours after a ${terms.holdDays}-day return window.`}
+            />
 
-        <Row justify="space-between">
-          <AppText variant="body">Payable now</AppText>
-          <AppText variant="title">{formatMoney(money?.payable)}</AppText>
-        </Row>
+            {/* The debt case, stated plainly rather than hidden behind a zero. */}
+            {balance.recoverable > 0 ? (
+              <Alert tone="warning" title="Refunds exceed your current earnings">
+                {`${formatMoney(
+                  balance.recoverable,
+                )} will be recovered from your next sales. This happens when an order is refunded after you have already been paid for it — nothing has been taken from your bank account.`}
+              </Alert>
+            ) : null}
 
-        <Row justify="space-between" style={{ marginTop: spacing.sm }}>
-          <AppText variant="caption" color={colors.muted}>
-            On hold
-          </AppText>
-          <AppText variant="caption">{formatMoney(money?.held)}</AppText>
-        </Row>
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Being paid out
-          </AppText>
-          <AppText variant="caption">{formatMoney(money?.processing)}</AppText>
-        </Row>
+            <View style={{ gap: spacing.md }}>
+              <MoneyCard
+                label="Available now"
+                amount={balance.available}
+                description="Ready to pay out to your bank."
+                tone="success"
+                emphasis
+                testID="balance-available"
+              />
+              <MoneyCard
+                label="On hold"
+                amount={balance.held}
+                description={`Earned, inside the ${terms.holdDays}-day return window.`}
+                tone="warning"
+                testID="balance-held"
+              />
+              <MoneyCard
+                label="Paying out"
+                amount={balance.processing}
+                description="On its way to your bank."
+                tone="brand"
+                testID="balance-processing"
+              />
+              <MoneyCard
+                label="Paid to date"
+                amount={balance.lifetime.paid}
+                description="Everything we have sent you."
+                testID="balance-paid"
+              />
+            </View>
 
-        <Divider />
+            <PayoutGetPaidCard earnings={earnings.data} onEditDestination={() => setEditingDestination(true)} />
 
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Earned all time
-          </AppText>
-          <AppText variant="caption">{formatMoney(money?.lifetimeGross)}</AppText>
-        </Row>
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Paid all time
-          </AppText>
-          <AppText variant="caption">{formatMoney(money?.lifetimePaid)}</AppText>
-        </Row>
+            <Card style={{ gap: spacing.md }}>
+              <SectionHeader
+                title="Payouts"
+                actionLabel={recent.length > 0 ? 'See all' : undefined}
+                onAction={recent.length > 0 ? () => router.push('/vendor/payouts' as never) : undefined}
+                testID="payouts-see-all"
+              />
 
-        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.md }}>
-          Earnings are held until the return window closes. Request a payout from the web
-          console.
-        </AppText>
-      </Card>
+              {payouts.isPending ? <Loading label="Loading payouts…" /> : null}
 
-      <View style={{ gap: spacing.sm }}>
-        <AppText variant="heading">Recent payouts</AppText>
-        {payouts.isPending ? (
-          <Loading label="Loading payouts…" />
-        ) : payoutList.length === 0 ? (
-          <EmptyState title="No payouts yet" description="Payouts appear here once requested." />
-        ) : (
-          payoutList.map((payout) => (
-            <Card key={String(payout.id)}>
-              <Row justify="space-between">
-                <AppText variant="bodyStrong">{String(payout.payoutNumber ?? payout.id)}</AppText>
-                <Badge
-                  label={String(payout.status ?? '').replace(/_/g, ' ')}
-                  tone={
-                    payout.status === 'PAID'
-                      ? 'success'
-                      : payout.status === 'FAILED'
-                        ? 'danger'
-                        : 'warning'
-                  }
-                />
-              </Row>
-              <Row justify="space-between" style={{ marginTop: spacing.xs }}>
-                <AppText variant="caption" color={colors.muted}>
-                  {payout.createdAt
-                    ? new Date(String(payout.createdAt)).toLocaleDateString()
-                    : ''}
-                </AppText>
-                <AppText variant="bodyStrong">{formatMoney(Number(payout.amount))}</AppText>
-              </Row>
+              {/* A failed read is not an empty list. */}
+              {payoutsError ? (
+                <Alert tone="danger" title="Could not load your payouts">
+                  <AppText variant="small" color={colors.inkSoft}>
+                    {payoutsError.message}
+                  </AppText>
+                  {payoutsError.isRetryable ? (
+                    <View style={{ marginTop: spacing.sm }}>
+                      <Button
+                        title="Try again"
+                        variant="secondary"
+                        size="sm"
+                        fullWidth={false}
+                        loading={payouts.isFetching}
+                        onPress={() => void payouts.refetch()}
+                      />
+                    </View>
+                  ) : null}
+                </Alert>
+              ) : null}
+
+              {!payouts.isPending && !payoutsError && recent.length === 0 ? (
+                <EmptyState title="No payouts yet" description="Your payouts will be listed here." />
+              ) : null}
+
+              {!payoutsError && recent.length > 0 ? (
+                <View>
+                  {recent.map((payout, index) => (
+                    <PayoutRow key={payout.id} payout={payout} last={index === recent.length - 1} />
+                  ))}
+                </View>
+              ) : null}
             </Card>
-          ))
-        )}
-      </View>
 
-      <View style={{ gap: spacing.sm }}>
-        <AppText variant="heading">Statement</AppText>
-        {settlements.isPending ? (
-          <Loading label="Loading your statement…" />
-        ) : ledger.length === 0 ? (
-          <EmptyState
-            title="Nothing settled yet"
-            description="Earnings appear once an order is delivered."
-          />
-        ) : (
-          <AppText variant="caption" color={colors.muted}>
-            {ledger.length} recent entries. The full statement is in the web console.
-          </AppText>
-        )}
-      </View>
-    </ScrollView>
+            <View style={{ gap: spacing.md }}>
+              <SectionHeader
+                title="Statement"
+                description="Every sale, fee and refund that makes up your balance."
+              />
+              <View>
+                <Select
+                  label="State"
+                  value={entryState}
+                  options={STATE_FILTERS}
+                  onChange={setEntryState}
+                  placeholder="Any state"
+                  testID="statement-state"
+                />
+                <Select
+                  label="Kind"
+                  value={entryType}
+                  options={TYPE_FILTERS}
+                  onChange={setEntryType}
+                  placeholder="Any kind"
+                  testID="statement-type"
+                />
+              </View>
+            </View>
+          </View>
+        }
+        ListEmptyComponent={
+          statement.isPending ? (
+            <Loading label="Loading your statement…" />
+          ) : statementError ? (
+            <ErrorState
+              title="Could not load your statement"
+              message={statementError.message}
+              onRetry={statementError.isRetryable ? () => void statement.refetch() : undefined}
+              testID="statement-error"
+            />
+          ) : (
+            <EmptyState
+              title={narrowed ? 'Nothing matches' : 'Nothing yet'}
+              description={
+                narrowed
+                  ? 'No entries match these filters. Clear them to see everything.'
+                  : 'Entries appear here when your orders are delivered.'
+              }
+            />
+          )
+        }
+        ListFooterComponent={statement.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        renderItem={({ item }) => <StatementRow entry={item} />}
+      />
+    </>
   );
 }
+
+const styles = StyleSheet.create({
+  figures: { fontVariant: ['tabular-nums'] },
+});

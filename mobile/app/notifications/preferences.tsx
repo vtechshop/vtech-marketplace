@@ -1,198 +1,310 @@
-import React from 'react';
-import { ScrollView, Switch } from 'react-native';
-import { Stack } from 'expo-router';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, ApiError } from '../../src/api/client';
-import { ENDPOINTS } from '../../src/api/endpoints';
+import React, { useState } from 'react';
+import { RefreshControl, ScrollView, Switch, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
+import { useAuth } from '../../src/auth/AuthProvider';
 import {
+  useNotificationPreferences,
+  useUpdatePreferences,
+  type CategoryPreference,
+} from '../../src/features/notifications/useNotifications';
+import { ApiError } from '../../src/api/client';
+import {
+  Alert,
   AppText,
   Badge,
   Card,
   Divider,
+  EmptyState,
   ErrorState,
   Loading,
   Row,
   colors,
+  humanise,
   spacing,
 } from '../../src/ui';
 
 /**
  * ==========================================================================
- *  NOTIFICATION PREFERENCES  (Phase P C12)
+ *  NOTIFICATION SETTINGS — the preferences card of
+ *  `client/src/pages/account/Notifications.jsx`
  * ==========================================================================
  *
- * Three channels — in-app, email and push — per category.
+ * What to be told about, and how: in the app, and by email, per category.
  *
  * ---------------------------------------------------------------------------
  * THE SERVER DECIDES WHAT IS SWITCHABLE
  * ---------------------------------------------------------------------------
- * Each category arrives with a `critical` flag. ACCOUNT, PAYMENT and PAYOUT are
- * non-suppressible on EVERY channel, and the toggle is rendered fixed and
- * explained rather than hidden — a control that silently does nothing is worse
- * than one that says why it cannot move.
+ * Each category arrives with a `critical` flag. Account, payment and payout
+ * notifications cannot be silenced on ANY channel, and their switches are drawn
+ * fixed and explained rather than hidden — a control that silently does nothing
+ * is worse than one that says why it cannot move.
  *
- * A preference can only ever NARROW. `resolveChannels` on the server
- * intersects the type's declared channels with the person's preferences, so
- * switching push on for a category whose type never declares PUSH adds
- * nothing. The client cannot widen its own delivery.
+ * A preference can only ever NARROW. The server intersects a notification's
+ * declared channels with the person's preferences, so nothing set here can
+ * widen what is delivered.
  *
- * The channel list itself comes from the server too, so a deployment without
- * push shows two columns rather than a third that does nothing.
+ * ---------------------------------------------------------------------------
+ * PUSH IS SHOWN, AND CANNOT BE CHANGED FROM HERE — BECAUSE THE API CANNOT
+ * ---------------------------------------------------------------------------
+ * The server REPORTS a push setting for each category and a master one, and
+ * lists PUSH among the channels where a push provider is configured. But
+ * `PATCH /notifications/preferences` accepts `emailEnabled` and, per category,
+ * `email` and `inApp` — and nothing else. There is no field through which a
+ * push preference can be saved. A switch here would either be refused or do
+ * nothing while looking as if it had worked.
+ *
+ * So push is shown as what it currently is. Until it is given a setting of its
+ * own, the server has it follow email: turn a category's email off and its push
+ * goes with it. That is said on the screen, in those words.
  */
 
-interface CategoryPreference {
-  category: string;
-  email: boolean;
-  inApp: boolean;
-  push: boolean;
-  critical: boolean;
-}
-
-interface PreferencesResponse {
-  preferences: {
-    categories: Record<string, CategoryPreference>;
-    channels: string[];
-    emailEnabled: boolean;
-    pushEnabled: boolean;
-  };
-}
-
-const CHANNEL_LABELS: Record<string, string> = {
-  IN_APP: 'In app',
-  EMAIL: 'Email',
-  PUSH: 'Push',
+/** `features/notifications/notificationDisplay.js` — the website's names for each category. */
+const CATEGORY_LABELS: Record<string, string> = {
+  ACCOUNT: 'Account and security',
+  ORDER: 'Orders and delivery',
+  PAYMENT: 'Payments and refunds',
+  CATALOG: 'My products',
+  SELLER: 'Selling account',
+  B2B: 'Wholesale enquiries',
+  DISPUTE: 'Disputes',
+  AFFILIATE: 'Affiliate programme',
+  SETTLEMENT: 'Earnings',
+  PAYOUT: 'Payouts',
+  ADS: 'Sponsored campaigns',
+  ADMIN_OPS: 'Platform operations',
 };
 
+const CATEGORY_DESCRIPTIONS: Record<string, string> = {
+  ACCOUNT: 'Sign-in, account status and security changes.',
+  ORDER: 'Dispatch, delivery and cancellation.',
+  PAYMENT: 'Payment outcomes and refunds.',
+  CATALOG: 'Product approvals and moderation decisions.',
+  SELLER: 'Your seller application and account status.',
+  B2B: 'Requests for quotation, quotations and negotiation.',
+  DISPUTE: 'Cases opened, responded to and decided.',
+  AFFILIATE: 'Your affiliate account and commission.',
+  SETTLEMENT: 'Earnings becoming available, and adjustments.',
+  PAYOUT: 'Money sent to your bank account.',
+  ADS: 'Campaign moderation and budget.',
+  ADMIN_OPS: 'Operational alerts for administrators.',
+};
+
+const categoryLabel = (category: string) => CATEGORY_LABELS[category] ?? humanise(category);
+
+/** The two channels the API lets a person switch, and the field each one is saved under. */
+const SWITCHABLE: { channel: string; field: 'inApp' | 'email'; label: string }[] = [
+  { channel: 'IN_APP', field: 'inApp', label: 'In app' },
+  { channel: 'EMAIL', field: 'email', label: 'Email' },
+];
+
+function ToggleRow({
+  label,
+  description,
+  value,
+  disabled,
+  onChange,
+  accessibilityLabel,
+  testID,
+}: {
+  label: string;
+  description?: string;
+  value: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => void;
+  accessibilityLabel: string;
+  testID?: string;
+}) {
+  return (
+    <Row justify="space-between" gap={spacing.md} style={{ minHeight: 44 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <AppText variant="small">{label}</AppText>
+        {description ? (
+          <AppText variant="caption" color={colors.muted}>
+            {description}
+          </AppText>
+        ) : null}
+      </View>
+      <Switch
+        value={value}
+        disabled={disabled}
+        onValueChange={onChange}
+        trackColor={{ true: colors.primary, false: colors.borderStrong }}
+        accessibilityLabel={accessibilityLabel}
+        testID={testID}
+      />
+    </Row>
+  );
+}
+
 export default function NotificationPreferences() {
-  const queryClient = useQueryClient();
+  const router = useRouter();
+  const { isAuthenticated } = useAuth();
+  const preferences = useNotificationPreferences();
+  const update = useUpdatePreferences();
+  const [pulling, setPulling] = useState(false);
 
-  const preferences = useQuery({
-    queryKey: ['notifications', 'preferences'],
-    queryFn: ({ signal }) =>
-      api.get<PreferencesResponse>(ENDPOINTS.customer.notifications.preferences, { signal }),
-    staleTime: 60_000,
-  });
+  if (!isAuthenticated) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Notification settings' }} />
+        <EmptyState
+          title="Sign in to manage your notifications"
+          actionLabel="Sign in"
+          onAction={() => router.push('/(auth)/login')}
+        />
+      </>
+    );
+  }
 
-  const update = useMutation({
-    mutationFn: (patch: Record<string, unknown>) =>
-      api.patch(ENDPOINTS.customer.notifications.preferences, patch),
-    // A preference is not a financial mutation, but a retried PATCH could
-    // race a second change the user made meanwhile. One attempt.
-    retry: 0,
-    onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: ['notifications', 'preferences'] }),
-  });
-
-  if (preferences.isPending) return <Loading label="Loading your preferences…" />;
+  if (preferences.isPending) return <Loading label="Loading your settings…" />;
 
   if (preferences.isError) {
     const error = preferences.error as ApiError;
     return (
       <ErrorState
+        title="Could not load your settings"
         message={error.message}
         onRetry={error.isRetryable ? () => void preferences.refetch() : undefined}
+        testID="preferences-error"
       />
     );
   }
 
-  const data = preferences.data?.preferences;
+  const data = preferences.data;
   const channels = data?.channels ?? ['IN_APP', 'EMAIL'];
-  const categories = Object.values(data?.categories ?? {});
+  // Only where this deployment can actually deliver one.
+  const pushOffered = channels.includes('PUSH');
+  // The name is the KEY. Carried alongside the settings it names.
+  const categories = Object.entries(data?.categories ?? {}) as [string, CategoryPreference][];
+  const saving = update.isPending;
 
-  const setChannel = (category: string, channel: string, value: boolean) => {
-    const key = channel === 'IN_APP' ? 'inApp' : channel === 'EMAIL' ? 'email' : 'push';
-    update.mutate({ categories: { [category]: { [key]: value } } });
+  const refresh = () => {
+    setPulling(true);
+    void preferences.refetch().finally(() => setPulling(false));
   };
 
   return (
     <>
       <Stack.Screen options={{ title: 'Notification settings' }} />
 
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
-        <Card>
-          <AppText variant="bodyStrong">Master switches</AppText>
-          <Divider />
-
-          <Row justify="space-between">
-            <AppText variant="body">Email</AppText>
-            <Switch
-              value={data?.emailEnabled ?? true}
-              disabled={update.isPending}
-              onValueChange={(value) => update.mutate({ emailEnabled: value })}
-              accessibilityLabel="All email notifications"
-              testID="master-email"
-            />
-          </Row>
-
-          {channels.includes('PUSH') ? (
-            <Row justify="space-between" style={{ marginTop: spacing.sm }}>
-              <AppText variant="body">Push</AppText>
-              <Switch
-                value={data?.pushEnabled ?? true}
-                disabled={update.isPending}
-                onValueChange={(value) => update.mutate({ pushEnabled: value })}
-                accessibilityLabel="All push notifications"
-                testID="master-push"
-              />
-            </Row>
-          ) : null}
-
-          <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-            These do not silence security, payment or payout notifications.
+      <ScrollView
+        style={{ backgroundColor: colors.background }}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
+      >
+        <View>
+          <AppText variant="title" accessibilityRole="header">
+            What we tell you about
           </AppText>
+          <AppText variant="small" color={colors.muted}>
+            In-app notifications always appear in your inbox. Email is optional for most things.
+          </AppText>
+        </View>
+
+        <Card>
+          <ToggleRow
+            label="Email me at all"
+            description="Turning this off stops every optional email. Security and money alerts still arrive."
+            value={data?.emailEnabled ?? true}
+            disabled={saving}
+            onChange={(value) => update.mutate({ emailEnabled: value })}
+            accessibilityLabel="Email me at all"
+            testID="master-email"
+          />
+
+          {pushOffered ? (
+            <>
+              <Divider />
+              {/* Shown, not switched: the API has no field to save it under. */}
+              <View
+                style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}
+                testID="master-push"
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <AppText variant="small">Push notifications</AppText>
+                  <AppText variant="caption" color={colors.muted}>
+                    Push follows your email choices for now: a category with email turned off is not
+                    pushed either. Security and money alerts are always pushed.
+                  </AppText>
+                </View>
+                <Badge
+                  label={data?.pushEnabled ? 'On' : 'Off'}
+                  tone={data?.pushEnabled ? 'success' : 'neutral'}
+                  testID="master-push-state"
+                />
+              </View>
+            </>
+          ) : null}
         </Card>
 
         {update.isError ? (
-          <AppText variant="caption" color={colors.danger} accessibilityLiveRegion="polite">
+          <Alert tone="danger" testID="preferences-save-error">
             {(update.error as ApiError).message}
-          </AppText>
+          </Alert>
         ) : null}
 
-        {categories.map((category) => (
-          <Card key={category.category} testID={`preference-${category.category}`}>
-            <Row justify="space-between">
-              <AppText variant="bodyStrong">
-                {category.category.replace(/_/g, ' ').toLowerCase()}
-              </AppText>
-              {category.critical ? <Badge label="Always on" tone="info" /> : null}
+        {categories.map(([category, value]) => (
+          <Card key={category} testID={`preference-${category}`}>
+            <Row justify="space-between" align="flex-start" gap={spacing.sm}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText variant="bodyStrong">{categoryLabel(category)}</AppText>
+                {CATEGORY_DESCRIPTIONS[category] ? (
+                  <AppText variant="caption" color={colors.muted}>
+                    {CATEGORY_DESCRIPTIONS[category]}
+                  </AppText>
+                ) : null}
+              </View>
+              {value.critical ? <Badge label="Always on" tone="warning" /> : null}
             </Row>
 
-            {category.critical ? (
-              <AppText variant="caption" color={colors.onMuted} style={{ marginTop: spacing.xs }}>
-                {/* Explained rather than hidden — a control that silently does
-                    nothing is worse than one that says why. */}
-                These matter to the safety of your account and money, so they cannot be turned
-                off.
+            {/*
+              A fixed switch needs an explanation, or it reads as broken. This
+              is the honest one: it is not that we want to email you, it is that
+              there is no other way to tell you.
+            */}
+            {value.critical ? (
+              <AppText variant="caption" color={colors.warning} style={{ marginTop: spacing.xs }}>
+                Always on — this is how you find out about account and money changes.
               </AppText>
             ) : null}
 
             <Divider />
 
-            {channels.map((channel) => {
-              const key =
-                channel === 'IN_APP' ? 'inApp' : channel === 'EMAIL' ? 'email' : 'push';
-              const value = category.critical
-                ? true
-                : (category[key as 'inApp' | 'email' | 'push'] ?? true);
+            {SWITCHABLE.filter((entry) => channels.includes(entry.channel)).map((entry) => (
+              <ToggleRow
+                key={entry.channel}
+                label={entry.label}
+                value={value.critical ? true : value[entry.field]}
+                // The server would ignore it anyway; disabling makes that
+                // visible instead of surprising.
+                disabled={value.critical || saving}
+                onChange={(next) =>
+                  update.mutate({ categories: { [category]: { [entry.field]: next } } })
+                }
+                accessibilityLabel={`${categoryLabel(category)} ${entry.label.toLowerCase()}`}
+                testID={`preference-${category}-${entry.field}`}
+              />
+            ))}
 
-              return (
-                <Row key={channel} justify="space-between" style={{ marginTop: spacing.xs }}>
-                  <AppText variant="caption" color={colors.onMuted}>
-                    {CHANNEL_LABELS[channel] ?? channel}
-                  </AppText>
-                  <Switch
-                    value={value}
-                    // The server would refuse it anyway; disabling makes that
-                    // visible instead of surprising.
-                    disabled={category.critical || update.isPending}
-                    onValueChange={(next) => setChannel(category.category, channel, next)}
-                    accessibilityLabel={`${CHANNEL_LABELS[channel] ?? channel} for ${category.category.toLowerCase()}`}
-                  />
-                </Row>
-              );
-            })}
+            {pushOffered ? (
+              <Row justify="space-between" gap={spacing.md} style={{ minHeight: 44 }}>
+                <AppText variant="small" style={{ flex: 1 }}>
+                  Push
+                </AppText>
+                <Badge
+                  label={value.push ? 'On' : 'Off'}
+                  tone={value.push ? 'success' : 'neutral'}
+                  testID={`preference-${category}-push`}
+                />
+              </Row>
+            ) : null}
           </Card>
         ))}
+
+        <AppText variant="caption" color={colors.muted}>
+          We only send notifications about things you did or that happened to your account. There is
+          no marketing email on this platform.
+        </AppText>
       </ScrollView>
     </>
   );

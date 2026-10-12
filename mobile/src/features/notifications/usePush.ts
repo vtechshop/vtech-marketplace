@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
-import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
@@ -8,6 +7,9 @@ import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthProvider';
 import { resolveNotificationLink } from './push';
+import { toAppRoute } from './notificationRoutes';
+import { loadNotifications } from './notificationsModule';
+import { projectId } from './deviceRegistration';
 
 /**
  * ==========================================================================
@@ -35,17 +37,9 @@ import { resolveNotificationLink } from './push';
  * cover each other.
  */
 
-/** The Expo project id, needed to mint a token. Public configuration. */
-function projectId(): string | undefined {
-  return (
-    (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??
-    Constants.easConfig?.projectId
-  );
-}
-
 export interface PushRegistration {
   enabled: boolean;
-  reason?: 'NO_DEVICE' | 'DENIED' | 'NO_PROJECT_ID' | 'FAILED';
+  reason?: 'NO_DEVICE' | 'DENIED' | 'NO_PROJECT_ID' | 'FAILED' | 'UNSUPPORTED';
 }
 
 export function usePushRegistration() {
@@ -61,6 +55,10 @@ export function usePushRegistration() {
    * and iOS gives an app exactly one chance to ask.
    */
   const register = useCallback(async (): Promise<PushRegistration> => {
+    // Android in Expo Go has no push to register for. See `notificationsModule`.
+    const Notifications = loadNotifications();
+    if (!Notifications) return { enabled: false, reason: 'UNSUPPORTED' };
+
     // A simulator has no push token to give and no notification centre to
     // deliver to, so there is nothing to register.
     if (!Device.isDevice) return { enabled: false, reason: 'NO_DEVICE' };
@@ -121,6 +119,9 @@ export function usePushRegistration() {
     if (!isAuthenticated || registered.current) return;
 
     (async () => {
+      const Notifications = loadNotifications();
+      if (!Notifications) return;
+
       const permission = await Notifications.getPermissionsAsync();
       // Only re-register silently if permission was ALREADY granted. Asking
       // here would be a prompt with no context.
@@ -149,9 +150,15 @@ export function useNotificationRouting() {
   const { isAuthenticated } = useAuth();
 
   useEffect(() => {
+    // No library, no taps to route. See `notificationsModule`.
+    const Notifications = loadNotifications();
+    if (!Notifications) return;
+
     const go = (data: unknown) => {
-      const link = resolveNotificationLink(
-        (data as { link?: string } | undefined)?.link ?? null,
+      // Checked as a safe in-app path, then translated from the website's path
+      // to this app's own. See `notificationRoutes`.
+      const link = toAppRoute(
+        resolveNotificationLink((data as { link?: string } | undefined)?.link ?? null),
       );
       if (!link) return;
 
@@ -178,37 +185,4 @@ export function useNotificationRouting() {
 
     return () => subscription.remove();
   }, [router, isAuthenticated]);
-}
-
-/**
- * Stop pushing to this handset.
- *
- * Called from sign-out. Best effort: a failed call must not trap somebody in a
- * session they asked to leave, and the server reassigns the token anyway when
- * the next account registers it.
- */
-export async function unregisterDevice(): Promise<void> {
-  try {
-    const id = projectId();
-    if (!id || !Device.isDevice) return;
-
-    const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
-
-    // The server addresses devices by a non-reversible key, so the client asks
-    // for its own list and removes the matching row rather than sending a token
-    // in a URL.
-    const devices = await api.get<{ devices: { deviceKey: string }[] }>(
-      ENDPOINTS.customer.notifications.devices,
-    );
-
-    await Promise.all(
-      (devices.devices ?? []).map((device) =>
-        api.delete(ENDPOINTS.customer.notifications.device(device.deviceKey)).catch(() => {}),
-      ),
-    );
-
-    void token;
-  } catch {
-    // Offline sign-out is still a sign-out on this device.
-  }
 }

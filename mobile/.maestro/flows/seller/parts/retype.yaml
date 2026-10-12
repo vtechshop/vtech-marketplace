@@ -1,0 +1,19 @@
+# ==========================================================================
+#  PART — replace what the single-line field FIELD holds with VALUE
+# ==========================================================================
+#
+# As type.yaml, but what is in the field is erased first. For single-line
+# fields only: a tap lands the cursor at the end of a short value, and the
+# erase works backwards from the cursor.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: ${FIELD}
+- eraseText: 40
+- inputText: ${VALUE}
+- hideKeyboard

@@ -1,0 +1,135 @@
+# ==========================================================================
+#  SELLER 04 — a rejected seller reads why, and what is on file
+# ==========================================================================
+#
+# PROVES   the seeded REJECTED seller "Audit Vendor Rejected Co" is shown:
+#            - onboarding (never the dashboard), status "Rejected"
+#            - "Application not approved" with the reviewer's own note
+#            - the document already on file (the seed's GST certificate), with
+#              Open and Remove; Remove asks first and can be backed out of
+#            - OPENING the document asks the server for a five-minute link; in
+#              this environment media storage is off, the server answers 503,
+#              and the app shows that answer in the page instead of opening a
+#              dead link or pretending
+#            - the review history, and "Resubmit for review" ready to press
+# NEEDS    seed: audit.vendor.rej@example.com, REJECTED with reason
+#          "Audit seed decision" and one GST certificate (gst.png). (The address
+#          is written here because no ${…} variable is provided for it. The
+#          password is not.)
+# LEAVES   nothing changed. READ ONLY: the document is not removed and the
+#          application is NOT resubmitted — see optional/05 for why that step
+#          is kept out of the default run.
+appId: host.exp.exponent
+name: Seller 04 - the rejected seller reads the reason and the document on file
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: audit.vendor.rej@example.com
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+# Not approved: /vendor hands over to onboarding.
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertNotVisible:
+    id: "seller-home-header"
+- assertVisible: "Audit Vendor Rejected Co"
+- assertVisible:
+    text: "Rejected"
+    childOf:
+      id: "seller-status"
+- assertNotVisible:
+    id: "seller-go-dashboard"
+
+# ----------------------------------------------------------------- why
+- scrollUntilVisible:
+    element:
+      id: "seller-rejected"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Application not approved"
+- assertVisible: "Audit seed decision"
+- assertVisible: "Correct the issue below and submit again\\."
+- takeScreenshot: 04-rejected-notice
+
+# ----------------------------------------------------------------- what is on file
+- scrollUntilVisible:
+    element:
+      id: "seller-document-open-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "GST certificate"
+- assertVisible: "gst\\.png"
+- assertVisible:
+    id: "seller-documents-uploaded"
+    text: "1"
+- assertNotVisible: "No documents uploaded yet\\."
+- takeScreenshot: 04-rejected-document
+
+# Remove asks first, and "Cancel" leaves the document where it is.
+- tapOn:
+    id: "seller-document-remove-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible: "Remove this document\\?"
+    timeout: 15000
+- assertVisible: ".*gst\\.png.* is deleted\\. If it is still needed for verification you will have to upload it again\\."
+- takeScreenshot: 04-remove-document-dialog
+- tapOn:
+    id: "seller-document-remove-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Remove this document\\?"
+    timeout: 15000
+- assertVisible: "gst\\.png"
+
+# Open: the link is minted by the server, which has no media storage here.
+- tapOn:
+    id: "seller-document-open-[0-9a-f]{24}"
+- scrollUntilVisible:
+    element: "Media storage is not configured.*"
+    direction: UP
+    timeout: 60000
+# Still in the app, on the same screen, with the document still listed.
+- assertVisible:
+    id: "seller-header"
+- takeScreenshot: 04-document-open-503
+
+# ----------------------------------------------------------------- again
+- scrollUntilVisible:
+    element:
+      id: "seller-submit-verification"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Our team reviews your documents and business details\\."
+# Reviewed before, so the button says so. Not pressed here.
+- assertVisible:
+    id: "seller-submit-verification"
+    text: "Resubmit for review"
+    enabled: true
+- scrollUntilVisible:
+    element:
+      id: "seller-review-history"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Round 1"
+- assertVisible:
+    text: "Rejected"
+    childOf:
+      id: "seller-review-history"
+- takeScreenshot: 04-rejected-history
+
+# ----------------------------------------------------------------- the workspace is closed
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-error"
+    timeout: 60000
+- assertVisible: "This seller application was not approved"
+- takeScreenshot: 04-rejected-products-refused

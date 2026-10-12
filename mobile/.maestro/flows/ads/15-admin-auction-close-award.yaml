@@ -1,0 +1,240 @@
+# ==========================================================================
+#  ADS 15 — an administrator closes the bidding and awards the auction
+# ==========================================================================
+#
+# PROVES   The admin card shows the highest bid; the details list every bid with
+#          its amount and state, and no winner yet; "Close bidding" moves the
+#          auction out of Open into "Closed, awaiting award"; "Award" moves it
+#          to Awarded with a winner, the winning amount (the highest bid) and
+#          the bids marked Won / Lost.
+# NEEDS    Flow 14 (three bids: 500.00 and 900.00 from A, 700.00 from B).
+# LEAVES   Month-1 auction of "Maestro Space ${RUN_ID}" AWARDED to
+#          ${VENDOR_EMAIL} at 900.00; a booking awaiting payment (flow 16).
+appId: host.exp.exponent
+name: Ads 15 - admin closes the bidding and awards the auction
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/ad-auctions
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status"
+    timeout: 60000
+
+# ------------------------------------------------------------ open, with its bids
+- tapOn:
+    id: "auctions-status"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status-option-OPEN"
+    timeout: 30000
+- tapOn:
+    id: "auctions-status-option-OPEN"
+- scrollUntilVisible:
+    element:
+      id: "auction-toggle-[0-9a-f]{24}"
+      childOf:
+        id: "auction-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+          - text: ${output.period1}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "auction-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: ${output.period1}
+      - text: ".*900\\.00"
+      - text: "3"
+- tapOn:
+    id: "auction-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+- scrollUntilVisible:
+    element:
+      id: "auction-winner-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+# No winner while it is open.
+- assertNotVisible:
+    id: "auction-winner-[0-9a-f]{24}"
+    text: "[0-9a-f]{24}"
+- scrollUntilVisible:
+    element: "Bid history"
+    direction: DOWN
+    timeout: 60000
+# Highest first: A's raise leads, B's and A's first bid are outbid.
+- scrollUntilVisible:
+    element:
+      id: "bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*900\\.00"
+        - text: "Placed"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*700\\.00"
+        - text: "Outbid"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*500\\.00"
+        - text: "Outbid"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-15-bid-history-open
+
+# ------------------------------------------------------------ close bidding
+- scrollUntilVisible:
+    element:
+      id: "auction-close-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "auction-close-[0-9a-f]{24}"
+- extendedWaitUntil:
+    notVisible:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+    timeout: 30000
+- assertNotVisible:
+    id: "auction-failure-[0-9a-f]{24}"
+
+- scrollUntilVisible:
+    element:
+      id: "auctions-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auctions-status"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status-option-CLOSED"
+    timeout: 30000
+- tapOn:
+    id: "auctions-status-option-CLOSED"
+- scrollUntilVisible:
+    element:
+      id: "auction-toggle-[0-9a-f]{24}"
+      childOf:
+        id: "auction-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+          - text: ${output.period1}
+          - text: "Closed"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-15-auction-closed
+
+# ------------------------------------------------------------ award
+- tapOn:
+    id: "auction-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+- scrollUntilVisible:
+    element:
+      id: "auction-award-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "auction-close-[0-9a-f]{24}"
+- tapOn:
+    id: "auction-award-[0-9a-f]{24}"
+- extendedWaitUntil:
+    notVisible:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+    timeout: 30000
+- assertNotVisible:
+    id: "auction-failure-[0-9a-f]{24}"
+
+# ------------------------------------------------------------ awarded: winner, amount, Won / Lost
+- scrollUntilVisible:
+    element:
+      id: "auctions-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auctions-status"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-status-option-AWARDED"
+    timeout: 30000
+- tapOn:
+    id: "auctions-status-option-AWARDED"
+- scrollUntilVisible:
+    element:
+      id: "auction-toggle-[0-9a-f]{24}"
+      childOf:
+        id: "auction-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+          - text: ${output.period1}
+          - text: "Awarded"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "auction-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "auction-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ${output.period1}
+- scrollUntilVisible:
+    element:
+      id: "auction-winner-[0-9a-f]{24}"
+      text: "[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-15-auction-awarded
+# Awarded, not yet paid for.
+- scrollUntilVisible:
+    element: "Winning amount"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Not yet"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*900\\.00"
+        - text: "Won"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*700\\.00"
+        - text: "Lost"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-15-bid-history-awarded
+- assertNotVisible:
+    id: "auction-award-[0-9a-f]{24}"

@@ -1,0 +1,80 @@
+# ==========================================================================
+#  ADMIN — Categories: switch one off (asked first)
+# ==========================================================================
+#
+# PROVES
+#   - "Switch off" on a category asks first, naming it and saying what follows
+#     (sellers are no longer offered it; products stay filed; it can be
+#     switched back on)
+#   - Cancel leaves it Active
+#   - confirming switches it off: the row reads "Switched off" and offers
+#     "Switch on"
+#
+# PRECONDITIONS  09 ran in this run: "Maestro Cat ${RUN_ID}" exists, ACTIVE.
+# LEAVES BEHIND  that category SWITCHED OFF (12 checks the seller no longer
+#   sees it; 13 switches it back on). Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - switch the new category off
+---
+- evalScript: ${output.cat = 'Maestro Cat ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/categories
+- extendedWaitUntil:
+    visible:
+      id: "admin-category-add-name"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Switch off"
+      below: ${output.cat}
+    direction: DOWN
+    timeout: 90000
+
+# ------------------------------------------------ asked, and cancelled
+- tapOn:
+    text: "Switch off"
+    below: ${output.cat}
+- extendedWaitUntil:
+    visible:
+      id: "admin-category-switch-off-confirm"
+    timeout: 15000
+- assertVisible: ${'Switch off .' + output.cat + '..'}
+- assertVisible: "Sellers will no longer be offered it\\. Products already filed under it stay filed, and it can be switched back on\\."
+- takeScreenshot: admin-11-category-switch-off-question
+- tapOn:
+    id: "admin-category-switch-off-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-category-switch-off-confirm"
+    timeout: 15000
+- assertVisible:
+    text: "Switch off"
+    below: ${output.cat}
+- assertNotVisible: "Switched off"
+
+# ------------------------------------------------ confirmed
+- tapOn:
+    text: "Switch off"
+    below: ${output.cat}
+- extendedWaitUntil:
+    visible:
+      id: "admin-category-switch-off-confirm"
+    timeout: 15000
+- tapOn:
+    id: "admin-category-switch-off-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Switch on"
+      below: ${output.cat}
+    timeout: 30000
+- assertVisible: "Switched off"
+- assertNotVisible:
+    id: "admin-category-.*-error"
+- takeScreenshot: admin-11-category-switched-off

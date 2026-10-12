@@ -1,0 +1,249 @@
+# ==========================================================================
+#  ADS 06 — an administrator declines one campaign and approves another
+# ==========================================================================
+#
+# PROVES   The campaign queue opens on what is awaiting review and lists both of
+#          this run's campaigns; "Review" shows the seller, what is advertised,
+#          the money and the schedule; Decline is unavailable until a reason is
+#          typed, and with one the campaign leaves the queue as "Not approved";
+#          Approve (the campaign starts today) leaves the queue as "Running";
+#          the status filter finds each; a running campaign's review screen
+#          offers Pause / End / Close instead of the decision buttons.
+# NEEDS    Flows 04 and 05: "Maestro Cat Ad ${RUN_ID}" and "Maestro Ad ${RUN_ID}"
+#          both IN REVIEW.
+# LEAVES   "Maestro Cat Ad ${RUN_ID}" NOT APPROVED with the reason
+#          "Maestro decline ${RUN_ID} - category too broad" (flow 09);
+#          "Maestro Ad ${RUN_ID}" RUNNING (flows 07 and 08).
+appId: host.exp.exponent
+name: Ads 06 - admin declines one campaign with a reason and approves another
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/ads
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 60000
+
+# ------------------------------------------------------------ DECLINE the category campaign
+- scrollUntilVisible:
+    element:
+      id: "campaign-review-.*"
+      childOf:
+        id: "campaign-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.catAdName}
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.catAdName}
+      - text: "In review"
+      - text: "A category .*300\\.00 budget .*3\\.00 per click"
+- takeScreenshot: ads-06-queue-awaiting-review
+- tapOn:
+    id: "campaign-review-.*"
+    childOf:
+      id: "campaign-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.catAdName}
+- extendedWaitUntil:
+    visible:
+      id: "admin-campaign"
+    timeout: 30000
+- assertVisible:
+    text: ${output.catAdName}
+- assertVisible:
+    text: "In review"
+    childOf:
+      id: "campaign-status"
+- assertVisible: "Audit Vendor A Industries \\(APPROVED\\)"
+- assertVisible: "A category of their products"
+- assertVisible: ".*300\\.00"
+- assertNotVisible:
+    id: "campaign-ineligible"
+# No reason yet: declining is not available.
+- scrollUntilVisible:
+    element:
+      id: "campaign-decline"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-decline"
+    enabled: false
+- takeScreenshot: ads-06-review-category-campaign
+- scrollUntilVisible:
+    element:
+      id: "campaign-reason"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-reason"
+- inputText: ${'Maestro decline ' + RUN_ID + ' - category too broad'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-decline"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-decline"
+    enabled: true
+- tapOn:
+    id: "campaign-decline"
+# The decision closes the review and the campaign has left the queue.
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      text: ${output.catAdName}
+    timeout: 30000
+
+# ------------------------------------------------------------ APPROVE the product campaign
+- scrollUntilVisible:
+    element:
+      id: "campaign-review-.*"
+      childOf:
+        id: "campaign-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.adName}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-review-.*"
+    childOf:
+      id: "campaign-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.adName}
+- extendedWaitUntil:
+    visible:
+      id: "admin-campaign"
+    timeout: 30000
+- assertVisible:
+    text: ${output.adName}
+- assertVisible: "Audit Vendor A Industries \\(APPROVED\\)"
+# The product, by the name a customer sees.
+- assertVisible: "GuardPro Safety Helmet"
+- assertVisible: ".*1,000\\.00"
+- assertVisible: ".*25\\.00"
+- assertNotVisible:
+    id: "campaign-ineligible"
+- takeScreenshot: ads-06-review-product-campaign
+- scrollUntilVisible:
+    element:
+      id: "campaign-approve"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-approve"
+    enabled: true
+- tapOn:
+    id: "campaign-approve"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      text: ${output.adName}
+    timeout: 30000
+- takeScreenshot: ads-06-queue-after-decisions
+
+# ------------------------------------------------------------ the filter: Running
+- scrollUntilVisible:
+    element:
+      id: "ads-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "ads-status"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status-option-ACTIVE"
+    timeout: 30000
+- tapOn:
+    id: "ads-status-option-ACTIVE"
+- scrollUntilVisible:
+    element:
+      id: "campaign-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.adName}
+        - text: "Running"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-06-filter-running
+
+# A running campaign's review screen: pause, end or close — no decision buttons.
+- tapOn:
+    id: "campaign-review-.*"
+    childOf:
+      id: "campaign-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.adName}
+- extendedWaitUntil:
+    visible:
+      id: "admin-campaign"
+    timeout: 30000
+- assertVisible:
+    text: "Running"
+    childOf:
+      id: "campaign-status"
+- scrollUntilVisible:
+    element:
+      id: "campaign-pause"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "campaign-approve"
+- assertNotVisible:
+    id: "campaign-decline"
+- takeScreenshot: ads-06-review-running-campaign
+- scrollUntilVisible:
+    element:
+      id: "campaign-end"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "campaign-close"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-close"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 30000
+
+# ------------------------------------------------------------ the filter: Not approved
+- scrollUntilVisible:
+    element:
+      id: "ads-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "ads-status"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status-option-REJECTED"
+    timeout: 30000
+- tapOn:
+    id: "ads-status-option-REJECTED"
+- scrollUntilVisible:
+    element:
+      id: "campaign-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.catAdName}
+        - text: "Not approved"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-06-filter-not-approved

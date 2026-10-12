@@ -1,0 +1,232 @@
+# ==========================================================================
+#  CUSTOMER 49 — addresses: edit (only what changed), add as default, delete with confirm
+# ==========================================================================
+#
+# PROVES  · EDIT opens the form filled in. With nothing changed, "Save changes"
+#           is unavailable — an edit can only send a difference. Changing the
+#           city and adding a second line saves those, and every other field of
+#           the card is as it was. (What the PATCH body contains cannot be seen
+#           on a device; the server suite and web e2e cover the wire.)
+#         · A new address with "Make this my default address" ticked becomes
+#           the Default at once.
+#         · DELETE asks first. For an ordinary address: "It will be removed
+#           from your address book…"; Cancel keeps it. For the DEFAULT: "This
+#           is your default address. Another one will be made default in its
+#           place." — confirmed, it is gone and the newest survivor is Default.
+#
+# NEEDS   customer/48 (Alpha and Bravo on the throwaway; Bravo default).
+# LEAVES  Alpha (Work, 12 Test Street…) and Bravo (99 Mount Road, Floor 3,
+#         Madurai; DEFAULT). customer/50 chooses between them at checkout.
+appId: host.exp.exponent
+name: Customer 49 - addresses - edit, default on create, delete
+---
+- evalScript: ${output.acct = ('maestro.' + RUN_ID + '.acct@example.test').toLowerCase()}
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.acct}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/addresses
+- extendedWaitUntil:
+    visible: ${'Bravo ' + RUN_ID}
+    timeout: 60000
+
+# ----------------------------------------------------------------- edit Bravo
+- tapOn:
+    id: "address-edit-[0-9a-f]{24}"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Bravo ' + RUN_ID}
+- extendedWaitUntil:
+    visible:
+      id: "address-label"
+      text: ${'Bravo ' + RUN_ID}
+    timeout: 30000
+- assertVisible:
+    id: "address-name"
+    text: "Second Receiver"
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+# Nothing changed, nothing to send. And the default is not chosen from an edit.
+- assertVisible:
+    id: "save-address"
+    text: "Save changes"
+    enabled: false
+- assertNotVisible:
+    id: "address-default"
+- runFlow:
+    file: parts-b/retype-up.yaml
+    env:
+      FIELD: address-city
+      VALUE: Madurai
+- runFlow:
+    file: parts-b/retype-up.yaml
+    env:
+      FIELD: address-line2
+      VALUE: Floor 3
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "save-address"
+    enabled: true
+- takeScreenshot: customer-49-01-edit-form
+- tapOn:
+    id: "save-address"
+- extendedWaitUntil:
+    visible: "Madurai, Tamil Nadu 600002"
+    timeout: 30000
+- assertVisible: "99 Mount Road, Floor 3"
+- assertVisible: "Second Receiver"
+- assertVisible: "Phone 9840033333"
+- assertVisible:
+    text: "Default"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Bravo ' + RUN_ID}
+- takeScreenshot: customer-49-02-edited
+
+# ----------------------------------------------------------------- delete asks; Cancel keeps
+- scrollUntilVisible:
+    element:
+      id: "address-delete-[0-9a-f]{24}"
+      childOf:
+        id: "address-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${'Alpha ' + RUN_ID}
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "address-delete-[0-9a-f]{24}"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Alpha ' + RUN_ID}
+- extendedWaitUntil:
+    visible: "Delete this address\\?"
+    timeout: 15000
+- assertVisible: "It will be removed from your address book\\. Past orders keep the address they were shipped to\\."
+- assertVisible:
+    id: "address-delete-confirm-confirm"
+    text: "Delete address"
+- takeScreenshot: customer-49-03-delete-dialog
+- tapOn:
+    id: "address-delete-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Delete this address\\?"
+    timeout: 15000
+- assertVisible: ${'Alpha ' + RUN_ID}
+
+# ----------------------------------------------------------------- a third, default from the start
+- scrollUntilVisible:
+    element:
+      id: "add-address"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "add-address"
+- extendedWaitUntil:
+    visible:
+      id: "address-label"
+    timeout: 30000
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-label
+      VALUE: ${'Charlie ' + RUN_ID}
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-name
+      VALUE: Third Receiver
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-phone
+      VALUE: "9840044444"
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-line1
+      VALUE: 7 Lake View
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-city
+      VALUE: Salem
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-state
+      VALUE: Tamil Nadu
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-pincode
+      VALUE: "636001"
+- scrollUntilVisible:
+    element:
+      id: "address-default"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "address-default"
+- assertVisible:
+    id: "address-default"
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "save-address"
+- extendedWaitUntil:
+    visible:
+      text: "Default"
+      childOf:
+        id: "address-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${'Charlie ' + RUN_ID}
+    timeout: 30000
+- takeScreenshot: customer-49-04-third-is-default
+
+# ----------------------------------------------------------------- delete the default
+- tapOn:
+    id: "address-delete-[0-9a-f]{24}"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Charlie ' + RUN_ID}
+- extendedWaitUntil:
+    visible: "Delete this address\\?"
+    timeout: 15000
+- assertVisible: "This is your default address\\. Another one will be made default in its place\\."
+- tapOn:
+    id: "address-delete-confirm-confirm"
+- extendedWaitUntil:
+    notVisible: ${'Charlie ' + RUN_ID}
+    timeout: 30000
+# The newest survivor (Bravo) is promoted by the server.
+- extendedWaitUntil:
+    visible:
+      text: "Default"
+      childOf:
+        id: "address-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${'Bravo ' + RUN_ID}
+    timeout: 30000
+- scrollUntilVisible:
+    element: ${'Alpha ' + RUN_ID}
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: customer-49-05-default-deleted-and-replaced

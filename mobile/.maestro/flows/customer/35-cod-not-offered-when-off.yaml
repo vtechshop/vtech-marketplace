@@ -1,0 +1,152 @@
+# ==========================================================================
+#  CUSTOMER 35 — cash on delivery is NOT offered while it is switched off
+# ==========================================================================
+#
+# PROVES  the Payment screen offers only what the server offers. With the
+#         administrator switch off, the Cash on Delivery card is still listed
+#         but is not a control: it carries the server reason — "Cash on delivery
+#         is not available right now." — and tapping it chooses nothing, so
+#         Continue stays unavailable. UPI and Card are unaffected.
+#
+#         Three sign-ins in one flow, on purpose: the switch is put back ON
+#         before the flow ends, because seller/* and customer/34 rely on it.
+#
+# NEEDS   an order of the seeded customer still waiting for payment
+#         (customer/32 leaves one). The seeded administrator.
+# LEAVES  cash on delivery ON. The unpaid order is untouched (no attempt is
+#         opened, nothing is chosen).
+#
+# IF THIS FLOW FAILS between the two administrator steps, cash on delivery is
+# left OFF: run customer/33 (or seller/00) again before anything that needs it.
+appId: host.exp.exponent
+name: Customer 35 - cash on delivery not offered while switched off
+---
+# ----------------------------------------------------------------- administrator: off
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+    direction: DOWN
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-cod-enabled"
+        checked: true
+    commands:
+      - tapOn:
+          id: "admin-settings-cod-enabled"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-cod-enabled"
+      checked: false
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- takeScreenshot: customer-35-01-cod-switched-off
+
+# ----------------------------------------------------------------- customer: not offered
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /orders
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "order-.*"
+      text: "View order .*, payment pending, .*"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "order-.*"
+    text: "View order .*, payment pending, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "pay-now"
+    timeout: 60000
+- tapOn:
+    id: "pay-now"
+- extendedWaitUntil:
+    visible: "You are about to pay .*"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "method-COD"
+    direction: DOWN
+    timeout: 30000
+# Listed, with the reason in the words the server used — and not a control.
+- assertVisible:
+    text: "Cash on Delivery"
+    childOf:
+      id: "method-COD"
+- assertVisible:
+    text: "Cash on delivery is not available right now\\."
+    childOf:
+      id: "method-COD"
+- assertNotVisible:
+    id: "method-COD"
+    text: "Pay by Cash on Delivery"
+- assertVisible:
+    id: "method-UPI"
+    text: "Pay by UPI / GPay"
+- assertVisible:
+    id: "method-CARD"
+    text: "Pay by Credit / Debit Card"
+- takeScreenshot: customer-35-02-cod-not-offered
+# Tapping it chooses nothing.
+- tapOn:
+    id: "method-COD"
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "pay-continue"
+    enabled: false
+- assertNotVisible:
+    id: "cod-notice"
+
+# ----------------------------------------------------------------- administrator: back on
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+    direction: DOWN
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-cod-enabled"
+        checked: false
+    commands:
+      - tapOn:
+          id: "admin-settings-cod-enabled"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-cod-enabled"
+      checked: true
+    timeout: 30000
+- takeScreenshot: customer-35-03-cod-switched-back-on

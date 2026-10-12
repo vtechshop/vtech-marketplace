@@ -1,0 +1,177 @@
+# ==========================================================================
+#  SELLER 24 — the administrator approves the edit; the storefront shows it
+# ==========================================================================
+#
+# PROVES   - Admin → "Product review" lists the product 23 submitted, with its
+#            seller and channel
+#          - the listing shows the reviewer what the seller changed: the new
+#            description and the new offer price, and nothing is flagged
+#            incomplete
+#          - Reject and Request changes each ask first and can be backed out of
+#          - "Approve and publish" asks, then returns to the queue without it
+#          - a SHOPPER then finds it in search at the new price, and its page
+#            shows that price and the edited description
+# NEEDS    23 in the SAME run (same RUN_ID): "CutMaster 850W Angle Grinder"
+#          PENDING_REVIEW with " Rev <RUN_ID>." in its description.
+# LEAVES   that product PUBLISHED again, at the offer price from 23.
+appId: host.exp.exponent
+name: Seller 24 - admin approves the edited product, storefront shows it
+---
+- evalScript: ${var s = 0; var r = String(RUN_ID); for (var i = 0; i < r.length; i++) { s = (s * 31 + r.charCodeAt(i)) % 900; } var pad = ('00' + s).slice(-3); output.offerShown = String.fromCharCode(8377) + '3,?' + pad + '.00';}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/products
+- extendedWaitUntil:
+    visible: "[0-9]+ listings? awaiting review, oldest first\\. Approving a product publishes it\\."
+    timeout: 60000
+- scrollUntilVisible:
+    element: "CutMaster 850W Angle Grinder, Audit Vendor A Industries · B2C"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 24-review-queue
+- tapOn: "CutMaster 850W Angle Grinder, Audit Vendor A Industries · B2C"
+
+# ----------------------------------------------------------------- the listing
+- extendedWaitUntil:
+    visible:
+      id: "admin-product-name"
+      text: "CutMaster 850W Angle Grinder"
+    timeout: 60000
+- assertVisible: "Audit Vendor A Industries"
+- assertNotVisible:
+    id: "admin-product-readiness"
+- assertNotVisible:
+    id: "admin-product-error"
+- scrollUntilVisible:
+    element: ${'.*Rev ' + RUN_ID + '..*'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "AUD-A-GRIND-01"
+- scrollUntilVisible:
+    element: ${output.offerShown}
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Retail pricing"
+- takeScreenshot: 24-listing-under-review
+# Retail only: no wholesale terms to show.
+- assertNotVisible:
+    id: "admin-product-wholesale"
+
+# ----------------------------------------------------------------- two ways out, not taken
+- scrollUntilVisible:
+    element:
+      id: "admin-product-reject"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "admin-product-reject"
+- extendedWaitUntil:
+    visible: "Reject this listing\\?"
+    timeout: 15000
+- assertVisible: "The seller is told the listing was rejected, with your note shown to them verbatim\\."
+- tapOn:
+    id: "admin-product-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Reject this listing\\?"
+    timeout: 15000
+- tapOn:
+    id: "admin-product-request-changes"
+- extendedWaitUntil:
+    visible: "Request changes\\?"
+    timeout: 15000
+- tapOn:
+    id: "admin-product-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Request changes\\?"
+    timeout: 15000
+- assertNotVisible:
+    id: "admin-product-review-error"
+
+# ----------------------------------------------------------------- approve
+- scrollUntilVisible:
+    element:
+      id: "admin-product-note"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "admin-product-note"
+- inputText: ${'Approved in run ' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-product-approve"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-product-approve"
+- extendedWaitUntil:
+    visible: "Approve and publish\\?"
+    timeout: 15000
+- assertVisible: "The listing goes on sale as soon as it is approved\\."
+- takeScreenshot: 24-approve-dialog
+- tapOn:
+    id: "admin-product-confirm-confirm"
+# Decided: back at the queue, and it is no longer waiting.
+- extendedWaitUntil:
+    visible: "[0-9]+ listings? awaiting review, oldest first\\. Approving a product publishes it\\."
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible: "CutMaster 850W Angle Grinder, Audit Vendor A Industries · B2C"
+    timeout: 30000
+- takeScreenshot: 24-queue-after-approval
+
+# ================================================================= the shopper
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+# The storefront may serve its previous answer for a few seconds; the search
+# is asked again (by opening it again) until the product is back.
+- repeat:
+    times: 6
+    while:
+      notVisible:
+        id: "product-card-.*"
+        text: ${'CutMaster 850W Angle Grinder, ' + output.offerShown}
+    commands:
+      - runFlow:
+          file: ../common/open.yaml
+          env:
+            ROUTE: /search?q=CutMaster
+      - extendedWaitUntil:
+          visible:
+            id: "product-card-.*"
+            text: ${'CutMaster 850W Angle Grinder, ' + output.offerShown}
+          timeout: 20000
+          optional: true
+- assertVisible:
+    id: "product-card-.*"
+    text: ${'CutMaster 850W Angle Grinder, ' + output.offerShown}
+- takeScreenshot: 24-storefront-search
+- tapOn:
+    id: "product-card-.*"
+    text: ${'CutMaster 850W Angle Grinder, ' + output.offerShown}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+    timeout: 60000
+- assertVisible: "CutMaster 850W Angle Grinder"
+- assertVisible: ${output.offerShown}
+# Below the MRP, so the MRP is shown struck through beside it.
+- assertVisible: "₹4,?499\\.00"
+- assertVisible:
+    id: "stock-status"
+- takeScreenshot: 24-storefront-product
+- scrollUntilVisible:
+    element: ${'.*Rev ' + RUN_ID + '..*'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "About this product"
+- takeScreenshot: 24-storefront-description

@@ -1,0 +1,20 @@
+# ==========================================================================
+#  WHOLESALE 28 — the supplier dispatches the second order
+# ==========================================================================
+#
+# PRECONDITIONS: 27 (paid).
+# LEAVES BEHIND: the second order Shipped, dispatched by "DTDC", reference
+# MAESTRO12V. (Its delivery is recorded by the supplier in 30.)
+appId: host.exp.exponent
+name: Wholesale 28 - supplier dispatches the second order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-fulfil-to-dispatch.yaml
+    env:
+      ITEM: "ProDrill 12V Compact Drill"
+      CARRIER: "DTDC"
+      TRACKING: "MAESTRO12V"

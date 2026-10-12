@@ -1,0 +1,329 @@
+# ==========================================================================
+#  SELLER 50 — earnings: the four figures, the statement, where payouts go
+# ==========================================================================
+#
+# PROVES   on Earnings (vendor A):
+#            - the terms are stated where the money is: the fee, and the
+#              length of the return window
+#            - four separate figures, each a rupee amount from the server:
+#              Available now · On hold · Paying out · Paid to date
+#            - the statement's two filters are the server's: State "On hold"
+#              + Kind "Sale" lists sales; State "Paying out" + Kind "Fee
+#              returned" says "Nothing matches" and how to clear it
+#          THE PAYOUT DESTINATION
+#            no destination yet → "Add your bank details", and no payout can
+#            be asked for (the button is off). The form:
+#              - Save is off until everything is valid
+#              - a second account number that differs: "The account numbers
+#                do not match", Save off
+#              - an IFSC of the wrong shape: Save off
+#              - corrected and saved → the masked account (last four only),
+#                the holder and IFSC, and "Verified" (the mock payout
+#                provider verifies at once); the full number is not on screen
+#            a destination already there (a re-run) → "Change" opens the form
+#            with the warning that payouts pause after a change; Cancel
+#            leaves it as it was.
+#          Why the payout button is off is said beside it whenever it is off.
+# NEEDS    41 (so the statement has a sale). Any hold setting.
+# LEAVES   vendor A with a VERIFIED payout destination  ••••7812 (HDFC0001234),
+#          changed "now" — so the cooling-off period starts here. Nothing paid.
+#
+# NOT REACHABLE FROM THE APP (the app disables the button first, so the
+# request is never sent): the server's own "Add a payout destination before
+# requesting a payout." and "There is nothing payable to pay out yet." What
+# the app says in their place is asserted.
+appId: host.exp.exponent
+name: Seller 50 - earnings, statement filters, payout destination
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 60000
+
+# ----------------------------------------------------------------- terms and figures
+- assertVisible: "You earn when an order is delivered\\. We take [0-9.]+% of the goods value, and the rest is yours after a [0-9]+-day return window\\."
+- assertVisible:
+    id: "balance-available"
+    text: "₹[0-9,]+\\.[0-9]{2}"
+- assertVisible: "Ready to pay out to your bank\\."
+- scrollUntilVisible:
+    element:
+      id: "balance-held"
+      text: "₹[0-9,]+\\.[0-9]{2}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Earned, inside the [0-9]+-day return window\\."
+- scrollUntilVisible:
+    element:
+      id: "balance-processing"
+      text: "₹[0-9,]+\\.[0-9]{2}"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "balance-paid"
+      text: "₹[0-9,]+\\.[0-9]{2}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Everything we have sent you\\."
+- takeScreenshot: 50-balance-cards
+
+# ----------------------------------------------------------------- destination: none yet
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+    direction: DOWN
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "payout-destination-add"
+    commands:
+      - assertVisible: "Add your bank details"
+      - assertVisible: "We need somewhere to send your money before you can request a payout\\."
+      - assertVisible:
+          id: "payout-request"
+          enabled: false
+      - takeScreenshot: 50-no-destination
+      - tapOn:
+          id: "payout-destination-add"
+      - extendedWaitUntil:
+          visible:
+            id: "payout-destination-holder"
+          timeout: 30000
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-save"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "payout-destination-save"
+          enabled: false
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-holder"
+          direction: UP
+          timeout: 30000
+      - runFlow:
+          file: parts/type.yaml
+          env:
+            FIELD: payout-destination-holder
+            VALUE: Asha Industrial Supplies
+      - runFlow:
+          file: parts/type.yaml
+          env:
+            FIELD: payout-destination-account
+            VALUE: "50100234567812"
+      # One digit out in the second entry.
+      - runFlow:
+          file: parts/type.yaml
+          env:
+            FIELD: payout-destination-account-confirm
+            VALUE: "50100234567810"
+      - assertVisible: "The account numbers do not match"
+      - runFlow:
+          file: parts/type.yaml
+          env:
+            FIELD: payout-destination-ifsc
+            VALUE: HDFC0001234
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-save"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "payout-destination-save"
+          enabled: false
+      - takeScreenshot: 50-destination-mismatch
+      # The numbers now agree, but the IFSC is not one.
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-account-confirm"
+          direction: UP
+          timeout: 30000
+      - runFlow:
+          file: parts/retype.yaml
+          env:
+            FIELD: payout-destination-account-confirm
+            VALUE: "50100234567812"
+      - assertNotVisible: "The account numbers do not match"
+      - runFlow:
+          file: parts/retype.yaml
+          env:
+            FIELD: payout-destination-ifsc
+            VALUE: HDFC123
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-save"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "payout-destination-save"
+          enabled: false
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-ifsc"
+          direction: UP
+          timeout: 30000
+      - runFlow:
+          file: parts/retype.yaml
+          env:
+            FIELD: payout-destination-ifsc
+            VALUE: HDFC0001234
+      - runFlow:
+          file: parts/type.yaml
+          env:
+            FIELD: payout-destination-bank
+            VALUE: HDFC Bank
+      - assertVisible: "Your account number is sent to our payment partner and is never stored by this platform.*"
+      - scrollUntilVisible:
+          element:
+            id: "payout-destination-save"
+            enabled: true
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "payout-destination-save"
+      - extendedWaitUntil:
+          visible:
+            id: "balance-available"
+          timeout: 60000
+      - assertNotVisible:
+          id: "payout-destination-error"
+
+# ----------------------------------------------------------------- destination: on file
+- scrollUntilVisible:
+    element:
+      id: "payout-destination-change"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-destination-account-masked"
+    text: ".*••••[0-9]{4}"
+- assertVisible:
+    text: "Verified"
+    childOf:
+      id: "payout-destination-status"
+- assertNotVisible: "Add your bank details"
+# The number that was typed is nowhere on the screen.
+- assertNotVisible: ".*50100234567812.*"
+- takeScreenshot: 50-destination-verified
+
+# Changing it warns first; Cancel changes nothing.
+- tapOn:
+    id: "payout-destination-change"
+- extendedWaitUntil:
+    visible: "Payouts pause briefly after a change"
+    timeout: 30000
+- assertVisible: "Changing where your money goes puts a short hold on payouts, so you have time to notice if it was not you who changed it\\."
+# The account number is never shown back: both entries start empty.
+- scrollUntilVisible:
+    element:
+      id: "payout-destination-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "payout-destination-save"
+    enabled: false
+- takeScreenshot: 50-destination-change-warning
+- tapOn:
+    id: "payout-destination-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 30000
+
+# ----------------------------------------------------------------- why the button is off, when it is
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+      text: "Request ₹[0-9,]+\\.[0-9]{2}"
+    direction: DOWN
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "payout-request"
+        enabled: false
+    commands:
+      - assertVisible:
+          id: "payout-blocked-reason"
+          text: ".*(You have nothing available to pay out yet|The minimum payout is ₹|Payout requests are paused|This account is not verified yet).*"
+      - takeScreenshot: 50-payout-blocked-reason
+
+# ----------------------------------------------------------------- statement filters
+- scrollUntilVisible:
+    element:
+      id: "statement-state"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Every sale, fee and refund that makes up your balance\\."
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "statement-type"
+- extendedWaitUntil:
+    visible:
+      id: "statement-type-option-SELLER_EARNING"
+    timeout: 15000
+- assertVisible:
+    id: "statement-type-option-PLATFORM_FEE"
+- assertVisible:
+    id: "statement-type-option-SELLER_REVERSAL"
+- tapOn:
+    id: "statement-type-option-SELLER_EARNING"
+- scrollUntilVisible:
+    element:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "Sale"
+        - text: "\\+₹.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 50-statement-sales
+- scrollUntilVisible:
+    element:
+      id: "statement-state"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "statement-state"
+- extendedWaitUntil:
+    visible:
+      id: "statement-state-option-PAYABLE"
+    timeout: 15000
+- assertVisible:
+    id: "statement-state-option-HELD"
+- assertVisible:
+    id: "statement-state-option-PROCESSING"
+- assertVisible:
+    id: "statement-state-option-PAID"
+- tapOn:
+    id: "statement-state-option-PROCESSING"
+# No returned fee is ever mid-payout (the mock provider settles at once): an honest empty answer.
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "statement-type"
+- tapOn:
+    id: "statement-type-option-PLATFORM_FEE_REVERSAL"
+- scrollUntilVisible:
+    element: "Nothing matches"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No entries match these filters\\. Clear them to see everything\\."
+- takeScreenshot: 50-statement-nothing-matches

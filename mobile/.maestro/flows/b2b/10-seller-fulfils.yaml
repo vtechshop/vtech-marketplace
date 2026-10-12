@@ -1,0 +1,53 @@
+# ==========================================================================
+#  WHOLESALE 10 — the supplier fulfils the paid order, to dispatch
+# ==========================================================================
+#
+# PROVES: the paid order reaches the supplier's wholesale orders (from the
+# seller hub) as Confirmed; and the supplier walks it Start processing ->
+# Mark ready to ship -> Create a shipment -> Mark dispatched (carrier and
+# tracking reference entered at dispatch), ending Shipped.
+#
+# PRECONDITIONS: 09 (the order is paid). The request it came from shows the
+# supplier "Order created".
+# LEAVES BEHIND: the main order Shipped, one consignment dispatched by
+# "Blue Dart", reference MAESTRO18V.
+appId: host.exp.exponent
+name: Wholesale 10 - supplier processes, packs and dispatches the order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+# The request is over on the supplier's side too.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/rfqs?view=accepted
+- extendedWaitUntil:
+    visible: "RFQ .*, ProDrill 18V Cordless Drill, Order created"
+    timeout: 60000
+
+# Hub -> wholesale orders.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-wholesale-orders"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "hub-wholesale-orders"
+- extendedWaitUntil:
+    visible: "Order .*, confirmed, .*"
+    timeout: 60000
+- takeScreenshot: b2b-10-supplier-orders
+
+- runFlow:
+    file: sub/seller-fulfil-to-dispatch.yaml
+    env:
+      ITEM: "ProDrill 18V Cordless Drill"
+      CARRIER: "Blue Dart"
+      TRACKING: "MAESTRO18V"

@@ -1,0 +1,144 @@
+# ==========================================================================
+#  ADMIN — suspend an account (reason required), and it can no longer sign in
+# ==========================================================================
+#
+# PROVES
+#   - an administrator finds an account in Users and opens Suspend on its row
+#   - a REASON IS REQUIRED: with the reason empty, "Suspend account" does
+#     nothing (no confirmation appears)
+#   - with a reason, a confirmation names the account and says what will
+#     happen; Cancel leaves the account Active
+#   - confirming suspends it: the row's status reads Suspended, Suspend is
+#     replaced by Reactivate
+#   - THE EFFECT: that account's sign-in is refused, with the server's own
+#     message "This account has been suspended" (POST /auth/login -> 403),
+#     and it stays on the sign-in form
+#
+# THE ACCOUNT is a throwaway registered here through the sign-up form:
+#   maestro.${RUN_ID}.adm@example.test  ("Maestro Drill", CUSTOMER)
+# No seeded account is touched.
+#
+# PRECONDITIONS  the seeded stack. Re-runnable with the same RUN_ID only if the
+#   throwaway is ACTIVE again (06 reactivates it).
+# LEAVES BEHIND  the throwaway account SUSPENDED (06 reactivates it); an audit
+#   entry "Suspended: Maestro drill ${RUN_ID}" (24 looks for it). The phone is
+#   signed out.
+appId: host.exp.exponent
+name: Admin - suspend a throwaway account, sign-in is refused
+---
+- evalScript: ${output.tEmail = 'maestro.' + RUN_ID + '.adm@example.test'}
+
+# ------------------------------------------------ the account to act on
+- runFlow:
+    file: helpers/register-throwaway.yaml
+    env:
+      EMAIL: ${output.tEmail}
+      LAST: Drill
+- assertVisible: "Customer"
+- takeScreenshot: admin-05-throwaway-registered
+
+# ------------------------------------------------ the administrator suspends it
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: helpers/find-user.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "Maestro Drill"
+- assertVisible: "Active"
+- tapOn:
+    id: "admin-user-.*-suspend"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-suspend-reason"
+    timeout: 15000
+- hideKeyboard
+
+# No reason: the button does nothing.
+- tapOn:
+    id: "admin-user-suspend-submit"
+- assertNotVisible:
+    id: "admin-user-suspend-dialog"
+- assertNotVisible: "Suspend Maestro Drill\\?"
+- takeScreenshot: admin-05-suspend-reason-required
+
+- tapOn:
+    id: "admin-user-suspend-reason"
+- inputText: ${'Maestro drill ' + RUN_ID}
+- hideKeyboard
+- tapOn:
+    id: "admin-user-suspend-submit"
+
+# The question names the account and says what follows.
+- extendedWaitUntil:
+    visible: "Suspend Maestro Drill\\?"
+    timeout: 15000
+- assertVisible: "This signs maestro\\..*@example\\.test out everywhere and blocks them until an administrator reactivates the account\\."
+- takeScreenshot: admin-05-suspend-confirmation
+
+# Cancel changes nothing.
+- tapOn:
+    id: "admin-user-suspend-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Suspend Maestro Drill\\?"
+    timeout: 15000
+- assertVisible:
+    id: "admin-user-suspend-reason"
+- assertNotVisible: "Suspended"
+
+# Confirm.
+- tapOn:
+    id: "admin-user-suspend-submit"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-suspend-dialog-confirm"
+    timeout: 15000
+- tapOn:
+    id: "admin-user-suspend-dialog-confirm"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-.*-reactivate"
+    timeout: 30000
+- assertVisible: "Suspended"
+- assertNotVisible:
+    id: "admin-user-.*-suspend"
+- assertNotVisible:
+    id: "admin-user-suspend-error"
+- takeScreenshot: admin-05-user-suspended
+
+# ------------------------------------------------ the effect: sign-in refused
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /login
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- tapOn:
+    id: "login-email"
+- inputText: ${output.tEmail}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- extendedWaitUntil:
+    visible: "This account has been suspended"
+    timeout: 30000
+- assertVisible:
+    id: "login-submit"
+- takeScreenshot: admin-05-suspended-sign-in-refused
+
+# Still nobody signed in.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000

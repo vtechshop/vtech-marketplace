@@ -1,0 +1,156 @@
+# ==========================================================================
+#  WHOLESALE 11 — delivery confirmed, a refund requested, a dispute opened
+# ==========================================================================
+#
+# PROVES, on the shipped order: the buyer sees the consignment with the
+# supplier's carrier and tracking reference; "Confirm delivery" asks first
+# and then makes the order Delivered; a delivered, paid order can have a
+# refund REQUESTED (recorded, nothing refunded); and a dispute can be opened
+# on it with a reason and a description — which freezes the order as Disputed
+# and opens the case at "Open" with no response yet.
+#
+# PRECONDITIONS: 10 (the buyer's newest order is Shipped).
+# LEAVES BEHIND: the order Disputed (it was Refund Requested), and a dispute
+# "Maestro dispute main <RUN_ID> …" at Open.
+appId: host.exp.exponent
+name: Wholesale 11 - buyer confirms delivery, requests a refund, opens a dispute
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- the shipped order
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/orders
+- extendedWaitUntil:
+    visible: "Track order .*, Shipped"
+    timeout: 60000
+- tapOn:
+    text: "Track order .*, Shipped"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "confirm-delivery"
+    timeout: 60000
+- assertVisible: "Shipped"
+- assertVisible:
+    id: "open-dispute"
+- assertNotVisible:
+    id: "cancel-order"
+- assertNotVisible:
+    id: "request-refund"
+- takeScreenshot: b2b-11-order-shipped
+- scrollUntilVisible:
+    element: "ProDrill 18V Cordless Drill"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "12 . .*6,700.00"
+- scrollUntilVisible:
+    element: "Blue Dart"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "MAESTRO18V"
+- assertVisible: "Consignments"
+- takeScreenshot: b2b-11-consignment
+
+# ---------------------------------------------------------------- confirm delivery
+- scrollUntilVisible:
+    element:
+      id: "confirm-delivery"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "confirm-delivery"
+- extendedWaitUntil:
+    visible: "Confirm delivery\\?"
+    timeout: 30000
+- assertVisible: "Confirm that you have received this order. This cannot be undone."
+- tapOn:
+    id: "confirm-delivery-dialog-confirm"
+# Delivered: a refund can now be requested, and delivery cannot be confirmed twice.
+- extendedWaitUntil:
+    visible:
+      id: "request-refund"
+    timeout: 60000
+- assertVisible: "Delivered"
+- assertNotVisible:
+    id: "confirm-delivery"
+- takeScreenshot: b2b-11-delivered
+
+# ---------------------------------------------------------------- request a refund
+- tapOn:
+    id: "request-refund"
+- extendedWaitUntil:
+    visible:
+      id: "refund-reason"
+    timeout: 30000
+- assertVisible: "This records a request against the order. No money moves until the supplier and our team have.*"
+- tapOn:
+    id: "refund-reason"
+- inputText: "Two units arrived damaged ${RUN_ID}"
+- hideKeyboard
+- tapOn:
+    id: "refund-submit"
+- extendedWaitUntil:
+    visible: "Refund requested"
+    timeout: 60000
+- assertVisible: "Two units arrived damaged ${RUN_ID} The supplier and our team will review it . nothing has been refunded yet."
+- assertVisible: "Refund Requested"
+- assertNotVisible:
+    id: "request-refund"
+- takeScreenshot: b2b-11-refund-requested
+
+# ---------------------------------------------------------------- open a dispute
+- scrollUntilVisible:
+    element:
+      id: "open-dispute"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "open-dispute"
+- extendedWaitUntil:
+    visible:
+      id: "dispute-description"
+    timeout: 30000
+- assertVisible: "Opening a dispute pauses fulfilment on this order and notifies the supplier.*"
+- tapOn:
+    id: "dispute-reason"
+- tapOn:
+    id: "dispute-reason-option-QUANTITY_SHORT"
+- tapOn:
+    id: "dispute-description"
+- inputText: "Maestro dispute main ${RUN_ID} two cartons short"
+- hideKeyboard
+- takeScreenshot: b2b-11-dispute-form
+- tapOn:
+    id: "dispute-submit"
+
+# Frozen: the order says so and links to its case.
+- extendedWaitUntil:
+    visible:
+      id: "b2b-order-open-dispute"
+    timeout: 60000
+- assertVisible: "This order is in dispute"
+- assertVisible: "Disputed"
+- assertNotVisible:
+    id: "open-dispute"
+- takeScreenshot: b2b-11-order-disputed
+- tapOn:
+    id: "b2b-order-open-dispute"
+
+# ---------------------------------------------------------------- the case
+- extendedWaitUntil:
+    visible:
+      id: "dispute-open-order"
+    timeout: 60000
+- assertVisible: "Open"
+- assertVisible: "Short delivery"
+- assertVisible: "Maestro dispute main ${RUN_ID} two cartons short"
+- scrollUntilVisible:
+    element: "The supplier has not responded yet."
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-11-dispute-open

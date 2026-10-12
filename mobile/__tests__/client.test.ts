@@ -214,6 +214,47 @@ describe('refresh', () => {
     expect((global.fetch as jest.Mock).mock.calls).toHaveLength(3);
   });
 
+  it('does not refresh or replay when the 401 is about a typed password', async () => {
+    await sessionStore.setRefreshToken('refresh-1');
+    setAccessToken('valid');
+
+    const lost = jest.fn();
+    setSessionLostHandler(lost);
+
+    // Change-password with the wrong CURRENT password: the session is fine.
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce(failure(401, { code: 'INVALID_CREDENTIALS', message: 'Current password is incorrect' }));
+
+    const error = await rejection(
+      api.patch('/auth/change-password', { currentPassword: 'wrong', newPassword: 'Another1x' }),
+    );
+
+    expect(error.code).toBe('INVALID_CREDENTIALS');
+    // Sent ONCE: no refresh, no second attempt with the same wrong password.
+    expect((global.fetch as jest.Mock).mock.calls).toHaveLength(1);
+    expect(lost).not.toHaveBeenCalled();
+    expect(await sessionStore.getRefreshToken()).toBe('refresh-1');
+  });
+
+  it('never loops on a LIST either: the envelope request has the same guard', async () => {
+    await sessionStore.setRefreshToken('refresh-1');
+    setAccessToken('expired');
+
+    // Every list answers 401 however fresh the token, and every refresh
+    // succeeds — the case that used to refresh and retry without end.
+    global.fetch = jest.fn(async (url: unknown) =>
+      String(url).includes('/auth/refresh')
+        ? envelope({ accessToken: 'access-2', refreshToken: 'refresh-2', user: {} })
+        : failure(401),
+    ) as unknown as typeof fetch;
+
+    await expect(api.envelope('/customer/orders')).rejects.toBeInstanceOf(ApiError);
+
+    // The request, one refresh, one replay. Not an unbounded loop.
+    expect((global.fetch as jest.Mock).mock.calls).toHaveLength(3);
+  });
+
   it('clears a REJECTED refresh token and signals the session is lost', async () => {
     await sessionStore.setRefreshToken('refresh-dead');
     setAccessToken('expired');

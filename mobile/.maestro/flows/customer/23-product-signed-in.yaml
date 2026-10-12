@@ -1,0 +1,91 @@
+# ==========================================================================
+#  CUSTOMER 23 — a product's page, signed in: wholesale link, review eligibility
+# ==========================================================================
+#
+# PROVES
+#   - A product listed for B2B as well (ProDrill 18V) offers "Also available
+#     for wholesale" to a signed-in customer; "View wholesale pricing" opens
+#     that product's wholesale page, and "View retail pricing" there comes back.
+#   - A retail-only product (CutMaster 850W Angle Grinder) offers no such link.
+#   - Reviews, for a customer who has NOT received the product: the empty
+#     state, the line saying when they will be able to review, and no
+#     "Write a review" button (and no sign-in prompt - they are signed in).
+#
+# PRECONDITIONS  none beyond the demo seed (the run's shopper is registered on
+#   demand; it has never ordered anything).
+# LEAVES BEHIND  the shopper account, unchanged. "Become a business buyer" on
+#   the wholesale page is deliberately NOT pressed.
+appId: host.exp.exponent
+name: Customer 23 - Product signed in - wholesale cross-link, review eligibility
+---
+- runFlow: parts-a/shopper.yaml
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-DRILL-01
+      NAME: "ProDrill 18V Cordless Drill"
+
+# ----------------------------------------------------------------- the wholesale cross-link
+- scrollUntilVisible:
+    element:
+      id: "view-wholesale"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Also available for wholesale"
+- assertVisible: "Minimum order quantities, volume tiers and lead time for buying in bulk."
+- assertVisible:
+    id: "view-wholesale"
+    text: "View wholesale pricing"
+- takeScreenshot: customer-23-wholesale-link
+- tapOn:
+    id: "view-wholesale"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-price"
+    timeout: 45000
+- assertVisible: "ProDrill 18V Cordless Drill"
+- takeScreenshot: customer-23-wholesale-page
+- scrollUntilVisible:
+    element:
+      id: "wholesale-view-retail"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "wholesale-view-retail"
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+    timeout: 45000
+
+# ----------------------------------------------------------------- reviews: not received yet
+- scrollUntilVisible:
+    element: "Ratings and reviews"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element: "You can review this product once an order containing it has been delivered to you."
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No reviews yet"
+- assertNotVisible:
+    id: "write-review"
+- assertNotVisible: "Sign in to review a product you have received."
+- takeScreenshot: customer-23-review-not-eligible
+
+# ----------------------------------------------------------------- a retail-only product: no link
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-GRIND-01
+      NAME: "CutMaster 850W Angle Grinder"
+- scrollUntilVisible:
+    element: "AUD-A-GRIND-01"
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+- assertVisible:
+    id: "save-for-later"
+- assertNotVisible:
+    id: "wholesale-link"
+- assertNotVisible: "Also available for wholesale"
+- takeScreenshot: customer-23-retail-only-no-wholesale-link

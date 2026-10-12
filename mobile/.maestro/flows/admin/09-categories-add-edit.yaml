@@ -1,0 +1,251 @@
+# ==========================================================================
+#  ADMIN — Categories: add one (with validation), then edit it
+# ==========================================================================
+#
+# PROVES
+#   - "Add category" does nothing until a name is typed
+#   - the form refuses a position that is not a whole number and a tax rate
+#     over 100, each with its own message under its field, and saves nothing
+#   - a valid form adds the category: the receipt names it, and it is listed
+#     Active with its default tax ("Tax 12%")
+#   - Edit opens in the row with the stored values (position 0, tax 12);
+#     changing the description, the position (-> 3) and the default tax (-> 18)
+#     and saving updates the row and gives an "updated" receipt
+#   - reopening Edit shows the new position: it was stored, not just displayed
+#
+# THE CATEGORY is "Maestro Cat ${RUN_ID}", a new top-level category.
+#
+# PRECONDITIONS  the seeded stack (7 categories). No category of that name yet.
+# LEAVES BEHIND  the category "Maestro Cat ${RUN_ID}", ACTIVE, top level,
+#   position 3, default tax 18%. There is no delete on the server; 11 switches
+#   it off and 13 back on. 10-13 depend on it. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - add a category with validation, then edit it
+---
+- evalScript: ${output.cat = 'Maestro Cat ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/categories
+- extendedWaitUntil:
+    visible:
+      id: "admin-category-add-name"
+    timeout: 30000
+- assertVisible: "Add a category"
+- assertNotVisible:
+    id: "admin-categories-error"
+
+# ------------------------------------------------ nothing without a name
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-save"
+- assertNotVisible:
+    id: "admin-category-saved"
+- assertNotVisible:
+    id: "admin-category-add-error"
+
+# ------------------------------------------------ the form's own checks
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-name"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-name"
+- inputText: ${output.cat}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-position"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-position"
+- inputText: "1.5"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-tax"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-tax"
+- inputText: "150"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-save"
+- extendedWaitUntil:
+    visible: "Tax rate must be between 0 and 100"
+    timeout: 15000
+- assertVisible: "Position must be a whole number, 0 or more"
+- assertNotVisible:
+    id: "admin-category-saved"
+- takeScreenshot: admin-09-category-form-validation
+
+# ------------------------------------------------ a valid form
+- tapOn:
+    id: "admin-category-add-position"
+- eraseText: 10
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: "admin-category-add-tax"
+- eraseText: 10
+- inputText: "12"
+- hideKeyboard
+- assertNotVisible: "Tax rate must be between 0 and 100"
+- assertNotVisible: "Position must be a whole number, 0 or more"
+- scrollUntilVisible:
+    element:
+      id: "admin-category-add-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-add-save"
+
+# The receipt, at the head of the page, names what was added.
+- scrollUntilVisible:
+    element:
+      id: "admin-category-saved"
+    direction: UP
+    timeout: 60000
+- assertVisible: ${'.' + output.cat + '. was added.'}
+- assertNotVisible:
+    id: "admin-category-add-error"
+- takeScreenshot: admin-09-category-added-receipt
+
+# And it is in the tree: Active, with its default tax.
+- scrollUntilVisible:
+    element:
+      text: "Edit"
+      below: ${output.cat}
+    direction: DOWN
+    timeout: 90000
+- assertVisible: ${output.cat}
+- assertVisible: "Tax 12%"
+- takeScreenshot: admin-09-category-listed
+
+# ------------------------------------------------ edit it, in its row
+- tapOn:
+    text: "Edit"
+    below: ${output.cat}
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-position"
+    direction: DOWN
+    timeout: 30000
+# The stored values, as the form shows them.
+- assertVisible:
+    id: "admin-category-edit-position"
+    text: "0"
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-tax"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "admin-category-edit-tax"
+    text: "12"
+
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-description"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "admin-category-edit-description"
+- inputText: ${'Edited by Maestro ' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-position"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-edit-position"
+- eraseText: 10
+- inputText: "3"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-tax"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-edit-tax"
+- eraseText: 10
+- inputText: "18"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-save"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: admin-09-category-edit-form
+- tapOn:
+    id: "admin-category-edit-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-category-edit-save"
+    timeout: 30000
+
+# The row carries the change.
+- scrollUntilVisible:
+    element: "Tax 18%"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: ${'Edited by Maestro ' + RUN_ID}
+- assertNotVisible: "Tax 12%"
+- takeScreenshot: admin-09-category-edited-row
+
+# The receipt for the edit, at the head of the page.
+- scrollUntilVisible:
+    element:
+      id: "admin-category-saved"
+    direction: UP
+    timeout: 90000
+- assertVisible: ${'.' + output.cat + '. was updated.'}
+
+# Stored, not just displayed: the form opens with the new position.
+- scrollUntilVisible:
+    element:
+      text: "Edit"
+      below: ${output.cat}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: "Edit"
+    below: ${output.cat}
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-position"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "admin-category-edit-position"
+    text: "3"
+- scrollUntilVisible:
+    element:
+      id: "admin-category-edit-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-category-edit-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-category-edit-cancel"
+    timeout: 15000

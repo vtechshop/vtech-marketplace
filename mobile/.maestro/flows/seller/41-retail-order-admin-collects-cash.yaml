@@ -1,0 +1,120 @@
+# ==========================================================================
+#  SELLER 41 — a retail order whose cash the PLATFORM collects earns a sale
+# ==========================================================================
+#
+# PROVES   the other way a COD order is paid for:
+#            - the seller fulfils it to Delivered and does NOT record the cash
+#            - the administrator finds it by number under Orders ("COD · cash
+#              due"), records the cash (asked first) → "COD · collected"
+#            - the seller's statement then carries a "Sale" for that order,
+#              credited (+), in the state the platform's terms put it in:
+#              "On hold" while the return window runs (the default, 7 days),
+#              or "Available" when the hold is 0
+#          This is the order that makes a payout possible; see 52/53.
+# NEEDS    00 (cash on delivery on). Seed as for 40.
+# LEAVES   one DELIVERED, paid retail order for vendor A and its sale + fee on
+#          the statement. RUN IT AGAIN after the coordinator sets the hold to
+#          0 days (see the report) to get a sale that is "Available".
+appId: host.exp.exponent
+name: Seller 41 - retail COD order, admin records the cash, seller earns
+---
+- runFlow:
+    file: parts/place-cod-order.yaml
+    env:
+      BUYER_EMAIL: ${CUSTOMER2_EMAIL}
+      SEARCH: Compact
+      PRODUCT: ProDrill 12V Compact Drill
+- runFlow:
+    file: parts/seller-fulfil.yaml
+    env:
+      SELLER_EMAIL: ${VENDOR_EMAIL}
+      COLLECT_CASH: 'no'
+# Delivered with the cash still due: the seller is still offered the button.
+- scrollUntilVisible:
+    element:
+      id: "collect-cash"
+    direction: UP
+    timeout: 60000
+- assertVisible: ".*Cash on delivery.*cash due on delivery.*"
+
+- runFlow: parts/admin-collect-cash.yaml
+
+# ----------------------------------------------------------------- the seller's statement
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "statement-type"
+- extendedWaitUntil:
+    visible:
+      id: "statement-type-option-SELLER_EARNING"
+    timeout: 15000
+- tapOn:
+    id: "statement-type-option-SELLER_EARNING"
+- scrollUntilVisible:
+    element: ${output.orderNumber + ' · .*'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "\\+₹.*"
+    childOf:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.orderNumber + ' · .*'}
+- assertVisible:
+    text: "Sale"
+    childOf:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.orderNumber + ' · .*'}
+- assertVisible:
+    text: "On hold|Available"
+    childOf:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.orderNumber + ' · .*'}
+- takeScreenshot: 41-statement-sale
+
+# The order itself now reads as paid, and offers the seller nothing to collect.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2C
+- extendedWaitUntil:
+    visible:
+      id: "vendor-orders-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-orders-search"
+- eraseText: 40
+- inputText: ${output.orderNumber}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "vendor-order-[0-9a-f]{24}"
+      text: ${'Order ' + output.orderNumber + ', delivered, .*'}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "vendor-order-[0-9a-f]{24}"
+    text: ${'Order ' + output.orderNumber + ', delivered, .*'}
+- extendedWaitUntil:
+    visible: ".*Cash on delivery.*cash collected.*"
+    timeout: 60000
+- assertNotVisible:
+    id: "collect-cash"
+- takeScreenshot: 41-order-cash-collected-by-platform

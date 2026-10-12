@@ -2,7 +2,8 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
-import { AppText, Badge, Card, Row, colors, spacing, radius } from '../ui';
+import { AppText, Badge, Button, Card, Row, colors, spacing, radius } from '../ui';
+import { useAddProductToCart } from '../features/commerce/useAddProductToCart';
 import { discountPercent, effectivePrice, formatMoney, hasDiscount } from '../lib/money';
 import type { ProductDTO } from '../api/types';
 
@@ -20,6 +21,17 @@ import type { ProductDTO } from '../api/types';
  *
  * The caller decides which products are sponsored, from `meta.sponsored` — this
  * component cannot work it out and never guesses.
+ *
+ * ---------------------------------------------------------------------------
+ * IT CAN BE ADDED TO THE CART FROM HERE
+ * ---------------------------------------------------------------------------
+ * As on the website's card. The button and the card are two different things
+ * to press: the card opens the product, the button adds it and stays put. What
+ * it sends, and when it sends nothing, is `useAddProductToCart`'s — the
+ * product's own minimum quantity, never when sold out, sign-in first.
+ *
+ * The outcome is said under the button, where the tap was: "View cart" once it
+ * is in, or the server's own words when it was refused.
  *
  * ---------------------------------------------------------------------------
  * PRICES ARE RENDERED, NEVER COMPUTED
@@ -44,6 +56,10 @@ export function ProductCard({
   const image = product.media?.find((m) => m.visibility === 'PUBLIC')?.url ?? null;
 
   const open = onPress ?? (() => router.push(`/product/${product.id}`));
+
+  const { add, canAdd, soldOut, mutation } = useAddProductToCart(product);
+  const added = mutation.isSuccess;
+  const addError = mutation.error as { message?: string } | null;
 
   return (
     <Card
@@ -79,39 +95,84 @@ export function ProductCard({
           </View>
         ) : null}
 
-        {product.brand ? (
-          <AppText variant="caption" color={colors.muted} numberOfLines={1}>
-            {product.brand}
-          </AppText>
-        ) : null}
+        {/*
+          The same order the storefront's card reads in: whose it is, what it is,
+          what it costs. The brand line and the name keep their height even when
+          short or absent, so two cards side by side put their prices on one line.
+        */}
+        <AppText variant="overline" color={colors.muted} numberOfLines={1} style={styles.brand}>
+          {product.brand ?? ''}
+        </AppText>
 
-        <AppText variant="bodyStrong" numberOfLines={2}>
+        <AppText numberOfLines={2} style={styles.name}>
           {product.name ?? 'Unnamed product'}
         </AppText>
 
-        <Row gap={spacing.sm} style={{ marginTop: spacing.xs, flexWrap: 'wrap' }}>
-          <AppText variant="bodyStrong">{formatMoney(price)}</AppText>
+        <View style={styles.pricing}>
+          <AppText style={styles.price}>{formatMoney(price)}</AppText>
 
-          {hasDiscount(product.b2c) ? (
-            <>
-              <AppText
-                variant="caption"
-                color={colors.muted}
-                style={{ textDecorationLine: 'line-through' }}
-              >
-                {formatMoney(product.b2c?.mrp ?? null)}
-              </AppText>
-              {discount ? <Badge label={`${discount}% off`} tone="success" /> : null}
-            </>
-          ) : null}
-        </Row>
+          <Row gap={spacing.xs} style={styles.was}>
+            {hasDiscount(product.b2c) ? (
+              <>
+                <AppText
+                  variant="caption"
+                  color={colors.muted}
+                  style={{ textDecorationLine: 'line-through' }}
+                >
+                  {formatMoney(product.b2c?.mrp ?? null)}
+                </AppText>
+                {/* The website's discount chip: amber, with ink on it. */}
+                {discount ? <Badge label={`${discount}% off`} tone="accent" /> : null}
+              </>
+            ) : null}
+          </Row>
+        </View>
+
+        {/* Retail only: a product sold by quotation has no cart to go into. */}
+        {canAdd ? (
+          <View style={styles.cart}>
+            <Button
+              title={soldOut ? 'Out of stock' : added ? 'Added to cart' : 'Add to cart'}
+              onPress={() => add()}
+              size="sm"
+              loading={mutation.isPending}
+              disabled={soldOut || mutation.isPending}
+              testID={`add-to-cart-${product.id}`}
+              accessibilityHint={
+                soldOut
+                  ? `${product.name ?? 'This product'} is out of stock`
+                  : `Adds ${product.name ?? 'this product'} to your cart`
+              }
+            />
+            {/* Where the tap was: what came of it. Its height is kept, so nothing jumps. */}
+            <View style={styles.outcome} accessibilityLiveRegion="polite">
+              {added ? (
+                <AppText
+                  variant="caption"
+                  color={colors.primary}
+                  onPress={() => router.push('/(tabs)/cart')}
+                  accessibilityRole="link"
+                  style={styles.viewCart}
+                  testID={`view-cart-${product.id}`}
+                >
+                  View cart
+                </AppText>
+              ) : addError ? (
+                <AppText variant="caption" color={colors.danger} numberOfLines={3}>
+                  {addError.message ?? 'Could not add this to your cart.'}
+                </AppText>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
       </View>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  card: { padding: spacing.sm, gap: spacing.sm },
+  // Fills whatever it is given: half a row in a grid, a whole row in a list.
+  card: { flexGrow: 1, padding: spacing.sm, gap: spacing.sm },
   imageWrap: {
     borderRadius: radius.md,
     overflow: 'hidden',
@@ -119,7 +180,17 @@ const styles = StyleSheet.create({
   },
   image: { width: '100%', aspectRatio: 1 },
   imageFallback: { backgroundColor: colors.surfaceMuted },
-  body: { paddingHorizontal: spacing.xs, paddingBottom: spacing.xs },
+  body: { flexGrow: 1, paddingHorizontal: spacing.xs, paddingBottom: spacing.xs, gap: 2 },
+  brand: { minHeight: 14, textTransform: 'uppercase', fontWeight: '600', letterSpacing: 0.9 },
+  // Smaller than body text and lighter than the price, so the price leads.
+  name: { fontSize: 14, lineHeight: 20, fontWeight: '500', minHeight: 40 },
+  // Pushed to the foot of the card, so prices line up across a row.
+  pricing: { marginTop: 'auto', paddingTop: spacing.xs, gap: 2 },
+  price: { fontSize: 18, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  was: { minHeight: 20, flexWrap: 'wrap' },
+  cart: { marginTop: spacing.sm },
+  outcome: { minHeight: 18, marginTop: spacing.xs, alignItems: 'center' },
+  viewCart: { fontWeight: '600', textDecorationLine: 'underline' },
 });
 
 export default ProductCard;

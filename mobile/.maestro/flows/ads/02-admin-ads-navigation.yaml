@@ -1,0 +1,127 @@
+# ==========================================================================
+#  ADS 02 — an administrator reaches every advertising console from the hub
+# ==========================================================================
+#
+# PROVES   The console's own navigation rows (Ads, Ad spaces, Auctions, Ad
+#          creative) open the four moderation screens, and the "Sponsored
+#          campaigns" work queue on the dashboard opens the campaign queue.
+#          This is the one admin flow that goes hub -> screen by tapping.
+# NEEDS    Seed state only (${ADMIN_EMAIL}).
+# LEAVES   Nothing. Read-only.
+appId: host.exp.exponent
+name: Ads 02 - admin reaches the advertising consoles from the hub
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ------------------------------------------------------------ the dashboard's work queue
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-dashboard"
+    timeout: 60000
+# Back to the top first: the dashboard keeps its scroll position between visits.
+- scrollUntilVisible:
+    element: "Admin workspace"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-queue-campaigns"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-02-admin-work-queue
+- tapOn:
+    id: "admin-queue-campaigns"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 30000
+
+# ------------------------------------------------------------ Ads (campaign queue)
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-dashboard"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-ads"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: ads-02-admin-hub
+- tapOn:
+    id: "admin-nav-ads"
+- extendedWaitUntil:
+    visible:
+      id: "ads-status"
+    timeout: 30000
+- assertVisible: "Approve or decline paid placement\\. Approval re-checks that the product is still published and the seller still approved\\."
+- takeScreenshot: ads-02-admin-campaigns
+
+# ------------------------------------------------------------ Ad spaces
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-sponsored-spaces"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "admin-nav-sponsored-spaces"
+- extendedWaitUntil:
+    visible:
+      id: "space-key"
+    timeout: 30000
+- assertVisible: "Add a space"
+- takeScreenshot: ads-02-admin-spaces
+
+# ------------------------------------------------------------ Auctions
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-ad-auctions"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "admin-nav-ad-auctions"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-housekeeping"
+    timeout: 30000
+- assertVisible:
+    id: "auctions-status"
+- takeScreenshot: ads-02-admin-auctions
+
+# ------------------------------------------------------------ Ad creative
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-ad-content"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "admin-nav-ad-content"
+- extendedWaitUntil:
+    visible:
+      id: "content-status"
+    timeout: 30000
+- assertVisible: "What paid winners want to show in the placement they bought\\..*"
+- takeScreenshot: ads-02-admin-creative

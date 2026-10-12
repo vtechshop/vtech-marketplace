@@ -1,0 +1,27 @@
+# ==========================================================================
+#  WHOLESALE 25 — a second request (start of the WITHDRAWN-DISPUTE branch)
+# ==========================================================================
+#
+# BRANCH 25 -> 30: ProDrill 12V Compact Drill, supplier A, minimum order 20.
+# A dispute can be raised only once on an order, so the dispute that is
+# withdrawn needs an order of its own.
+#
+# PRECONDITIONS: seed only.
+# LEAVES BEHIND: the buyer's newest request — 20 x ProDrill 12V, "Maestro
+# second <RUN_ID>" — at "Quote requested".
+appId: host.exp.exponent
+name: Wholesale 25 - a second request, for the withdrawn-dispute branch
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/create-rfq.yaml
+    env:
+      SEARCH: "ProDrill 12V"
+      PRODUCT: "ProDrill 12V Compact Drill"
+      HINT: "Minimum order 20 "
+      QTY: "20"
+      TARGET: "4800"
+      TAG: "Maestro second ${RUN_ID}"

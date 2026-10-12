@@ -1,0 +1,372 @@
+# ==========================================================================
+#  SELLER 21 — the two channel configurations, and the tier editor
+# ==========================================================================
+#
+# PROVES   on the draft from 20, opened from "Your products" by its SKU:
+#          RETAIL (B2C)
+#            - saving a selling price above MRP is refused by the server under
+#              that field; corrected, tax / delivery charge / return window
+#              save and the panel says "B2C configuration saved."
+#          WHOLESALE (B2B) — off until enabled here
+#            - wholesale price, MOQ, lead time, payment terms, contact options
+#            - the tier editor: a first band starts at the MOQ; the server
+#              names what is wrong with a band, in its own words:
+#                a band starting below the MOQ   "The lowest band cannot start below the MOQ of 10"
+#                two bands that overlap          "Overlaps the band ending at 49"
+#            - corrected, it saves: the channel reads Enabled, the bands are
+#              still there, and a further save says "B2B configuration saved."
+#            - "Remove this channel" asks first and can be backed out of
+#          Saving one channel never shows the other one's fields changing.
+# NEEDS    20 (the draft "Maestro Drill <RUN_ID>", SKU MD-<RUN_ID>).
+# LEAVES   that draft with retail 1000/900/850 + tax 18%, delivery 49.50,
+#          7-day return window; wholesale 700, MOQ 10, lead 9 days, bands
+#          10–49 @ 700 and 50+ @ 650.
+appId: host.exp.exponent
+name: Seller 21 - retail and wholesale configuration, tier bands
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- inputText: ${'MD-' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-total"
+      text: "1 product"
+    timeout: 30000
+- assertVisible: ${'Maestro Drill ' + RUN_ID}
+- tapOn:
+    id: "vendor-product-edit-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: ${'Maestro Drill ' + RUN_ID}
+    timeout: 60000
+
+# ================================================================= RETAIL
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-retail-price"
+    direction: DOWN
+    timeout: 60000
+# What 20 saved, read back from the server.
+- assertVisible:
+    id: "product-b2c-mrp"
+    text: "1000\\.00"
+- assertVisible:
+    id: "product-b2c-retail-price"
+    text: "900\\.00"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-retail-price
+      VALUE: "1500"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2c-save"
+- scrollUntilVisible:
+    element: "Retail price cannot exceed MRP"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "product-b2c-saved"
+- takeScreenshot: 21-b2c-refused
+
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-retail-price
+      VALUE: "900"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-tax
+      VALUE: "1800"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-delivery-charge
+      VALUE: "49.50"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-return-window
+      VALUE: "7"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2c-save"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-saved"
+    direction: UP
+    timeout: 60000
+- assertVisible: "B2C configuration saved\\."
+- assertNotVisible: "Retail price cannot exceed MRP"
+- takeScreenshot: 21-b2c-saved
+
+# ================================================================= WHOLESALE
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-open"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Not enabled"
+    childOf:
+      id: "product-b2b-state"
+- tapOn:
+    id: "product-b2b-open"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-b2b-wholesale-price
+      VALUE: "700"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2b-moq
+      VALUE: "10"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-b2b-lead-time
+      VALUE: "7"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-b2b-payment-terms
+      VALUE: Half in advance
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-chat"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "product-b2b-rfq"
+    text: "Accept quote requests \\(RFQ\\)"
+- assertVisible:
+    id: "product-b2b-negotiation"
+    text: "Allow price negotiation"
+# Messages off for this product; quotes and negotiation stay on.
+- tapOn:
+    id: "product-b2b-chat"
+
+# ----------------------------------------------------------------- band one, below the MOQ
+- scrollUntilVisible:
+    element:
+      id: "product-tier-add"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-tier-add"
+# A first band is offered starting at the MOQ.
+- scrollUntilVisible:
+    element:
+      id: "product-tier-0-from"
+      text: "10"
+    direction: DOWN
+    timeout: 30000
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-tier-0-from
+      VALUE: "5"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-tier-0-to
+      VALUE: "49"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-tier-0-price
+      VALUE: "700"
+- scrollUntilVisible:
+    element: "Example: 5\\+ at ₹700\\.00 each\\."
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2b-save"
+- scrollUntilVisible:
+    element: "• The lowest band cannot start below the MOQ of 10"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: 21-tier-below-moq
+# Refused: the channel is still not enabled.
+- assertVisible:
+    text: "Not enabled"
+    childOf:
+      id: "product-b2b-state"
+
+# ----------------------------------------------------------------- two bands that overlap
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-tier-0-from
+      VALUE: "10"
+- scrollUntilVisible:
+    element:
+      id: "product-tier-add"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-tier-add"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-tier-1-from
+      VALUE: "40"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-tier-1-price
+      VALUE: "650"
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2b-save"
+- scrollUntilVisible:
+    element: "• Overlaps the band ending at 49"
+    direction: UP
+    timeout: 60000
+- assertNotVisible: "• The lowest band cannot start below the MOQ of 10"
+- takeScreenshot: 21-tier-overlap
+
+# ----------------------------------------------------------------- corrected
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-tier-1-from
+      VALUE: "50"
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2b-save"
+# The state is the server's: the product now lists wholesale.
+- scrollUntilVisible:
+    element:
+      text: "Enabled"
+      childOf:
+        id: "product-b2b-state"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "product-save-error"
+- takeScreenshot: 21-b2b-enabled
+# Read back: the terms and both bands, as saved.
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-wholesale-price"
+      text: "700\\.00"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-lead-time"
+      text: "7"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-tier-0-to"
+      text: "49"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-tier-1-from"
+      text: "50"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "product-tier-1-price"
+      text: "650\\.00"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: 21-tiers-saved
+
+# ----------------------------------------------------------------- a further save says so
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-lead-time"
+    direction: UP
+    timeout: 30000
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2b-lead-time
+      VALUE: "9"
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2b-save"
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-saved"
+    direction: UP
+    timeout: 60000
+- assertVisible: "B2B configuration saved\\."
+
+# ----------------------------------------------------------------- removing a channel asks first
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-remove"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-b2b-remove"
+- extendedWaitUntil:
+    visible: "Stop selling this wholesale\\?"
+    timeout: 15000
+- assertVisible: "The wholesale price, tiers and terms for this product are removed\\. The retail side is not touched\\."
+- takeScreenshot: 21-remove-channel-dialog
+- tapOn:
+    id: "product-b2b-remove-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Stop selling this wholesale\\?"
+    timeout: 15000
+
+# ----------------------------------------------------------------- retail was not disturbed
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-retail-price"
+      text: "900\\.00"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    id: "product-b2c-mrp"
+    text: "1000\\.00"

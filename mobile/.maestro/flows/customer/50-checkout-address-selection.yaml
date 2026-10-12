@@ -1,0 +1,123 @@
+# ==========================================================================
+#  CUSTOMER 50 — checkout: choosing between delivery addresses
+# ==========================================================================
+#
+# PROVES  · With two addresses, the DEFAULT is preselected and the other is not.
+#         · Tapping the other selects it (and deselects the default).
+#         · "Manage" opens the address book; Back returns to checkout with the
+#           choice kept.
+#         · The order is placed with the CHOSEN address: its page shows that
+#           address in full (both lines, landmark, city, state, PIN, phone).
+#
+# NEEDS   customer/49 — the throwaway with Bravo (default; Second Receiver,
+#         99 Mount Road) and Alpha (Maestro Receiver, 12 Test Street).
+# LEAVES  one unpaid order (gloves, 418.95) on the throwaway, to Alpha's address.
+appId: host.exp.exponent
+name: Customer 50 - checkout address selection
+---
+- evalScript: ${output.acct = ('maestro.' + RUN_ID + '.acct@example.test').toLowerCase()}
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.acct}
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GripSafe Cut-Resistant Gloves"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 60000
+
+# ----------------------------------------------------------------- default preselected
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Second Receiver, 99 Mount Road"
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: "checkout-address-.*"
+      text: "Deliver to Maestro Receiver, 12 Test Street"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Maestro Receiver, 12 Test Street"
+    selected: false
+- takeScreenshot: customer-50-01-default-preselected
+
+# ----------------------------------------------------------------- choose the other
+- tapOn:
+    id: "checkout-address-.*"
+    text: "Deliver to Maestro Receiver, 12 Test Street"
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Maestro Receiver, 12 Test Street"
+    selected: true
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Second Receiver, 99 Mount Road"
+    selected: false
+- takeScreenshot: customer-50-02-other-chosen
+
+# ----------------------------------------------------------------- Manage, and back with the choice kept
+- scrollUntilVisible:
+    element:
+      id: "checkout-manage-addresses"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "checkout-manage-addresses"
+- extendedWaitUntil:
+    visible: "Delivery addresses"
+    timeout: 60000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "checkout-address-.*"
+      text: "Deliver to Maestro Receiver, 12 Test Street"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Maestro Receiver, 12 Test Street"
+    selected: true
+
+# ----------------------------------------------------------------- place it; the order has the chosen address
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "place-order"
+- extendedWaitUntil:
+    visible: "You are about to pay [^0-9]*418\\.95\\."
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "back-to-order"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "back-to-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-status"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "\\+91 98400 22222"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Maestro Receiver"
+- assertVisible: "12 Test Street, Block B, Clock Tower, Chennai, Tamil Nadu, 600001"
+- assertNotVisible: "Second Receiver"
+- takeScreenshot: customer-50-03-order-with-chosen-address

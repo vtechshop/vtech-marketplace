@@ -1,0 +1,94 @@
+# ==========================================================================
+#  SELLER 52 — a payout is asked for, and the server says "not yet"
+# ==========================================================================
+#
+# PROVES   with money available and a verified destination that was changed
+#          recently:
+#            - the button reads "Request ₹<the available amount>" and is on
+#            - it asks first: "Request this payout?", naming the amount and
+#              the masked account
+#            - "Yes, pay me" reaches the server, which refuses — the
+#              cooling-off period after a destination change, which the app
+#              cannot know in advance — and its words are shown IN the
+#              confirmation, which stays open
+#            - closing it leaves the refusal on the card, the amount still
+#              available, and no payout in the list for it
+# NEEDS    IN THIS ORDER
+#            1. 50 in this run (destination saved minutes ago; cooling 24 h —
+#               the default — still in force)
+#            2. COORDINATOR: seller hold set to 0 days
+#               (scratch t-seller/settlement-terms.mjs zero-hold)
+#            3. 41 run AGAIN after that, so a sale is "Available"
+#          Without 2 and 3 nothing is available, the button is off, and this
+#          flow stops at its first assertion — by design, it does not pretend.
+# LEAVES   nothing changed: no payout was created.
+appId: host.exp.exponent
+name: Seller 52 - payout request refused during the cooling-off period
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 60000
+# Something is available: not zero.
+- assertNotVisible:
+    id: "balance-available"
+    text: "₹0\\.00"
+- copyTextFrom:
+    id: "balance-available"
+- evalScript: ${output.available = maestro.copiedText}
+- takeScreenshot: 52-available
+
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+      enabled: true
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-request"
+    text: ${'Request ' + output.available}
+- assertNotVisible:
+    id: "payout-blocked-reason"
+- tapOn:
+    id: "payout-request"
+- extendedWaitUntil:
+    visible: "Request this payout\\?"
+    timeout: 15000
+- assertVisible: ${output.available + ' will be sent to .*••••[0-9]{4}. Bank transfers usually arrive within a working day.'}
+- takeScreenshot: 52-confirm-dialog
+- tapOn:
+    id: "payout-request-dialog-confirm"
+
+# ----------------------------------------------------------------- refused, in the server's words
+- extendedWaitUntil:
+    visible: "This payout destination was changed recently\\. Payouts to it resume in about [0-9]+ hour\\(s\\)\\.[\\s\\S]*"
+    timeout: 60000
+# The confirmation is still open, with the reason in it.
+- assertVisible: "Request this payout\\?"
+- takeScreenshot: 52-refused-in-dialog
+- tapOn:
+    id: "payout-request-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Request this payout\\?"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "payout-request-error"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "This payout destination was changed recently\\. Payouts to it resume in about [0-9]+ hour\\(s\\)\\."
+- assertNotVisible:
+    id: "payout-request-result"
+# Nothing left the balance.
+- assertVisible:
+    id: "payout-request"
+    text: ${'Request ' + output.available}
+- takeScreenshot: 52-refused-on-card

@@ -1,0 +1,164 @@
+# ==========================================================================
+#  CUSTOMER 18 — searching the catalogue, and a search that finds nothing
+# ==========================================================================
+#
+# PROVES
+#   - A word finds the products that carry it ("drill" -> the seeded drills).
+#   - A SKU finds exactly its product.
+#   - A brand finds that brand's product.
+#   - A search that finds nothing says so ("Nothing matched", "No products")
+#     and offers the server's suggestions: categories to try and products.
+#   - A suggested category applies that category and clears the search.
+#   - "Clear search and filters" on the empty result puts everything back.
+#
+# PRECONDITIONS  the demo seed. Signed in or out; does not change who is.
+# LEAVES BEHIND  nothing. The Search tab is left clean.
+#
+# Counts for a WORD are matched as numbers (another flow may publish a product
+# with "drill" in its name); the SKU's count is exact, because a SKU is unique.
+appId: host.exp.exponent
+name: Customer 18 - Search by word, SKU and brand; zero results and suggestions
+---
+- runFlow: parts-a/reset-search.yaml
+
+# ----------------------------------------------------------------- a word
+- tapOn:
+    id: "search-input"
+- inputText: "drill"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: ".*Drill, .*"
+    timeout: 45000
+- assertVisible:
+    id: "search-count"
+    text: "Showing [0-9]+ of [0-9]+ products?"
+- assertNotVisible:
+    id: "product-card-.*"
+    text: ".*(Helmet|Gloves|Grinder).*"
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "ProDrill 18V Cordless Drill, ₹7,999.00"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-18-search-word
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "ProDrill 12V Compact Drill, ₹5,999.00"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "RivalTech Hammer Drill, ₹7,999.00"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- a SKU
+- tapOn:
+    id: "search-input"
+- eraseText: 20
+- inputText: "AUD-A-GLOVE-01"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing 1 of 1 product"
+    timeout: 45000
+- assertVisible:
+    id: "product-card-.*"
+    text: "GripSafe Cut-Resistant Gloves, ₹399.00"
+- takeScreenshot: customer-18-search-sku
+
+# ----------------------------------------------------------------- a brand
+- tapOn:
+    id: "search-input"
+- eraseText: 30
+- inputText: "CutMaster"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "CutMaster 850W Angle Grinder, ₹3,799.00"
+    timeout: 45000
+
+# ----------------------------------------------------------------- nothing found
+- tapOn:
+    id: "search-input"
+- eraseText: 30
+- inputText: ${'zzqx' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Nothing matched"
+    timeout: 45000
+- assertVisible:
+    id: "search-count"
+    text: "No products"
+- assertVisible: "No products match this search and these filters."
+- takeScreenshot: customer-18-nothing-matched
+- scrollUntilVisible:
+    element: "Try a category"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Hand Protection"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Cordless Drills"
+- scrollUntilVisible:
+    element: "You might like"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-18-suggestions
+
+# A suggested category: applied, and the search that found nothing is cleared.
+- scrollUntilVisible:
+    element: "Hand Protection"
+    direction: UP
+    timeout: 60000
+- tapOn: "Hand Protection"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Hand Protection"
+    timeout: 45000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products? in Hand Protection"
+    timeout: 45000
+- assertNotVisible: "Nothing matched"
+- assertVisible:
+    id: "product-card-.*"
+    text: ".*Gloves.*"
+
+# ----------------------------------------------------------------- Clear search and filters
+- tapOn:
+    id: "search-input"
+- inputText: ${'zzqx' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Nothing matched"
+    timeout: 45000
+- scrollUntilVisible:
+    element: "Clear search and filters"
+    direction: DOWN
+    timeout: 30000
+- tapOn: "Clear search and filters"
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- assertNotVisible:
+    id: "filter-chip-category"
+- assertNotVisible: "Nothing matched"
+- takeScreenshot: customer-18-cleared

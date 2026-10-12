@@ -1,0 +1,326 @@
+# ==========================================================================
+#  CUSTOMER 25 — the cart: add from a card and from a product page, change
+#                quantities, remove a line, clear the cart
+# ==========================================================================
+#
+# PROVES
+#   - An empty cart says so and offers the storefront.
+#   - "Add to cart" on a product CARD adds one, stays on the list, turns into
+#     "Added to cart" with a "View cart" link, and the Cart tab shows a count.
+#   - "Add to cart" on a product PAGE adds the quantity chosen there (3).
+#   - The cart lists both lines; each line's total is its unit price times its
+#     quantity, and the subtotal is the sum of the lines - all read off the
+#     screen and compared, none of it assumed.
+#   - "+" raises a line and the subtotal changes; "-" lowers it; at the
+#     product's minimum (1) "-" is disabled.
+#   - "Remove" takes one line out and leaves the other.
+#   - The order summary (items, delivery and taxes "Calculated at checkout")
+#     and an enabled "Proceed to checkout".
+#   - "Clear cart" asks first: "Keep items" keeps them, "Clear cart" in the
+#     dialog empties the cart, and the tab's count goes.
+#
+# PRECONDITIONS  none beyond the demo seed (the run's shopper is registered on
+#   demand and its cart emptied first).
+# LEAVES BEHIND  the shopper with an empty cart. No order is placed.
+appId: host.exp.exponent
+name: Customer 25 - Cart - add, quantity, remove, clear
+---
+- runFlow: parts-a/shopper.yaml
+- runFlow: parts-a/empty-cart.yaml
+
+# ----------------------------------------------------------------- empty
+- assertVisible: "Products you add will appear here."
+- assertNotVisible: ".*, [0-9]+, Cart"
+- takeScreenshot: customer-25-cart-empty
+- tapOn: "Browse products"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+
+# ----------------------------------------------------------------- add from a card
+- runFlow: parts-a/reset-search.yaml
+- tapOn:
+    id: "search-input"
+- inputText: "AUD-B-GLOVE-01"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "RivalTech Welding Gloves, .*"
+    timeout: 45000
+- scrollUntilVisible:
+    element:
+      id: "add-to-cart-.*"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "add-to-cart-.*"
+    index: 0
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart-.*"
+      text: "Added to cart"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "view-cart-.*"
+    direction: DOWN
+    timeout: 30000
+# Still on the list: adding from a card does not navigate anywhere.
+- assertVisible:
+    id: "search-input"
+- assertVisible: ".*, 1, Cart"
+- takeScreenshot: customer-25-added-from-card
+- tapOn:
+    id: "view-cart-.*"
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+    timeout: 45000
+- assertVisible: 'Your cart \(1\)'
+- assertVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: "RivalTech Welding Gloves"
+# One was added, the product's minimum - and "-" cannot go below it.
+- assertVisible:
+    text: "1"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+- assertVisible:
+    text: "−"
+    enabled: false
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+
+# ----------------------------------------------------------------- add three from a product page
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-HELM-01
+      NAME: "GuardPro Safety Helmet"
+- scrollUntilVisible:
+    element:
+      id: "quantity-plus"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quantity-plus"
+    retryTapIfNoChange: false
+- tapOn:
+    id: "quantity-plus"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "quantity-value"
+      text: "3"
+    timeout: 10000
+- tapOn:
+    id: "add-to-cart"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+      text: "Added to cart"
+    timeout: 30000
+- takeScreenshot: customer-25-added-from-product-page
+- tapOn:
+    id: "view-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+    timeout: 45000
+- assertVisible: 'Your cart \(2\)'
+- assertVisible:
+    text: "3"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+- takeScreenshot: customer-25-cart-two-lines
+
+# ----------------------------------------------------------------- the figures add up
+- copyTextFrom:
+    text: "₹[0-9,]+[.][0-9]+ (/ .*|each)"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+- evalScript: ${output.helmetUnit = parseFloat(maestro.copiedText.replace(/[^0-9.]/g, ''))}
+- copyTextFrom:
+    text: "₹[0-9,]+[.][0-9]+"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+- evalScript: ${output.helmetTotal = parseFloat(maestro.copiedText.replace(/[^0-9.]/g, ''))}
+- copyTextFrom:
+    text: "₹[0-9,]+[.][0-9]+"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+- evalScript: ${output.glovesTotal = parseFloat(maestro.copiedText.replace(/[^0-9.]/g, ''))}
+- copyTextFrom:
+    id: "cart-subtotal"
+- evalScript: ${output.subtotal = parseFloat(maestro.copiedText.replace(/[^0-9.]/g, ''))}
+- assertTrue:
+    condition: ${Math.abs(output.helmetTotal - output.helmetUnit * 3) < 0.005}
+    label: "The helmet line's total is three times its unit price"
+- assertTrue:
+    condition: ${Math.abs(output.subtotal - (output.helmetTotal + output.glovesTotal)) < 0.005}
+    label: "The subtotal is the sum of the two lines"
+
+# ----------------------------------------------------------------- one more, one fewer
+- tapOn:
+    text: '\+'
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      text: "2"
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: "RivalTech Welding Gloves"
+    timeout: 30000
+- copyTextFrom:
+    id: "cart-subtotal"
+- assertTrue:
+    condition: ${Math.abs(parseFloat(maestro.copiedText.replace(/[^0-9.]/g, '')) - (output.helmetTotal + output.glovesTotal * 2)) < 0.005}
+    label: "One more pair of gloves: the subtotal went up by exactly one pair"
+# Above the minimum, "-" is offered.
+- assertNotVisible:
+    text: "−"
+    enabled: false
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+- tapOn:
+    text: "−"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "RivalTech Welding Gloves"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      text: "1"
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: "RivalTech Welding Gloves"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: "−"
+      enabled: false
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: "RivalTech Welding Gloves"
+    timeout: 15000
+
+# ----------------------------------------------------------------- the summary
+- scrollUntilVisible:
+    element: "Order summary"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Taxes"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Items \(4\)'
+- assertVisible: "Delivery"
+- assertVisible: "Calculated at checkout"
+- assertVisible: "Subtotal"
+- assertVisible: "Delivery and taxes are calculated at checkout."
+- assertVisible:
+    id: "checkout-button"
+    text: "Proceed to checkout"
+    enabled: true
+- takeScreenshot: customer-25-order-summary
+
+# ----------------------------------------------------------------- remove one line
+- scrollUntilVisible:
+    element:
+      text: "Remove"
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: "GuardPro Safety Helmet"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    text: "Remove"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    notVisible:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GuardPro Safety Helmet"
+    timeout: 30000
+- scrollUntilVisible:
+    element: 'Your cart \(1\)'
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: "RivalTech Welding Gloves"
+- takeScreenshot: customer-25-after-remove
+
+# ----------------------------------------------------------------- Clear cart: asked first
+- tapOn:
+    id: "cart-clear"
+- extendedWaitUntil:
+    visible:
+      id: "cart-clear-dialog-confirm"
+    timeout: 15000
+- assertVisible: 'Clear your cart\?'
+- assertVisible: "Every item will be removed from your cart."
+- assertVisible:
+    id: "cart-clear-dialog-cancel"
+    text: "Keep items"
+- takeScreenshot: customer-25-clear-cart-confirm
+# Keep items: nothing is removed.
+- tapOn:
+    id: "cart-clear-dialog-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "cart-clear-dialog-confirm"
+    timeout: 15000
+- assertVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: "RivalTech Welding Gloves"
+# Clear cart: everything goes.
+- tapOn:
+    id: "cart-clear"
+- extendedWaitUntil:
+    visible:
+      id: "cart-clear-dialog-confirm"
+    timeout: 15000
+- tapOn:
+    id: "cart-clear-dialog-confirm"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 30000
+- assertNotVisible: ".*, [0-9]+, Cart"
+- takeScreenshot: customer-25-cart-cleared

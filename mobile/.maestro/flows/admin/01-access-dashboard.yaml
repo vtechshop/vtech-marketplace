@@ -1,0 +1,305 @@
+# ==========================================================================
+#  ADMIN — into the console from Profile, and the dashboard's figures
+# ==========================================================================
+#
+# PROVES
+#   - an administrator's Profile lists "Administration" under Your workspaces,
+#     and tapping it opens the platform console (visible navigation, not a route)
+#   - the console names the operator and their role, and says when it counted
+#   - every dashboard section renders WITH FIGURES from GET /admin/dashboard:
+#       Needs attention   the six review queues, each "<name>: <n>, waiting|clear"
+#       Platform health   the four checks and "n/4 checks clear"
+#       Platform snapshot the six totals (users, sellers, products, orders,
+#                         affiliates, campaigns), each a number
+#       Quick actions     the eight tiles; one is tapped (View orders -> Orders)
+#       Operations        Orders, Catalogue & inventory, Procurement & disputes,
+#                         People, Growth panels
+#       Money             seller payable, affiliate payable, platform fees — as
+#                         amounts — and the three flows under them; never a
+#                         combined "total owed"
+#   - Refresh asks again and the console is still a console afterwards
+#
+# PRECONDITIONS  the seeded stack. Nothing else.
+# LEAVES BEHIND  nothing; the phone is signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - console from Profile, dashboard sections and figures
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ------------------------------------------------ Profile -> Administration
+- assertVisible: "Administrator"
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-ADMIN"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-workspace-ADMIN"
+    text: "Administration"
+- takeScreenshot: admin-01-profile-administration-row
+- tapOn:
+    id: "profile-workspace-ADMIN"
+
+- extendedWaitUntil:
+    visible:
+      id: "admin-dashboard"
+    timeout: 30000
+- assertVisible: "Admin workspace"
+- assertVisible:
+    id: "admin-operator"
+    text: "Ava Admin . Administrator"
+# The counts have arrived: the console says when it counted.
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-dashboard-error"
+- takeScreenshot: admin-01-console-top
+
+# ---------------------------------------------------------- Needs attention
+- scrollUntilVisible:
+    element:
+      id: "admin-queue-payouts"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "All queues clear|[0-9]+ queues? ha(s|ve) work waiting"
+- assertVisible:
+    id: "admin-queue-sellers"
+    text: "Seller applications: [0-9]+, (waiting|clear)\\. Awaiting verification review"
+- assertVisible:
+    id: "admin-queue-products"
+    text: "Products: [0-9]+, (waiting|clear)\\. Submitted and awaiting approval"
+- assertVisible:
+    id: "admin-queue-disputes"
+    text: "Disputes: [0-9]+, (waiting|clear)\\. Open cases with no decision yet"
+- assertVisible:
+    id: "admin-queue-campaigns"
+    text: "Sponsored campaigns: [0-9]+, (waiting|clear)\\. Submitted for moderation"
+- assertVisible:
+    id: "admin-queue-affiliates"
+    text: "Affiliate applications: [0-9]+, (waiting|clear)\\. Awaiting a decision"
+- assertVisible:
+    id: "admin-queue-payouts"
+    text: "Payouts: [0-9]+, (waiting|clear)\\. Outcome unknown . money is held"
+- takeScreenshot: admin-01-needs-attention
+
+# ---------------------------------------------------------- Platform health
+- scrollUntilVisible:
+    element: "Platform health"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-health-disputes"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "[0-4]/4"
+- assertVisible: "checks clear"
+- assertVisible:
+    id: "admin-health-catalogue"
+    text: "Catalogue: .+"
+- assertVisible:
+    id: "admin-health-orders"
+    text: "Order exceptions: .+"
+- assertVisible:
+    id: "admin-health-accounts"
+    text: "Accounts: .+"
+- assertVisible:
+    id: "admin-health-disputes"
+    text: "Disputes: .+"
+- takeScreenshot: admin-01-platform-health
+
+# -------------------------------------------------------- Platform snapshot
+- scrollUntilVisible:
+    element: "Platform snapshot"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-kpi-campaigns"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "admin-kpi-users"
+    text: "Users: [0-9]+, [0-9]+ active"
+- assertVisible:
+    id: "admin-kpi-sellers"
+    text: "Sellers: [0-9]+, [0-9]+ approved"
+- assertVisible:
+    id: "admin-kpi-products"
+    text: "Products: [0-9]+, [0-9]+ published"
+- assertVisible:
+    id: "admin-kpi-orders"
+    text: "Orders: [0-9]+, [0-9]+ retail . [0-9]+ wholesale"
+- assertVisible:
+    id: "admin-kpi-affiliates"
+    text: "Affiliates: [0-9]+, [0-9]+ active"
+- assertVisible:
+    id: "admin-kpi-campaigns"
+    text: "Campaigns: [0-9]+, [0-9]+ running"
+- takeScreenshot: admin-01-platform-snapshot
+
+# ------------------------------------------------------------ Quick actions
+- scrollUntilVisible:
+    element: "Quick actions"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-action-payouts"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "admin-action-sellers"
+- assertVisible:
+    id: "admin-action-products"
+- assertVisible:
+    id: "admin-action-orders"
+    text: "View orders"
+- assertVisible:
+    id: "admin-action-disputes"
+- assertVisible:
+    id: "admin-action-ads"
+- assertVisible:
+    id: "admin-action-inventory"
+- assertVisible:
+    id: "admin-action-settlements"
+- assertVisible:
+    id: "admin-action-payouts"
+- takeScreenshot: admin-01-quick-actions
+# A tile is a link: it opens its screen, and back returns to the console.
+- tapOn:
+    id: "admin-action-orders"
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 30000
+- assertNotVisible: "Could not load orders"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "admin-action-orders"
+    timeout: 30000
+
+# --------------------------------------------------------------- Operations
+- scrollUntilVisible:
+    element: "Live counts across the marketplace"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Operations"
+- scrollUntilVisible:
+    element: "Fulfilment pipeline"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Awaiting payment: [0-9]+"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Awaiting dispatch: [0-9]+"
+- assertVisible: "In transit: [0-9]+"
+- scrollUntilVisible:
+    element: "Payment verified"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "By channel"
+- takeScreenshot: admin-01-operations-orders
+
+- scrollUntilVisible:
+    element: "Out of stock"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Catalogue & inventory"
+- assertVisible: "Low stock"
+- takeScreenshot: admin-01-operations-catalogue
+
+- scrollUntilVisible:
+    element: "Live quotations"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Procurement & disputes"
+- assertVisible: "Open RFQs"
+- takeScreenshot: admin-01-operations-procurement
+
+- scrollUntilVisible:
+    element: "Awaiting documents"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "People"
+- assertVisible: "Approved sellers"
+- takeScreenshot: admin-01-operations-people
+
+- scrollUntilVisible:
+    element: "Payable commissions"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Growth"
+- assertVisible: "Pending commissions"
+- takeScreenshot: admin-01-operations-growth
+
+# -------------------------------------------------------------------- Money
+# Amounts, from the settlement ledger. Seller and affiliate money are shown
+# side by side and never as one total.
+- scrollUntilVisible:
+    element: "From the settlement ledger"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Money"
+- scrollUntilVisible:
+    element: "Seller payable: .*[0-9]+\\.[0-9]{2}\\. Claimable by sellers now"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Affiliate payable: .*[0-9]+\\.[0-9]{2}\\. Claimable by affiliates now"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Platform fees earned: .*[0-9]+\\.[0-9]{2}\\. Net of refunds"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: admin-01-money-headline
+- scrollUntilVisible:
+    element: "Seller settlements"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Affiliate commissions"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Payouts failed"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Gross settled"
+- assertNotVisible: "Total owed"
+- takeScreenshot: admin-01-money-flows
+
+# ------------------------------------------------------------------ the hub
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-settings"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "admin-nav-settings"
+    text: "Settings"
+- takeScreenshot: admin-01-hub-foot
+
+# ------------------------------------------------------------------ Refresh
+- scrollUntilVisible:
+    element:
+      id: "admin-refresh"
+    direction: UP
+    timeout: 120000
+- tapOn:
+    id: "admin-refresh"
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-dashboard-error"
+- assertVisible: "Platform console"

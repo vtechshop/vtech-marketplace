@@ -1,0 +1,275 @@
+# ==========================================================================
+#  SELLER 31 — what the seller does to stock is what the shopper sees
+# ==========================================================================
+#
+# PROVES   for "GuardPro Vented Helmet", seller and shopper in turn:
+#            12 on hand   → the product page says "In stock"
+#            0 on hand    → "Out of stock", and the buy button is off and says so
+#            3 on hand    → "Only a few left" on the page and on the cart line;
+#                           asking for 4 is refused AT CHECKOUT by the server,
+#                           naming the product and how many are left, and the
+#                           way back to the cart is offered
+#          The shopper is never shown the number — only the band — until the
+#          server refuses an order for more than there is.
+# NEEDS    30 (12 on hand, low-stock level 20). The shopper's seeded address.
+# LEAVES   the helmet back at the seed's 3 on hand, low-stock level 0. The
+#          shopper's cart empty (IT IS EMPTIED AT THE START with the cart's own
+#          button, so nothing else rides into the checkout). No order placed.
+#
+# WHERE THE LIMIT IS: the cart accepts any quantity up to 99 by design
+# (cart.service.js — "reservation at checkout stays the one place stock
+# decides a sale"). So "the cart limit" is asserted where it exists: the stock
+# band on the cart line, and the refusal when the order is placed.
+appId: host.exp.exponent
+name: Seller 31 - stock changes reach the product page, cart and checkout
+---
+# ================================================================= 12 → In stock
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+- runFlow: parts/empty-cart.yaml
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search?q=Vented
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "GuardPro Vented Helmet, .*"
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: "GuardPro Vented Helmet, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: "In stock"
+      childOf:
+        id: "stock-status"
+    timeout: 60000
+- assertVisible:
+    id: "add-to-cart"
+    text: "Add to cart"
+    enabled: true
+- takeScreenshot: 31-in-stock
+
+# ================================================================= 0 → Out of stock
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- tapOn:
+    id: "inventory-mode-set"
+- tapOn:
+    id: "inventory-adjust-value"
+- inputText: "0"
+- hideKeyboard
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: inventory-adjust-reason
+      VALUE: ${'Maestro sold out ' + RUN_ID}
+- tapOn:
+    id: "inventory-adjust-save"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+        - text: "Out of stock"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: 31-seller-out-of-stock
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search?q=Vented
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "GuardPro Vented Helmet, .*"
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: "GuardPro Vented Helmet, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: "Out of stock"
+      childOf:
+        id: "stock-status"
+    timeout: 60000
+- assertVisible:
+    id: "add-to-cart"
+    text: "Out of stock"
+    enabled: false
+- takeScreenshot: 31-out-of-stock
+
+# ================================================================= 3 → Only a few left
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- tapOn:
+    id: "inventory-mode-set"
+- tapOn:
+    id: "inventory-adjust-value"
+- inputText: "3"
+- hideKeyboard
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: inventory-adjust-reason
+      VALUE: ${'Maestro restock ' + RUN_ID}
+- tapOn:
+    id: "inventory-adjust-save"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+# The low-stock level back to the seed's 0 (off).
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "inventory-threshold"
+- inputText: "0"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "inventory-threshold-save"
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold-saved"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "inventory-adjust-cancel"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "inventory-adjust-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search?q=Vented
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "GuardPro Vented Helmet, .*"
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: "GuardPro Vented Helmet, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: "Only a few left"
+      childOf:
+        id: "stock-status"
+    timeout: 60000
+- takeScreenshot: 31-only-a-few-left
+
+# ----------------------------------------------------------------- four, of three
+- tapOn:
+    id: "quantity-plus"
+- tapOn:
+    id: "quantity-plus"
+- tapOn:
+    id: "quantity-plus"
+- assertVisible:
+    id: "quantity-value"
+    text: "4"
+- tapOn:
+    id: "add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "view-cart"
+    timeout: 30000
+- tapOn:
+    id: "view-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+    timeout: 30000
+- assertVisible:
+    text: "Only a few left"
+    childOf:
+      id: "cart-line-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+- takeScreenshot: 31-cart-four-of-three
+- tapOn:
+    id: "checkout-button"
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "place-order"
+- scrollUntilVisible:
+    element:
+      id: "checkout-place-error"
+    direction: UP
+    timeout: 60000
+- assertVisible: "GuardPro Vented Helmet does not have enough stock\\. Only 3 left\\."
+- assertVisible:
+    id: "checkout-review-cart"
+- takeScreenshot: 31-checkout-refused
+# No order was made: still on checkout, not on payment.
+- assertNotVisible:
+    id: "pay-continue"
+- tapOn:
+    id: "checkout-review-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+    timeout: 30000
+- assertVisible:
+    id: "cart-line-[0-9a-f]{24}"
+    containsDescendants:
+      - text: "GuardPro Vented Helmet"
+- runFlow: parts/empty-cart.yaml
