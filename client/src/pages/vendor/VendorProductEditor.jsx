@@ -7,6 +7,7 @@ import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import { AddCategoryModal } from '@/features/vendor/AddCategoryModal';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { toMinor, fromMinor, formatMoney } from '@/lib/money';
 import { ProductImage } from '@/features/catalog/ProductImage';
@@ -21,6 +22,7 @@ import {
   useUploadProductMedia,
   useDeleteProductMedia,
 } from '@/features/vendor/useVendorProducts';
+import { useInventory, useAdjustStock } from '@/features/vendor/useInventory';
 
 /**
  * Create and edit one product.
@@ -123,6 +125,33 @@ export function VendorProductEditor() {
 }
 
 /**
+ * The sentinel the "add" option carries.
+ *
+ * A value no ObjectId can collide with, so the change handler can tell "open
+ * the dialog" from "the seller picked a real category" without a second piece
+ * of state tracking which option is which.
+ */
+const ADD_CATEGORY_OPTION = '__add_new_category__';
+
+/**
+ * The option list both category dropdowns use.
+ *
+ * Shared rather than written twice: the create form and the edit panel showed
+ * the same list before this change and must keep showing the same list after
+ * it, including the indentation that conveys depth.
+ */
+function categoryOptions(categories, { placeholder = true } = {}) {
+  return [
+    ...(placeholder ? [{ value: '', label: 'Choose a category' }] : []),
+    ...categories.map((category) => ({
+      value: category.id,
+      label: '\u2014 '.repeat(category.depth) + category.name,
+    })),
+    { value: ADD_CATEGORY_OPTION, label: '+ Add New Category' },
+  ];
+}
+
+/**
  * Why the category list is empty, when it is.
  *
  * Three different things used to look the same — an empty dropdown: the list
@@ -185,11 +214,31 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
   });
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
+  const [addingCategory, setAddingCategory] = useState(false);
 
   const change = (event) => {
     const { name, value } = event.target;
+
+    /**
+     * The "add" option is a command, not a value.
+     *
+     * It must never land in `form.category`, or the form would submit the
+     * sentinel as a category id. The dialog opens and the field keeps whatever
+     * it already had, so cancelling leaves the form exactly as it was.
+     */
+    if (name === 'category' && value === ADD_CATEGORY_OPTION) {
+      setAddingCategory(true);
+      return;
+    }
+
     setForm((current) => ({ ...current, [name]: value }));
     setFieldErrors((current) => ({ ...current, [name]: undefined }));
+  };
+
+  /** The new category is selected for them — that is why they opened this. */
+  const categoryCreated = (category) => {
+    setForm((current) => ({ ...current, category: category.id }));
+    setFieldErrors((current) => ({ ...current, category: undefined }));
   };
 
   const submit = async (event) => {
@@ -247,16 +296,16 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
                 value={form.category}
                 onChange={change}
                 error={fieldErrors.category}
-                options={[
-                  { value: '', label: 'Choose a category' },
-                  ...categories.map((category) => ({
-                    value: category.id,
-                    label: '— '.repeat(category.depth) + category.name,
-                  })),
-                ]}
+                options={categoryOptions(categories)}
               />
             </div>
             <CategoryNotice query={categoryQuery} />
+
+            <AddCategoryModal
+              open={addingCategory}
+              onClose={() => setAddingCategory(false)}
+              onCreated={categoryCreated}
+            />
 
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
               Description
@@ -438,6 +487,7 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
     warrantyCoverage: product.warranty?.coverage ?? '',
   });
   const [saved, setSaved] = useState(false);
+  const [addingCategory, setAddingCategory] = useState(false);
 
   /** The details as the API takes them. No months, no warranty: it is removed, not guessed. */
   const toPatch = ({ warrantyMonths, warrantyProvider, warrantyCoverage, ...details }) => ({
@@ -452,7 +502,20 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
   });
 
   const change = (event) => {
-    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    const { name, value } = event.target;
+
+    // A command, not a value — never let the sentinel reach `form.category`.
+    if (name === 'category' && value === ADD_CATEGORY_OPTION) {
+      setAddingCategory(true);
+      return;
+    }
+
+    setForm((current) => ({ ...current, [name]: value }));
+    setSaved(false);
+  };
+
+  const categoryCreated = (category) => {
+    setForm((current) => ({ ...current, category: category.id }));
     setSaved(false);
   };
 
@@ -482,12 +545,15 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
             value={form.category}
             onChange={change}
             disabled={!editable}
-            options={categories.map((category) => ({
-              value: category.id,
-              label: '— '.repeat(category.depth) + category.name,
-            }))}
+            options={categoryOptions(categories, { placeholder: false })}
           />
           <CategoryNotice query={categoryQuery} />
+
+          <AddCategoryModal
+            open={addingCategory}
+            onClose={() => setAddingCategory(false)}
+            onCreated={categoryCreated}
+          />
 
           <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />
 
@@ -562,6 +628,38 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
  * other one — the backend asserts that, and this form has no way to send the
  * other channel's fields anyway.
  */
+/**
+ * The stock figure a seller types, or `null` if it is not a usable quantity.
+ *
+ * Deliberately stricter than `Number()`: that accepts `1.5`, `-2`, `1e3` and
+ * `' '`, all of which the server would then refuse. Rejecting them here means
+ * a typo never reaches the wire, so a malformed stock value cannot abort a
+ * save half-way through — see `save` below.
+ *
+ * Shape only. Whether the quantity is ALLOWED — whether it would drop on-hand
+ * below the units live orders have reserved — is the server's question, and is
+ * asked nowhere else.
+ */
+function parseStockQuantity(raw) {
+  const text = String(raw ?? '').trim();
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
+
+/**
+ * Which bucket holds the retail figure.
+ *
+ * SHARED keeps one pool in `ALL` that both channels draw from; SPLIT keeps a
+ * separate `B2C` bucket. `inventory.service.js::adjustStock` resolves the
+ * bucket the same way from the same `mode`, so the number shown here is the
+ * number a save writes to.
+ */
+function retailBucket(inventory) {
+  if (!inventory) return null;
+  return inventory.mode === 'SPLIT'
+    ? (inventory.buckets?.B2C ?? null)
+    : (inventory.buckets?.ALL ?? null);
+}
+
 function ChannelPanel({ product, channel, editable }) {
   const isRetail = channel === 'B2C';
   const config = isRetail ? product.b2c : product.b2b;
@@ -569,6 +667,44 @@ function ChannelPanel({ product, channel, editable }) {
 
   const configure = useConfigureChannel();
   const removeChannel = useRemoveChannel();
+
+  /**
+   * STOCK IS NOT PART OF THE CHANNEL CONFIGURATION.
+   *
+   * Quantities live in the Inventory collection and move only through
+   * `POST /vendor/inventory/:productId/adjust` — the same endpoint and the same
+   * hooks the inventory page uses. Nothing about stock is added to the
+   * `config` payload below, because the channel endpoint neither accepts nor
+   * stores it, and a quantity on the product document would be a second
+   * version of a number that reservations are counted against.
+   *
+   * Retail only: this panel also renders for B2B, and a null product id leaves
+   * `useInventory` disabled so the wholesale panel issues no request.
+   */
+  const inventoryQuery = useInventory(isRetail ? product.id : null);
+  const adjustStock = useAdjustStock();
+
+  const inventory = inventoryQuery.data?.inventory ?? null;
+  const stockOnHand = retailBucket(inventory)?.onHand ?? null;
+
+  /**
+   * `null` means "the seller has not touched the field", so it shows whatever
+   * the server last said. Holding the edit separately from the fetched value is
+   * what lets a refetch — a colleague restocking, an order reserving units —
+   * land without overwriting a number being typed, and it is also what makes
+   * the field show the SAVED quantity afterwards rather than the typed one:
+   * `save` clears this back to `null` and the refetch supplies the figure.
+   */
+  const [stockEdit, setStockEdit] = useState(null);
+  const [stockError, setStockError] = useState(null);
+
+  const stockValue = stockEdit ?? (stockOnHand === null ? '' : String(stockOnHand));
+
+  const changeStock = (event) => {
+    setStockEdit(event.target.value);
+    setStockError(null);
+    setSaved(false);
+  };
   const [open, setOpen] = useState(enabled);
   const [saved, setSaved] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -642,13 +778,58 @@ function ChannelPanel({ product, channel, editable }) {
             })),
         };
 
+    /**
+     * Read the stock field BEFORE either write, so a malformed quantity stops
+     * the save while nothing has been sent. Checking it between the two writes
+     * would leave pricing saved and stock not, for a mistake we can see here.
+     */
+    let nextStock;
+    if (isRetail && stockEdit !== null) {
+      nextStock = parseStockQuantity(stockEdit);
+      if (nextStock === null) {
+        setStockError('Enter a whole number — 0 or more.');
+        return;
+      }
+    }
+
     try {
       await configure.mutateAsync({ productId: product.id, channel, config: payload });
-      setSaved(true);
     } catch (mutationError) {
       setFieldErrors(mutationError.fieldErrors ?? {});
       setFormError(mutationError.message);
+      return;
     }
+
+    /**
+     * Only when it CHANGED. Every adjustment writes an audit record and moves
+     * `lastAdjustedAt`, so saving a price would otherwise log a stock-take that
+     * never happened and bury the real ones.
+     */
+    if (nextStock !== undefined && nextStock !== stockOnHand) {
+      try {
+        await adjustStock.mutateAsync({
+          productId: product.id,
+          setTo: nextStock,
+          channel,
+          reason: 'Set from the product editor',
+        });
+      } catch (stockMutationError) {
+        /**
+         * Pricing is already saved and cannot be unsaid — there is no
+         * transaction spanning two endpoints. Say precisely that, rather than
+         * a success alert that would leave the seller believing a quantity the
+         * server refused. The commonest refusal here is reducing on-hand below
+         * reserved units, and the server's message names the figure.
+         */
+        setStockError(stockMutationError.message);
+        setFormError('Pricing was saved. The stock quantity was not.');
+        return;
+      }
+    }
+
+    // Fall back to the server's figure now that the refetch is in flight.
+    setStockEdit(null);
+    setSaved(true);
   };
 
   return (
@@ -691,6 +872,15 @@ function ChannelPanel({ product, channel, editable }) {
                   <Input label="Delivery charge (₹)" name="deliveryChargeMinor" inputMode="decimal" value={form.deliveryChargeMinor} onChange={change} disabled={!editable} />
                   <Input label="Return window (days)" name="returnWindowDays" inputMode="numeric" value={form.returnWindowDays} onChange={change} disabled={!editable} />
                 </div>
+
+                <StockField
+                  value={stockValue}
+                  onChange={changeStock}
+                  error={stockError}
+                  inventory={inventory}
+                  query={inventoryQuery}
+                  editable={editable}
+                />
               </>
             ) : (
               <>
@@ -730,7 +920,13 @@ function ChannelPanel({ product, channel, editable }) {
                     Remove this channel
                   </Button>
                 )}
-                <Button type="submit" className="ml-auto" isLoading={configure.isPending}>
+                {/* Both writes, so the button stays busy across the pair rather
+                    than going live again in the gap between them. */}
+                <Button
+                  type="submit"
+                  className="ml-auto"
+                  isLoading={configure.isPending || adjustStock.isPending}
+                >
                   Save {channel}
                 </Button>
               </div>
@@ -739,6 +935,64 @@ function ChannelPanel({ product, channel, editable }) {
         </Card.Body>
       )}
     </Card>
+  );
+}
+
+/**
+ * On-hand stock for retail, in the panel the seller is already editing.
+ *
+ * Set apart from the pricing inputs on purpose: these write to a different
+ * record through a different endpoint, and a seller who reads this as one more
+ * pricing field would not expect `/vendor/inventory` to change too.
+ *
+ * The hint carries `reserved` and `available` because without them the server's
+ * refusal — "N units are reserved against live orders" — arrives with no
+ * warning that the floor existed.
+ */
+function StockField({ value, onChange, error, inventory, query, editable }) {
+  const bucket = retailBucket(inventory);
+  const shared = inventory ? inventory.mode !== 'SPLIT' : false;
+
+  let hint;
+  if (query.isPending) {
+    hint = 'Reading current stock…';
+  } else if (query.isError) {
+    // No input, so nothing here claims a quantity it could not read.
+    hint = 'Current stock could not be read. The inventory page has it.';
+  } else {
+    hint = `${bucket?.reserved ?? 0} reserved · ${bucket?.available ?? 0} available${
+      shared ? '. One pool, shared with wholesale.' : ' for retail.'
+    }`;
+    if (inventory && inventory.trackInventory === false) {
+      hint += ' Stock tracking is off for this product.';
+    }
+  }
+
+  return (
+    <fieldset className="flex flex-col gap-4 rounded-xl border border-border-subtle p-4">
+      <legend className="px-1 text-sm font-semibold text-ink">Stock</legend>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Stock quantity (on hand)"
+          name="stockOnHand"
+          inputMode="numeric"
+          value={value}
+          onChange={onChange}
+          error={error}
+          hint={hint}
+          disabled={!editable || query.isPending || query.isError}
+        />
+      </div>
+
+      <p className="text-xs text-muted">
+        Saved with this panel, to your inventory record. Reserved units belong to live orders
+        and cannot be removed here.{' '}
+        <Link to="/vendor/inventory" className="font-semibold underline">
+          Full inventory
+        </Link>
+      </p>
+    </fieldset>
   );
 }
 

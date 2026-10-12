@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import User from '../../src/models/User.js';
 import SellerProfile from '../../src/models/SellerProfile.js';
+import SellerDocument from '../../src/models/SellerDocument.js';
 import Product from '../../src/models/Product.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { CHANNELS, SELLER_STATUS } from '../../src/constants/status.js';
@@ -18,6 +19,60 @@ const unique = () => {
   counter += 1;
   return `${Date.now().toString(36)}${counter}`;
 };
+
+/**
+ * Everything verification now requires, so a spec about the REVIEW flow does
+ * not have to restate the checklist.
+ *
+ * `POST /vendor/verification/submit` refuses until all five mandatory items are
+ * present: full name, email, phone, GST (number + certificate) and PAN (number
+ * + card). Most specs here care about what happens AFTER a submission — the
+ * queue, a decision, a suspension — and had to be taught the entry condition
+ * when it tightened. Teaching it once, here, is why they each needed one line
+ * rather than five.
+ *
+ * Documents are created only if that type is MISSING, so a spec that uploaded
+ * its own GST certificate keeps the one it made and its document counts do not
+ * move.
+ */
+export async function satisfyVerification(sellerId, userId, overrides = {}) {
+  await SellerProfile.updateOne(
+    { _id: sellerId },
+    {
+      $set: {
+        contactPerson: 'Test Contact',
+        businessEmail: `contact.${unique()}@example.test`,
+        businessPhone: '+919876543210',
+        gstNumber: '27AAPFU0939F1ZV',
+        panNumber: 'AAPFU0939F',
+        ...overrides,
+      },
+    },
+  );
+
+  for (const type of ['GST_CERTIFICATE', 'PAN_CARD']) {
+    // eslint-disable-next-line no-await-in-loop
+    const existing = await SellerDocument.findOne({ seller: sellerId, type, deletedAt: null });
+    if (existing) continue;
+
+    // eslint-disable-next-line no-await-in-loop
+    await SellerDocument.create({
+      seller: sellerId,
+      uploadedBy: userId,
+      type,
+      storage: { publicId: `test/${new mongoose.Types.ObjectId()}`, resourceType: 'image' },
+    });
+  }
+
+  return SellerProfile.findById(sellerId);
+}
+
+/** The same, for a spec that holds a user rather than a seller id. */
+export async function satisfyVerificationForUser(userId) {
+  const seller = await SellerProfile.findOne({ user: userId });
+  if (!seller) throw new Error('satisfyVerificationForUser: that user has no seller profile');
+  return satisfyVerification(seller._id, userId);
+}
 
 export async function makeUser(overrides = {}) {
   const id = unique();

@@ -41,12 +41,28 @@ const sellerVerificationSchema = new Schema(
     /** Documents as they stood at submission time. */
     documents: [{ type: Schema.Types.ObjectId, ref: 'SellerDocument' }],
 
-    /** Business facts copied in, so the reviewer's basis is reconstructable. */
+    /**
+     * Business facts copied in, so the reviewer's basis is reconstructable.
+     *
+     * Contact details and PAN are copied for the same reason the rest already
+     * were: these are now MANDATORY for approval, so a reviewer looking at
+     * round 1 after the seller has edited their profile must see what was
+     * actually submitted, not what the profile says today. Every field is
+     * `default: null`, so rounds recorded before this existed still read.
+     *
+     * The PAN NUMBER is here; the PAN CARD is not. Documents are referenced by
+     * id in `documents` above and carry no URL — the reviewer gets a signed,
+     * short-lived link minted per request after the permission check.
+     */
     submittedSnapshot: {
       businessName: { type: String, default: null },
       sellerType: { type: String, default: null },
       gstNumber: { type: String, default: null },
+      panNumber: { type: String, default: null },
       businessRegistrationNumber: { type: String, default: null },
+      contactPerson: { type: String, default: null },
+      businessEmail: { type: String, default: null },
+      businessPhone: { type: String, default: null },
     },
 
     decision: {

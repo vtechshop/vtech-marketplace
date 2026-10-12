@@ -41,7 +41,7 @@ vi.mock('../../src/config/storage.js', async (importOriginal) => {
 });
 
 const { api, authed, registerAndLogin } = await import('../helpers/api.js');
-const { makeSeller } = await import('../helpers/factories.js');
+const { makeSeller, satisfyVerificationForUser } = await import('../helpers/factories.js');
 const storage = await import('../../src/config/storage.js');
 const { signPrivateUrl, uploadAsset, VISIBILITY } = storage;
 const { ROLES } = await import('../../src/constants/roles.js');
@@ -195,7 +195,9 @@ describe('the document a seller uploaded, opened from the console', () => {
     const { account } = await sellerWithPdf();
     const admin = await adminAccount();
 
-    // The seller submits, which is what puts them in the review queue.
+    // The seller submits, which is what puts them in the review queue — and
+    // submission now needs the whole mandatory checklist behind it.
+    await satisfyVerificationForUser(account.user.id);
     const submitted = await authed(account.token).post('/api/v1/vendor/verification/submit').send({});
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
     const verificationId = submitted.body.data.submission.id;
