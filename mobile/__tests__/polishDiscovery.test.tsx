@@ -660,7 +660,9 @@ describe('UX-24 — Retail | Wholesale on Home (ShoppingMode.jsx)', () => {
     expect(screen.getByText('Retail')).toBeTruthy();
     expect(screen.getByText('Wholesale')).toBeTruthy();
     expect(WHOLESALE_TAGLINE).toBe('Bulk pricing • RFQ • Negotiation');
-    expect(screen.getByText(WHOLESALE_TAGLINE)).toBeTruthy();
+    // Compact: the tagline is not drawn, but a screen reader is still told it.
+    expect(screen.queryByText(WHOLESALE_TAGLINE)).toBeNull();
+    expect(screen.getByTestId('home-mode-wholesale').props.accessibilityHint).toContain(WHOLESALE_TAGLINE);
   });
 
   it('is not shown to a signed-out visitor', async () => {

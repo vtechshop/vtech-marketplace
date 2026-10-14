@@ -62,7 +62,11 @@ export function ProductCard({
 
   const price = effectivePrice(product.b2c);
   const discount = discountPercent(product.b2c);
-  const image = product.media?.find((m) => m.visibility === 'PUBLIC')?.url ?? null;
+  // The product's own first picture: the first IMAGE in its media, as the
+  // website's card takes it (`features/catalog/ProductCard.jsx`) — not the first
+  // public entry of any kind, which could be a video or a document. The URL is
+  // used exactly as the server sent it.
+  const image = product.media?.find((m) => m.kind === 'IMAGE' && m.url)?.url ?? null;
 
   const open = onPress ?? (() => router.push(`/product/${product.id}`));
 

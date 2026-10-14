@@ -8,9 +8,10 @@
 # PROVES (the correct behaviour)
 #   A. After a shopper has typed a search of their own, "Browse all N products"
 #      on Home still shows ALL N products - not the search they typed earlier.
-#   B. After a shopper has opened a category from Home and taken its chip off,
-#      tapping the SAME category tile on Home again filters to that category
-#      again.
+#   B. After a shopper has chosen a category and taken its chip off, choosing
+#      the SAME category again filters to it again. (Home has no category row
+#      by the owner's choice, so the category is chosen in the Search tab's
+#      category row.)
 #
 # SUSPECTED DEFECT (mobile UI) - mobile/app/(tabs)/search.tsx:139-151
 #   The Search tab re-seeds its term, order and filters from the route only when
@@ -94,21 +95,10 @@ name: Customer 13 - Home's catalogue links work a second time (suspected defect)
     id: "search-input"
     text: "AUD-A-GLOVE-01"
 
-# ================================================================= B. the same tile, twice
+# ================================================================= B. the same category, twice
 - runFlow: parts-a/reset-search.yaml
-- tapOn: ".*, Home"
-- extendedWaitUntil:
-    visible:
-      id: "home"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "home-category-.*"
-      text: "Browse Angle Grinders, [0-9]+ products?"
-    direction: DOWN
-    timeout: 60000
 - tapOn:
-    id: "home-category-.*"
+    id: "search-category-.*"
     text: "Browse Angle Grinders, [0-9]+ products?"
 - extendedWaitUntil:
     visible:
@@ -124,26 +114,15 @@ name: Customer 13 - Home's catalogue links work a second time (suspected defect)
       id: "filter-chip-category"
     timeout: 15000
 
-# ...and later taps the same tile again.
-- tapOn: ".*, Home"
-- extendedWaitUntil:
-    visible:
-      id: "home"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "home-category-.*"
-      text: "Browse Angle Grinders, [0-9]+ products?"
-    direction: DOWN
-    timeout: 60000
+# ...and later chooses the same category again.
 - tapOn:
-    id: "home-category-.*"
+    id: "search-category-.*"
     text: "Browse Angle Grinders, [0-9]+ products?"
 - extendedWaitUntil:
     visible:
       id: "search-input"
     timeout: 30000
-- takeScreenshot: customer-13-same-tile-second-time
+- takeScreenshot: customer-13-same-category-second-time
 - extendedWaitUntil:
     visible:
       id: "filter-chip-category"

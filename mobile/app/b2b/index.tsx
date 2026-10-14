@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import {
   useConversations,
@@ -68,8 +68,15 @@ const COUNTS = [
   { view: 'accepted', label: 'Accepted' },
 ];
 
+/** The page's edge and the grid's gap — the retail Home grid's. */
+const PAGE_PADDING = spacing.lg;
+const GRID_GAP = spacing.md;
+
 export default function B2BHome() {
   const router = useRouter();
+  // Two columns, as on the retail grid: the cell's width from the screen's.
+  const { width } = useWindowDimensions();
+  const cardWidth = Math.floor((width - PAGE_PADDING * 2 - GRID_GAP) / 2);
   const { user } = useAuth();
   const canTransact = hasPermission(user, B2B_PERMISSIONS.quoteRequest);
 
@@ -107,38 +114,86 @@ export default function B2BHome() {
 
   return (
     <ScrollView
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.xl, paddingBottom: spacing.xxxl }}
+      contentContainerStyle={{ padding: PAGE_PADDING, gap: spacing.xl, paddingBottom: spacing.xxxl }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}
       testID="b2b-home"
     >
       <Stack.Screen options={{ title: 'Wholesale' }} />
 
-      {/* ------------------------------------------------------------------ hero */}
-      <View style={styles.hero}>
-        <Overline color={colors.tradeBorder}>B2B wholesale · Procurement</Overline>
-        <AppText variant="display" color={colors.onPrimary} accessibilityRole="header">
-          Source in bulk, at prices you negotiate
-        </AppText>
-        <AppText variant="small" color={colors.tradeSurface}>
-          Compare suppliers’ published wholesale terms — MOQ, volume tiers, lead time — then send a request
-          for quotation and agree the price before you order.
-        </AppText>
-        <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
-          {/* Offered only to an account that can actually raise one. */}
-          {canTransact ? (
-            <Button
-              title="Request a quote"
-              onPress={() => router.push('/b2b/rfq/new' as never)}
-              testID="b2b-request-quote"
-            />
-          ) : null}
+      {/*
+        THE ORDER OF THIS SCREEN: the ways in, then the products — the first
+        thing a buyer came for — then their procurement (the counts and the
+        RFQs, Compare, Quotations, Orders, Messages and Disputes rows), their
+        recent requests, the categories, how wholesale buying works, and the
+        bulk-purchase note. Every section is the one this screen always had;
+        only where it sits has changed.
+      */}
+      {/* ------------------------------------------------------------------ ways in */}
+      {/*
+        First, the two ways in — the catalogue, and (for an account that can
+        raise one) a request for quotation. One slim row, so the listings below
+        are on the first screen.
+      */}
+      <Row gap={spacing.sm}>
+        <View style={{ flex: 1 }}>
           <Button
-            title="Browse the wholesale catalogue"
-            variant="secondary"
+            title={canTransact ? 'Browse catalogue' : 'Browse the wholesale catalogue'}
+            variant={canTransact ? 'secondary' : 'primary'}
+            size="sm"
             onPress={() => router.push('/b2b/products' as never)}
             testID="b2b-browse-catalogue"
           />
         </View>
+        {/* Offered only to an account that can actually raise one. */}
+        {canTransact ? (
+          <View style={{ flex: 1 }}>
+            <Button
+              title="Request a quote"
+              size="sm"
+              onPress={() => router.push('/b2b/rfq/new' as never)}
+              testID="b2b-request-quote"
+            />
+          </View>
+        ) : null}
+      </Row>
+
+      {/* ------------------------------------------------------------------ listings */}
+      <View style={{ gap: spacing.md }}>
+        <SectionHeader
+          title="Wholesale listings"
+          description="The newest wholesale listings, with their published terms."
+          actionLabel="View all listings"
+          onAction={() => router.push('/b2b/products' as never)}
+          testID="b2b-all-listings"
+        />
+        {products.isPending ? (
+          <View style={styles.grid} accessibilityLabel="Loading wholesale listings…">
+            {[0, 1, 2, 3].map((key) => (
+              <View key={key} style={{ width: cardWidth }}>
+                <Skeleton height={Math.round(cardWidth * 1.55)} rounded={radius.lg} />
+              </View>
+            ))}
+          </View>
+        ) : null}
+        {products.isError ? (
+          <LoadError error={products.error as ApiError} onRetry={() => void products.refetch()} />
+        ) : null}
+        {products.isSuccess && listings.length === 0 ? (
+          <EmptyState
+            title="No wholesale listings yet"
+            description="Suppliers have not published anything for wholesale."
+          />
+        ) : null}
+        {/* The newest six, two to a row — the retail grid's shape. */}
+        {listings.length > 0 ? (
+          <View style={styles.grid} testID="b2b-listings-grid">
+            {listings.slice(0, 6).map((product) => (
+              <View key={product.id} style={{ width: cardWidth }} testID={`b2b-listing-cell-${product.id}`}>
+                <WholesaleProductCard product={product} layout="grid" />
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
 
       {/* ------------------------------------------------- procurement, or how to get it */}
@@ -234,25 +289,6 @@ export default function B2BHome() {
         </Card>
       )}
 
-      {/* ------------------------------------------------------------------ how it works */}
-      <View style={{ gap: spacing.sm }} accessibilityLabel="How wholesale buying works">
-        {FLOW.map((step, index) => (
-          <Row key={step.title} gap={spacing.md} align="flex-start" style={styles.step}>
-            <View style={styles.stepNumber}>
-              <AppText variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
-                {index + 1}
-              </AppText>
-            </View>
-            <View style={{ flex: 1 }}>
-              <AppText variant="smallStrong">{step.title}</AppText>
-              <AppText variant="caption" color={colors.muted}>
-                {step.text}
-              </AppText>
-            </View>
-          </Row>
-        ))}
-      </View>
-
       {/* ------------------------------------------------------------------ recent requests */}
       {canTransact ? (
         <View style={{ gap: spacing.md }}>
@@ -312,32 +348,34 @@ export default function B2BHome() {
         </View>
       ) : null}
 
-      {/* ------------------------------------------------------------------ listings */}
-      <View style={{ gap: spacing.md }}>
-        <SectionHeader
-          title="Wholesale listings"
-          description="The newest wholesale listings, with their published terms."
-          actionLabel="View all listings"
-          onAction={() => router.push('/b2b/products' as never)}
-          testID="b2b-all-listings"
-        />
-        {products.isPending ? (
-          <View style={{ gap: spacing.md }} accessibilityLabel="Loading wholesale listings…">
-            <Skeleton height={220} rounded={radius.lg} />
-            <Skeleton height={220} rounded={radius.lg} />
-          </View>
-        ) : null}
-        {products.isError ? (
-          <LoadError error={products.error as ApiError} onRetry={() => void products.refetch()} />
-        ) : null}
-        {products.isSuccess && listings.length === 0 ? (
-          <EmptyState
-            title="No wholesale listings yet"
-            description="Suppliers have not published anything for wholesale."
-          />
-        ) : null}
-        {listings.slice(0, 6).map((product) => (
-          <WholesaleProductCard key={product.id} product={product} />
+      {/* ---------------------------------------------------- how wholesale works: the intro */}
+      <View style={styles.hero}>
+        <Overline color={colors.tradeBorder}>B2B wholesale · Procurement</Overline>
+        <AppText variant="display" color={colors.onPrimary} accessibilityRole="header">
+          Source in bulk, at prices you negotiate
+        </AppText>
+        <AppText variant="small" color={colors.tradeSurface}>
+          Compare suppliers’ published wholesale terms — MOQ, volume tiers, lead time — then send a request
+          for quotation and agree the price before you order.
+        </AppText>
+      </View>
+
+      {/* ------------------------------------------------------------------ how it works */}
+      <View style={{ gap: spacing.sm }} accessibilityLabel="How wholesale buying works">
+        {FLOW.map((step, index) => (
+          <Row key={step.title} gap={spacing.md} align="flex-start" style={styles.step}>
+            <View style={styles.stepNumber}>
+              <AppText variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
+                {index + 1}
+              </AppText>
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="smallStrong">{step.title}</AppText>
+              <AppText variant="caption" color={colors.muted}>
+                {step.text}
+              </AppText>
+            </View>
+          </Row>
         ))}
       </View>
 
@@ -399,6 +437,8 @@ function NavRow({
 }
 
 const styles = StyleSheet.create({
+  // Two columns: each cell is half the row less the gap; rows wrap.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: GRID_GAP },
   hero: {
     backgroundColor: colors.trade,
     borderRadius: radius.xl,

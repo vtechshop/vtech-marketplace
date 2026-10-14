@@ -57,11 +57,9 @@ export function ShoppingModeEntry() {
           testID="home-mode-wholesale"
           style={({ pressed }) => [styles.segment, pressed && { backgroundColor: colors.tradeSurface }]}
         >
+          {/* The tagline is said to a screen reader (the hint above), not drawn. */}
           <AppText variant="smallStrong" color={colors.trade}>
             Wholesale
-          </AppText>
-          <AppText variant="caption" color={colors.muted} numberOfLines={1}>
-            {WHOLESALE_TAGLINE}
           </AppText>
         </Pressable>
       </View>
@@ -70,7 +68,14 @@ export function ShoppingModeEntry() {
 }
 
 const styles = StyleSheet.create({
-  wrap: { paddingHorizontal: spacing.lg, paddingTop: spacing.md, gap: spacing.xs },
+  // One compact row: the label, then the two segments.
+  wrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
+  },
   track: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -81,14 +86,13 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
     backgroundColor: colors.surfaceMuted,
   },
-  // Tall enough to press comfortably; the wholesale side takes the room its line needs.
+  // Compact, still a comfortable tap: 40 high inside the track's border and inset.
   segment: {
-    minHeight: 48,
+    minHeight: 40,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.xs,
     borderRadius: radius.sm,
+    alignItems: 'center',
     justifyContent: 'center',
-    flexShrink: 1,
   },
   current: { backgroundColor: colors.surface, flexShrink: 0 },
 });

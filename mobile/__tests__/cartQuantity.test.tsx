@@ -492,6 +492,9 @@ describe('a typed quantity and "Proceed to checkout"', () => {
     server.holding = true;
     await fireEvent.press(screen.getByTestId('cart-quantity-line-1-plus'));
     await waitFor(() => expect(patches()).toBe(1));
+    // The request leaves before the screen has drawn the change as on its way;
+    // the button says it is disabled once it has. Pressed then, nothing opens.
+    await waitFor(() => expect(checkout().props.accessibilityState?.disabled).toBe(true));
 
     await fireEvent.press(checkout());
     expect(openedCheckout()).toBe(0);

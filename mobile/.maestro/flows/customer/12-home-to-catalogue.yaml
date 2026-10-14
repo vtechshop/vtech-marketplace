@@ -5,8 +5,9 @@
 # PROVES (each by tapping what is on Home - nothing is opened by route)
 #   - "Browse all N products" opens the catalogue with nothing applied, and the
 #     catalogue's own total is the N the button said.
-#   - A category tile opens the catalogue filtered to that category, shown as a
-#     chip that can be taken off.
+#   - A category (Home has no category row by the owner's choice; it is the
+#     Search tab's category row) filters the catalogue to that category, shown
+#     as a chip that can be taken off.
 #   - "View all" on Today's deals opens it sorted "Biggest discount", and the
 #     first product there is the first deal Home showed.
 #   - "View all" on New arrivals opens it sorted "Newest first", and the first
@@ -60,20 +61,14 @@ name: Customer 12 - Home leads into the catalogue
     id: "filter-clear-all"
 - takeScreenshot: customer-12-browse-all
 
-# ----------------------------------------------------------------- a category tile
-- tapOn: ".*, Home"
-- extendedWaitUntil:
-    visible:
-      id: "home"
-    timeout: 30000
-- scrollUntilVisible:
-    element:
-      id: "home-category-.*"
-      text: "Browse Angle Grinders, [0-9]+ products?"
-    direction: DOWN
-    timeout: 60000
+# ----------------------------------------------------------------- a category
+# Home has no category row; the catalogue's own row, under Sort and Filters,
+# is where a category is chosen. "Browse all" left the catalogue unfiltered.
+- assertVisible:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
 - tapOn:
-    id: "home-category-.*"
+    id: "search-category-.*"
     text: "Browse Angle Grinders, [0-9]+ products?"
 - extendedWaitUntil:
     visible:
@@ -91,7 +86,7 @@ name: Customer 12 - Home leads into the catalogue
 - assertVisible:
     id: "product-card-.*"
     text: "CutMaster 850W Angle Grinder, .*"
-- takeScreenshot: customer-12-category-tile
+- takeScreenshot: customer-12-category
 
 # ----------------------------------------------------------------- View all: Today's deals
 - tapOn: ".*, Home"

@@ -2,17 +2,14 @@ import React, { useCallback } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
-  useCategories,
   useFacets,
   useHome,
   useReportAdEvent,
   useSponsored,
   useSponsoredImpressions,
 } from '../../src/features/catalog/useCatalog';
-import { CategoryStrip } from '../../src/components/CategoryStrip';
 import { HomeSearchBar } from '../../src/components/HomeSearchBar';
 import { ProductCard } from '../../src/components/ProductCard';
-import { ShoppingModeEntry } from '../../src/components/ShoppingModeEntry';
 import { SponsoredSpaceArea } from '../../src/components/SponsoredSpaceArea';
 import {
   Alert,
@@ -29,7 +26,7 @@ import {
   radius,
   spacing,
 } from '../../src/ui';
-import { pickShowcase, shoppableCategories } from '../../src/features/catalog/storefront';
+import { pickShowcase } from '../../src/features/catalog/storefront';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
 
@@ -39,12 +36,10 @@ import type { ProductDTO } from '../../src/api/types';
  * ==========================================================================
  *
  * The same page as `client/src/pages/Home.jsx`, in the same order, from the
- * same four reads — `/catalog/home`, `/catalog/categories/tree`,
- * `/catalog/search/facets` and `/ads/sponsored`:
+ * same reads — `/catalog/home`, `/catalog/search/facets` and `/ads/sponsored`:
  *
  *   the opening        what this is, and the way into the whole catalogue
  *   sponsored          paid placements, marked as such, in a block of their own
- *   shop by category   every category with something in it, and how many
  *   today's deals      below their usual price
  *   new arrivals       the most recently published
  *   shop by brand      brands with products here now, and how many
@@ -56,8 +51,10 @@ import type { ProductDTO } from '../../src/api/types';
  * the website.
  *
  * WHAT IS ADAPTED FOR A PHONE: the wide page's four columns of products are
- * two, its row of category tiles is two to a row, and "View all" leads to the
- * Search tab already sorted or filtered — the catalogue page of this app.
+ * two, and "View all" leads to the Search tab already sorted or filtered — the
+ * catalogue page of this app. The website's "Shop by category" row is not on
+ * this Home, by the owner's choice: categories are on the Search tab, as chips
+ * and in its filters.
  *
  * SPONSORED STAYS APART. It has its own request, its own section and its own
  * label, and is never mixed into the deals or the arrivals below it.
@@ -123,7 +120,6 @@ export default function HomeScreen() {
 
   const home = useHome();
   const sponsored = useSponsored();
-  const categories = useCategories();
   // No filters: the brands across the whole storefront, with their counts.
   const facets = useFacets();
 
@@ -134,9 +130,8 @@ export default function HomeScreen() {
   const onRefresh = useCallback(() => {
     void home.refetch();
     void sponsored.refetch();
-    void categories.refetch();
     void facets.refetch();
-  }, [home, sponsored, categories, facets]);
+  }, [home, sponsored, facets]);
 
   if (home.isPending) {
     return (
@@ -168,9 +163,6 @@ export default function HomeScreen() {
   const deals = home.data?.deals ?? [];
   const arrivals = home.data?.newArrivals ?? [];
   const placements = sponsored.data?.sponsored ?? [];
-  // The website's rule, the server's counts: every category with something in
-  // it, and one whose count was not sent is kept — "not counted" is not "empty".
-  const shelves = shoppableCategories(categories.data?.categories);
   // "On the storefront now": two of the storefront's own products, where a
   // visitor sees them first. The website's selection, from data already loaded.
   const showcase = pickShowcase(deals, arrivals);
@@ -186,27 +178,6 @@ export default function HomeScreen() {
       {/* -------------------------------------------------------------- search */}
       {/* The website's header search, first thing under the header. */}
       <HomeSearchBar />
-
-      {/* "Shopping: Retail | Wholesale" — the website's switch, for a signed-in account. */}
-      <ShoppingModeEntry />
-
-      {/* ---------------------------------------------------- shop by category */}
-      {/*
-        The website's phone layout: one row that scrolls sideways, near the top,
-        so the shelves are in reach before any scrolling down.
-      */}
-      {shelves.length > 0 ? (
-        <View style={styles.shelves}>
-          <SectionHeader
-            title="Shop by category"
-            description="Every category with something in it right now."
-          />
-          <CategoryStrip
-            categories={shelves}
-            onSelect={(category) => toCatalogue({ category: category.id, categoryName: category.name })}
-          />
-        </View>
-      ) : null}
 
       {/* ------------------------------------------------------------ the opening */}
       {/*
@@ -394,15 +365,6 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.md,
     gap: spacing.sm,
-  },
-  // The category row: white, under the search bar, above the hero.
-  shelves: {
-    backgroundColor: colors.surface,
-    paddingHorizontal: PAGE_PADDING,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.lg,
-    gap: spacing.md,
-    overflow: 'hidden',
   },
   showcase: { gap: spacing.sm, marginTop: spacing.sm },
 });

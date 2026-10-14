@@ -117,9 +117,14 @@ name: Customer 44 - profile hub and its panels
     timeout: 30000
 - tapOn:
     id: "profile-mode-wholesale"
+# The wholesale home opens: its products come first now, so it is known by its
+# way into the catalogue at the top rather than by the intro further down.
 - extendedWaitUntil:
-    visible: "Source in bulk, at prices you negotiate"
+    visible:
+      id: "b2b-browse-catalogue"
     timeout: 60000
+- assertVisible:
+    id: "b2b-all-listings"
 
 # ----------------------------------------------------------------- recent orders
 - runFlow:

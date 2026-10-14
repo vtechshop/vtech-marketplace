@@ -157,9 +157,6 @@ export function ShoppingModeSwitch() {
                     </AppText>
                   ) : null}
                 </View>
-                <AppText variant="caption" color={colors.muted}>
-                  {option.description}
-                </AppText>
               </Pressable>
             );
           })}
@@ -184,8 +181,10 @@ const styles = StyleSheet.create({
   },
   pillPressed: { backgroundColor: colors.primaryDeep },
   pillOff: { opacity: 0.5 },
+  // Compact rows; each mode's description is said to a screen reader, not drawn.
   option: {
-    minHeight: 64,
+    minHeight: 48,
+    justifyContent: 'center',
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
     borderRadius: radius.md,

@@ -2,6 +2,7 @@ import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   InteractionManager,
+  Pressable,
   ScrollView,
   StyleSheet,
   View,
@@ -9,6 +10,7 @@ import {
   type TextInput,
 } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { SymbolView } from 'expo-symbols';
 import {
   carriesCatalogueState,
   categoryTrail,
@@ -49,6 +51,7 @@ import {
   Select,
   Sheet,
   colors,
+  controlCompact,
   radius,
   spacing,
 } from '../../src/ui';
@@ -146,11 +149,25 @@ function toPaise(rupees: string): number | undefined {
 }
 
 const GRID_GAP = spacing.md;
+/** The list's edge: a little tighter than a form's, as a shopping grid is. */
+const LIST_PADDING = spacing.md;
+
+/** A small glyph for the toolbar, in the muted ink. */
+function ToolbarIcon({ ios, android }: { ios: string; android: string }) {
+  return (
+    <SymbolView
+      name={{ ios, android, web: android } as never}
+      size={18}
+      tintColor={colors.inkSoft}
+      fallback={<View style={{ width: 18, height: 18 }} />}
+    />
+  );
+}
 
 export default function SearchScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
-  const cardWidth = Math.floor((width - spacing.lg * 2 - GRID_GAP) / 2);
+  const cardWidth = Math.floor((width - LIST_PADDING * 2 - GRID_GAP) / 2);
 
   const params = useLocalSearchParams<{
     category?: string;
@@ -438,7 +455,7 @@ export default function SearchScreen() {
   ) : null;
 
   const header = (
-    <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
+    <View style={{ gap: spacing.md, marginBottom: spacing.sm }}>
       {categoryBanner}
       {sponsored && sponsored.length > 0 ? (
         <View style={styles.sponsored}>
@@ -469,7 +486,7 @@ export default function SearchScreen() {
       ) : null}
 
       {/* How many, always — not only when there happen to be ads. */}
-      <AppText variant="small" color={colors.muted} testID="search-count" accessibilityLiveRegion="polite">
+      <AppText variant="caption" color={colors.muted} testID="search-count" accessibilityLiveRegion="polite">
         {total === 0
           ? 'No products'
           : `Showing ${products.length} of ${total} ${total === 1 ? 'product' : 'products'}`}
@@ -528,8 +545,11 @@ export default function SearchScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={styles.controls}>
+        {/* The header already says "Search": the field's label is said, not drawn. */}
         <Input
           label="Search"
+          compact
+          leading={<ToolbarIcon ios="magnifyingglass" android="search" />}
           value={term}
           onChangeText={setTerm}
           placeholder="Product, brand or SKU"
@@ -539,20 +559,39 @@ export default function SearchScreen() {
           testID="search-input"
         />
 
-        <Row gap={spacing.sm} align="flex-end">
+        {/* Sort and Filters: one row, the same height, the same frame. */}
+        <Row gap={spacing.sm}>
           <View style={{ flex: 1 }}>
-            <Select label="Sort by" value={sort} options={SORTS} onChange={setSort} testID="search-sort" />
-          </View>
-          <View style={{ marginBottom: spacing.md }}>
-            <Button
-              title={applied.length > 0 ? `Filters (${applied.length})` : 'Filters'}
-              variant="secondary"
-              fullWidth={false}
-              onPress={openSheet}
-              testID="search-filters"
-              accessibilityHint="Opens the filters"
+            <Select
+              label="Sort by"
+              compact
+              icon={<ToolbarIcon ios="arrow.up.arrow.down" android="swap_vert" />}
+              value={sort}
+              options={SORTS}
+              onChange={setSort}
+              testID="search-sort"
             />
           </View>
+          <Pressable
+            onPress={openSheet}
+            accessibilityRole="button"
+            accessibilityLabel={applied.length > 0 ? `Filters (${applied.length})` : 'Filters'}
+            accessibilityHint="Opens the filters"
+            style={({ pressed }) => [styles.filters, pressed && { backgroundColor: colors.surfaceMuted }]}
+            testID="search-filters"
+          >
+            <ToolbarIcon ios="line.3.horizontal.decrease" android="tune" />
+            <AppText variant="smallStrong" color={colors.ink}>
+              Filters
+            </AppText>
+            {applied.length > 0 ? (
+              <View style={styles.filterCount} testID="search-filters-count">
+                <AppText variant="overline" color={colors.onPrimary} style={styles.filterCountText}>
+                  {String(applied.length)}
+                </AppText>
+              </View>
+            ) : null}
+          </Pressable>
         </Row>
 
         {/*
@@ -566,8 +605,8 @@ export default function SearchScreen() {
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
-            style={{ marginHorizontal: -spacing.lg }}
-            contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}
+            style={{ marginHorizontal: -LIST_PADDING }}
+            contentContainerStyle={{ paddingHorizontal: LIST_PADDING, paddingVertical: 7, gap: spacing.sm }}
             keyboardShouldPersistTaps="handled"
             testID="search-categories"
           >
@@ -578,6 +617,7 @@ export default function SearchScreen() {
                 selected={chip.selected}
                 accessibilityLabel={chip.accessibilityLabel}
                 onPress={chip.selected ? undefined : () => chooseCategory(chip.id, chip.name)}
+                compact
                 testID={`search-category-${chip.id}`}
               />
             ))}
@@ -593,10 +633,11 @@ export default function SearchScreen() {
                 selected
                 accessibilityLabel={`Remove filter: ${entry.label}`}
                 onPress={() => setFilters((current) => ({ ...current, ...entry.clear }))}
+                compact
                 testID={`filter-chip-${entry.key}`}
               />
             ))}
-            <Chip label="Clear all" onPress={clearAll} testID="filter-clear-all" />
+            <Chip label="Clear all" onPress={clearAll} compact testID="filter-clear-all" />
           </Row>
         ) : null}
       </View>
@@ -624,7 +665,7 @@ export default function SearchScreen() {
           keyExtractor={(product) => product.id}
           numColumns={2}
           columnWrapperStyle={{ gap: GRID_GAP }}
-          contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
+          contentContainerStyle={{ padding: LIST_PADDING, gap: GRID_GAP }}
           // Virtualised: only what is on screen is mounted, so a thousand
           // results cost the same as twenty.
           initialNumToRender={8}
@@ -825,10 +866,33 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
-    padding: spacing.lg,
-    paddingBottom: spacing.md,
-    gap: spacing.xs,
+    paddingHorizontal: LIST_PADDING,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.xs,
+    gap: spacing.sm,
   },
+  // The Filters control: Sort's height and frame, sized to its words.
+  filters: {
+    minHeight: controlCompact,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+  },
+  filterCount: {
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    borderRadius: radius.pill,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterCountText: { fontSize: 10, lineHeight: 12, letterSpacing: 0 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: spacing.lg },
   sponsored: {
     backgroundColor: colors.surfaceSunken,

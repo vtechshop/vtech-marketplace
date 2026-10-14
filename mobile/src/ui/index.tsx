@@ -223,6 +223,8 @@ export function Input({
   testID,
   inputRef,
   trailing,
+  leading,
+  compact = false,
   ...rest
 }: {
   label: string;
@@ -232,13 +234,21 @@ export function Input({
   inputRef?: React.Ref<TextInput>;
   /** A control at the field's right edge, inside its frame — the website's `trailing`. */
   trailing?: React.ReactNode;
+  /** A glyph at the field's left edge, inside its frame (a search field's lens). */
+  leading?: React.ReactNode;
+  /**
+   * A toolbar field: shorter, tinted, and with its label said to a screen
+   * reader instead of drawn — for a field whose purpose the screen already
+   * states (Search, under a header that says "Search"). Off by default.
+   */
+  compact?: boolean;
 } & TextInputProps) {
   const [focused, setFocused] = useState(false);
 
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, compact && styles.fieldCompact]}>
       {/* The web's label: small, semibold, in ink. */}
-      <AppText variant="smallStrong">{label}</AppText>
+      {compact ? null : <AppText variant="smallStrong">{label}</AppText>}
       <View>
       <TextInput
         {...rest}
@@ -263,8 +273,21 @@ export function Input({
           rest.multiline ? { minHeight: 96, paddingTop: spacing.md, textAlignVertical: 'top' } : null,
           // Room for the control, so typed text never runs underneath it.
           trailing ? { paddingRight: touchTarget } : null,
+          compact ? styles.inputCompact : null,
+          compact && focused ? { borderColor: colors.primary, backgroundColor: colors.surface } : null,
+          leading ? { paddingLeft: LEADING_WIDTH } : null,
         ]}
       />
+      {leading ? (
+        <View
+          style={[styles.leading, compact && { height: controlCompact }]}
+          pointerEvents="none"
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        >
+          {leading}
+        </View>
+      ) : null}
       {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
       </View>
       {error ? (
@@ -767,6 +790,8 @@ export function Select({
   onChange,
   placeholder = 'Choose…',
   testID,
+  compact = false,
+  icon,
 }: {
   label: string;
   value: string;
@@ -774,27 +799,66 @@ export function Select({
   onChange: (value: string) => void;
   placeholder?: string;
   testID?: string;
+  /**
+   * A toolbar control: one short line — the label small, the choice beside it —
+   * instead of a label above a full-height field. The same list opens, and the
+   * same thing is said to a screen reader. Off by default.
+   */
+  compact?: boolean;
+  /** A glyph before the label, in the compact form. */
+  icon?: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const current = options.find((option) => option.value === value);
 
   return (
-    <View style={styles.field}>
-      <AppText variant="smallStrong">{label}</AppText>
+    <View style={[styles.field, compact && styles.fieldCompact]}>
+      {compact ? null : <AppText variant="smallStrong">{label}</AppText>}
       <Pressable
         testID={testID}
         onPress={() => setOpen(true)}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${current?.label ?? placeholder}`}
         accessibilityHint="Opens the list of choices"
-        style={[styles.input, styles.selectField]}
+        style={({ pressed }) => [
+          styles.input,
+          styles.selectField,
+          compact && styles.selectCompact,
+          compact && pressed && { backgroundColor: colors.surfaceMuted },
+        ]}
       >
-        <AppText variant="body" color={current ? colors.ink : colors.muted} numberOfLines={1} style={{ flex: 1 }}>
-          {current?.label ?? placeholder}
-        </AppText>
-        <AppText variant="body" color={colors.muted}>
-          ▾
-        </AppText>
+        {compact ? (
+          <>
+            {icon ? (
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                {icon}
+              </View>
+            ) : null}
+            <AppText variant="small" color={colors.muted} numberOfLines={1}>
+              {label}
+            </AppText>
+            <AppText
+              variant="smallStrong"
+              color={current ? colors.ink : colors.muted}
+              numberOfLines={1}
+              style={{ flex: 1 }}
+            >
+              {current?.label ?? placeholder}
+            </AppText>
+            <AppText variant="small" color={colors.muted}>
+              ▾
+            </AppText>
+          </>
+        ) : (
+          <>
+            <AppText variant="body" color={current ? colors.ink : colors.muted} numberOfLines={1} style={{ flex: 1 }}>
+              {current?.label ?? placeholder}
+            </AppText>
+            <AppText variant="body" color={colors.muted}>
+              ▾
+            </AppText>
+          </>
+        )}
       </Pressable>
 
       <Sheet open={open} onClose={() => setOpen(false)} title={label}>
@@ -843,12 +907,20 @@ export function Chip({
   onPress,
   accessibilityLabel,
   testID,
+  compact = false,
 }: {
   label: string;
   selected?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
   testID?: string;
+  /**
+   * Shorter (34), its reach taken up and down so the target is still 48 tall —
+   * and only 4 to each side, as before, so neighbours 8 apart never overlap.
+   * The selected one is filled in the brand colour, to stand out in a long
+   * row. Off by default.
+   */
+  compact?: boolean;
 }) {
   return (
     <Pressable
@@ -858,16 +930,22 @@ export function Chip({
       // 40 tall, and 4 more each way: a 48-point target. Chips sit 8 apart, so
       // two neighbours' reach meets and never overlaps — a tap between them
       // belongs to exactly one.
-      hitSlop={CHIP_HIT_SLOP}
+      hitSlop={compact ? CHIP_COMPACT_HIT_SLOP : CHIP_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
       style={[
         styles.chip,
-        selected && { backgroundColor: colors.brandSurface, borderColor: colors.brandBorder },
+        compact && styles.chipCompact,
+        selected && !compact && { backgroundColor: colors.brandSurface, borderColor: colors.brandBorder },
+        selected && compact && { backgroundColor: colors.primary, borderColor: colors.primary },
       ]}
     >
-      <AppText variant="smallStrong" color={selected ? colors.primaryDeep : colors.inkSoft} numberOfLines={1}>
+      <AppText
+        variant={compact && !selected ? 'small' : 'smallStrong'}
+        color={selected ? (compact ? colors.onPrimary : colors.primaryDeep) : colors.inkSoft}
+        numberOfLines={1}
+      >
         {label}
       </AppText>
     </Pressable>
@@ -877,6 +955,11 @@ export function Chip({
 /** A chip's own height, and how far its touch reaches beyond it. Together: 48. */
 export const CHIP_HEIGHT = 40;
 export const CHIP_HIT_SLOP = 4;
+/** The compact chip: 34 high, reaching 7 above and below — 48 again. */
+export const CHIP_COMPACT_HEIGHT = 34;
+export const CHIP_COMPACT_HIT_SLOP = { top: 7, bottom: 7, left: 4, right: 4 };
+/** Room at a field's left edge for a leading glyph. */
+const LEADING_WIDTH = 40;
 
 /* ========================================================================== *
  * Headings — `components/ui/PageHeader.jsx`
@@ -1241,6 +1324,28 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   field: { gap: 6, marginBottom: spacing.md },
+  fieldCompact: { marginBottom: 0 },
+  inputCompact: {
+    minHeight: controlCompact,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+    fontSize: typography.small.fontSize,
+  },
+  leading: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    height: touchTarget,
+    width: LEADING_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectCompact: {
+    minHeight: controlCompact,
+    borderColor: colors.border,
+    paddingHorizontal: spacing.md,
+    gap: 6,
+  },
   input: {
     minHeight: touchTarget,
     borderWidth: 1,
@@ -1339,6 +1444,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     borderRadius: radius.md,
   },
+  chipCompact: { minHeight: CHIP_COMPACT_HEIGHT, paddingHorizontal: 12 },
   chip: {
     minHeight: CHIP_HEIGHT,
     paddingHorizontal: spacing.md,

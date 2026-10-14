@@ -143,8 +143,13 @@ describe('choosing a mode from a retail screen', () => {
     mockSegments = ['(tabs)', 'search'];
     await mount(<HeaderActions />);
     await openSwitch();
-    expect(screen.getByText('The storefront: cart, checkout and your orders')).toBeTruthy();
-    expect(screen.getByText('Bulk pricing • RFQ • Negotiation')).toBeTruthy();
+    // Compact rows: each description is said to a screen reader, not drawn.
+    expect(screen.queryByText('The storefront: cart, checkout and your orders')).toBeNull();
+    expect(screen.queryByText('Bulk pricing • RFQ • Negotiation')).toBeNull();
+    expect(screen.getByTestId('shopping-mode-retail').props.accessibilityHint).toBe(
+      'The storefront: cart, checkout and your orders',
+    );
+    expect(screen.getByTestId('shopping-mode-b2b').props.accessibilityHint).toBe('Bulk pricing • RFQ • Negotiation');
     expect(screen.getByTestId('shopping-mode-retail-current')).toBeTruthy();
     expect(screen.queryByTestId('shopping-mode-b2b-current')).toBeNull();
     expect(navigated()).toHaveLength(0);

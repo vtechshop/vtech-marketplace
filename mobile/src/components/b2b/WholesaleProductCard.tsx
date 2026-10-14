@@ -32,15 +32,24 @@ import { Fact, FactGrid, Overline } from './bits';
  * card. It is a third thing to press, apart from the card (opens the listing)
  * and the button (starts a request): it opens the caller's sheet and goes
  * nowhere.
+ *
+ * `layout="grid"` is the same card for HALF a row — the retail grid's shape:
+ * a 4:3 picture with the availability badge on it, the brand, two lines of
+ * name, and at the card's foot (so two cards side by side line up) the price
+ * with its unit, MOQ and lead time side by side, and the tier line. The same
+ * values, worked out the same way; only the arrangement differs.
  */
 export function WholesaleProductCard({
   product,
   quoteAction = false,
   onQuickView,
+  layout = 'list',
 }: {
   product: WholesaleProduct;
   quoteAction?: boolean;
   onQuickView?: (product: WholesaleProduct) => void;
+  /** A full-width row (the catalogue), or half of a two-column grid. */
+  layout?: 'list' | 'grid';
 }) {
   const router = useRouter();
   const { user } = useAuth();
@@ -54,6 +63,135 @@ export function WholesaleProductCard({
 
   // The card never offers a link that would be refused: see `RequestQuoteAction`.
   const canRequestQuote = hasPermission(user, B2B_PERMISSIONS.quoteRequest);
+
+  // What every layout says, worked out once.
+  const moq = b2b?.moq != null ? `${b2b.moq} ${unitLabel(b2b, b2b.moq)}` : null;
+  const leadTime = b2b?.leadTimeDays != null ? `${b2b.leadTimeDays} days` : null;
+  const tierLine = lowestTier
+    ? `${tiers.length} price ${tiers.length === 1 ? 'band' : 'bands'} · ${formatMoney(lowestTier.unitPrice)} at ${lowestTier.minQuantity}+`
+    : from != null
+      ? 'Single price'
+      : '';
+  const notTakingQuotes = quoteAction ? canRequestQuote && !b2b?.rfqEnabled : Boolean(b2b && !b2b.rfqEnabled);
+  const grid = layout === 'grid';
+
+  const quickView = onQuickView ? (
+    <Pressable
+      onPress={() => onQuickView(product)}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={`Quick view of ${product.name ?? 'this product'}`}
+      testID={`wholesale-quick-view-open-${product.id}`}
+      style={({ pressed }) => [styles.quickView, pressed && { backgroundColor: colors.surfaceMuted }]}
+    >
+      <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>
+        Quick view
+      </AppText>
+    </Pressable>
+  ) : null;
+
+  const quoteButton =
+    !notTakingQuotes && quoteAction && canRequestQuote ? (
+      <Button
+        title="Request a quote"
+        size="sm"
+        onPress={() => router.push({ pathname: '/b2b/rfq/new', params: { productId: product.id } } as never)}
+        testID={`request-quote-${product.id}`}
+        accessibilityHint={`Starts a request for quotation for ${product.name ?? 'this product'}`}
+      />
+    ) : null;
+
+  if (grid) {
+    return (
+      <Card
+        onPress={() => router.push(`/b2b/product/${product.id}` as never)}
+        testID={`wholesale-product-${product.id}`}
+        accessibilityLabel={
+          `${product.name ?? 'Product'}` +
+          (b2b?.wholesalePrice != null ? `, wholesale ${formatMoney(b2b.wholesalePrice)}` : ', price on request')
+        }
+        style={styles.gridCard}
+      >
+        <View style={styles.imageWrap}>
+          {image ? (
+            <Image
+              source={{ uri: image }}
+              style={styles.gridImage}
+              contentFit="contain"
+              transition={150}
+              cachePolicy="memory-disk"
+              accessibilityIgnoresInvertColors
+            />
+          ) : (
+            <View style={styles.gridImage} />
+          )}
+          <View style={styles.badges} pointerEvents="none">
+            <WholesaleBadges b2b={b2b} />
+          </View>
+          {quickView}
+        </View>
+
+        <View style={styles.gridBody} testID={`wholesale-product-${product.id}-grid`}>
+          <AppText variant="overline" color={colors.muted} numberOfLines={1} style={styles.brand}>
+            {product.brand ?? ''}
+          </AppText>
+          <AppText numberOfLines={2} style={styles.gridName}>
+            {product.name ?? 'Unnamed product'}
+          </AppText>
+
+          {/* The foot: pushed down, so a row of two lines up its prices and terms. */}
+          <View style={styles.gridFoot}>
+            <Overline color={colors.trade}>Wholesale</Overline>
+            {b2b?.wholesalePrice != null ? (
+              <Row gap={4} align="baseline" style={{ flexWrap: 'wrap' }}>
+                <AppText style={styles.gridPrice}>{formatMoney(b2b.wholesalePrice)}</AppText>
+                <AppText variant="caption" color={colors.muted}>
+                  / {unitLabel(b2b)}
+                </AppText>
+              </Row>
+            ) : (
+              <AppText variant="smallStrong" color={colors.muted} style={styles.gridNoPrice}>
+                Price on request
+              </AppText>
+            )}
+
+            <View style={styles.terms}>
+              <View style={styles.term}>
+                <Overline>MOQ</Overline>
+                <AppText
+                  variant={moq ? 'smallStrong' : 'small'}
+                  color={moq ? colors.ink : colors.muted}
+                  numberOfLines={1}
+                >
+                  {moq ?? 'Not stated'}
+                </AppText>
+              </View>
+              <View style={styles.term}>
+                <Overline>Lead time</Overline>
+                <AppText
+                  variant={leadTime ? 'smallStrong' : 'small'}
+                  color={leadTime ? colors.ink : colors.muted}
+                  numberOfLines={1}
+                >
+                  {leadTime ?? 'Not stated'}
+                </AppText>
+              </View>
+            </View>
+
+            <AppText variant="caption" color={colors.muted} numberOfLines={2} style={styles.gridTiers}>
+              {tierLine}
+            </AppText>
+
+            {notTakingQuotes ? (
+              <AppText variant="caption" color={colors.muted}>
+                Not taking quote requests
+              </AppText>
+            ) : quoteButton}
+          </View>
+        </View>
+      </Card>
+    );
+  }
 
   return (
     <Card
@@ -81,20 +219,7 @@ export function WholesaleProductCard({
         <View style={styles.badges} pointerEvents="none">
           <WholesaleBadges b2b={b2b} />
         </View>
-        {onQuickView ? (
-          <Pressable
-            onPress={() => onQuickView(product)}
-            hitSlop={8}
-            accessibilityRole="button"
-            accessibilityLabel={`Quick view of ${product.name ?? 'this product'}`}
-            testID={`wholesale-quick-view-open-${product.id}`}
-            style={({ pressed }) => [styles.quickView, pressed && { backgroundColor: colors.surfaceMuted }]}
-          >
-            <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>
-              Quick view
-            </AppText>
-          </Pressable>
-        ) : null}
+        {quickView}
       </View>
 
       <View style={styles.body}>
@@ -124,31 +249,19 @@ export function WholesaleProductCard({
         </Row>
 
         <FactGrid style={{ marginTop: spacing.xs }}>
-          <Fact label="MOQ" value={b2b?.moq != null ? `${b2b.moq} ${unitLabel(b2b, b2b.moq)}` : null} />
-          <Fact label="Lead time" value={b2b?.leadTimeDays != null ? `${b2b.leadTimeDays} days` : null} />
+          <Fact label="MOQ" value={moq} />
+          <Fact label="Lead time" value={leadTime} />
         </FactGrid>
 
         <AppText variant="caption" color={colors.muted} style={{ minHeight: 18 }}>
-          {lowestTier
-            ? `${tiers.length} price ${tiers.length === 1 ? 'band' : 'bands'} · ${formatMoney(lowestTier.unitPrice)} at ${lowestTier.minQuantity}+`
-            : from != null
-              ? 'Single price'
-              : ''}
+          {tierLine}
         </AppText>
 
-        {(quoteAction ? canRequestQuote && !b2b?.rfqEnabled : b2b && !b2b.rfqEnabled) ? (
+        {notTakingQuotes ? (
           <AppText variant="caption" color={colors.muted}>
             Not taking quote requests
           </AppText>
-        ) : quoteAction && canRequestQuote ? (
-          <Button
-            title="Request a quote"
-            size="sm"
-            onPress={() => router.push({ pathname: '/b2b/rfq/new', params: { productId: product.id } } as never)}
-            testID={`request-quote-${product.id}`}
-            accessibilityHint={`Starts a request for quotation for ${product.name ?? 'this product'}`}
-          />
-        ) : null}
+        ) : quoteButton}
       </View>
     </Card>
   );
@@ -185,6 +298,26 @@ const styles = StyleSheet.create({
   },
   body: { paddingHorizontal: spacing.xs, paddingBottom: spacing.xs, gap: 4 },
   brand: { minHeight: 16, textTransform: 'uppercase' },
+
+  // ---- half of a two-column grid
+  // Fills the cell, so the two cards of a row are the same height.
+  gridCard: { flexGrow: 1, padding: spacing.sm, gap: spacing.sm },
+  gridImage: { width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surfaceMuted },
+  gridBody: { flexGrow: 1, paddingHorizontal: 2, gap: 2 },
+  gridName: { fontSize: 14, lineHeight: 20, fontWeight: '500', minHeight: 40 },
+  gridFoot: { marginTop: 'auto', paddingTop: spacing.xs, gap: 4 },
+  gridPrice: { fontSize: 17, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  gridNoPrice: { lineHeight: 22 },
+  // MOQ and lead time, side by side, ruled off above — the website's term grid, small.
+  terms: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  term: { flex: 1, minWidth: 0, gap: 1 },
+  gridTiers: { minHeight: 36 },
 });
 
 export default WholesaleProductCard;
