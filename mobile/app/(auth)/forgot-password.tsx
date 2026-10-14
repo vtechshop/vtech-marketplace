@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useForgotPassword } from '../../src/features/account/useAccount';
-import { Alert, AppText, Button, Input, colors, spacing } from '../../src/ui';
+import { Alert, AppText, Button, Input, colors, spacing, KeyboardScreen } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
 /**
@@ -37,9 +37,8 @@ export default function ForgotPasswordScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
         contentContainerStyle={{ padding: spacing.xl, gap: spacing.md, flexGrow: 1 }}
@@ -58,8 +57,8 @@ export default function ForgotPasswordScreen() {
         {sentTo ? (
           <>
             <Alert tone="success" title="Check your email" testID="forgot-sent">
-              If {sentTo} has an account, a reset link is on its way. It can take a few minutes, and
-              may be in your spam folder.
+              If {sentTo} has an account, a reset link is on its way. The link works once and expires
+              in 30 minutes. It can take a few minutes to arrive, and may be in your spam folder.
             </Alert>
             <Button
               title="I have the link"
@@ -104,6 +103,6 @@ export default function ForgotPasswordScreen() {
 
         <Button title="Back to sign in" variant="ghost" onPress={() => router.replace('/(auth)/login')} />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

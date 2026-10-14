@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { api, ApiError } from '../../src/api/client';
 import { ENDPOINTS } from '../../src/api/endpoints';
-import { Alert, AppText, Button, Input, Select, colors, spacing } from '../../src/ui';
+import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
 
 /**
  * ==========================================================================
@@ -172,9 +172,8 @@ export default function RegisterScreen() {
   const accountType = ACCOUNT_TYPES.find((type) => type.value === form.role);
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
         contentContainerStyle={{ padding: spacing.xl, gap: spacing.md, flexGrow: 1 }}
@@ -267,13 +266,12 @@ export default function RegisterScreen() {
           editable={!profileStepFailed}
           testID="register-email"
         />
-        <Input
+        <PasswordInput
           label="Password"
           value={form.password}
           onChangeText={set('password')}
           error={fieldErrors.password}
           hint="At least 8 characters, including a letter and a number."
-          secureTextEntry
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword"
@@ -358,6 +356,6 @@ export default function RegisterScreen() {
           testID="register-to-login"
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

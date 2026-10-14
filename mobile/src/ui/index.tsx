@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
+  KeyboardAvoidingView,
   Modal,
   Pressable,
   ScrollView,
@@ -9,10 +10,13 @@ import {
   Text,
   TextInput,
   View,
+  type StyleProp,
   type TextInputProps,
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import { SymbolView } from 'expo-symbols';
 import {
   colors,
   controlCompact,
@@ -217,16 +221,28 @@ export function Input({
   error,
   hint,
   testID,
+  inputRef,
+  trailing,
   ...rest
-}: { label: string; error?: string; hint?: string } & TextInputProps) {
+}: {
+  label: string;
+  error?: string;
+  hint?: string;
+  /** The field itself, for a screen that needs to put the cursor in it. */
+  inputRef?: React.Ref<TextInput>;
+  /** A control at the field's right edge, inside its frame — the website's `trailing`. */
+  trailing?: React.ReactNode;
+} & TextInputProps) {
   const [focused, setFocused] = useState(false);
 
   return (
     <View style={styles.field}>
       {/* The web's label: small, semibold, in ink. */}
       <AppText variant="smallStrong">{label}</AppText>
+      <View>
       <TextInput
         {...rest}
+        ref={inputRef}
         testID={testID}
         accessibilityLabel={label}
         accessibilityHint={hint}
@@ -245,8 +261,12 @@ export function Input({
           error ? { borderColor: colors.danger } : null,
           rest.editable === false ? { backgroundColor: colors.surfaceMuted, color: colors.muted } : null,
           rest.multiline ? { minHeight: 96, paddingTop: spacing.md, textAlignVertical: 'top' } : null,
+          // Room for the control, so typed text never runs underneath it.
+          trailing ? { paddingRight: touchTarget } : null,
         ]}
       />
+      {trailing ? <View style={styles.trailing}>{trailing}</View> : null}
+      </View>
       {error ? (
         <AppText variant="caption" color={colors.danger} accessibilityLiveRegion="polite">
           {error}
@@ -260,6 +280,136 @@ export function Input({
   );
 }
 
+/**
+ * A password field with a way to see what was typed —
+ * `components/ui/PasswordInput.jsx`.
+ *
+ * HIDDEN UNTIL ASKED. The field starts concealed, every time it is drawn, and
+ * the control beside it shows or hides it: "Show password" / "Hide password",
+ * the website's own words. Showing it changes only how the characters are
+ * drawn. The value is the caller's — it is not kept, copied or logged here —
+ * and everything else about the field (its label, its error, its validation,
+ * what the keyboard and the password manager are told about it) is passed
+ * straight through to the ordinary input.
+ *
+ * Each field has its own control: revealing one does not reveal another.
+ */
+export function PasswordInput({
+  label = 'Password',
+  testID,
+  ...rest
+}: Omit<React.ComponentProps<typeof Input>, 'secureTextEntry' | 'trailing' | 'label'> & { label?: string }) {
+  const [revealed, setRevealed] = useState(false);
+
+  return (
+    <Input
+      {...rest}
+      label={label}
+      testID={testID}
+      secureTextEntry={!revealed}
+      trailing={
+        <Pressable
+          onPress={() => setRevealed((current) => !current)}
+          accessibilityRole="button"
+          accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+          accessibilityHint={`For the field “${label}”`}
+          accessibilityState={{ selected: revealed }}
+          hitSlop={4}
+          style={({ pressed }) => [styles.reveal, pressed && { backgroundColor: colors.surfaceMuted }]}
+          testID={testID ? `${testID}-reveal` : undefined}
+        >
+          <SymbolView
+            name={
+              revealed
+                ? { ios: 'eye.slash', android: 'visibility_off', web: 'visibility_off' }
+                : { ios: 'eye', android: 'visibility', web: 'visibility' }
+            }
+            size={22}
+            tintColor={colors.muted}
+            fallback={
+              <AppText variant="caption" color={colors.muted}>
+                {revealed ? 'Hide' : 'Show'}
+              </AppText>
+            }
+          />
+        </Pressable>
+      }
+    />
+  );
+}
+
+/* ========================================================================== *
+ * The keyboard
+ * ========================================================================== */
+
+/**
+ * A screen (or a sheet) whose content stays above the keyboard.
+ *
+ * WHY THIS EXISTS. Every form in the app used the platform's own
+ * keyboard-avoiding view switched on for iOS only, on the understanding that
+ * Android shrinks the window by itself. Current Android, drawing edge to edge,
+ * does not always — and then the keyboard sits on top of the last fields and
+ * the button under them. This is the one place that is dealt with.
+ *
+ * HOW IT IS RIGHT IN BOTH CASES. It pads its content by how far the keyboard
+ * OVERLAPS it, measured: where this view really is on the screen, how tall it
+ * is, and where the keyboard's top edge is. So:
+ *   - where the system has already shrunk the window, the view ends where the
+ *     keyboard begins, the overlap is nothing, and no space is added;
+ *   - where it has not, the content is lifted by exactly what is covered.
+ * No blank band is left when the keyboard is closed, and nothing is added
+ * twice.
+ *
+ * The view's place on the screen is MEASURED (a header above it, a tab bar
+ * below it, a sheet in a window of its own) rather than assumed, which is what
+ * the platform's view needs to be told and does not find out for itself.
+ *
+ * `style` is the outer frame (give it the screen's `flex: 1` and background);
+ * `contentStyle` lays out what is inside.
+ */
+export function KeyboardScreen({
+  children,
+  style,
+  contentStyle,
+  testID,
+}: {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  contentStyle?: StyleProp<ViewStyle>;
+  testID?: string;
+}) {
+  const frame = React.useRef<View>(null);
+  // How far down the screen this view starts — what a header above it takes up.
+  const [top, setTop] = useState(0);
+
+  const measure = () => {
+    frame.current?.measureInWindow((_x, y) => {
+      if (Number.isFinite(y)) setTop((current) => (Math.abs(current - y) > 0.5 ? y : current));
+    });
+  };
+
+  return (
+    <View ref={frame} style={style} onLayout={measure} testID={testID}>
+      <KeyboardAvoidingView
+        style={[{ flex: 1 }, contentStyle]}
+        // "padding" on both platforms: the amount is the measured overlap, so
+        // it is nothing wherever the window has already been resized.
+        behavior="padding"
+        keyboardVerticalOffset={top}
+      >
+        {children}
+      </KeyboardAvoidingView>
+    </View>
+  );
+}
+
+const NO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+/** The safe area, or none when nothing provides one (a component drawn on its own). */
+function useInsets() {
+  return React.useContext(SafeAreaInsetsContext) ?? NO_INSETS;
+}
+
 /* ========================================================================== *
  * Containers
  * ========================================================================== */
@@ -269,6 +419,7 @@ export function Card({
   style,
   onPress,
   accessibilityLabel,
+  accessibilityHint,
   accessibilityState,
   testID,
 }: {
@@ -276,6 +427,8 @@ export function Card({
   style?: ViewStyle;
   onPress?: () => void;
   accessibilityLabel?: string;
+  /** Said after the label: something worth knowing that is not the card's name. */
+  accessibilityHint?: string;
   /**
    * For the card-as-option pattern — a delivery address, a payment method.
    * Selection is shown with a border, which a screen reader cannot see, so it
@@ -291,6 +444,7 @@ export function Card({
         onPress={onPress}
         accessibilityRole={accessibilityState?.selected === undefined ? 'button' : 'radio'}
         accessibilityLabel={accessibilityLabel}
+        accessibilityHint={accessibilityHint}
         accessibilityState={accessibilityState}
         style={({ pressed }) => [styles.card, shadow, style, pressed && { opacity: 0.9 }]}
       >
@@ -423,16 +577,32 @@ export function Sheet({
   footer?: React.ReactNode;
   testID?: string;
 }) {
+  const insets = useInsets();
+
   return (
     <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.scrim}>
+      {/*
+        The sheet sits on the keyboard, not under it: with a field in it focused
+        (a price in the filters) the whole sheet rises, its body scrolls in what
+        room is left, and its footer — the button that applies it — stays in
+        view. It also keeps clear of the status bar above and the system's
+        gesture area below.
+      */}
+      <KeyboardScreen
+        style={styles.scrimFrame}
+        contentStyle={[styles.scrimContent, { paddingTop: insets.top }]}
+      >
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
           accessibilityRole="button"
           accessibilityLabel="Close"
         />
-        <View style={styles.sheet} testID={testID} accessibilityViewIsModal>
+        <View
+          style={[styles.sheet, { paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.md) }]}
+          testID={testID}
+          accessibilityViewIsModal
+        >
           <Row justify="space-between" style={{ marginBottom: spacing.md }}>
             <AppText variant="heading" accessibilityRole="header" style={{ flex: 1 }}>
               {title}
@@ -448,12 +618,22 @@ export function Sheet({
               </AppText>
             </Pressable>
           </Row>
-          <ScrollView keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
+          {/* Shrinks to the room there is, and scrolls within it. */}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            style={{ flexGrow: 0, flexShrink: 1 }}
+            testID={testID ? `${testID}-body` : undefined}
+          >
             {children}
           </ScrollView>
-          {footer ? <View style={styles.sheetFooter}>{footer}</View> : null}
+          {footer ? (
+            <View style={styles.sheetFooter} testID={testID ? `${testID}-footer` : undefined}>
+              {footer}
+            </View>
+          ) : null}
         </View>
-      </View>
+      </KeyboardScreen>
     </Modal>
   );
 }
@@ -675,7 +855,10 @@ export function Chip({
       testID={testID}
       onPress={onPress}
       disabled={!onPress}
-      hitSlop={6}
+      // 40 tall, and 4 more each way: a 48-point target. Chips sit 8 apart, so
+      // two neighbours' reach meets and never overlaps — a tap between them
+      // belongs to exactly one.
+      hitSlop={CHIP_HIT_SLOP}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={{ selected }}
@@ -690,6 +873,10 @@ export function Chip({
     </Pressable>
   );
 }
+
+/** A chip's own height, and how far its touch reaches beyond it. Together: 48. */
+export const CHIP_HEIGHT = 40;
+export const CHIP_HIT_SLOP = 4;
 
 /* ========================================================================== *
  * Headings — `components/ui/PageHeader.jsx`
@@ -858,24 +1045,95 @@ export function EmptyState({
   );
 }
 
+/** Did the server answer "signed in, but not allowed" — a 403? */
+export function isAccessDenied(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 403;
+}
+
+/**
+ * "Access denied" — the website's `pages/Forbidden.jsx`, word for word.
+ *
+ * ONE state for every screen an account may not see, whichever part of the app
+ * it is in: what happened, who to ask, and a way out — to the account's own
+ * hub, which is this app's dashboard. No "Try again": asking again is not what
+ * a refusal needs.
+ *
+ * It is what is SHOWN. It is drawn because the account does not hold a
+ * permission, or because the server refused; either way the server decided,
+ * and decides again on every request. `reason` is the server's own sentence
+ * when it gave one ("This account has been suspended").
+ */
+export function AccessDenied({ reason, testID = 'access-denied' }: { reason?: string; testID?: string }) {
+  // The design system is loaded by everything, including code that never
+  // navigates; the router is fetched only when this button is pressed.
+  const toDashboard = () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.replace('/(tabs)/profile');
+  };
+
+  return (
+    <View testID={testID} style={styles.centered} accessibilityLiveRegion="polite">
+      <AppText variant="display" color={colors.primary} style={{ textAlign: 'center' }}>
+        403
+      </AppText>
+      <AppText variant="title" accessibilityRole="header" style={{ textAlign: 'center', marginTop: spacing.sm }}>
+        Access denied
+      </AppText>
+      <AppText variant="small" color={colors.muted} style={{ textAlign: 'center', marginTop: spacing.sm }}>
+        Your account does not have permission to view this page. If you think that is wrong, contact an
+        administrator.
+      </AppText>
+      {reason ? (
+        <AppText
+          variant="caption"
+          color={colors.muted}
+          style={{ textAlign: 'center', marginTop: spacing.sm }}
+          testID={`${testID}-reason`}
+        >
+          {reason}
+        </AppText>
+      ) : null}
+      <View style={{ marginTop: spacing.lg }}>
+        <Button
+          title="Back to dashboard"
+          variant="secondary"
+          fullWidth={false}
+          onPress={toDashboard}
+          testID={`${testID}-back`}
+        />
+      </View>
+    </View>
+  );
+}
+
 /**
  * An error the user can act on.
  *
  * `onRetry` is shown only when retrying could actually help — the caller
  * decides from `ApiError.isRetryable`, because offering Retry on a 403 is
  * worse than offering nothing.
+ *
+ * Given the `error` itself, a refusal (403) is shown as what it is — "Access
+ * denied" — instead of as something that failed to load.
  */
 export function ErrorState({
   title = 'Something went wrong',
   message,
   onRetry,
+  error,
   testID,
 }: {
   title?: string;
   message?: string;
   onRetry?: () => void;
+  error?: unknown;
   testID?: string;
 }) {
+  if (isAccessDenied(error)) {
+    return <AccessDenied reason={(error as { message?: string }).message} testID={testID} />;
+  }
+
   return (
     <View testID={testID} style={styles.centered} accessibilityLiveRegion="polite">
       <AppText variant="heading" style={{ textAlign: 'center' }}>
@@ -1024,6 +1282,28 @@ const styles = StyleSheet.create({
     padding: spacing.lg,
     paddingBottom: spacing.xl,
     maxHeight: '85%',
+    // With the keyboard up there is less room than that: give way rather than
+    // run off the top of the screen.
+    flexShrink: 1,
+  },
+  scrimFrame: { flex: 1, backgroundColor: colors.scrim },
+  scrimContent: { justifyContent: 'flex-end' },
+  // A control inside a field's frame, at its right edge.
+  trailing: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    height: touchTarget,
+    width: touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reveal: {
+    width: controlCompact,
+    height: controlCompact,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   sheetFooter: { gap: spacing.sm, marginTop: spacing.lg },
   dialog: {
@@ -1060,7 +1340,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   chip: {
-    minHeight: 36,
+    minHeight: CHIP_HEIGHT,
     paddingHorizontal: spacing.md,
     borderRadius: radius.pill,
     borderWidth: 1,

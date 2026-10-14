@@ -27,6 +27,9 @@ import {
   radius,
   spacing,
 } from '../../src/ui';
+import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
+import { useRfqSummary } from '../../src/features/b2b/useB2B';
+import { B2B_PERMISSIONS, hasPermission } from '../../src/features/b2b/display';
 
 /**
  * ==========================================================================
@@ -123,6 +126,7 @@ function LinkRow({
   label,
   description,
   count,
+  countLabel,
   onPress,
   testID,
   last = false,
@@ -130,6 +134,8 @@ function LinkRow({
   label: string;
   description?: string;
   count?: number;
+  /** What the count is a count OF, said aloud — "3 orders". The number alone is the default. */
+  countLabel?: string;
   onPress: () => void;
   testID?: string;
   last?: boolean;
@@ -139,7 +145,7 @@ function LinkRow({
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={count ? `${label}, ${count}` : label}
+      accessibilityLabel={count ? `${label}, ${countLabel ?? count}` : label}
       style={({ pressed }) => [styles.row, !last && styles.rowDivider, pressed && { backgroundColor: colors.surfaceMuted }]}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
@@ -150,7 +156,9 @@ function LinkRow({
           </AppText>
         ) : null}
       </View>
-      {count ? <Badge label={count > 99 ? '99+' : String(count)} tone="brand" /> : null}
+      {count ? (
+        <Badge label={count > 99 ? '99+' : String(count)} tone="brand" testID={testID ? `${testID}-count` : undefined} />
+      ) : null}
       <Chevron />
     </Pressable>
   );
@@ -625,9 +633,25 @@ export default function ProfileScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isAuthenticated, signOut, refreshProfile } = useAuth();
+  // Sign in, and come back HERE afterwards — not to Home.
+  const goToSignIn = useGoToSignIn();
   const unread = useUnreadCount();
   const cartCount = useCartBadge();
   const wishlist = useWishlist();
+  /**
+   * How many orders there are — the dashboard's "Orders" shortcut. The SAME
+   * request the recent-orders panel below makes (one cached read, its
+   * pagination total), and asked only by an account that may read orders.
+   */
+  const mayReadOrders = Boolean(isAuthenticated && user?.permissions?.includes(ORDER_READ_OWN));
+  const recentOrders = useRecentOrders(mayReadOrders);
+  /**
+   * Requests waiting on this buyer — the website's Procurement badge, from the
+   * server's own summary. Asked only by an account that can hold requests
+   * (`b2b:quote:request`), as there: for anyone else it would only be refused.
+   */
+  const mayRequestQuotes = Boolean(isAuthenticated && hasPermission(user, B2B_PERMISSIONS.quoteRequest));
+  const rfqSummary = useRfqSummary(mayRequestQuotes);
   const [showAccess, setShowAccess] = useState(false);
   const [pulling, setPulling] = useState(false);
 
@@ -644,7 +668,7 @@ export default function ProfileScreen() {
           title="You are not signed in"
           description="Sign in to see your orders, addresses and saved items."
           actionLabel="Sign in"
-          onAction={() => router.push('/(auth)/login')}
+          onAction={goToSignIn}
         />
         <Button
           title="Create an account"
@@ -691,6 +715,8 @@ export default function ProfileScreen() {
 
   const savedItems = wishlist.data?.items ?? [];
   const savedCount = wishlist.data?.total ?? 0;
+  const orderCount = recentOrders.data?.total ?? 0;
+  const waitingOnMe = mayRequestQuotes ? rfqSummary.data?.action ?? 0 : 0;
   const initial = (user.firstName ?? user.email ?? '?').trim().charAt(0).toUpperCase();
 
   /** Everything on this screen, asked for again — the account itself included. */
@@ -702,6 +728,7 @@ export default function ProfileScreen() {
       queryClient.invalidateQueries({ queryKey: commerceKeys.cart }),
       queryClient.invalidateQueries({ queryKey: wishlistKeys.all }),
       queryClient.invalidateQueries({ queryKey: notificationKeys.unread() }),
+      mayRequestQuotes ? rfqSummary.refetch() : Promise.resolve(),
     ]).finally(() => setPulling(false));
   };
 
@@ -757,6 +784,8 @@ export default function ProfileScreen() {
           <LinkRow
             label="Orders"
             description="Track, pay for and review what you have bought"
+            count={orderCount}
+            countLabel={plural(orderCount, 'order', 'orders')}
             onPress={() => router.push('/(tabs)/orders')}
             testID="profile-orders"
           />
@@ -854,6 +883,9 @@ export default function ProfileScreen() {
               key={entry.role}
               label={entry.label}
               description={entry.description}
+              // Wholesale only: how many requests need this buyer's action.
+              count={entry.role === 'B2B_BUYER' ? waitingOnMe : undefined}
+              countLabel={`${waitingOnMe} ${waitingOnMe === 1 ? 'request needs' : 'requests need'} your action`}
               onPress={() => open(entry.href)}
               testID={`profile-workspace-${entry.role}`}
               last={index === workspaces.length - 1}

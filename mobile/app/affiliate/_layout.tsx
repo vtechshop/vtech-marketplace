@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { workspaceScreenOptions } from '../../src/components/AppHeader';
+import { AffiliateBell, workspaceScreenOptions } from '../../src/components/AppHeader';
 
 /**
  * The affiliate programme — the website's `/affiliate` pages.
@@ -12,7 +12,13 @@ import { workspaceScreenOptions } from '../../src/components/AppHeader';
 export default function AffiliateLayout() {
   return (
     <Stack
-      screenOptions={workspaceScreenOptions}
+      screenOptions={{
+        ...workspaceScreenOptions,
+        // The affiliate's own unread notifications, on every affiliate screen —
+        // the website's header bell under `/affiliate`. Nothing for an account
+        // that is not (yet) an affiliate.
+        headerRight: () => <AffiliateBell />,
+      }}
     >
       <Stack.Screen name="index" options={{ title: 'Affiliate' }} />
       <Stack.Screen name="commissions" options={{ title: 'Commissions' }} />

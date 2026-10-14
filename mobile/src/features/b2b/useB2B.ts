@@ -557,7 +557,10 @@ export function useConversations(enabled = true) {
  *
  * Fifty to a page (the server's default), and every page is kept: "Load more"
  * fetches the next fifty, so a long thread is never cut off at the first page.
- * A procurement thread is not live chat, so it is not polled.
+ * A procurement thread is not live chat, so it is not polled. As on the
+ * website (`refetchOnWindowFocus: true`), it is read again when the buyer COMES
+ * BACK to it — the app returning to the foreground — which is when a
+ * supplier's reply is wanted. See `lib/appFocus.ts`.
  */
 export function useMessages(conversationId: string | null | undefined) {
   return useInfiniteQuery({
@@ -574,6 +577,7 @@ export function useMessages(conversationId: string | null | undefined) {
       ),
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     staleTime: 5_000,
+    refetchOnWindowFocus: true,
   });
 }
 

@@ -20,6 +20,8 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -40,25 +42,35 @@ export default function VendorDisputes() {
     <>
       <Stack.Screen options={{ title: 'Disputes' }} />
       <FlatList
-        data={query.isPending || error ? [] : disputes}
+        testID="vendor-disputes-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={disputes}
         keyExtractor={(dispute) => dispute.id}
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(query);
         }}
         refreshing={query.isRefetching && !query.isFetchingNextPage}
         onRefresh={() => void query.refetch()}
         ListHeaderComponent={
-          <View style={{ marginBottom: spacing.xs }}>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={query} testID="vendor-disputes" />
+            {<View style={{ marginBottom: spacing.xs }}>
             <PageHeader title="Disputes" description="Complaints raised by buyers against your orders." />
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           query.isPending ? (
             <Loading label="Loading disputes…" />
-          ) : error ? (
+          ) : error && !query.data ? (
             <ErrorState
               title="Could not load disputes"
               message={error.message}
@@ -69,7 +81,7 @@ export default function VendorDisputes() {
             <EmptyState title="No disputes" description="Nothing has been raised against your orders." />
           )
         }
-        ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={query} what="disputes" testID="vendor-disputes" />}
         renderItem={({ item }) => (
           <Card
             onPress={() => router.push(`/vendor/dispute/${item.id}` as never)}

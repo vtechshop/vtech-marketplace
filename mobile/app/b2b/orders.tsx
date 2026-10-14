@@ -26,6 +26,8 @@ import {
   spacing,
 } from '../../src/ui';
 import type { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -52,7 +54,10 @@ export default function B2BOrders() {
     <>
       <Stack.Screen options={{ title: 'Wholesale orders' }} />
       <FlatList
-        data={query.isPending || query.isError ? [] : orders}
+        testID="b2b-orders-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={orders}
         keyExtractor={(order) => order.id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
         refreshing={query.isRefetching && !query.isFetchingNextPage}
@@ -61,10 +66,16 @@ export default function B2BOrders() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(query);
         }}
         ListHeaderComponent={
-          <View>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={query} testID="b2b-orders" />
+            {<View>
             <AppText variant="small" color={colors.muted} style={{ marginBottom: spacing.md }}>
               Orders created from accepted quotations, with their fulfilment and payment state.
             </AppText>
@@ -75,13 +86,15 @@ export default function B2BOrders() {
               onChange={setStatus}
               testID="b2b-orders-status"
             />
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           query.isPending ? (
             <Loading label="Loading your orders…" />
-          ) : query.isError ? (
+          ) : query.isError && !query.data ? (
             <ErrorState
+              error={query.error as ApiError}
               title="Could not load your orders"
               message={(query.error as ApiError).message}
               onRetry={(query.error as ApiError).isRetryable ? () => void query.refetch() : undefined}
@@ -97,7 +110,7 @@ export default function B2BOrders() {
             />
           )
         }
-        ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={query} what="orders" testID="b2b-orders" />}
         renderItem={({ item }) => (
           <B2BOrderRow order={item} onPress={() => router.push(`/b2b/order/${item.id}`)} />
         )}

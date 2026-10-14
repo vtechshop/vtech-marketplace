@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiError } from '../../../src/api/client';
 import { Fact, Facts, SpendBar } from '../../../src/components/ads/parts';
@@ -41,6 +41,7 @@ import {
   SummaryRow,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 
 /**
@@ -232,9 +233,8 @@ export default function VendorCampaignDetail() {
   const stats = report.data?.report;
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: campaign.name }} />
       <ScrollView
@@ -472,6 +472,6 @@ export default function VendorCampaignDetail() {
         }}
         testID="campaign-end-confirm"
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

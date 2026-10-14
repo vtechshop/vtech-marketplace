@@ -1,7 +1,5 @@
 import React, { useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -52,6 +50,7 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../ui';
 import { SellerImagePicker } from './SellerImagePicker';
 
@@ -339,7 +338,7 @@ function CreateForm({
   };
 
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen style={styles.page}>
       <Stack.Screen options={{ title: 'New product' }} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={{ gap: spacing.xs }}>
@@ -460,7 +459,7 @@ function CreateForm({
           </View>
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
@@ -491,7 +490,7 @@ function EditView({
   const underReview = product.status === 'PENDING_REVIEW';
 
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen style={styles.page}>
       <Stack.Screen options={{ title: 'Edit product' }} />
       <ScrollView
         contentContainerStyle={styles.content}
@@ -595,7 +594,7 @@ function EditView({
         }
         testID="product-withdraw-dialog"
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

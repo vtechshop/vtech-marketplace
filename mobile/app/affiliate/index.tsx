@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, Share, View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, Share, View } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Stack, useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import {
@@ -35,6 +36,7 @@ import {
   Row,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -75,6 +77,7 @@ export default function AffiliateHome() {
     const error = profile.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load the affiliate programme"
         message={error.message}
         onRetry={error.isRetryable ? () => void profile.refetch() : undefined}
@@ -123,9 +126,8 @@ function JoinProgramme() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Affiliate programme' }} />
       <ScrollView
@@ -189,7 +191,7 @@ function JoinProgramme() {
           Applications are reviewed by our team. You cannot earn from your own orders.
         </AppText>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
@@ -301,16 +303,58 @@ function Dashboard({
  * Referral link
  * -------------------------------------------------------------------------- */
 
+/** How long the button reads "Copied" — the website's two seconds. */
+const COPIED_FOR_MS = 2000;
+
 function ReferralCard({ profile }: { profile: AffiliateProfile }) {
   const isActive = profile.status === 'ACTIVE';
   // The link when there is one; the code works on its own when there is not.
   const shareable = profile.referralUrl ?? profile.referralCode;
 
   /**
-   * The website has a Copy button. This app carries no clipboard module, so
-   * the same job is done two ways: the system share sheet — which offers Copy
-   * alongside every app the link could be sent through — and text that can be
-   * selected and copied by holding it.
+   * "Copy" — the website's button (`AffiliateDashboard.jsx` `ReferralCard`).
+   *
+   * WHAT IS COPIED is `shareable`: the link the server gave, or the code when
+   * there is no link. Nothing is put together on the phone.
+   *
+   * "COPIED" IS SAID ONLY WHEN IT WAS. The clipboard answers whether the text
+   * was placed on it; a refusal, or an error, leaves the button reading "Copy"
+   * — the code and the link are on screen either way. After two seconds it
+   * reads "Copy" again, as on the website.
+   */
+  const [copied, setCopied] = useState(false);
+  const copying = useRef(false);
+  const revert = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Leaving the screen within the two seconds must not leave a timer behind.
+  useEffect(
+    () => () => {
+      if (revert.current) clearTimeout(revert.current);
+    },
+    [],
+  );
+
+  const copy = async () => {
+    // One tap, one copy: a second tap while the first is being done does nothing.
+    if (copying.current) return;
+    copying.current = true;
+
+    let placed = false;
+    try {
+      placed = await Clipboard.setStringAsync(shareable);
+    } catch {
+      // Clipboard access can be refused; the code is on screen either way.
+      placed = false;
+    }
+    copying.current = false;
+
+    if (revert.current) clearTimeout(revert.current);
+    setCopied(placed);
+    if (placed) revert.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
+  };
+
+  /**
+   * "Share" — the phone's own way to send it somewhere: the system share
+   * sheet, with every app the link could go through. Kept beside Copy.
    */
   const share = () => {
     // Dismissing the sheet is not an error, and neither is having nowhere to
@@ -352,16 +396,38 @@ function ReferralCard({ profile }: { profile: AffiliateProfile }) {
         </AppText>
       )}
 
-      <View style={{ marginTop: spacing.md }}>
+      <View style={{ marginTop: spacing.md, gap: spacing.sm }}>
+        <Button
+          title={copied ? 'Copied' : 'Copy'}
+          variant="secondary"
+          onPress={() => void copy()}
+          testID="copy-referral"
+          accessibilityHint={
+            profile.referralUrl
+              ? 'Puts your referral link on the clipboard, to paste anywhere'
+              : 'Puts your referral code on the clipboard, to paste anywhere'
+          }
+        />
         <Button
           title={profile.referralUrl ? 'Share your link' : 'Share your code'}
           onPress={share}
           testID="share-referral"
-          accessibilityHint="Opens the share sheet, where it can also be copied"
+          accessibilityHint="Opens the share sheet, to send it through another app"
         />
       </View>
-      <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-        To copy it, choose Copy in the share sheet, or press and hold the text above.
+      {/* Said to a screen reader too: the button's words change, and that is easy to miss. */}
+      <AppText
+        variant="caption"
+        color={colors.muted}
+        style={{ marginTop: spacing.sm }}
+        accessibilityLiveRegion="polite"
+        testID="copy-referral-status"
+      >
+        {copied
+          ? profile.referralUrl
+            ? 'Your link is on the clipboard.'
+            : 'Your code is on the clipboard.'
+          : 'Copy it to paste anywhere, or share it straight to another app.'}
       </AppText>
 
       <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.md }} testID="referral-stats">

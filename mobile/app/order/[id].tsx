@@ -59,6 +59,7 @@ export default function OrderScreen() {
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <Stack.Screen options={{ title: 'Order' }} />
         <ErrorState
+          error={error}
           title={error.status === 404 ? 'Order not found' : 'Could not load this order'}
           message={
             error.status === 404

@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   FlatList,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -35,7 +34,10 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -179,7 +181,10 @@ export default function VendorInventory() {
       <Stack.Screen options={{ title: 'Inventory' }} />
 
       <FlatList
-        data={query.isPending || query.isError ? [] : rows}
+        testID="inventory-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={rows}
         keyExtractor={(row) => row.id}
         renderItem={renderItem}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
@@ -187,15 +192,24 @@ export default function VendorInventory() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(query);
         }}
         refreshing={query.isRefetching && !query.isFetchingNextPage}
         onRefresh={() => void query.refetch()}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={query} testID="inventory" />
+            {header}
+          </>
+        }
         ListEmptyComponent={
           query.isPending ? (
             <Loading label="Loading inventory…" />
-          ) : query.isError ? (
+          ) : query.isError && !query.data ? (
             <ErrorState
               title="Could not load inventory"
               message={(query.error as ApiError).message}
@@ -215,7 +229,7 @@ export default function VendorInventory() {
             />
           )
         }
-        ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={query} what="products" testID="inventory" />}
       />
     </View>
   );
@@ -246,9 +260,8 @@ function AdjustPanel({
   const [threshold, setThreshold] = useState('');
 
   const frame = (children: React.ReactNode) => (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Adjust stock' }} />
       <ScrollView
@@ -265,7 +278,7 @@ function AdjustPanel({
         </View>
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 
   if (detail.isPending) {

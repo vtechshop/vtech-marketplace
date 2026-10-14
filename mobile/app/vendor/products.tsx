@@ -30,6 +30,8 @@ import {
   radius,
   spacing,
 } from '../../src/ui';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -196,7 +198,10 @@ export default function VendorProducts() {
       <Stack.Screen options={{ title: 'Your products' }} />
 
       <FlatList
-        data={query.isPending || query.isError ? [] : products}
+        testID="vendor-products-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={products}
         keyExtractor={(product) => product.id}
         renderItem={renderItem}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
@@ -205,15 +210,24 @@ export default function VendorProducts() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(query);
         }}
         refreshing={query.isRefetching && !query.isFetchingNextPage}
         onRefresh={() => void query.refetch()}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={query} testID="vendor-products" />
+            {header}
+          </>
+        }
         ListEmptyComponent={
           query.isPending ? (
             <Loading label="Loading your catalogue…" />
-          ) : query.isError ? (
+          ) : query.isError && !query.data ? (
             <ErrorState
               title="Could not load your products"
               message={(query.error as ApiError).message}
@@ -233,7 +247,7 @@ export default function VendorProducts() {
             />
           )
         }
-        ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={query} what="products" testID="vendor-products" />}
       />
     </View>
   );

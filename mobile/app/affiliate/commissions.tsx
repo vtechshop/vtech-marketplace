@@ -26,6 +26,7 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { loadNextOnRequest, loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -67,6 +68,7 @@ export default function AffiliateCommissions() {
 
   return (
     <FlatList
+      testID="commissions-list"
       data={items}
       keyExtractor={(commission) => commission.id}
       contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: spacing.xxxl }}
@@ -74,7 +76,10 @@ export default function AffiliateCommissions() {
       onRefresh={() => void commissions.refetch()}
       onEndReachedThreshold={0.4}
       onEndReached={() => {
-        if (commissions.hasNextPage && !commissions.isFetchingNextPage) void commissions.fetchNextPage();
+        // Not while a page is loading, and not straight after one FAILED — the end
+        // of the list is still on screen, and asking again by itself would be a
+        // request loop. "Try again" below asks again.
+        loadNextOnScroll(commissions);
       }}
       ListHeaderComponent={header}
       ListEmptyComponent={
@@ -82,6 +87,7 @@ export default function AffiliateCommissions() {
           <Loading label="Loading commissions…" />
         ) : error ? (
           <ErrorState
+            error={error}
             title="Could not load your commissions"
             message={error.message}
             onRetry={error.isRetryable ? () => void commissions.refetch() : undefined}
@@ -111,7 +117,7 @@ export default function AffiliateCommissions() {
               <Button
                 title="Try again"
                 variant="secondary"
-                onPress={() => void commissions.fetchNextPage()}
+                onPress={() => loadNextOnRequest(commissions)}
                 testID="commissions-load-more-retry"
               />
             ) : null}

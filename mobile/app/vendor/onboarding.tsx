@@ -1,8 +1,6 @@
 import React, { useState } from 'react';
 import {
-  KeyboardAvoidingView,
   Linking,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -49,6 +47,7 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 
 /**
@@ -163,7 +162,7 @@ function RegisterForm() {
   };
 
   return (
-    <KeyboardAvoidingView style={styles.page} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen style={styles.page}>
       <Stack.Screen options={{ title: 'Sell on the marketplace' }} />
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <View style={{ gap: spacing.xs }}>
@@ -302,7 +301,7 @@ function RegisterForm() {
           />
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
@@ -609,16 +608,17 @@ function OnboardingStatus({
                 File
               </AppText>
               <SellerImagePicker
-                // Choosing the picture is the decision; it is uploaded as the chosen type.
+                // Choosing the file is the decision; it is uploaded as the chosen type.
                 onPicked={(file) => uploadDocument.mutate({ file, type: documentType })}
                 loading={uploadDocument.isPending}
                 disabled={busy}
                 libraryLabel="Choose a photo of the document"
                 cameraLabel="Photograph the document"
+                pdfLabel="Choose a PDF"
                 testID="seller-document-upload"
               />
               <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-                A clear photo or scan: JPEG, PNG, WebP, AVIF or GIF. To upload a PDF, use the website.
+                A PDF, or a clear photo or scan: JPEG, PNG, WebP, AVIF or GIF.
               </AppText>
             </View>
           ) : null}

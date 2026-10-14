@@ -1,8 +1,8 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
+import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack } from 'expo-router';
-import { Alert, AppText, Badge, Button, colors, radius, spacing } from '../../ui';
+import { Alert, AppText, Badge, Button, colors, radius, spacing, KeyboardScreen } from '../../ui';
 import type { ApiError } from '../../api/client';
 import { asTone, attentionLabel } from '../../features/b2b/display';
 import type { RfqProgress } from '../../features/b2b/types';
@@ -189,9 +189,8 @@ export function LoadError({
  */
 export function FormScreen({ title, children, testID }: { title: string; children: React.ReactNode; testID?: string }) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title }} />
       <ScrollView
@@ -201,7 +200,7 @@ export function FormScreen({ title, children, testID }: { title: string; childre
       >
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

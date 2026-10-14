@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { workspaceScreenOptions } from '../../src/components/AppHeader';
+import { ShoppingModeSwitch } from '../../src/components/ShoppingModeSwitch';
 
 /**
  * Wholesale buying. Reached from Profile, same reasoning as the vendor stack.
@@ -10,7 +11,12 @@ import { workspaceScreenOptions } from '../../src/components/AppHeader';
 export default function B2BLayout() {
   return (
     <Stack
-      screenOptions={workspaceScreenOptions}
+      screenOptions={{
+        ...workspaceScreenOptions,
+        // "Shopping: Wholesale ▾" — the website's way back to Retail, on every
+        // wholesale screen, as its header has it.
+        headerRight: () => <ShoppingModeSwitch />,
+      }}
     >
       <Stack.Screen name="index" options={{ title: 'Wholesale' }} />
       <Stack.Screen name="products" options={{ title: 'Wholesale catalogue' }} />

@@ -20,6 +20,8 @@ import {
   spacing,
 } from '../../src/ui';
 import type { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -137,7 +139,10 @@ export default function B2BRfqs() {
       <Stack.Screen options={{ title: 'RFQs & quotations' }} />
 
       <FlatList
-        data={rfqs.isPending || rfqs.isError ? [] : items}
+        testID="b2b-rfqs-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={items}
         keyExtractor={(rfq) => rfq.id}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
         refreshing={rfqs.isRefetching && !rfqs.isFetchingNextPage}
@@ -149,14 +154,24 @@ export default function B2BRfqs() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (rfqs.hasNextPage && !rfqs.isFetchingNextPage) void rfqs.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(rfqs);
         }}
-        ListHeaderComponent={header}
+        ListHeaderComponent={
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={rfqs} testID="b2b-rfqs" />
+            {header}
+          </>
+        }
         ListEmptyComponent={
           rfqs.isPending ? (
             <Loading label="Loading requests…" />
-          ) : rfqs.isError ? (
+          ) : rfqs.isError && !rfqs.data ? (
             <ErrorState
+              error={rfqs.error as ApiError}
               title="Could not load your requests"
               message={(rfqs.error as ApiError).message}
               onRetry={(rfqs.error as ApiError).isRetryable ? () => void rfqs.refetch() : undefined}
@@ -174,7 +189,7 @@ export default function B2BRfqs() {
             />
           )
         }
-        ListFooterComponent={rfqs.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={rfqs} what="requests" testID="b2b-rfqs" />}
         renderItem={({ item }) => (
           <RfqRowCard
             row={item}

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 import { Stack } from 'expo-router';
 import { useUpdateProfile } from '../../src/features/account/useAccount';
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -19,6 +19,7 @@ import {
   roleLabel,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -61,9 +62,8 @@ export default function ProfileDetailsScreen() {
     error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Personal information' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -151,6 +151,6 @@ export default function ProfileDetailsScreen() {
           </Row>
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

@@ -14,6 +14,8 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -76,13 +78,19 @@ export default function VendorPayouts() {
     <>
       <Stack.Screen options={{ title: 'Payouts' }} />
       <FlatList
-        data={payouts.isPending || listError ? [] : list}
+        testID="vendor-payout-list-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={list}
         keyExtractor={(payout) => payout.id}
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (payouts.hasNextPage && !payouts.isFetchingNextPage) void payouts.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(payouts);
         }}
         refreshing={earnings.isRefetching}
         onRefresh={() => {
@@ -90,16 +98,20 @@ export default function VendorPayouts() {
           void payouts.refetch();
         }}
         ListHeaderComponent={
-          <View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={payouts} testID="vendor-payout-list" />
+            {<View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
             <PageHeader title="Payouts" description="Where your money goes, and everything we have sent you." />
             <PayoutGetPaidCard earnings={earnings.data} onEditDestination={() => setEditingDestination(true)} />
             <SectionHeader title="Payout history" />
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           payouts.isPending ? (
             <Loading label="Loading payouts…" />
-          ) : listError ? (
+          ) : listError && !payouts.data ? (
             // A failed read is not an empty list.
             <ErrorState
               title="Could not load your payouts"
@@ -111,7 +123,7 @@ export default function VendorPayouts() {
             <EmptyState title="No payouts yet" description="Your payouts will be listed here." />
           )
         }
-        ListFooterComponent={payouts.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={payouts} what="payouts" testID="vendor-payout-list" />}
         renderItem={({ item }) => (
           <Card>
             <PayoutRow payout={item} last />

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
-import { Alert, AppText, Badge, Button, Card, ConfirmDialog, Divider, Input, Row, colors, spacing } from '../../ui';
+import { Alert, AppText, Badge, Button, Card, ConfirmDialog, Divider, Input, Row, colors, spacing, KeyboardScreen } from '../../ui';
 import type { ApiError } from '../../api/client';
 import { formatMoney } from '../../lib/money';
 import { errorLines, fieldError, newIdempotencyKey, shortDate } from '../../features/vendor/sellerFormat';
@@ -93,9 +93,8 @@ export function PayoutDestinationForm({
   const shown = ['accountHolderName', 'accountNumber', 'confirmAccountNumber', 'ifsc', 'bankName'];
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: destination ? 'Change payout destination' : 'Add payout destination' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -195,7 +194,7 @@ export function PayoutDestinationForm({
           />
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

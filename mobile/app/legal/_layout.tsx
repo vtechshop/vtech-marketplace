@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { workspaceScreenOptions } from '../../src/components/AppHeader';
+import { ShoppingModeSwitch } from '../../src/components/ShoppingModeSwitch';
 
 /**
  * The legal pages — the website's `/terms`, `/privacy` and `/refund-policy`.
@@ -10,7 +11,11 @@ import { workspaceScreenOptions } from '../../src/components/AppHeader';
 export default function LegalLayout() {
   return (
     <Stack
-      screenOptions={workspaceScreenOptions}
+      screenOptions={{
+        ...workspaceScreenOptions,
+        // For a signed-in reader, the website's header switch is here too.
+        headerRight: () => <ShoppingModeSwitch />,
+      }}
     >
       <Stack.Screen name="terms" options={{ title: 'Terms & Conditions' }} />
       <Stack.Screen name="privacy" options={{ title: 'Privacy Policy' }} />

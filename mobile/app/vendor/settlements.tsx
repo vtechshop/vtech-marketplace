@@ -33,6 +33,8 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -169,13 +171,19 @@ export default function VendorSettlements() {
     <>
       <Stack.Screen options={{ title: 'Earnings' }} />
       <FlatList
-        data={statement.isPending || statementError ? [] : entries}
+        testID="statement-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={entries}
         keyExtractor={(entry) => entry.id}
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (statement.hasNextPage && !statement.isFetchingNextPage) void statement.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(statement);
         }}
         refreshing={earnings.isRefetching}
         onRefresh={() => {
@@ -184,7 +192,10 @@ export default function VendorSettlements() {
           void payouts.refetch();
         }}
         ListHeaderComponent={
-          <View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={statement} testID="statement" />
+            {<View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
             <PageHeader
               title="Earnings"
               description={`You earn when an order is delivered. We take ${formatRate(
@@ -302,12 +313,13 @@ export default function VendorSettlements() {
                 />
               </View>
             </View>
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           statement.isPending ? (
             <Loading label="Loading your statement…" />
-          ) : statementError ? (
+          ) : statementError && !statement.data ? (
             <ErrorState
               title="Could not load your statement"
               message={statementError.message}
@@ -325,7 +337,7 @@ export default function VendorSettlements() {
             />
           )
         }
-        ListFooterComponent={statement.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={statement} what="entries" testID="statement" />}
         renderItem={({ item }) => <StatementRow entry={item} />}
       />
     </>

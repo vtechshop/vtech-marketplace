@@ -338,7 +338,7 @@ export function tierRange(tier: { minQuantity: number; maxQuantity: number | nul
  * Reads
  * ========================================================================== */
 
-const sellerRfqKeys = {
+export const sellerRfqKeys = {
   all: [...vendorKeys.all, 'rfq-desk'] as const,
   list: (view: RfqView) => [...sellerRfqKeys.all, 'list', view] as const,
   summary: () => [...sellerRfqKeys.all, 'summary'] as const,
@@ -491,6 +491,10 @@ export const useWithdrawQuotation = () =>
  * The server pages them a hundred at a time from the START of the thread, so
  * the newest are on the last page; `ConversationPanel` asks for the next page
  * until there is none, which is what puts the latest message on screen.
+ *
+ * Not polled — a procurement thread is not live chat. As on the website
+ * (`refetchOnWindowFocus: true`), it is read again when the seller COMES BACK
+ * to it, which is when a buyer's reply is wanted. See `lib/appFocus.ts`.
  */
 export function useSellerMessages(conversationId: string | null | undefined) {
   return useInfiniteQuery({
@@ -510,6 +514,7 @@ export function useSellerMessages(conversationId: string | null | undefined) {
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
+    refetchOnWindowFocus: true,
   });
 }
 

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import {
   useAddresses,
@@ -26,8 +26,11 @@ import {
   SummaryRow,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
+import { chooseShippingAddress } from '../../src/features/catalog/storefront';
 
 /**
  * ==========================================================================
@@ -87,12 +90,10 @@ export default function CheckoutScreen() {
   const [pulling, setPulling] = useState(false);
 
   const addressList = addresses.data?.addresses ?? [];
-  const defaultAddress = addressList.find((a) => a.isDefault) ?? addressList[0];
-  // A chosen address that has since been deleted falls back to the default.
-  const addressId =
-    (chosenAddressId && addressList.some((a) => a.id === chosenAddressId) ? chosenAddressId : null) ??
-    defaultAddress?.id ??
-    null;
+  // The website's rule (`chooseShippingAddress`): the one chosen here, else the
+  // default, else the first. Somebody who had no address, went to add one from
+  // this screen and came back, finds it already selected.
+  const addressId = chooseShippingAddress(addressList, chosenAddressId);
 
   if (summary.isPending || addresses.isPending) return <Loading label="Preparing your order…" />;
 
@@ -112,6 +113,7 @@ export default function CheckoutScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ErrorState
+          error={error}
           title="Could not prepare your order"
           message={error.message}
           onRetry={error.isRetryable ? () => void summary.refetch() : undefined}
@@ -133,6 +135,7 @@ export default function CheckoutScreen() {
     const error = addresses.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load your addresses"
         message={error.message}
         onRetry={error.isRetryable ? () => void addresses.refetch() : undefined}
@@ -182,9 +185,8 @@ export default function CheckoutScreen() {
   const noteError = (error?.fieldErrors ?? []).find((f) => f.field.replace('body.', '') === 'note');
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Checkout' }} />
       <ScrollView
@@ -192,6 +194,9 @@ export default function CheckoutScreen() {
         keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       >
+        {/* Cart ✓ — Details — Payment: the website's steps. */}
+        <CheckoutSteps current={CHECKOUT_STEP.details} />
+
         <View>
           <AppText variant="title" accessibilityRole="header">
             Checkout
@@ -381,6 +386,6 @@ export default function CheckoutScreen() {
           </AppText>
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

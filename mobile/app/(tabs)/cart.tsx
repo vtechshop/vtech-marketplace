@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { FlatList, Keyboard, Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   useCart,
@@ -11,6 +11,7 @@ import { useAuth } from '../../src/auth/AuthProvider';
 import { formatMoney } from '../../src/lib/money';
 import { stockState, warrantyText } from '../../src/features/orders/orderDisplay';
 import { LineThumb, StockBadge } from '../../src/components/customer/LineBits';
+import { QuantityStepper } from '../../src/components/customer/QuantityStepper';
 import {
   Alert,
   AppText,
@@ -29,6 +30,7 @@ import {
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 import type { CartLine } from '../../src/api/types';
+import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 
 /**
  * ==========================================================================
@@ -70,8 +72,58 @@ const lineName = (line: CartLine) => line.product?.name ?? 'Unavailable product'
 export default function CartScreen() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  // Sign in, and come back HERE afterwards — not to Home.
+  const goToSignIn = useGoToSignIn();
   const cart = useCart();
   const updateItem = useUpdateCartItem();
+
+  /**
+   * A TYPED QUANTITY IS SAVED BEFORE CHECKOUT IS OPENED.
+   *
+   * On the website, clicking "Proceed to checkout" takes the cursor out of the
+   * quantity box, and leaving the box is what saves the number. Here the button
+   * sits outside the list, so a tap on it left the box as it was: the "20" just
+   * typed was never sent, or was sent after checkout had read its totals.
+   *
+   * So the tap first leaves the box, and checkout opens once the server has the
+   * number. If the number is refused — by the box, or by the server — the cart
+   * stays, with the refusal on it.
+   */
+  const editingQuantity = useRef(false);
+  const checkoutAfterEdit = useRef(false);
+
+  const proceedToCheckout = () => {
+    if (editingQuantity.current) {
+      checkoutAfterEdit.current = true;
+      Keyboard.dismiss();
+      return;
+    }
+    router.push('/checkout');
+  };
+
+  const quantityEditEnded = (outcome: number | 'same' | 'invalid') => {
+    editingQuantity.current = false;
+    if (!checkoutAfterEdit.current) return;
+    // A number is on its way to the server: its answer decides (below).
+    if (typeof outcome === 'number') return;
+    checkoutAfterEdit.current = false;
+    if (outcome === 'same') router.push('/checkout');
+  };
+
+  const changeQuantity = (lineId: string, quantity: number) =>
+    updateItem.mutate(
+      { lineId, quantity },
+      {
+        onSuccess: () => {
+          if (!checkoutAfterEdit.current) return;
+          checkoutAfterEdit.current = false;
+          router.push('/checkout');
+        },
+        onError: () => {
+          checkoutAfterEdit.current = false;
+        },
+      },
+    );
   const removeItem = useRemoveCartItem();
   const clearCart = useClearCart();
 
@@ -85,7 +137,7 @@ export default function CartScreen() {
         title="Sign in to see your cart"
         description="Your cart is kept with your account, so it follows you between devices."
         actionLabel="Sign in"
-        onAction={() => router.push('/(auth)/login')}
+        onAction={goToSignIn}
       />
     );
   }
@@ -96,6 +148,7 @@ export default function CartScreen() {
     const error = cart.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load your cart"
         message={error.message}
         onRetry={error.isRetryable ? () => void cart.refetch() : undefined}
@@ -112,7 +165,8 @@ export default function CartScreen() {
         title="Your cart is empty"
         description="Products you add will appear here."
         actionLabel="Browse products"
-        onAction={() => router.push('/(tabs)')}
+        // The catalogue — the website's `/products`.
+        onAction={() => router.push('/(tabs)/search')}
       />
     );
   }
@@ -240,31 +294,27 @@ export default function CartScreen() {
               <Divider />
 
               <Row justify="space-between">
-                <Row gap={spacing.sm}>
-                  <Button
-                    title="−"
-                    variant="secondary"
-                    fullWidth={false}
-                    // Not below the product's minimum: the server refuses that, so it is not offered.
-                    disabled={line.quantity <= minimum || changing || !line.product}
-                    onPress={() => updateItem.mutate({ lineId: line.id, quantity: line.quantity - 1 })}
-                    accessibilityHint={`Reduce quantity of ${name}`}
-                  />
-                  <AppText
-                    variant="bodyStrong"
-                    style={{ minWidth: 24, textAlign: 'center', fontVariant: ['tabular-nums'] }}
-                  >
-                    {line.quantity}
-                  </AppText>
-                  <Button
-                    title="+"
-                    variant="secondary"
-                    fullWidth={false}
-                    disabled={line.quantity >= maxPerLine || changing || !line.product}
-                    onPress={() => updateItem.mutate({ lineId: line.id, quantity: line.quantity + 1 })}
-                    accessibilityHint={`Increase quantity of ${name}`}
-                  />
-                </Row>
+                {/*
+                  The website's quantity box: the number can be typed (one
+                  request, when the box is left) or stepped. Not below the
+                  product's minimum or above the cart's limit — the server
+                  refuses both, so neither is sent — and not at all while a
+                  change is on its way or the line cannot be ordered.
+                */}
+                <QuantityStepper
+                  quantity={line.quantity}
+                  minimum={minimum}
+                  maximum={maxPerLine}
+                  disabled={changing || !line.product || unavailable}
+                  name={name}
+                  onChange={(quantity) => changeQuantity(line.id, quantity)}
+                  typed
+                  onEditStart={() => {
+                    editingQuantity.current = true;
+                  }}
+                  onEditEnd={quantityEditEnded}
+                  testID={`cart-quantity-${line.id}`}
+                />
 
                 <Button
                   title="Remove"
@@ -306,45 +356,60 @@ export default function CartScreen() {
         }
       />
 
+      {/*
+        THE WAY TO CHECKOUT, ALWAYS IN REACH. This bar is not part of the list:
+        it stays at the foot of the screen however many lines are above it, and
+        the list ends above it, so it never covers the last item. (It sits on
+        top of the tab bar, which is what keeps clear of the system's gesture
+        area.) The figure is the server's subtotal — nothing is added up here.
+      */}
       <View
         style={{
-          padding: spacing.lg,
+          paddingHorizontal: spacing.lg,
+          paddingVertical: spacing.md,
           borderTopWidth: 1,
           borderTopColor: colors.border,
           backgroundColor: colors.surface,
         }}
+        testID="cart-checkout-bar"
       >
-        <Row justify="space-between">
-          <AppText variant="body" color={colors.muted}>
-            Subtotal
-          </AppText>
-          <AppText variant="bodyStrong" testID="cart-subtotal" style={{ fontVariant: ['tabular-nums'] }}>
-            {formatMoney(summary?.subtotal)}
-          </AppText>
-        </Row>
-        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
-          Delivery and taxes are calculated at checkout.
-        </AppText>
         {actionError ? (
           <AppText
             variant="caption"
             color={colors.danger}
             accessibilityLiveRegion="polite"
-            style={{ marginTop: spacing.xs }}
+            style={{ marginBottom: spacing.sm }}
           >
             {actionError.message}
           </AppText>
         ) : null}
 
-        <View style={{ marginTop: spacing.md }}>
+        <Row gap={spacing.md} align="center">
+          <View style={{ flexShrink: 1, minWidth: 96 }}>
+            <AppText variant="caption" color={colors.muted}>
+              Subtotal
+            </AppText>
+            <AppText
+              variant="heading"
+              testID="cart-subtotal"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              style={{ fontVariant: ['tabular-nums'] }}
+            >
+              {formatMoney(summary?.subtotal)}
+            </AppText>
+          </View>
+          <View style={{ flex: 1 }}>
           <Button
             title={
               blocked > 0 ? `Resolve ${blocked} item${blocked === 1 ? '' : 's'}` : 'Proceed to checkout'
             }
             // The server's checkout refuses a cart holding a line it will not sell,
-            // so the way through is to deal with that line first.
-            disabled={blocked > 0 || (summary?.totalQuantity ?? 0) === 0}
-            onPress={() => router.push('/checkout')}
+            // so the way through is to deal with that line first. And not while
+            // a change to the cart is on its way: checkout reads what the server
+            // holds, which must be what this screen shows.
+            disabled={blocked > 0 || (summary?.totalQuantity ?? 0) === 0 || changing}
+            onPress={proceedToCheckout}
             testID="checkout-button"
             accessibilityHint={
               blocked > 0
@@ -352,7 +417,11 @@ export default function CartScreen() {
                 : 'Continue to address and payment'
             }
           />
-        </View>
+          </View>
+        </Row>
+        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
+          Delivery and taxes are calculated at checkout.
+        </AppText>
       </View>
 
       <ConfirmDialog

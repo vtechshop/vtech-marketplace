@@ -61,6 +61,19 @@ interface SearchPage {
    * try instead, chosen by the server (`search.controller.js`).
    */
   suggestions: { products: ProductDTO[]; categories: CategoryNode[] } | null;
+  /**
+   * The category these results are scoped to, with the way UP from it (its
+   * ancestors) and the way DOWN (its children) — `search.service.js`. Null
+   * when no category is applied.
+   */
+  category: SearchCategoryScope | null;
+}
+
+export interface SearchCategoryScope {
+  id: string;
+  name: string;
+  breadcrumb: { id: string; name: string }[];
+  children: { id: string; name: string }[];
 }
 
 /**
@@ -103,6 +116,7 @@ export function useSearch(params: SearchParams) {
         total: pagination?.total ?? 0,
         suggestions:
           (envelope.meta?.suggestions as SearchPage['suggestions'] | undefined) ?? null,
+        category: (envelope.meta?.category as SearchCategoryScope | null | undefined) ?? null,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),

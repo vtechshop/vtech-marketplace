@@ -1,7 +1,28 @@
-import React, { useMemo, useState } from 'react';
-import { FlatList, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
+  InteractionManager,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+  type TextInput,
+} from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import {
+  carriesCatalogueState,
+  categoryTrail,
+  clearFilters,
+  clearSearchAndFilters,
+  mayAutoLoadNextPage,
+  mayLoadNextPage,
+  mergeProductPages,
+  pagingFoot,
+  productCountLabel,
+  shoppableCategories,
+} from '../../src/features/catalog/storefront';
+import {
+  useCategories,
   useFacets,
   useReportAdEvent,
   useSearch,
@@ -10,7 +31,11 @@ import {
 import { useDebouncedValue } from '../../src/lib/useDebouncedValue';
 import { formatMoney } from '../../src/lib/money';
 import { ProductCard } from '../../src/components/ProductCard';
+import type { ProductDTO } from '../../src/api/types';
+import { ProductQuickView } from '../../src/components/ProductQuickView';
+import { SponsoredSpaceArea } from '../../src/components/SponsoredSpaceArea';
 import {
+  Alert,
   AppText,
   Badge,
   Button,
@@ -77,6 +102,31 @@ interface Filters {
   maxPrice: string;
 }
 
+/** A price in the address is in paise (the website's `minPrice`); the field holds rupees. */
+const rupeesFromPaise = (value: string | undefined): string => {
+  if (!value || !/^\d+$/.test(value)) return '';
+  return String(Number(value) / 100);
+};
+
+/** The filters an address asks for — the website's catalogue URL state. */
+function filtersFromRoute(params: {
+  category?: string;
+  categoryName?: string;
+  brand?: string;
+  minPrice?: string;
+  maxPrice?: string;
+  inStockOnly?: string;
+}): Filters {
+  return {
+    category: params.category ?? '',
+    categoryName: params.categoryName ?? '',
+    brand: params.brand ?? '',
+    inStockOnly: params.inStockOnly === 'true',
+    minPrice: rupeesFromPaise(params.minPrice),
+    maxPrice: rupeesFromPaise(params.maxPrice),
+  };
+}
+
 const NO_FILTERS: Filters = {
   category: '',
   categoryName: '',
@@ -108,21 +158,28 @@ export default function SearchScreen() {
     brand?: string;
     sort?: string;
     q?: string;
+    /**
+     * The website's own catalogue URL state (`pages/ProductList.jsx`), so a
+     * link written for the website opens here filtered the same way: prices in
+     * PAISE, `inStockOnly` as the word "true".
+     */
+    minPrice?: string;
+    maxPrice?: string;
+    inStockOnly?: string;
     /** Set by a link that means "show exactly this", so the same link pressed twice is still new. */
     visit?: string;
+    /** Set by Home's search bar: open with the cursor in the search box. Says nothing about what to show. */
+    focus?: string;
   }>();
 
   const [term, setTerm] = useState(params.q ?? '');
   const [sort, setSort] = useState<string>(params.sort ?? 'relevance');
-  const [filters, setFilters] = useState<Filters>({
-    ...NO_FILTERS,
-    category: params.category ?? '',
-    categoryName: params.categoryName ?? '',
-    brand: params.brand ?? '',
-  });
+  const [filters, setFilters] = useState<Filters>(() => filtersFromRoute(params));
   // What the sheet is editing; applied only when "Show results" is pressed.
   const [draft, setDraft] = useState<Filters>(filters);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // The result being looked at in the quick view; none when it is closed.
+  const [quickView, setQuickView] = useState<ProductDTO | null>(null);
 
   // A request per keystroke would be nine wasted round trips for "headphones",
   // and on a slow mobile connection they can land out of order.
@@ -141,19 +198,45 @@ export default function SearchScreen() {
   // `visit` is part of it: "Browse all products" carries no filter at all, so
   // without it the second press looked identical to the first and a search the
   // shopper had typed since was left standing under a button that said "all".
-  const routeKey = [params.q, params.category, params.brand, params.sort, params.visit].join('|');
+  const routeKey = [
+    params.q,
+    params.category,
+    params.brand,
+    params.sort,
+    params.minPrice,
+    params.maxPrice,
+    params.inStockOnly,
+    params.visit,
+  ].join('|');
   const [lastRouteKey, setLastRouteKey] = useState(routeKey);
   if (routeKey !== lastRouteKey) {
     setLastRouteKey(routeKey);
-    setTerm(params.q ?? '');
-    setSort(params.sort ?? 'relevance');
-    setFilters({
-      ...NO_FILTERS,
-      category: params.category ?? '',
-      categoryName: params.categoryName ?? '',
-      brand: params.brand ?? '',
-    });
+    // Home's search bar arrives with `focus` and nothing else: it asks for the
+    // search box, not for a different catalogue. Whatever was being searched
+    // or filtered stays exactly as it was.
+    if (carriesCatalogueState(params)) {
+      setTerm(params.q ?? '');
+      setSort(params.sort ?? 'relevance');
+      setFilters(filtersFromRoute(params));
+    }
   }
+
+  /*
+   * THE SEARCH BOX, FOCUSED, when Home's search bar is what brought the shopper
+   * here. Each tap of that bar carries a new `focus` value; the box takes the
+   * cursor once for each, when this tab is the one in front and its transition
+   * has finished (a keyboard raised mid-transition is dropped on Android).
+   */
+  const searchBox = useRef<TextInput>(null);
+  const focusedFor = useRef<string | undefined>(undefined);
+  useFocusEffect(
+    useCallback(() => {
+      if (!params.focus || focusedFor.current === params.focus) return undefined;
+      focusedFor.current = params.focus;
+      const task = InteractionManager.runAfterInteractions(() => searchBox.current?.focus());
+      return () => task.cancel();
+    }, [params.focus]),
+  );
 
   const q = debounced.trim() || undefined;
   const minPrice = toPaise(filters.minPrice);
@@ -180,10 +263,102 @@ export default function SearchScreen() {
   // only, so choosing a brand does not remove the other brands from the list.
   const facets = useFacets({ q, category: filters.category || undefined, inStockOnly: filters.inStockOnly });
 
-  const products = query.data?.pages.flatMap((page) => page.products) ?? [];
+  // Every page loaded so far, each product once (see `mergeProductPages`).
+  const products = mergeProductPages(query.data?.pages);
+
+  const paging = {
+    count: products.length,
+    hasNextPage: Boolean(query.hasNextPage),
+    isFetchingNextPage: query.isFetchingNextPage,
+    isFetchNextPageError: query.isFetchNextPageError,
+  };
+  const foot = pagingFoot(paging);
+  /** The next page — from the end of the list coming into view, or from a button. */
+  const loadMore = () => {
+    if (mayLoadNextPage(paging)) void query.fetchNextPage();
+  };
+  // A refresh that failed, with results still to show: they stay, and this says so.
+  const refreshError =
+    query.isError && !query.isFetchNextPageError && query.data ? (query.error as ApiError | null) : null;
   // First page only. See useCatalog.ts.
   const sponsored = query.data?.pages[0]?.sponsored;
   const suggestions = query.data?.pages[0]?.suggestions ?? null;
+
+  /*
+   * THE CATEGORY FILTER WALKS THE TREE — `pages/ProductList.jsx` `FilterPanel`.
+   *
+   * With no category applied it offers the top level, each with how many
+   * products it holds. With one applied it offers the way UP (that category's
+   * ancestors), the category itself, and the way DOWN (its children) — which
+   * the server sends with the results. So a shopper in "Cordless Drills" can go
+   * up to "Power Tools" or down into a sub-category, not only pick among the
+   * categories the current results happen to fall in.
+   */
+  const rootCategories = useCategories();
+  const scope = query.data?.pages[0]?.category ?? null;
+  const categoryMeta = filters.category && scope?.id === filters.category ? scope : null;
+  const categoryOptions: { value: string; label: string; detail?: string }[] = [];
+  const offered = new Set<string>();
+  const offer = (value: string | undefined, label: string, detail?: string) => {
+    if (!value || offered.has(value)) return;
+    offered.add(value);
+    categoryOptions.push({ value, label, detail });
+  };
+  if (categoryMeta) {
+    categoryMeta.breadcrumb.forEach((crumb) => offer(crumb.id, crumb.name));
+    offer(categoryMeta.id, categoryMeta.name);
+    categoryMeta.children.forEach((child) => offer(child.id, `— ${child.name}`));
+  } else {
+    (rootCategories.data?.categories ?? []).forEach((category) =>
+      offer(
+        category.id,
+        category.name,
+        category.productCount == null
+          ? undefined
+          : `${category.productCount} ${category.productCount === 1 ? 'product' : 'products'}`,
+      ),
+    );
+    // A category that arrived by link, before its results have: still named.
+    if (filters.category) offer(filters.category, filters.categoryName || 'Category');
+  }
+  // The same tree, as a row of chips above the results.
+  const chooseCategory = (id: string, name: string) =>
+    setFilters((current) => ({ ...current, category: id, categoryName: name }));
+  const categoryChips: {
+    id: string;
+    name: string;
+    label: string;
+    accessibilityLabel: string;
+    selected: boolean;
+  }[] = categoryMeta
+    ? categoryTrail(categoryMeta).map((step) => ({
+        id: step.id,
+        name: step.name,
+        // "↑" for the way up, the bare name for the way down.
+        label: step.kind === 'ancestor' ? `↑ ${step.name}` : step.name,
+        accessibilityLabel:
+          step.kind === 'ancestor'
+            ? `Up to ${step.name}`
+            : step.kind === 'current'
+              ? `${step.name}, current category`
+              : `Narrow to ${step.name}`,
+        selected: step.kind === 'current',
+      }))
+    : filters.category
+      ? []
+      : shoppableCategories(rootCategories.data?.categories).map((category) => {
+          const count = productCountLabel(category.productCount);
+          return {
+            id: category.id,
+            name: category.name,
+            label: category.name,
+            accessibilityLabel: count ? `Browse ${category.name}, ${count}` : `Browse ${category.name}`,
+            selected: false,
+          };
+        });
+
+  const categoryNameFor = (id: string) =>
+    (categoryOptions.find((option) => option.value === id)?.label ?? '').replace(/^— /, '');
   const total = query.data?.pages[0]?.total ?? 0;
 
   // Each ad shown is reported once; a tap on one is reported as a click.
@@ -193,6 +368,7 @@ export default function SearchScreen() {
   /* ----------------------------------------------------------- what is applied */
 
   const categoryLabel =
+    categoryMeta?.name ||
     filters.categoryName ||
     facets.data?.categories.find((category) => category.id === filters.category)?.name ||
     'Category';
@@ -217,11 +393,21 @@ export default function SearchScreen() {
     applied.push({ key: 'max', label: `Under ${formatMoney(maxPrice)}`, clear: { maxPrice: '' } });
   }
 
-  const clearAll = () => {
-    setFilters(NO_FILTERS);
-    setDraft(NO_FILTERS);
-    setTerm('');
+  /** Put the catalogue into a given state — search, order and filters together. */
+  const show = (state: { term: string; sort: string; filters: Filters }) => {
+    setTerm(state.term);
+    setSort(state.sort);
+    setFilters(state.filters);
+    setDraft(state.filters);
   };
+
+  // "Clear all", beside the filter chips: every filter goes and the list goes
+  // back to its ordinary order, but WHAT WAS SEARCHED FOR STAYS — the website's
+  // `clearAll`. The results are then the search's own.
+  const clearAll = () => show(clearFilters({ term, sort, filters }, NO_FILTERS));
+
+  // "Clear search and filters", offered only when nothing matched: start again.
+  const clearEverything = () => show(clearSearchAndFilters(NO_FILTERS));
 
   const openSheet = () => {
     setDraft(filters);
@@ -236,8 +422,24 @@ export default function SearchScreen() {
 
   /* ------------------------------------------------------------------ the list */
 
+  /*
+   * The category's sponsored space — `pages/ProductList.jsx`, where it sits at
+   * the top of the page whatever the product search is doing. Only when a
+   * category is chosen: a space is bought for one category, and the unfiltered
+   * list is nobody's. It draws nothing when the month did not sell, and it does
+   * not filter, reorder or reduce anything below.
+   *
+   * It has its own request, keyed by the category alone, so it is the same
+   * banner whether the list under it is loading, has failed, is empty or is
+   * full, and a change of sort, search or any other filter does not touch it.
+   */
+  const categoryBanner = filters.category ? (
+    <SponsoredSpaceArea placement="CATEGORY" categoryId={filters.category} />
+  ) : null;
+
   const header = (
     <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
+      {categoryBanner}
       {sponsored && sponsored.length > 0 ? (
         <View style={styles.sponsored}>
           <Row justify="space-between">
@@ -278,15 +480,16 @@ export default function SearchScreen() {
 
   const nothing = (
     <View style={{ gap: spacing.lg }}>
+      {/* The website's words (`ProductList.jsx`), for both kinds of "nothing". */}
       <EmptyState
-        title="Nothing matched"
+        title="No products match"
         description={
           q || applied.length > 0
-            ? 'No products match this search and these filters.'
-            : 'Search for a product, brand or SKU.'
+            ? 'Try removing a filter or searching for something broader.'
+            : 'Nothing has been published to the storefront yet.'
         }
         actionLabel={q || applied.length > 0 ? 'Clear search and filters' : undefined}
-        onAction={q || applied.length > 0 ? clearAll : undefined}
+        onAction={q || applied.length > 0 ? clearEverything : undefined}
       />
 
       {/* Only when the search found nothing: real listings the server suggests instead. */}
@@ -332,6 +535,7 @@ export default function SearchScreen() {
           placeholder="Product, brand or SKU"
           autoCorrect={false}
           returnKeyType="search"
+          inputRef={searchBox}
           testID="search-input"
         />
 
@@ -351,6 +555,35 @@ export default function SearchScreen() {
           </View>
         </Row>
 
+        {/*
+          CATEGORIES, IN REACH. With none applied: the top level, the same
+          shelves Home offers. With one applied: the way up from it and the way
+          down into its sub-categories — the tree the server describes, the
+          same options the filter sheet lists. Tapping one changes the category
+          and nothing else: the search, the sort and the other filters stay.
+        */}
+        {categoryChips.length > 0 ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -spacing.lg }}
+            contentContainerStyle={{ paddingHorizontal: spacing.lg, gap: spacing.sm }}
+            keyboardShouldPersistTaps="handled"
+            testID="search-categories"
+          >
+            {categoryChips.map((chip) => (
+              <Chip
+                key={chip.id}
+                label={chip.label}
+                selected={chip.selected}
+                accessibilityLabel={chip.accessibilityLabel}
+                onPress={chip.selected ? undefined : () => chooseCategory(chip.id, chip.name)}
+                testID={`search-category-${chip.id}`}
+              />
+            ))}
+          </ScrollView>
+        ) : null}
+
         {applied.length > 0 ? (
           <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
             {applied.map((entry) => (
@@ -369,12 +602,22 @@ export default function SearchScreen() {
       </View>
 
       {query.isPending ? (
-        <Loading label="Searching…" />
-      ) : query.isError ? (
-        <ErrorState
-          message={(query.error as ApiError).message}
-          onRetry={(query.error as ApiError).isRetryable ? () => void query.refetch() : undefined}
-        />
+        // The banner does not wait for the products, and does not go when they fail.
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+          {categoryBanner}
+          <Loading label="Searching…" />
+        </ScrollView>
+      ) : query.isError && !query.data ? (
+        // The whole screen is an error only when there is NOTHING to show — the
+        // first page failed. A later page failing leaves the results where
+        // they are, with a way to ask for that page again at their foot.
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+          {categoryBanner}
+          <ErrorState
+            message={(query.error as ApiError).message}
+            onRetry={(query.error as ApiError).isRetryable ? () => void query.refetch() : undefined}
+          />
+        </ScrollView>
       ) : (
         <FlatList
           data={products}
@@ -388,20 +631,90 @@ export default function SearchScreen() {
           windowSize={7}
           onEndReachedThreshold={0.6}
           onEndReached={() => {
-            if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+            // Not while a page is loading, and not straight after one failed.
+            if (mayAutoLoadNextPage(paging)) void query.fetchNextPage();
           }}
           refreshing={query.isRefetching && !query.isFetchingNextPage}
           onRefresh={() => void query.refetch()}
-          ListHeaderComponent={header}
+          ListHeaderComponent={
+            <>
+              {refreshError ? (
+                <View style={{ marginBottom: spacing.md }}>
+                  <Alert tone="danger" title="Could not refresh these results" testID="search-refresh-error">
+                    <AppText variant="small" color={colors.inkSoft}>
+                      {refreshError.message}
+                    </AppText>
+                    <View style={{ marginTop: spacing.sm }}>
+                      <Button
+                        title="Try again"
+                        variant="secondary"
+                        fullWidth={false}
+                        loading={query.isRefetching}
+                        onPress={() => void query.refetch()}
+                        testID="search-refresh-retry"
+                      />
+                    </View>
+                  </Alert>
+                </View>
+              ) : null}
+              {header}
+            </>
+          }
           ListEmptyComponent={nothing}
-          ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+          ListFooterComponent={
+            foot === 'loading' ? (
+              <View testID="search-more-loading">
+                <Loading label="Loading more products…" />
+              </View>
+            ) : foot === 'error' ? (
+              <View style={{ gap: spacing.sm }} testID="search-more-error" accessibilityLiveRegion="polite">
+                <AppText variant="smallStrong" color={colors.danger}>
+                  Could not load more products
+                </AppText>
+                <AppText variant="small" color={colors.muted}>
+                  {(query.error as ApiError | null)?.message ?? 'Please try again.'}
+                </AppText>
+                <Button
+                  title="Try again"
+                  variant="secondary"
+                  fullWidth={false}
+                  onPress={loadMore}
+                  testID="search-more-retry"
+                />
+              </View>
+            ) : foot === 'more' ? (
+              // Scrolling asks for the next page by itself; this is the same
+              // request, for when it has not.
+              <View style={{ alignItems: 'center' }} testID="search-more">
+                <Button
+                  title="Load more products"
+                  variant="secondary"
+                  fullWidth={false}
+                  onPress={loadMore}
+                  testID="search-load-more"
+                />
+              </View>
+            ) : foot === 'end' ? (
+              <AppText
+                variant="caption"
+                color={colors.muted}
+                style={{ textAlign: 'center' }}
+                testID="search-end"
+              >
+                {products.length === 1 ? 'That is the only product.' : `That is all ${products.length} products.`}
+              </AppText>
+            ) : null
+          }
           renderItem={({ item }) => (
             <View style={{ width: cardWidth }}>
-              <ProductCard product={item} />
+              <ProductCard product={item} onQuickView={setQuickView} />
             </View>
           )}
         />
       )}
+
+      {/* A look at one result without leaving the list — the website's quick view. */}
+      <ProductQuickView product={quickView} onClose={() => setQuickView(null)} />
 
       {/* ---------------------------------------------------------------- filters */}
       <Sheet
@@ -435,17 +748,13 @@ export default function SearchScreen() {
           placeholder="All categories"
           options={[
             { value: '', label: 'All categories' },
-            ...(facets.data?.categories ?? []).map((category) => ({
-              value: category.id,
-              label: category.name,
-              detail: `${category.count} ${category.count === 1 ? 'product' : 'products'}`,
-            })),
+            ...categoryOptions,
           ]}
           onChange={(value) =>
             setDraft((current) => ({
               ...current,
               category: value,
-              categoryName: facets.data?.categories.find((category) => category.id === value)?.name ?? '',
+              categoryName: value ? categoryNameFor(value) : '',
             }))
           }
           testID="filter-category"

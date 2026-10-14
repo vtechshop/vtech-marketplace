@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
+import { useQueryClient } from '@tanstack/react-query';
 import {
+  b2bKeys,
   useAcceptQuotation,
   useAnswerClarification,
   useCounterQuotation,
@@ -69,6 +71,7 @@ type Dialog = 'accept' | 'counter' | 'reject' | 'withdraw' | null;
 export default function BuyerRfqDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const rfq = useRfq(id);
   const accept = useAcceptQuotation();
@@ -86,6 +89,7 @@ export default function BuyerRfqDetail() {
     const error = rfq.error;
     return (
       <ErrorState
+        error={error}
         title={error.status === 404 ? 'Request not found' : 'Could not load this request'}
         message={error.status === 404 ? 'This request does not exist, or it is not yours.' : error.message}
         onRetry={error.isRetryable ? () => void rfq.refetch() : undefined}
@@ -246,7 +250,15 @@ export default function BuyerRfqDetail() {
       contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxxl }}
       keyboardShouldPersistTaps="handled"
       refreshControl={
-        <RefreshControl refreshing={rfq.isRefetching} onRefresh={() => void rfq.refetch()} tintColor={colors.primary} />
+        <RefreshControl
+          refreshing={rfq.isRefetching}
+          onRefresh={() => {
+            void rfq.refetch();
+            // The conversation is part of what is on this screen: it is read again with it.
+            if (conversationId) void queryClient.invalidateQueries({ queryKey: b2bKeys.messages(conversationId) });
+          }}
+          tintColor={colors.primary}
+        />
       }
       testID="rfq-detail"
     >

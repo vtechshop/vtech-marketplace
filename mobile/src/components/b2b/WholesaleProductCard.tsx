@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { AppText, Badge, Button, Card, Row, colors, radius, spacing } from '../../ui';
@@ -27,13 +27,20 @@ import { Fact, FactGrid, Overline } from './bits';
  * On the catalogue (`quoteAction`) its action is "Request a quote", where
  * retail has Add to cart — wholesale buying goes through a quotation, and there
  * is no cart for it. The card itself opens the listing.
+ *
+ * With `onQuickView` the picture carries "Quick view" — the website's catalogue
+ * card. It is a third thing to press, apart from the card (opens the listing)
+ * and the button (starts a request): it opens the caller's sheet and goes
+ * nowhere.
  */
 export function WholesaleProductCard({
   product,
   quoteAction = false,
+  onQuickView,
 }: {
   product: WholesaleProduct;
   quoteAction?: boolean;
+  onQuickView?: (product: WholesaleProduct) => void;
 }) {
   const router = useRouter();
   const { user } = useAuth();
@@ -71,9 +78,23 @@ export function WholesaleProductCard({
         ) : (
           <View style={styles.image} />
         )}
-        <View style={styles.badges}>
+        <View style={styles.badges} pointerEvents="none">
           <WholesaleBadges b2b={b2b} />
         </View>
+        {onQuickView ? (
+          <Pressable
+            onPress={() => onQuickView(product)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Quick view of ${product.name ?? 'this product'}`}
+            testID={`wholesale-quick-view-open-${product.id}`}
+            style={({ pressed }) => [styles.quickView, pressed && { backgroundColor: colors.surfaceMuted }]}
+          >
+            <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>
+              Quick view
+            </AppText>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.body}>
@@ -149,6 +170,19 @@ const styles = StyleSheet.create({
   imageWrap: { borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.surfaceMuted },
   image: { width: '100%', aspectRatio: 16 / 9, backgroundColor: colors.surfaceMuted },
   badges: { position: 'absolute', left: spacing.sm, top: spacing.sm, right: spacing.sm },
+  // On the picture's foot, clear of the availability badges at its head.
+  quickView: {
+    position: 'absolute',
+    right: spacing.sm,
+    bottom: spacing.sm,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
   body: { paddingHorizontal: spacing.xs, paddingBottom: spacing.xs, gap: 4 },
   brand: { minHeight: 16, textTransform: 'uppercase' },
 });

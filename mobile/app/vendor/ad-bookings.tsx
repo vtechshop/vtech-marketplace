@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, View } from 'react-native';
+import { FlatList, View } from 'react-native';
 import * as Linking from 'expo-linking';
 import { Stack } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -40,6 +40,7 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 
 /**
@@ -320,9 +321,8 @@ export default function VendorAdBookings() {
   const items = bookings.isError ? [] : (bookings.data?.items ?? []);
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Sponsored placements' }} />
       <FlatList
@@ -367,6 +367,6 @@ export default function VendorAdBookings() {
           )
         }
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

@@ -54,6 +54,7 @@ export default function AffiliateCommissionDetail() {
     return (
       <View style={{ flex: 1 }}>
         <ErrorState
+          error={error}
           title={missing ? 'Commission not found' : 'Could not load this commission'}
           message={missing ? 'This commission does not exist, or it is not yours.' : error.message}
           onRetry={error.isRetryable ? () => void query.refetch() : undefined}

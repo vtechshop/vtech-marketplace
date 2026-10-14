@@ -1,16 +1,12 @@
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import { useProduct, useRelatedProducts } from '../../src/features/catalog/useCatalog';
 import { useAddProductToCart } from '../../src/features/commerce/useAddProductToCart';
-import {
-  useRemoveSavedItem,
-  useSavedStatus,
-  useSaveItem,
-} from '../../src/features/wishlist/useWishlist';
+import { SaveToggle, SoldOutHelp } from '../../src/components/customer/SaveToggle';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { ProductCard } from '../../src/components/ProductCard';
+import { ProductGallery } from '../../src/components/ProductGallery';
 import { ProductReviews } from '../../src/components/ProductReviews';
 import { discountPercent, effectivePrice, formatMoney, hasDiscount } from '../../src/lib/money';
 import {
@@ -89,46 +85,6 @@ function Fact({ label, value }: { label: string; value: string }) {
   );
 }
 
-/** Save for later / Saved — the same list as the website's `/wishlist`. */
-function SaveToggle({ productId }: { productId: string }) {
-  const router = useRouter();
-  const { isAuthenticated } = useAuth();
-  const status = useSavedStatus(productId);
-  const save = useSaveItem();
-  const remove = useRemoveSavedItem();
-
-  const saved = status.data?.saved ?? false;
-  const busy = save.isPending || remove.isPending;
-  const error = (save.error ?? remove.error) as ApiError | null;
-
-  const onPress = () => {
-    if (!isAuthenticated) {
-      router.push({ pathname: '/(auth)/login', params: { next: `/product/${productId}` } });
-      return;
-    }
-    if (saved) remove.mutate(productId);
-    else save.mutate(productId);
-  };
-
-  return (
-    <View style={{ gap: spacing.xs }}>
-      <Button
-        title={saved ? 'Saved — remove from saved items' : 'Save for later'}
-        variant="secondary"
-        onPress={onPress}
-        loading={busy}
-        testID="save-for-later"
-        accessibilityHint={saved ? 'Removes this from your saved items' : 'Adds this to your saved items'}
-      />
-      {error ? (
-        <AppText variant="caption" color={colors.danger} accessibilityLiveRegion="polite">
-          {error.message}
-        </AppText>
-      ) : null}
-    </View>
-  );
-}
-
 function ProductBody({ item }: { item: ProductDTO }) {
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -157,27 +113,7 @@ function ProductBody({ item }: { item: ProductDTO }) {
 
       <ScrollView style={{ flex: 1, backgroundColor: colors.background }} contentContainerStyle={{ paddingBottom: spacing.xxl }}>
         {images.length > 0 ? (
-          <View style={{ backgroundColor: colors.surface }}>
-            <ScrollView horizontal pagingEnabled showsHorizontalScrollIndicator={false}>
-              {images.map((media, index) => (
-                <Image
-                  key={media.publicId ?? `${media.url}-${index}`}
-                  source={{ uri: media.url }}
-                  style={{ width, height: width, backgroundColor: colors.surface }}
-                  // The whole product, as the website shows it — not a crop of it.
-                  contentFit="contain"
-                  transition={150}
-                  cachePolicy="memory-disk"
-                  accessibilityLabel={media.alt ?? `${item.name} image ${index + 1}`}
-                />
-              ))}
-            </ScrollView>
-            {images.length > 1 ? (
-              <AppText variant="caption" color={colors.muted} style={styles.imageCount}>
-                {images.length} photos — swipe to see them
-              </AppText>
-            ) : null}
-          </View>
+          <ProductGallery images={images} name={item.name ?? 'Product'} />
         ) : (
           <View
             style={{ width, height: width * 0.6, backgroundColor: colors.surfaceSunken }}
@@ -267,7 +203,12 @@ function ProductBody({ item }: { item: ProductDTO }) {
             </Alert>
           )}
 
-          <View style={{ marginTop: spacing.sm }}>
+          {/*
+            Sold out: "Add to cart" is off, and this says why and what is left
+            to do — the website's sentence, beside the thing it points at.
+          */}
+          <View style={{ marginTop: spacing.sm, gap: spacing.sm }}>
+            <SoldOutHelp soldOut={canAdd && soldOut} />
             <SaveToggle productId={item.id} />
           </View>
 
@@ -469,7 +410,6 @@ export default function ProductScreen() {
 }
 
 const styles = StyleSheet.create({
-  imageCount: { textAlign: 'center', paddingVertical: spacing.sm },
   summary: {
     backgroundColor: colors.surface,
     borderBottomWidth: 1,

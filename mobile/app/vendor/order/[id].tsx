@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   orderStatusTone,
@@ -33,6 +33,7 @@ import {
   humanise,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 import { ApiError } from '../../../src/api/client';
 
@@ -156,9 +157,8 @@ export default function VendorOrderDetail() {
   const hasActions = canProcess || canReadyToShip || canShip || shipped || canCollectCash || canCancel;
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: order.orderNumber }} />
 
@@ -452,6 +452,6 @@ export default function VendorOrderDetail() {
         onConfirm={() => recordDelivery.mutate({ orderId: order.id }, { onSettled: () => setConfirm(null) })}
         testID="record-delivery-dialog"
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

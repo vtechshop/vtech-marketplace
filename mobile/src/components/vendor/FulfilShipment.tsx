@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
-import { Alert, AppText, Badge, Button, Card, Input, Row, colors, radius, spacing } from '../../ui';
+import { Alert, AppText, Badge, Button, Card, Input, Row, colors, radius, spacing, KeyboardScreen } from '../../ui';
 import type { ApiError } from '../../api/client';
 import {
   dateTime,
@@ -244,9 +244,8 @@ export function FulfilShipmentForm({
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Create a shipment' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -320,7 +319,7 @@ export function FulfilShipmentForm({
           />
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

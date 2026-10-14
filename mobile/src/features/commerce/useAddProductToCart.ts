@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { useAddToCart } from './useCommerce';
 import type { ProductDTO } from '../../api/types';
+import { useToast } from '../../ui/Toast';
 
 /**
  * Add one product to the cart — the same rules the website's card follows
@@ -31,6 +32,7 @@ export function useAddProductToCart(product: ProductDTO) {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const mutation = useAddToCart();
+  const toast = useToast();
 
   const retail = Boolean(product.b2c);
   // The server's own answer. Absent means "not said", which is not "sold out".
@@ -51,7 +53,21 @@ export function useAddProductToCart(product: ProductDTO) {
       return;
     }
 
-    mutation.mutate({ productId: product.id, quantity: Math.max(minimum, Math.floor(quantity)) });
+    mutation.mutate(
+      { productId: product.id, quantity: Math.max(minimum, Math.floor(quantity)) },
+      {
+        // Only once the SERVER has said yes. The button's own "Added to cart"
+        // stays as the website has it; this is the same news where it cannot be
+        // missed, with the way to the cart — which is offered, never taken.
+        onSuccess: () =>
+          toast.show({
+            message: 'Added to cart',
+            detail: product.name ?? undefined,
+            actionLabel: 'View cart',
+            onAction: () => router.push('/(tabs)/cart'),
+          }),
+      },
+    );
   };
 
   return { add, canAdd: retail, soldOut, minimum, mutation };

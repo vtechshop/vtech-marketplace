@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
+  sellerRfqKeys,
   requestTitle,
   useAcceptCounter,
   useAskClarification,
@@ -29,6 +30,7 @@ import {
   type QuoteSeed,
 } from '../../../src/components/vendor/RfqComposer';
 import { RfqConversation } from '../../../src/components/vendor/RfqConversation';
+import { useQueryClient } from '@tanstack/react-query';
 import { formatMoney } from '../../../src/lib/money';
 import {
   Alert,
@@ -40,6 +42,7 @@ import {
   Row,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 import { ApiError } from '../../../src/api/client';
 
@@ -87,6 +90,7 @@ type Dialog =
 export default function VendorRfqDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const query = useSellerRfq(id);
 
   const ask = useAskClarification();
@@ -105,6 +109,9 @@ export default function VendorRfqDetail() {
   const refresh = () => {
     setRefreshing(true);
     void query.refetch().finally(() => setRefreshing(false));
+    // The conversation is part of what is on this screen: it is read again with it.
+    const conversation = query.data?.conversationId;
+    if (conversation) void queryClient.invalidateQueries({ queryKey: sellerRfqKeys.messages(conversation) });
   };
 
   /** Open a form with a clean slate: a refusal from the last attempt is not this one's. */
@@ -397,9 +404,8 @@ export default function VendorRfqDetail() {
   const single = current?.lines.length === 1;
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: `RFQ ${rfq.rfqNumber}` }} />
 
@@ -467,6 +473,6 @@ export default function VendorRfqDetail() {
         }}
         testID="rfq-accept-counter-dialog"
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

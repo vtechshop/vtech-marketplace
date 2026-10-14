@@ -1,17 +1,16 @@
 import React from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
-import { Redirect, usePathname, useRouter } from 'expo-router';
+import { Redirect, usePathname } from 'expo-router';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { can } from '../../features/admin/permissions';
 import {
+  AccessDenied,
   AppText,
   Button,
   EmptyState,
@@ -22,6 +21,7 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../ui';
 
 /**
@@ -44,29 +44,7 @@ import {
 
 /** The website's 403 page, word for word. */
 export function Forbidden() {
-  const router = useRouter();
-
-  return (
-    <View style={styles.forbidden} testID="admin-forbidden">
-      <AppText variant="display" color={colors.primary} style={styles.forbiddenCode}>
-        403
-      </AppText>
-      <AppText variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
-        Access denied
-      </AppText>
-      <AppText variant="small" color={colors.muted} style={{ textAlign: 'center' }}>
-        Your account does not have permission to view this page. If you think that is wrong, contact
-        an administrator.
-      </AppText>
-      <Button
-        title="Back to dashboard"
-        variant="secondary"
-        fullWidth={false}
-        onPress={() => router.replace('/(tabs)/profile')}
-        testID="admin-forbidden-back"
-      />
-    </View>
-  );
+  return <AccessDenied testID="admin-forbidden" />;
 }
 
 /**
@@ -123,9 +101,8 @@ export function AdminScroll({
   testID?: string;
 }) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
         testID={testID}
@@ -139,7 +116,7 @@ export function AdminScroll({
       >
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

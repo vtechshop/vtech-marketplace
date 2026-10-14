@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack } from 'expo-router';
 import {
   useAffiliateBalance,
@@ -32,6 +32,7 @@ import {
   Row,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -110,9 +111,8 @@ function DestinationForm({
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen
         options={{ title: destination ? 'Change payout destination' : 'Add payout destination' }}
@@ -207,7 +207,7 @@ function DestinationForm({
           />
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
@@ -268,6 +268,7 @@ export default function AffiliatePayouts() {
     const error = balanceQuery.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load your commission"
         message={error.message}
         onRetry={error.isRetryable ? () => void balanceQuery.refetch() : undefined}
@@ -474,6 +475,7 @@ export default function AffiliatePayouts() {
 
         {payoutsError && payoutItems.length === 0 ? (
           <ErrorState
+            error={payoutsError}
             title="Could not load your payouts"
             message={payoutsError.message}
             onRetry={payoutsError.isRetryable ? () => void payouts.refetch() : undefined}

@@ -160,6 +160,7 @@ export default function SavedItemsScreen() {
       <>
         <Stack.Screen options={{ title: 'Saved items' }} />
         <ErrorState
+          error={error}
           title="Could not load your saved items"
           message={error.message}
           onRetry={error.isRetryable ? () => void wishlist.refetch() : undefined}
@@ -197,7 +198,7 @@ export default function SavedItemsScreen() {
         ListEmptyComponent={
           <EmptyState
             title="Nothing saved yet"
-            description="Save a product from its page and it will be waiting here, on every device."
+            description="Save products while you browse and they will wait here."
             actionLabel="Browse products"
             onAction={() => router.push('/(tabs)/search')}
           />

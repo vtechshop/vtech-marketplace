@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { passwordProblem, useResetPassword } from '../../src/features/account/useAccount';
-import { Alert, AppText, Button, Input, colors, spacing } from '../../src/ui';
+import { Alert, AppText, Button, Input, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
 /**
@@ -63,9 +63,8 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
         contentContainerStyle={{ padding: spacing.xl, gap: spacing.md, flexGrow: 1 }}
@@ -95,22 +94,20 @@ export default function ResetPasswordScreen() {
           testID="reset-link"
         />
 
-        <Input
+        <PasswordInput
           label="New password"
           value={password}
           onChangeText={setPassword}
-          secureTextEntry
           autoCapitalize="none"
           textContentType="newPassword"
           hint="At least 8 characters, with a letter and a number."
           error={serverField('newPassword') ?? problem ?? undefined}
           testID="reset-password"
         />
-        <Input
+        <PasswordInput
           label="Confirm new password"
           value={confirm}
           onChangeText={setConfirm}
-          secureTextEntry
           autoCapitalize="none"
           textContentType="newPassword"
           error={mismatch ? 'The passwords do not match' : undefined}
@@ -135,6 +132,6 @@ export default function ResetPasswordScreen() {
           onPress={() => router.replace('/(auth)/forgot-password')}
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

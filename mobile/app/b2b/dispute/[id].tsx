@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useDispute, useRespondToDispute, useWithdrawDispute } from '../../../src/features/b2b/useB2B';
 import { REASON_LABELS, dateTime, disputeTone, statusLabel } from '../../../src/features/b2b/display';
@@ -20,6 +20,7 @@ import {
   colors,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 
 /**
@@ -57,6 +58,7 @@ export default function BuyerDisputeDetail() {
     const error = query.error;
     return (
       <ErrorState
+        error={error}
         title="Could not load this dispute"
         message={error.status === 404 ? 'This dispute does not exist, or it is not yours.' : error.message}
         onRetry={error.isRetryable ? () => void query.refetch() : undefined}
@@ -77,9 +79,8 @@ export default function BuyerDisputeDetail() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: dispute.disputeNumber }} />
 
@@ -263,7 +264,7 @@ export default function BuyerDisputeDetail() {
         }
         testID="dispute-withdraw-dialog"
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

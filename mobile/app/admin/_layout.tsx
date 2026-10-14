@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { AdminGate } from '../../src/components/admin';
-import { workspaceScreenOptions } from '../../src/components/AppHeader';
+import { AdminBell, workspaceScreenOptions } from '../../src/components/AppHeader';
 import { PERMISSIONS } from '../../src/features/admin/permissions';
 
 /**
@@ -22,7 +22,12 @@ export default function AdminLayout() {
       <Stack.Screen options={{ headerShown: false }} />
       <AdminGate permission={PERMISSIONS.ADMIN_PANEL_ACCESS}>
         <Stack
-          screenOptions={workspaceScreenOptions}
+          screenOptions={{
+            ...workspaceScreenOptions,
+            // The platform's own unread notifications, on every console screen —
+            // the website's header bell under `/admin`.
+            headerRight: () => <AdminBell />,
+          }}
         />
       </AdminGate>
     </>

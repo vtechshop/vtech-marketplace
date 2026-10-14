@@ -28,6 +28,8 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -156,7 +158,10 @@ export default function VendorRfqs() {
     <>
       <Stack.Screen options={{ title: 'Quotation requests' }} />
       <FlatList
-        data={rfqs.isPending || error ? [] : rows}
+        testID="vendor-rfqs-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={rows}
         keyExtractor={(row) => row.id}
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
@@ -164,7 +169,10 @@ export default function VendorRfqs() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (rfqs.hasNextPage && !rfqs.isFetchingNextPage) void rfqs.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(rfqs);
         }}
         refreshing={rfqs.isRefetching && !rfqs.isFetchingNextPage}
         onRefresh={() => {
@@ -172,7 +180,10 @@ export default function VendorRfqs() {
           void summary.refetch();
         }}
         ListHeaderComponent={
-          <View style={{ gap: spacing.md, marginBottom: spacing.xs }}>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={rfqs} testID="vendor-rfqs" />
+            {<View style={{ gap: spacing.md, marginBottom: spacing.xs }}>
             <PageHeader
               title="Quotation requests"
               description="Requests from business buyers, your quotations and every negotiation — each showing whether it is waiting on you or on the buyer."
@@ -197,12 +208,13 @@ export default function VendorRfqs() {
                 );
               })}
             </ScrollView>
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           rfqs.isPending ? (
             <Loading label="Loading requests…" />
-          ) : error ? (
+          ) : error && !rfqs.data ? (
             <ErrorState
               title="Could not load your requests"
               message={error.message}
@@ -220,7 +232,7 @@ export default function VendorRfqs() {
             />
           )
         }
-        ListFooterComponent={rfqs.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={rfqs} what="requests" testID="vendor-rfqs" />}
         renderItem={({ item }) => <RfqRow row={item} onOpen={() => router.push(`/vendor/rfq/${item.id}`)} />}
       />
     </>

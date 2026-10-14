@@ -17,6 +17,8 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
+import { mayAutoLoadNextPage, mayLoadNextPage } from '../../src/features/catalog/storefront';
 
 /**
  * The customer's orders — `client/src/pages/Orders.jsx`.
@@ -73,6 +75,8 @@ function OrdersSkeleton() {
 export default function OrdersScreen() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  // Sign in, and come back HERE afterwards — not to Home.
+  const goToSignIn = useGoToSignIn();
   const orders = useOrders();
   const [pulling, setPulling] = useState(false);
 
@@ -81,7 +85,7 @@ export default function OrdersScreen() {
       <EmptyState
         title="Sign in to see your orders"
         actionLabel="Sign in"
-        onAction={() => router.push('/(auth)/login')}
+        onAction={goToSignIn}
       />
     );
   }
@@ -94,6 +98,7 @@ export default function OrdersScreen() {
     const error = orders.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load your orders"
         message={error.message}
         onRetry={error.isRetryable ? () => void orders.refetch() : undefined}
@@ -107,6 +112,17 @@ export default function OrdersScreen() {
   const list = pages.flatMap((page) => page.items);
   // The server's count of all of them, from the newest page it sent.
   const total = pages[pages.length - 1]?.total ?? null;
+
+  // One rule for the next page, shared with the catalogue (`storefront.ts`).
+  const paging = {
+    hasNextPage: Boolean(orders.hasNextPage),
+    isFetchingNextPage: orders.isFetchingNextPage,
+    isFetchNextPageError: orders.isFetchNextPageError,
+  };
+  /** The next page, asked for by a person: "Try again" under a page that failed. */
+  const loadMore = () => {
+    if (mayLoadNextPage(paging)) void orders.fetchNextPage();
+  };
 
   const refresh = () => {
     setPulling(true);
@@ -122,8 +138,12 @@ export default function OrdersScreen() {
       refreshing={pulling}
       onRefresh={refresh}
       onEndReachedThreshold={0.6}
+      testID="orders-list"
       onEndReached={() => {
-        if (orders.hasNextPage && !orders.isFetchingNextPage) void orders.fetchNextPage();
+        // Not while one is loading — and not straight after one FAILED: the end
+        // of the list is still on screen, and asking again by itself would be
+        // a request loop. The "Try again" below asks again.
+        if (mayAutoLoadNextPage(paging)) void orders.fetchNextPage();
       }}
       ListHeaderComponent={
         list.length > 0 ? (
@@ -147,7 +167,8 @@ export default function OrdersScreen() {
           <ErrorState
             title="Could not load more orders"
             message={(orders.error as ApiError | null)?.message}
-            onRetry={() => void orders.fetchNextPage()}
+            onRetry={loadMore}
+            testID="orders-more-error"
           />
         ) : null
       }
@@ -156,7 +177,8 @@ export default function OrdersScreen() {
           title="No orders yet"
           description="Your purchases will appear here, with what you bought and where each order has got to."
           actionLabel="Browse products"
-          onAction={() => router.push('/(tabs)')}
+          // The catalogue — the website's `/products`.
+          onAction={() => router.push('/(tabs)/search')}
         />
       }
       renderItem={({ item: order }) => (

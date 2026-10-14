@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { Stack } from 'expo-router';
 import {
   useAddresses,
@@ -27,6 +27,7 @@ import {
   humanise,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -159,9 +160,8 @@ function AddressForm({
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: editing ? 'Edit address' : 'Add an address' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -283,7 +283,7 @@ function AddressForm({
           </View>
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 
@@ -311,6 +311,7 @@ export default function AddressesScreen() {
       <>
         <Stack.Screen options={{ title: 'Addresses' }} />
         <ErrorState
+          error={error}
           title="Could not load your addresses"
           message={error.message}
           onRetry={error.isRetryable ? () => void addresses.refetch() : undefined}

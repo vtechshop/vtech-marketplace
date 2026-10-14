@@ -1,8 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthProvider';
 import type { NotificationDTO } from '../../api/types';
+import { readFilterParams, type ReadFilter } from './notificationDisplay';
 
 /**
  * ==========================================================================
@@ -96,21 +97,59 @@ export const notificationKeys = {
 
 export function useNotifications({
   unreadOnly = false,
+  filter = unreadOnly ? 'unread' : 'all',
   scope = 'customer',
-}: { unreadOnly?: boolean; scope?: NotificationScope } = {}) {
+}: { unreadOnly?: boolean; filter?: ReadFilter; scope?: NotificationScope } = {}) {
   const { isAuthenticated } = useAuth();
 
-  return useQuery({
-    queryKey: [...notificationKeys.list(scope), unreadOnly ? 'unread' : 'all'] as const,
+  // PAGED, as on the website (`pages/account/Notifications.jsx`): the server
+  // sends twenty at a time and says whether there are more. The website has
+  // Previous / Next; here the next page is asked for as the list is scrolled.
+  return useInfiniteQuery({
+    queryKey: [...notificationKeys.list(scope), filter] as const,
     enabled: isAuthenticated,
-    queryFn: ({ signal }) =>
-      api.envelope<NotificationDTO[]>(notificationPaths(scope).base, {
-        // `unreadOnly` is the server's own filter, as on the website.
-        params: { limit: 30, unreadOnly: unreadOnly ? 'true' : undefined },
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }) => {
+      const envelope = await api.envelope<NotificationDTO[]>(notificationPaths(scope).base, {
+        // `unreadOnly` and `readOnly` are the server's own filters, as on the website.
+        params: { page: pageParam, limit: NOTIFICATIONS_PER_PAGE, ...readFilterParams(filter) },
         signal,
-      }),
+      });
+      return {
+        items: envelope.data ?? [],
+        page: envelope.meta?.pagination?.page ?? pageParam,
+        hasNextPage: envelope.meta?.pagination?.hasNextPage ?? false,
+        total: envelope.meta?.pagination?.total ?? null,
+      };
+    },
+    getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     staleTime: 30_000,
   });
+}
+
+/** The website's page size. */
+export const NOTIFICATIONS_PER_PAGE = 20;
+
+/**
+ * Every notification loaded so far, each ONCE.
+ *
+ * A notification that arrives while the list is open pushes the rest down by
+ * one, so the last row of one page can come back as the first row of the next.
+ * The id decides: the first sighting is kept.
+ */
+export function flattenNotifications(
+  pages: { items: NotificationDTO[] }[] | undefined,
+): NotificationDTO[] {
+  const seen = new Set<string>();
+  const list: NotificationDTO[] = [];
+  for (const page of pages ?? []) {
+    for (const item of page.items) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      list.push(item);
+    }
+  }
+  return list;
 }
 
 /**
@@ -131,6 +170,9 @@ export function useUnreadCount(scope: NotificationScope = 'customer', enabled = 
     queryFn: ({ signal }) =>
       api.get<{ count: number }>(notificationPaths(scope).unreadCount, { signal }),
     refetchInterval: 60_000,
+    // And when the app is come back to — the website's `refetchOnWindowFocus`:
+    // "that is the moment somebody actually looks at the bell". See `lib/appFocus.ts`.
+    refetchOnWindowFocus: true,
     retry: false,
   });
 

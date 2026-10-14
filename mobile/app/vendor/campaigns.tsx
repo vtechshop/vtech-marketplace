@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
 import { CategoryPicker, ProductPicker } from '../../src/components/ads/Pickers';
@@ -36,6 +36,7 @@ import {
   Select,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 
 /**
@@ -144,9 +145,8 @@ function CreateCampaignForm({ onDone }: { onDone: () => void }) {
   const targetProblem = fieldError(error, form.targetType === 'PRODUCT' ? 'productId' : 'categoryId');
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'New sponsored campaign' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -254,7 +254,7 @@ function CreateCampaignForm({ onDone }: { onDone: () => void }) {
           testID="campaign-cancel"
         />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

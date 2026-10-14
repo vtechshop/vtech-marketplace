@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { Stack } from 'expo-router';
-import { Alert, AppText, Button, Card, Checkbox, Chip, Input, Row, colors, radius, spacing } from '../../ui';
+import { Alert, AppText, Button, Card, Checkbox, Chip, Input, Row, colors, radius, spacing, KeyboardScreen } from '../../ui';
 import type { ApiError } from '../../api/client';
 import { formatMoney } from '../../lib/money';
 import {
@@ -53,15 +53,14 @@ const parsePrice = (text: string): number | null => {
 /** The frame every form here shares: a titled screen that moves clear of the keyboard. */
 function FormScreen({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

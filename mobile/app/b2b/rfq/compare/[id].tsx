@@ -59,6 +59,7 @@ export default function CompareQuotations() {
     const error = comparison.error;
     return (
       <ErrorState
+        error={error}
         title={error.status === 404 ? 'Request not found' : 'Could not load the comparison'}
         message={error.status === 404 ? 'This request does not exist, or it is not yours.' : error.message}
         onRetry={error.isRetryable ? () => void comparison.refetch() : undefined}

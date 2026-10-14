@@ -1,11 +1,13 @@
 import React from 'react';
-import { View, StyleSheet } from 'react-native';
+import { Pressable, View, StyleSheet } from 'react-native';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { AppText, Badge, Button, Card, Row, colors, spacing, radius } from '../ui';
 import { useAddProductToCart } from '../features/commerce/useAddProductToCart';
 import { discountPercent, effectivePrice, formatMoney, hasDiscount } from '../lib/money';
 import type { ProductDTO } from '../api/types';
+import { StockBadge } from './customer/LineBits';
+import { STOCK_LABELS, stockState } from '../features/orders/orderDisplay';
 
 /**
  * One product, in a list.
@@ -44,10 +46,17 @@ export function ProductCard({
   product,
   sponsored = false,
   onPress,
+  onQuickView,
 }: {
   product: ProductDTO;
   sponsored?: boolean;
   onPress?: () => void;
+  /**
+   * Offers "Quick view" on the picture — the website's catalogue card. It is a
+   * third thing to press, apart from the card (opens the product) and the
+   * button (adds it): it opens the caller's sheet and goes nowhere.
+   */
+  onQuickView?: (product: ProductDTO) => void;
 }) {
   const router = useRouter();
 
@@ -58,6 +67,7 @@ export function ProductCard({
   const open = onPress ?? (() => router.push(`/product/${product.id}`));
 
   const { add, canAdd, soldOut, mutation } = useAddProductToCart(product);
+  const stock = stockState(product.availability);
   const added = mutation.isSuccess;
   const addError = mutation.error as { message?: string } | null;
 
@@ -69,6 +79,8 @@ export function ProductCard({
         `${product.name ?? 'Product'}${price ? `, ${formatMoney(price)}` : ''}` +
         (sponsored ? ', sponsored' : '')
       }
+      // The stock cue is on the picture; it is said here too, after the name.
+      accessibilityHint={stock === 'OUT_OF_STOCK' || stock === 'LOW' ? STOCK_LABELS[stock] : undefined}
       style={styles.card}
     >
       <View style={styles.imageWrap}>
@@ -86,6 +98,31 @@ export function ProductCard({
         ) : (
           <View style={[styles.image, styles.imageFallback]} />
         )}
+        {/*
+          The website's card: "Only a few left" or "Out of stock" on the
+          picture's corner, and a sold-out picture dimmed. The same rule and the
+          same words (`features/catalog/availability.js`) — the server's answer,
+          never a threshold worked out here. "In stock" is the ordinary case and
+          is not labelled.
+        */}
+        {stock === 'OUT_OF_STOCK' ? <View style={styles.dim} pointerEvents="none" /> : null}
+        <View style={styles.stock} pointerEvents="none">
+          <StockBadge availability={product.availability} />
+        </View>
+        {onQuickView ? (
+          <Pressable
+            onPress={() => onQuickView(product)}
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel={`Quick view of ${product.name ?? 'this product'}`}
+            testID={`quick-view-open-${product.id}`}
+            style={({ pressed }) => [styles.quickView, pressed && { backgroundColor: colors.surfaceMuted }]}
+          >
+            <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>
+              Quick view
+            </AppText>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.body}>
@@ -147,16 +184,19 @@ export function ProductCard({
             {/* Where the tap was: what came of it. Its height is kept, so nothing jumps. */}
             <View style={styles.outcome} accessibilityLiveRegion="polite">
               {added ? (
-                <AppText
-                  variant="caption"
-                  color={colors.primary}
+                // A line of small text is a small thing to hit: the area that
+                // takes the tap reaches well past the words.
+                <Pressable
                   onPress={() => router.push('/(tabs)/cart')}
+                  hitSlop={14}
                   accessibilityRole="link"
-                  style={styles.viewCart}
+                  accessibilityLabel="View cart"
                   testID={`view-cart-${product.id}`}
                 >
-                  View cart
-                </AppText>
+                  <AppText variant="caption" color={colors.primary} style={styles.viewCart}>
+                    View cart
+                  </AppText>
+                </Pressable>
               ) : addError ? (
                 <AppText variant="caption" color={colors.danger} numberOfLines={3}>
                   {addError.message ?? 'Could not add this to your cart.'}
@@ -179,7 +219,24 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
   },
   image: { width: '100%', aspectRatio: 1 },
+  // Over the picture, bottom-left, as on the website's card.
+  stock: { position: 'absolute', left: spacing.sm, bottom: spacing.sm, right: spacing.sm },
+  // The website dims a sold-out picture; the page's own white, part-way.
+  dim: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.surface, opacity: 0.55 },
   imageFallback: { backgroundColor: colors.surfaceMuted },
+  // On the picture's top corner, clear of the stock label at its foot.
+  quickView: {
+    position: 'absolute',
+    top: spacing.sm,
+    right: spacing.sm,
+    minHeight: 36,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
   body: { flexGrow: 1, paddingHorizontal: spacing.xs, paddingBottom: spacing.xs, gap: 2 },
   brand: { minHeight: 14, textTransform: 'uppercase', fontWeight: '600', letterSpacing: 0.9 },
   // Smaller than body text and lighter than the price, so the price leads.

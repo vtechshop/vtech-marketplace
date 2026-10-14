@@ -5,6 +5,7 @@ import { useMarkConversationRead, useMessages, useSendMessage } from '../../feat
 import { dateTime } from '../../features/b2b/display';
 import type { ApiError } from '../../api/client';
 import { LoadError } from './bits';
+import { useRefetchOnScreenFocus } from '../../lib/appFocus';
 
 /**
  * The procurement thread on a request — the phone's `ConversationPanel`.
@@ -22,6 +23,9 @@ import { LoadError } from './bits';
  */
 export function ConversationPanel({ conversationId }: { conversationId: string }) {
   const messages = useMessages(conversationId);
+  // Coming back to this screen from another one reads the thread again — the
+  // website's page, drawn afresh, does the same.
+  useRefetchOnScreenFocus(messages);
   const send = useSendMessage();
   const markRead = useMarkConversationRead();
 

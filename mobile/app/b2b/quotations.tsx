@@ -35,6 +35,7 @@ export default function B2BQuotations() {
     const error = quotations.error as ApiError;
     return (
       <ErrorState
+        error={error}
         message={error.message}
         onRetry={error.isRetryable ? () => void quotations.refetch() : undefined}
       />

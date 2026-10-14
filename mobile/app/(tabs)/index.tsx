@@ -9,7 +9,11 @@ import {
   useSponsored,
   useSponsoredImpressions,
 } from '../../src/features/catalog/useCatalog';
+import { CategoryStrip } from '../../src/components/CategoryStrip';
+import { HomeSearchBar } from '../../src/components/HomeSearchBar';
 import { ProductCard } from '../../src/components/ProductCard';
+import { ShoppingModeEntry } from '../../src/components/ShoppingModeEntry';
+import { SponsoredSpaceArea } from '../../src/components/SponsoredSpaceArea';
 import {
   Alert,
   AppText,
@@ -25,6 +29,7 @@ import {
   radius,
   spacing,
 } from '../../src/ui';
+import { pickShowcase, shoppableCategories } from '../../src/features/catalog/storefront';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
 
@@ -135,7 +140,9 @@ export default function HomeScreen() {
 
   if (home.isPending) {
     return (
-      <ScrollView style={styles.page}>
+      <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
+        {/* Searching does not wait for the storefront to load. */}
+        <HomeSearchBar />
         <HomeSkeleton cardWidth={cardWidth} />
       </ScrollView>
     );
@@ -161,8 +168,12 @@ export default function HomeScreen() {
   const deals = home.data?.deals ?? [];
   const arrivals = home.data?.newArrivals ?? [];
   const placements = sponsored.data?.sponsored ?? [];
-  // Only categories with something in them — the server's count, not a guess.
-  const shelves = (categories.data?.categories ?? []).filter((category) => (category.productCount ?? 0) > 0);
+  // The website's rule, the server's counts: every category with something in
+  // it, and one whose count was not sent is kept — "not counted" is not "empty".
+  const shelves = shoppableCategories(categories.data?.categories);
+  // "On the storefront now": two of the storefront's own products, where a
+  // visitor sees them first. The website's selection, from data already loaded.
+  const showcase = pickShowcase(deals, arrivals);
   const brands = facets.data?.brands ?? [];
 
   return (
@@ -172,7 +183,37 @@ export default function HomeScreen() {
       refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
       testID="home"
     >
+      {/* -------------------------------------------------------------- search */}
+      {/* The website's header search, first thing under the header. */}
+      <HomeSearchBar />
+
+      {/* "Shopping: Retail | Wholesale" — the website's switch, for a signed-in account. */}
+      <ShoppingModeEntry />
+
+      {/* ---------------------------------------------------- shop by category */}
+      {/*
+        The website's phone layout: one row that scrolls sideways, near the top,
+        so the shelves are in reach before any scrolling down.
+      */}
+      {shelves.length > 0 ? (
+        <View style={styles.shelves}>
+          <SectionHeader
+            title="Shop by category"
+            description="Every category with something in it right now."
+          />
+          <CategoryStrip
+            categories={shelves}
+            onSelect={(category) => toCatalogue({ category: category.id, categoryName: category.name })}
+          />
+        </View>
+      ) : null}
+
       {/* ------------------------------------------------------------ the opening */}
+      {/*
+        The website's hero, at a phone's size: the same words, a smaller
+        headline, and — as on the website — the storefront's own products
+        beside it, so there is something to buy on the first screen.
+      */}
       <View style={styles.hero}>
         <Row gap={spacing.sm}>
           <View style={styles.rule} />
@@ -180,20 +221,28 @@ export default function HomeScreen() {
             Shop the storefront
           </AppText>
         </Row>
-        <AppText variant="display" accessibilityRole="header">
+        <AppText variant="title" accessibilityRole="header">
           Find it, add it to your cart, and it’s on its way
         </AppText>
-        <AppText variant="small" color={colors.inkSoft}>
+        <AppText variant="caption" color={colors.inkSoft}>
           Approved listings from sellers on Marketplace, with today’s deals, the newest arrivals and
           every category — and tax and delivery shown before you pay.
         </AppText>
         {total > 0 ? (
-          <View style={{ marginTop: spacing.xs }}>
-            <Button
-              title={`Browse all ${total} products  →`}
-              onPress={() => toCatalogue()}
-              testID="home-browse-all"
-            />
+          <Button
+            title={`Browse all ${total} products  →`}
+            size="sm"
+            onPress={() => toCatalogue()}
+            testID="home-browse-all"
+          />
+        ) : null}
+
+        {showcase.length > 0 ? (
+          <View style={styles.showcase} testID="home-showcase">
+            <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }} accessibilityRole="header">
+              On the storefront now
+            </AppText>
+            {products(showcase)}
           </View>
         ) : null}
       </View>
@@ -219,6 +268,13 @@ export default function HomeScreen() {
           />
         ) : null}
 
+        {/*
+          The Home sponsored space — a seller won this exact space for this
+          exact month at auction. It draws nothing at all when the month did not
+          sell, and it never touches the sections beneath it.
+        */}
+        <SponsoredSpaceArea placement="HOME" />
+
         {/* ---------------------------------------------------------- sponsored */}
         {placements.length > 0 ? (
           <View style={styles.sponsored}>
@@ -242,35 +298,6 @@ export default function HomeScreen() {
                       router.push(`/product/${placement.product.id}`);
                     }}
                   />
-                </View>
-              ))}
-            </Grid>
-          </View>
-        ) : null}
-
-        {/* ---------------------------------------------------- shop by category */}
-        {shelves.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Shop by category"
-              description="Every category with something in it right now."
-            />
-            <Grid>
-              {shelves.map((category) => (
-                <View key={category.id} style={{ width: cardWidth }}>
-                  <Card
-                    onPress={() => toCatalogue({ category: category.id, categoryName: category.name })}
-                    accessibilityLabel={`Browse ${category.name}, ${category.productCount} ${category.productCount === 1 ? 'product' : 'products'}`}
-                    testID={`home-category-${category.id}`}
-                    style={styles.category}
-                  >
-                    <AppText variant="smallStrong" numberOfLines={2}>
-                      {category.name}
-                    </AppText>
-                    <AppText variant="caption" color={colors.muted}>
-                      {category.productCount} {category.productCount === 1 ? 'product' : 'products'}
-                    </AppText>
-                  </Card>
                 </View>
               ))}
             </Grid>
@@ -349,10 +376,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
     padding: PAGE_PADDING,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xl,
-    gap: spacing.md,
+    paddingTop: spacing.lg,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
   },
   rule: { width: 20, height: 2, backgroundColor: colors.primary },
   sections: { padding: PAGE_PADDING, gap: spacing.xxl },
@@ -366,5 +395,14 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
-  category: { minHeight: 76, justifyContent: 'center', gap: 2 },
+  // The category row: white, under the search bar, above the hero.
+  shelves: {
+    backgroundColor: colors.surface,
+    paddingHorizontal: PAGE_PADDING,
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.lg,
+    gap: spacing.md,
+    overflow: 'hidden',
+  },
+  showcase: { gap: spacing.sm, marginTop: spacing.sm },
 });

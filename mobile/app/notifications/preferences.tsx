@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { RefreshControl, ScrollView, Switch, View } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import { Stack } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import {
   useNotificationPreferences,
@@ -22,6 +22,7 @@ import {
   humanise,
   spacing,
 } from '../../src/ui';
+import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 
 /**
  * ==========================================================================
@@ -137,8 +138,9 @@ function ToggleRow({
 }
 
 export default function NotificationPreferences() {
-  const router = useRouter();
   const { isAuthenticated } = useAuth();
+  // Sign in, and come back HERE afterwards — not to Home.
+  const goToSignIn = useGoToSignIn();
   const preferences = useNotificationPreferences();
   const update = useUpdatePreferences();
   const [pulling, setPulling] = useState(false);
@@ -150,7 +152,7 @@ export default function NotificationPreferences() {
         <EmptyState
           title="Sign in to manage your notifications"
           actionLabel="Sign in"
-          onAction={() => router.push('/(auth)/login')}
+          onAction={goToSignIn}
         />
       </>
     );

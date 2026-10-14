@@ -8,6 +8,7 @@ import {
   useSellerMessages,
   useSendSellerMessage,
 } from '../../features/vendor/sellerQuotations';
+import { useRefetchOnScreenFocus } from '../../lib/appFocus';
 
 /**
  * ==========================================================================
@@ -27,6 +28,9 @@ import {
  */
 export function RfqConversation({ conversationId }: { conversationId: string }) {
   const messages = useSellerMessages(conversationId);
+  // Coming back to this screen from another one reads the thread again — the
+  // website's page, drawn afresh, does the same.
+  useRefetchOnScreenFocus(messages);
   const send = useSendSellerMessage();
   const { mutate: markRead } = useMarkSellerConversationRead();
 

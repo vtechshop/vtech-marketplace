@@ -5,7 +5,8 @@ import { SymbolView } from 'expo-symbols';
 import { Image } from 'expo-image';
 import { AppText, colors, fonts, radius, spacing } from '../ui';
 import { useAuth } from '../auth/AuthProvider';
-import { useUnreadCount } from '../features/notifications/useNotifications';
+import { useUnreadCount, type NotificationScope } from '../features/notifications/useNotifications';
+import { ShoppingModeSwitch } from './ShoppingModeSwitch';
 
 /**
  * ==========================================================================
@@ -97,7 +98,8 @@ function HeaderButton({
 }
 
 /**
- * Saved items and notifications, in the header of every tab.
+ * Saved items and notifications, in the header of every tab — and, for a
+ * signed-in account, the Retail / Wholesale switch the website's header has.
  *
  * Both belong to an account, so somebody signed out is taken to sign in — and
  * brought back to where they were going.
@@ -117,6 +119,7 @@ export function HeaderActions() {
 
   return (
     <View style={styles.actions}>
+      <ShoppingModeSwitch />
       <HeaderButton
         label="Saved items"
         icon={{ ios: 'heart', android: 'favorite' }}
@@ -176,6 +179,21 @@ export function WorkspaceBack() {
   );
 }
 
+/**
+ * The bar of every screen opened above the tabs — a product, an order,
+ * checkout, payment, the account pages, notifications, contact. The
+ * Retail / Wholesale switch is in it, as in the website's header on those
+ * pages; it draws nothing for somebody signed out.
+ */
+export const buyerScreenOptions = {
+  ...headerColors,
+  // Android's hardware back button is handled by expo-router through the
+  // native stack; nothing custom is needed.
+  headerBackButtonDisplayMode: 'minimal' as const,
+  contentStyle: { backgroundColor: colors.background },
+  headerRight: () => <ShoppingModeSwitch />,
+};
+
 /** What every workspace's stack uses, so their bars are the app's bar. */
 export const workspaceScreenOptions = {
   ...headerColors,
@@ -185,3 +203,117 @@ export const workspaceScreenOptions = {
   headerBackVisible: false,
   headerLeft: () => <WorkspaceBack />,
 };
+
+/**
+ * The SELLER's bell — the website's header bell under `/vendor/*`.
+ *
+ * A seller's notifications are a different inbox from the same person's
+ * shopping ones (`GET /vendor/notifications/unread-count`), so the seller
+ * console has its own bell with its own count, opening that inbox.
+ *
+ * `enabled` is whether this account HAS a seller inbox: the server opens it to
+ * a seller profile, and asking on behalf of an account without one would be a
+ * refused request every minute for a number that is always nothing.
+ */
+export function SellerBell({ enabled }: { enabled: boolean }) {
+  return (
+    <WorkspaceBell
+      scope="vendor"
+      enabled={enabled}
+      label="Seller notifications"
+      testID="header-seller-notifications"
+    />
+  );
+}
+
+/**
+ * A WORKSPACE's bell — the website's one header bell, which "picks its audience
+ * from the ROUTE" (`NotificationBell.jsx`, `scopeForPath`): the seller's inbox
+ * under `/vendor`, the affiliate's under `/affiliate`.
+ *
+ * It shows that inbox's own unread count and opens that inbox. The inbox is the
+ * app's one notification screen at that scope — where the website's dropdown
+ * has Unread / Read, the type chips, "Mark read" and "Mark all as read", the
+ * screen has the same, and a tap on a notification goes where its link says.
+ *
+ * `enabled` is whether this account could HAVE that inbox (`canUseScope`).
+ * Without it nothing is drawn AND nothing is asked: a count that is always
+ * nothing is not worth a refused request every minute. It decides what is
+ * asked for, never what is allowed — the server scopes every notification
+ * request to the signed-in account, whatever the phone drew.
+ */
+export function WorkspaceBell({
+  scope,
+  enabled,
+  label,
+  testID,
+}: {
+  scope: NotificationScope;
+  enabled: boolean;
+  label: string;
+  testID?: string;
+}) {
+  const router = useRouter();
+  const unread = useUnreadCount(scope, enabled);
+
+  if (!enabled) return null;
+
+  return (
+    <HeaderButton
+      label={label}
+      icon={{ ios: 'bell', android: 'notifications' }}
+      count={unread}
+      onPress={() => router.push(`/notifications?scope=${scope}` as never)}
+      testID={testID}
+    />
+  );
+}
+
+/**
+ * The AFFILIATE's bell — the website's header bell under `/affiliate/*`.
+ *
+ * For an account that holds the affiliate role, as on the website
+ * (`canUseScope('affiliate')`: `roles.includes(AFFILIATE)`). Somebody who has
+ * only opened the programme to apply has no affiliate inbox yet, and is shown
+ * no bell and asks for no count.
+ */
+export function AffiliateBell() {
+  const { isAuthenticated, user } = useAuth();
+  const enabled = isAuthenticated && Boolean(user?.roles?.includes('AFFILIATE'));
+
+  return (
+    <WorkspaceBell
+      scope="affiliate"
+      enabled={enabled}
+      label="Affiliate notifications"
+      testID="header-affiliate-notifications"
+    />
+  );
+}
+
+/**
+ * The ADMINISTRATOR's bell — the website's header bell under `/admin/*`.
+ *
+ * The platform's own inbox ("Platform" in the notification screen): seller
+ * applications, payout failures, disputes — what the people who run the
+ * marketplace are told. For an account that holds the administrator role, as on
+ * the website (`canUseScope('admin')`: `roles.includes(ADMIN)`).
+ *
+ * It is drawn inside the console, which an account without console access
+ * never reaches; and for anyone who is not an administrator it draws nothing
+ * and asks for nothing. Neither is what protects the inbox: the server answers
+ * `/admin/notifications` only to an administrator, whatever the phone drew.
+ */
+export function AdminBell() {
+  const { isAuthenticated, user } = useAuth();
+  const enabled = isAuthenticated && Boolean(user?.roles?.includes('ADMIN'));
+
+  return (
+    <WorkspaceBell
+      scope="admin"
+      enabled={enabled}
+      label="Platform notifications"
+      testID="header-admin-notifications"
+    />
+  );
+}

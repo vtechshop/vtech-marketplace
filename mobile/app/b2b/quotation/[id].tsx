@@ -26,6 +26,7 @@ export default function QuotationDetail() {
     const error = quotation.error;
     return (
       <ErrorState
+        error={error}
         title={error.status === 404 ? 'Quotation not found' : 'Could not load this quotation'}
         message={error.status === 404 ? 'This quotation does not exist, or it is not yours.' : error.message}
         onRetry={error.isRetryable ? () => void quotation.refetch() : undefined}

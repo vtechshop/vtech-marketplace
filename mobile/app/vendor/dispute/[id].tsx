@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
   DISPUTE_REASON_LABELS,
@@ -24,6 +24,7 @@ import {
   humanise,
   radius,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 import { ApiError } from '../../../src/api/client';
 
@@ -110,9 +111,8 @@ export default function VendorDisputeDetail() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: dispute.disputeNumber }} />
 
@@ -266,7 +266,7 @@ export default function VendorDisputeDetail() {
           ) : null}
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

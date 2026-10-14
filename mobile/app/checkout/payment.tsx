@@ -5,6 +5,7 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   PAYMENT_IN_FLIGHT,
+  commerceKeys,
   newIdempotencyKey,
   useCancelPayment,
   useConfirmCashOnDelivery,
@@ -25,6 +26,7 @@ import {
   Divider,
   ErrorState,
   Loading,
+  isAccessDenied,
   Row,
   SummaryRow,
   colors,
@@ -32,6 +34,7 @@ import {
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 import type { PaymentDTO } from '../../src/api/types';
+import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
 
 /**
  * ==========================================================================
@@ -179,12 +182,22 @@ export default function PaymentScreen() {
 
   // Paid, or settled some other way: the order has moved, so read it again.
   const settledStatus = payment && !pending ? payment.status : null;
-  const refetchOrder = order.refetch;
   const queryClient = useQueryClient();
   const wholesale = item?.channel === 'B2B';
   useEffect(() => {
     if (!settledStatus) return;
-    void refetchOrder();
+    /**
+     * EVERY order read is out of date now, not only this screen's: the Orders
+     * list and the account screen's recent orders each hold their own copy,
+     * read while the payment was still pending. On the website those pages are
+     * drawn afresh when the buyer goes to them, and read the server again. In
+     * the app the tabs stay as they were — so they are told. This order is
+     * under the same key, and is read again with them, as it always was.
+     *
+     * The server's answer is what is shown, whatever this attempt came to: a
+     * payment that failed leaves the order exactly as the server says it is.
+     */
+    void queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
     /**
      * A wholesale order's own screen keeps its own copy of the order, read
      * before the buyer came here to pay. Once this payment is confirmed that
@@ -194,7 +207,7 @@ export default function PaymentScreen() {
     if (settledStatus === 'PAID' && wholesale) {
       void queryClient.invalidateQueries({ queryKey: ['b2b'] });
     }
-  }, [settledStatus, refetchOrder, wholesale, queryClient]);
+  }, [settledStatus, wholesale, queryClient]);
 
   if (!orderId) {
     return <ErrorState title="No order to pay for" message="Start again from your cart." />;
@@ -202,18 +215,46 @@ export default function PaymentScreen() {
 
   if (order.isPending) return <Loading label="Loading your order…" />;
 
+  /**
+   * THE ORDER COULD NOT BE READ — the website's `isError` branch.
+   *
+   * Nothing below this point runs: no amount is shown, no method is offered and
+   * no payment is looked up or started for an order the app could not read.
+   *
+   *   refused (403)   "Access denied" — the shared state, with its own way out.
+   *                   On the website the router shows that page before this one
+   *                   loads; here it is the server's refusal that is shown.
+   *   not found (404) "Order not found" — it does not exist, or it is not yours.
+   *   anything else   "Could not load this order", in the server's own words.
+   *
+   * Every one of them has a way out — the website's "Back to your orders" —
+   * and "Try again" is offered when trying again could help.
+   */
   if (order.isError || !item) {
     const error = order.error as ApiError | null;
+    const missing = error?.status === 404;
+
+    // Refused: the shared "Access denied", which leads back to the account's hub.
+    // Orders would be refused too, so that button is not offered beside it.
+    if (isAccessDenied(error)) return <ErrorState error={error} testID="payment-load-denied" />;
+
     return (
-      <ErrorState
-        title={error?.status === 404 ? 'Order not found' : 'Could not load this order'}
-        message={
-          error?.status === 404
-            ? 'This order does not exist, or it is not yours.'
-            : error?.message
-        }
-        onRetry={error?.isRetryable ? () => void order.refetch() : undefined}
-      />
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <ErrorState
+          title={missing ? 'Order not found' : 'Could not load this order'}
+          message={missing ? 'This order does not exist, or it is not yours.' : error?.message}
+          onRetry={error?.isRetryable ? () => void order.refetch() : undefined}
+          testID="payment-load-error"
+        />
+        <View style={{ padding: spacing.lg }}>
+          <Button
+            title="Back to your orders"
+            variant="secondary"
+            onPress={() => router.replace('/(tabs)/orders')}
+            testID="payment-back-to-orders"
+          />
+        </View>
+      </View>
     );
   }
 
@@ -262,15 +303,22 @@ export default function PaymentScreen() {
   };
 
   const header = (
-    <Card>
-      <Stack.Screen options={{ title: 'Payment' }} />
-      <AppText variant="heading" accessibilityRole="header">
-        Payment
-      </AppText>
-      <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
-        Order {item.orderNumber} · {formatMoney(item.totals.grandTotal)}
-      </AppText>
-    </Card>
+    <>
+      {/*
+        Cart ✓ — Details ✓ — Payment. Not for a wholesale order, which came by
+        quotation and never went through the cart — as on the website.
+      */}
+      {wholesale ? null : <CheckoutSteps current={CHECKOUT_STEP.payment} />}
+      <Card>
+        <Stack.Screen options={{ title: 'Payment' }} />
+        <AppText variant="heading" accessibilityRole="header">
+          Payment
+        </AppText>
+        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
+          Order {item.orderNumber} · {formatMoney(item.totals.grandTotal)}
+        </AppText>
+      </Card>
+    </>
   );
 
   const failure = actionError ? (
@@ -282,6 +330,60 @@ export default function PaymentScreen() {
   const toOrder = (
     <Button title="Back to the order" variant="secondary" onPress={viewOrder} testID="back-to-order" />
   );
+
+  /**
+   * An order with nothing to pay: cancelled, or otherwise past the point where
+   * the server would open a payment for it. No amount, no methods, no button —
+   * the website's `NothingToPayPanel`. Everything said is the order's own
+   * record; the reason is shown only when the server recorded one.
+   */
+  const nothingToPay = () => {
+    const cancelled = item.status === 'CANCELLED';
+    return (
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
+        {header}
+        <Badge label={item.status} testID="payment-order-status" />
+        <Alert
+          tone={cancelled ? 'warning' : 'info'}
+          title={cancelled ? 'This order was cancelled' : 'This order is not waiting for payment'}
+          testID="nothing-to-pay"
+        >
+          <AppText variant="small" color={colors.inkSoft}>
+            {cancelled
+              ? `Order ${item.orderNumber} was cancelled${
+                  formatDay(item.cancelledAt) ? ` on ${formatDay(item.cancelledAt)}` : ''
+                }, so there is nothing to pay.`
+              : `Order ${item.orderNumber} cannot be paid for from here. Open the order to see where it stands.`}
+          </AppText>
+          {/* Shown only when the server recorded one. */}
+          {cancelled && item.cancellationReason ? (
+            <AppText variant="caption" color={colors.muted}>
+              Reason: {item.cancellationReason}
+            </AppText>
+          ) : null}
+        </Alert>
+        <Button title="View your order" onPress={viewOrder} testID="view-order" />
+      </ScrollView>
+    );
+  };
+
+  /* -------------------------------------------------------------- cancelled */
+
+  /**
+   * CANCELLED COMES FIRST — as on the website (`pages/Payment.jsx`: `cancelled ?
+   * … : isCod ? … : alreadyPaid ? …`).
+   *
+   * A cancelled order has nothing to pay, whatever else is true of it. Asked
+   * later, the questions below answered for it: a cancelled cash-on-delivery
+   * order was shown an "Amount due on delivery", and a cancelled order that
+   * had been paid for was told it "is confirmed". Neither is so. What became
+   * of money already paid is on the order itself, where "View your order"
+   * leads — this screen is only about paying.
+   *
+   * It is the SERVER's status that is read. Nothing here cancels anything, or
+   * decides that an order is cancelled.
+   */
+  if (item.status === 'CANCELLED') return nothingToPay();
 
   /* ---------------------------------------------------------------- settled */
 
@@ -306,33 +408,30 @@ export default function PaymentScreen() {
   }
 
   if (isCod) {
-    const codCancelled = item.status === 'CANCELLED';
+    // Never a cancelled order: that was answered above.
     return (
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
         {header}
-        {codCancelled ? null : (
-          <Alert
-            tone={alreadyPaid ? 'success' : 'info'}
-            title={alreadyPaid ? 'Payment received' : 'Order confirmed'}
-            testID="cod-notice"
-          >
-            {alreadyPaid
-              ? `The cash for order ${item.orderNumber} was collected on delivery.`
-              : `Order ${item.orderNumber} is confirmed. You pay in cash when it is delivered.`}
-          </Alert>
-        )}
+        <Alert
+          tone={alreadyPaid ? 'success' : 'info'}
+          title={alreadyPaid ? 'Payment received' : 'Order confirmed'}
+          testID="cod-notice"
+        >
+          {alreadyPaid
+            ? `The cash for order ${item.orderNumber} was collected on delivery.`
+            : `Order ${item.orderNumber} is confirmed. You pay in cash when it is delivered.`}
+        </Alert>
         <Card>
           <Badge
-            label={codCancelled ? 'Cancelled' : alreadyPaid ? 'Paid' : 'Due on delivery'}
-            tone={codCancelled ? 'neutral' : alreadyPaid ? 'success' : 'warning'}
+            label={alreadyPaid ? 'Paid' : 'Due on delivery'}
+            tone={alreadyPaid ? 'success' : 'warning'}
+            testID="cod-badge"
           />
           <View style={{ marginTop: spacing.sm }}>
             <SummaryRow label="Payment method" value="Cash on Delivery" />
             <SummaryRow
               label="Payment status"
-              value={
-                alreadyPaid ? 'Paid' : codCancelled ? 'Not due — order cancelled' : 'Due on delivery'
-              }
+              value={alreadyPaid ? 'Paid' : 'Due on delivery'}
             />
             <SummaryRow
               label={alreadyPaid ? 'Amount paid' : 'Amount due on delivery'}
@@ -342,7 +441,7 @@ export default function PaymentScreen() {
             />
           </View>
           {/* No gateway controls: nothing the buyer does here can mark it paid. */}
-          {!alreadyPaid && !codCancelled ? (
+          {!alreadyPaid ? (
             <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
               Please keep the amount ready. The payment is recorded when the cash is collected —
               nothing on this screen can mark it paid.
@@ -494,35 +593,7 @@ export default function PaymentScreen() {
 
   /* --------------------------------------------------------- nothing to pay */
 
-  if (!payable) {
-    const cancelled = item.status === 'CANCELLED';
-    return (
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-        {header}
-        <Badge label={item.status} testID="payment-order-status" />
-        <Alert
-          tone={cancelled ? 'warning' : 'info'}
-          title={cancelled ? 'This order was cancelled' : 'This order is not waiting for payment'}
-          testID="nothing-to-pay"
-        >
-          <AppText variant="small" color={colors.inkSoft}>
-            {cancelled
-              ? `Order ${item.orderNumber} was cancelled${
-                  formatDay(item.cancelledAt) ? ` on ${formatDay(item.cancelledAt)}` : ''
-                }, so there is nothing to pay.`
-              : `Order ${item.orderNumber} cannot be paid for from here. Open the order to see where it stands.`}
-          </AppText>
-          {/* Shown only when the server recorded one. */}
-          {cancelled && item.cancellationReason ? (
-            <AppText variant="caption" color={colors.muted}>
-              Reason: {item.cancellationReason}
-            </AppText>
-          ) : null}
-        </Alert>
-        <Button title="View your order" onPress={viewOrder} testID="view-order" />
-      </ScrollView>
-    );
-  }
+  if (!payable) return nothingToPay();
 
   /* ------------------------------------------------------------- how to pay */
 

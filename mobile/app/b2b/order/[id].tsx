@@ -83,6 +83,7 @@ export default function WholesaleOrderScreen() {
     const error = order.error;
     return (
       <ErrorState
+        error={error}
         title={error.status === 404 ? 'Order not found' : 'Could not load this order'}
         message={error.status === 404 ? 'This order does not exist, or it is not yours.' : error.message}
         onRetry={error.isRetryable ? () => void order.refetch() : undefined}

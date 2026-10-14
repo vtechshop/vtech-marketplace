@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCreateRfq, type CreateRfqInput } from '../../../src/features/b2b/useB2B';
 import { B2B_PERMISSIONS, hasPermission, toMinor } from '../../../src/features/b2b/display';
@@ -7,7 +7,7 @@ import { useAuth } from '../../../src/auth/AuthProvider';
 import { BecomeBusinessBuyer } from '../../../src/components/b2b/BecomeBusinessBuyer';
 import { Overline, fieldError } from '../../../src/components/b2b/bits';
 import { WholesaleProductPicker } from '../../../src/components/b2b/WholesaleProductPicker';
-import { Alert, AppText, Button, Card, Divider, Input, colors, spacing } from '../../../src/ui';
+import { Alert, AppText, Button, Card, Divider, Input, colors, spacing, KeyboardScreen } from '../../../src/ui';
 
 /**
  * ==========================================================================
@@ -169,9 +169,8 @@ export default function CreateRfq() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Request a quotation' }} />
       <ScrollView
@@ -357,6 +356,6 @@ export default function CreateRfq() {
           </View>
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

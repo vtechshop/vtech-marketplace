@@ -1,10 +1,10 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
-import { Redirect, Stack, useRouter } from 'expo-router';
+import { Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { Redirect, Stack } from 'expo-router';
 import { useAuth } from '../../auth/AuthProvider';
 import { useCan } from '../../features/admin/finance/access';
 import { canRetry, messageOf, type Pagination } from '../../features/admin/finance/shared';
-import { AppText, Button, ErrorState, Loading, colors, spacing } from '../../ui';
+import { AccessDenied, AppText, Button, ErrorState, Loading, colors, spacing, KeyboardScreen } from '../../ui';
 
 /**
  * ==========================================================================
@@ -21,32 +21,7 @@ import { AppText, Button, ErrorState, Loading, colors, spacing } from '../../ui'
  * should learn why, and who to ask.
  */
 export function Forbidden() {
-  const router = useRouter();
-
-  return (
-    <View
-      testID="admin-forbidden"
-      style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.xl, gap: spacing.md }}
-    >
-      <AppText variant="display" color={colors.primary} style={{ fontSize: 56, lineHeight: 64 }}>
-        403
-      </AppText>
-      <AppText variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
-        Access denied
-      </AppText>
-      <AppText variant="small" color={colors.muted} style={{ textAlign: 'center' }}>
-        Your account does not have permission to view this page. If you think that is wrong, contact an
-        administrator.
-      </AppText>
-      <Button
-        title="Back to dashboard"
-        variant="secondary"
-        fullWidth={false}
-        onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))}
-        testID="admin-forbidden-back"
-      />
-    </View>
-  );
+  return <AccessDenied testID="admin-forbidden" />;
 }
 
 /**
@@ -107,7 +82,7 @@ export function AdminScroll({
   testID?: string;
 }) {
   return (
-    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardScreen style={{ flex: 1 }}>
       <ScrollView
         testID={testID}
         style={{ flex: 1, backgroundColor: colors.background }}
@@ -121,7 +96,7 @@ export function AdminScroll({
       >
         {children}
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }
 

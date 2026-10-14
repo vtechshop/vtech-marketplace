@@ -29,6 +29,8 @@ import {
   touchTarget,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { PagedListFoot, PagedListRefreshError } from '../../src/components/PagedListStates';
+import { loadNextOnScroll } from '../../src/lib/pagedList';
 
 /**
  * ==========================================================================
@@ -112,7 +114,10 @@ export default function VendorOrders() {
     <>
       <Stack.Screen options={{ title: retail ? 'Retail orders' : 'Wholesale orders' }} />
       <FlatList
-        data={query.isPending || error ? [] : orders}
+        testID="vendor-orders-list"
+        // What is loaded is shown. A later page, or a refresh, that failed takes
+        // nothing away: the failure is said beside the rows, not instead of them.
+        data={orders}
         keyExtractor={(order) => order.id}
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
@@ -121,12 +126,18 @@ export default function VendorOrders() {
         windowSize={7}
         onEndReachedThreshold={0.6}
         onEndReached={() => {
-          if (query.hasNextPage && !query.isFetchingNextPage) void query.fetchNextPage();
+          // Not while a page is loading, and not straight after one FAILED — the
+          // end of the list is still on screen, and asking again by itself would
+          // be a request loop. "Try again" at the foot asks again.
+          loadNextOnScroll(query);
         }}
         refreshing={query.isRefetching && !query.isFetchingNextPage}
         onRefresh={() => void query.refetch()}
         ListHeaderComponent={
-          <View style={{ gap: spacing.md }}>
+          <>
+            {/* A refresh that failed: said here, with the rows still shown below. */}
+            <PagedListRefreshError query={query} testID="vendor-orders" />
+            {<View style={{ gap: spacing.md }}>
             <PageHeader
               title={retail ? 'Retail orders' : 'Wholesale orders'}
               description={
@@ -183,12 +194,13 @@ export default function VendorOrders() {
                 testID="vendor-orders-search"
               />
             </View>
-          </View>
+          </View>}
+          </>
         }
         ListEmptyComponent={
           query.isPending ? (
             <Loading label="Loading orders…" />
-          ) : error ? (
+          ) : error && !query.data ? (
             <ErrorState
               title="Could not load your orders"
               message={error.message}
@@ -208,7 +220,7 @@ export default function VendorOrders() {
             />
           )
         }
-        ListFooterComponent={query.isFetchingNextPage ? <Loading label="Loading more…" /> : null}
+        ListFooterComponent={<PagedListFoot query={query} what="orders" testID="vendor-orders" />}
         renderItem={({ item }) => <OrderRow order={item} onOpen={() => router.push(`/vendor/order/${item.id}`)} />}
       />
     </>

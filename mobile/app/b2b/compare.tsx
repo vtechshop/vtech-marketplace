@@ -23,6 +23,7 @@ export default function CompareList() {
     const error = rfqs.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load this"
         message={error.message}
         onRetry={error.isRetryable ? () => void rfqs.refetch() : undefined}

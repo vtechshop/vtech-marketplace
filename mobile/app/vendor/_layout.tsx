@@ -1,5 +1,5 @@
 import { Redirect, Stack, useSegments } from 'expo-router';
-import { workspaceScreenOptions } from '../../src/components/AppHeader';
+import { SellerBell, workspaceScreenOptions } from '../../src/components/AppHeader';
 import { useMySeller } from '../../src/features/vendor/sellerProfile';
 
 /**
@@ -44,6 +44,8 @@ export default function VendorLayout() {
     <Stack
       screenOptions={{
         ...workspaceScreenOptions,
+        // The seller's own unread notifications, on every seller screen.
+        headerRight: () => <SellerBell enabled={isSeller === true} />,
         // Until a screen names itself, the stack's own name rather than a file path.
         title: 'Seller workspace',
       }}

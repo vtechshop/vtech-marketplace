@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter, Stack } from 'expo-router';
 import {
   SCOPE_LABELS,
   availableScopes,
+  flattenNotifications,
   useMarkAllRead,
   useMarkRead,
   useNotifications,
@@ -16,6 +17,15 @@ import { usePushRegistration } from '../../src/features/notifications/usePush';
 import { resolveNotificationLink } from '../../src/features/notifications/push';
 import { toAppRoute } from '../../src/features/notifications/notificationRoutes';
 import {
+  categoryLabel,
+  categoryTone,
+  filterByGroup,
+  groupChips,
+  relativeTime,
+  type ReadFilter,
+} from '../../src/features/notifications/notificationDisplay';
+import {
+  Alert,
   AppText,
   Badge,
   Button,
@@ -51,8 +61,16 @@ import { ApiError } from '../../src/api/client';
  * destination screen then fetches from the server, which applies the same
  * authorisation it always does — arriving from a notification grants nothing.
  *
- * "Unread" is the server's own filter (`unreadOnly`), and "Mark all as read"
- * is its own route — the same two controls as the website's page.
+ * "Unread" and "Read" are the server's own filters (`unreadOnly`, `readOnly`),
+ * and "Mark all as read" is its own route — the website's controls.
+ *
+ * A ROW reads as the website's does: what it is about (the category), what
+ * happened, and how long ago. Opening one marks it read; so does its own
+ * "Mark read", which goes nowhere. Nothing is marked by being scrolled past.
+ *
+ * The TYPE chips narrow what has been loaded, on the phone — the website's
+ * bell does the same. They are offered only when there is more than one type
+ * to choose between.
  */
 export default function NotificationsScreen() {
   const router = useRouter();
@@ -71,8 +89,9 @@ export default function NotificationsScreen() {
   const requested = (chosen ?? params.scope) as NotificationScope | undefined;
   const scope: NotificationScope = requested && scopes.includes(requested) ? requested : 'customer';
 
-  const [unreadOnly, setUnreadOnly] = useState(false);
-  const notifications = useNotifications({ unreadOnly, scope });
+  const [filter, setFilter] = useState<ReadFilter>('all');
+  const [chosenGroup, setChosenGroup] = useState<string | null>(null);
+  const notifications = useNotifications({ filter, scope });
   const markRead = useMarkRead(scope);
   const markAllRead = useMarkAllRead(scope);
   const unreadCount = useUnreadCount(scope);
@@ -80,7 +99,10 @@ export default function NotificationsScreen() {
 
   if (notifications.isPending) return <Loading label="Loading your notifications…" />;
 
-  if (notifications.isError) {
+  // The whole screen is an error only when there is NOTHING to show — the first
+  // page failed. A later page failing leaves what is already loaded where it
+  // is, with a way to try that page again at the foot of the list.
+  if (notifications.isError && !notifications.data) {
     const error = notifications.error as ApiError;
     return (
       <ErrorState
@@ -90,7 +112,25 @@ export default function NotificationsScreen() {
     );
   }
 
-  const list = notifications.data?.data ?? [];
+  const loaded = flattenNotifications(notifications.data?.pages);
+  const types = groupChips(loaded);
+  // A type that is no longer among what is loaded is no longer a choice.
+  const group = types.some((entry) => entry.id === chosenGroup) ? chosenGroup : null;
+  const list = filterByGroup(loaded, group);
+
+  const show = (next: ReadFilter) => {
+    setFilter(next);
+    setChosenGroup(null);
+  };
+
+  // Pulling to refresh failed, and there is a list to keep: it stays where it
+  // is, with the website's own words above it and a way to ask again. (A NEXT
+  // page failing is the footer's to say.)
+  const refreshError =
+    notifications.isError && !notifications.isFetchNextPageError
+      ? (notifications.error as ApiError | null)
+      : null;
+  const loadMore = () => void notifications.fetchNextPage();
 
   const open = (notification: (typeof list)[number]) => {
     if (!notification.readAt) markRead.mutate(notification.id);
@@ -115,8 +155,65 @@ export default function NotificationsScreen() {
         initialNumToRender={12}
         windowSize={7}
         removeClippedSubviews
+        // The next page, as the end of this one comes into view.
+        onEndReachedThreshold={0.6}
+        onEndReached={() => {
+          // Not while one is loading — and not straight after one FAILED: the
+          // end of the list is still on screen, and asking again by itself
+          // would be a request loop. The button below asks again.
+          if (
+            notifications.hasNextPage &&
+            !notifications.isFetchingNextPage &&
+            !notifications.isFetchNextPageError
+          ) {
+            void notifications.fetchNextPage();
+          }
+        }}
+        ListFooterComponent={
+          notifications.isFetchingNextPage ? (
+            <Loading label="Loading more…" />
+          ) : notifications.isFetchNextPageError ? (
+            // "Could not load notifications" + the server's words + "Try again",
+            // as the website shows for a page that failed — here for the page
+            // that failed only, under the ones that did load.
+            <View style={{ gap: spacing.sm }} testID="notifications-more-error">
+              <AppText variant="smallStrong" color={colors.danger}>
+                Could not load more notifications
+              </AppText>
+              <AppText variant="small" color={colors.muted}>
+                {(notifications.error as ApiError | null)?.message ?? 'Please try again.'}
+              </AppText>
+              <Button
+                title="Try again"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={loadMore}
+                testID="notifications-more-retry"
+              />
+            </View>
+          ) : null
+        }
         ListHeaderComponent={
           <View style={{ gap: spacing.md, marginBottom: spacing.sm }}>
+          {refreshError ? (
+            <Alert tone="danger" title="Could not load notifications" testID="notifications-refresh-error">
+              <AppText variant="small" color={colors.inkSoft}>
+                {refreshError.message}
+              </AppText>
+              <View style={{ marginTop: spacing.sm }}>
+                <Button
+                  title="Try again"
+                  variant="secondary"
+                  size="sm"
+                  fullWidth={false}
+                  loading={notifications.isRefetching}
+                  onPress={() => void notifications.refetch()}
+                  testID="notifications-refresh-retry"
+                />
+              </View>
+            </Alert>
+          ) : null}
           {scopes.length > 1 ? (
             <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
               {scopes.map((entry) => (
@@ -124,21 +221,44 @@ export default function NotificationsScreen() {
                   key={entry}
                   label={SCOPE_LABELS[entry]}
                   selected={entry === scope}
-                  onPress={() => setChosen(entry)}
+                  onPress={() => {
+                    setChosen(entry);
+                    setChosenGroup(null);
+                  }}
                   testID={`notifications-scope-${entry}`}
                 />
               ))}
             </Row>
           ) : null}
           <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
-            <Chip label="All" selected={!unreadOnly} onPress={() => setUnreadOnly(false)} testID="notifications-all" />
+            <Chip label="All" selected={filter === 'all'} onPress={() => show('all')} testID="notifications-all" />
             <Chip
-              label={unreadCount > 0 ? `Unread (${unreadCount})` : 'Unread'}
-              selected={unreadOnly}
-              onPress={() => setUnreadOnly(true)}
+              label={unreadCount > 0 ? `Unread (${unreadCount > 99 ? '99+' : unreadCount})` : 'Unread'}
+              selected={filter === 'unread'}
+              onPress={() => show('unread')}
               testID="notifications-unread"
             />
+            <Chip label="Read" selected={filter === 'read'} onPress={() => show('read')} testID="notifications-read" />
           </Row>
+          {types.length > 0 ? (
+            <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+              <Chip
+                label={`All types (${loaded.length})`}
+                selected={group === null}
+                onPress={() => setChosenGroup(null)}
+                testID="notifications-type-all"
+              />
+              {types.map((entry) => (
+                <Chip
+                  key={entry.id}
+                  label={`${entry.label} (${entry.count})`}
+                  selected={group === entry.id}
+                  onPress={() => setChosenGroup(entry.id)}
+                  testID={`notifications-type-${entry.id}`}
+                />
+              ))}
+            </Row>
+          ) : null}
           <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
             <Button
               title="Mark all as read"
@@ -182,12 +302,21 @@ export default function NotificationsScreen() {
           </View>
         }
         ListEmptyComponent={
-          unreadOnly ? (
-            <EmptyState title="You are all caught up" description="There is nothing unread." />
+          filter === 'unread' ? (
+            // The website's words (`pages/account/Notifications.jsx`).
+            <EmptyState
+              title="Nothing unread"
+              description="We will tell you when something happens on your account."
+            />
+          ) : filter === 'read' ? (
+            <EmptyState
+              title="Nothing read yet"
+              description="We will tell you when something happens on your account."
+            />
           ) : (
             <EmptyState
               title="Nothing yet"
-              description="Order updates and replies from suppliers will appear here."
+              description="We will tell you when something happens on your account."
             />
           )
         }
@@ -197,7 +326,7 @@ export default function NotificationsScreen() {
           return (
             <Card
               onPress={() => open(item)}
-              accessibilityLabel={`${item.title}${unread ? ', unread' : ''}`}
+              accessibilityLabel={`${item.title}${unread ? ', unread' : ''}, ${categoryLabel(item.category)}, ${relativeTime(item.createdAt)}`}
               testID={`notification-${item.id}`}
               style={unread ? { borderColor: colors.primary } : undefined}
             >
@@ -218,9 +347,33 @@ export default function NotificationsScreen() {
                 {unread ? <Badge label="New" tone="brand" /> : null}
               </Row>
 
-              <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.sm }}>
-                {new Date(item.createdAt).toLocaleString()}
-              </AppText>
+              {/* What it is about, and how long ago — the website's row. */}
+              <Row gap={spacing.sm} style={{ marginTop: spacing.sm, flexWrap: 'wrap' }}>
+                <Badge
+                  label={categoryLabel(item.category)}
+                  tone={categoryTone(item.category)}
+                  testID={`notification-category-${item.id}`}
+                />
+                <AppText variant="caption" color={colors.muted} testID={`notification-time-${item.id}`}>
+                  {relativeTime(item.createdAt)}
+                </AppText>
+              </Row>
+
+              {/* Marks it read and stays here. Only this tap, or opening it, does. */}
+              {unread ? (
+                <View style={{ marginTop: spacing.sm, alignItems: 'flex-start' }}>
+                  <Button
+                    title="Mark read"
+                    variant="ghost"
+                    size="sm"
+                    fullWidth={false}
+                    disabled={markRead.isPending}
+                    onPress={() => markRead.mutate(item.id)}
+                    accessibilityHint={`Marks “${item.title}” as read`}
+                    testID={`notification-mark-read-${item.id}`}
+                  />
+                </View>
+              ) : null}
             </Card>
           );
         }}

@@ -34,6 +34,7 @@ export default function B2BDisputes() {
     const error = disputes.error as ApiError;
     return (
       <ErrorState
+        error={error}
         title="Could not load disputes"
         message={error.message}
         onRetry={error.isRetryable ? () => void disputes.refetch() : undefined}

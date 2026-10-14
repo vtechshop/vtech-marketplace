@@ -1,9 +1,10 @@
 import React, { useCallback, useState } from 'react';
-import { BackHandler, KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { BackHandler, ScrollView, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { ApiError } from '../../src/api/client';
-import { Alert, AppText, Button, Input, Row, colors, spacing } from '../../src/ui';
+import { destinationAfterSignIn } from '../../src/auth/returnPath';
+import { Alert, AppText, Button, Input, Row, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
 
 /**
  * ==========================================================================
@@ -66,8 +67,9 @@ export default function LoginScreen() {
 
       // Only ever an in-app path. An absolute URL here would be an open
       // redirect with a session attached.
-      const destination = typeof next === 'string' && next.startsWith('/') ? next : '/(tabs)';
-      router.replace(destination as never);
+      // `destinationAfterSignIn` is also what the navigation gate uses to move a
+      // signed-in visitor off this screen, so the two cannot disagree.
+      router.replace(destinationAfterSignIn(next) as never);
     } catch (caught) {
       const apiError = caught as ApiError;
 
@@ -89,10 +91,8 @@ export default function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      // iOS pushes content above the keyboard; Android resizes the window.
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <ScrollView
         contentContainerStyle={{ padding: spacing.xl, gap: spacing.md, flexGrow: 1 }}
@@ -124,12 +124,11 @@ export default function LoginScreen() {
           testID="login-email"
         />
 
-        <Input
+        <PasswordInput
           label="Password"
           value={password}
           onChangeText={setPassword}
           error={fieldErrors.password}
-          secureTextEntry
           autoCapitalize="none"
           autoComplete="current-password"
           textContentType="password"
@@ -175,6 +174,6 @@ export default function LoginScreen() {
         {/* The store is open to everybody; nobody has to sign in to go back to it. */}
         <Button title="Continue browsing" variant="ghost" onPress={toStore} testID="login-browse" />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

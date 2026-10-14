@@ -10,6 +10,7 @@ import {
 } from '../../src/features/b2b/display';
 import type { WholesaleProduct } from '../../src/features/b2b/types';
 import { WholesaleProductCard } from '../../src/components/b2b/WholesaleProductCard';
+import { WholesaleQuickView } from '../../src/components/b2b/WholesaleQuickView';
 import { formatMoney } from '../../src/lib/money';
 import { useDebouncedValue } from '../../src/lib/useDebouncedValue';
 import {
@@ -149,6 +150,8 @@ export default function WholesaleCatalogue() {
   const [filters, setFilters] = useState<Filters>({ ...NO_FILTERS, category: params.category ?? '' });
   const [sort, setSort] = useState('');
   const [page, setPage] = useState(1);
+  // The listing being looked at in the quick view; none when it is closed.
+  const [quickView, setQuickView] = useState<WholesaleProduct | null>(null);
 
   // The sheet's DRAFT — null while it is closed. Opening copies the applied
   // filters in; "Apply filters" commits it in one step; closing throws it away.
@@ -411,9 +414,12 @@ export default function WholesaleCatalogue() {
               </Row>
             ) : null
           }
-          renderItem={({ item }) => <WholesaleProductCard product={item} quoteAction />}
+          renderItem={({ item }) => <WholesaleProductCard product={item} quoteAction onQuickView={setQuickView} />}
         />
       )}
+
+      {/* A listing's terms without leaving the catalogue — the website's wholesale quick view. */}
+      <WholesaleQuickView product={quickView} onClose={() => setQuickView(null)} />
 
       {/* ---------------------------------------------------------------- filters */}
       <Sheet

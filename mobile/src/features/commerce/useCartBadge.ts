@@ -27,7 +27,19 @@ export function useCartBadge(): number {
     retry: false,
   });
 
-  return data?.cart?.summary?.itemCount ?? 0;
+  return cartBadgeCount(data?.cart);
+}
+
+/**
+ * The number on the cart — the website's `useCartCount`
+ * (`features/cart/useCart.js`): the SERVER's `summary.totalQuantity`.
+ *
+ * UNITS, not lines: two of one product is 2. It is the server's own total and
+ * nothing is added up here. No cart, or an empty one, is 0 — and the tab shows
+ * no badge at all for 0.
+ */
+export function cartBadgeCount(cart: Pick<CartDTO, 'summary'> | null | undefined): number {
+  return cart?.summary?.totalQuantity ?? 0;
 }
 
 export default useCartBadge;

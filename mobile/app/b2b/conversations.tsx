@@ -41,6 +41,7 @@ export default function B2BConversations() {
     const error = conversations.error as ApiError;
     return (
       <ErrorState
+        error={error}
         message={error.message}
         onRetry={error.isRetryable ? () => void conversations.refetch() : undefined}
       />

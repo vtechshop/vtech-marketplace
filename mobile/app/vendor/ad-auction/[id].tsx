@@ -1,5 +1,5 @@
 import React from 'react';
-import { KeyboardAvoidingView, Platform, RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiError } from '../../../src/api/client';
 import { BidForm } from '../../../src/components/ads/BidForm';
@@ -24,6 +24,7 @@ import {
   Row,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../../src/ui';
 
 /**
@@ -85,9 +86,8 @@ export default function VendorAdAuctionDetail() {
   const placement = auction.space?.placement;
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: `Auction — ${auction.space?.name ?? 'placement'}` }} />
       <ScrollView
@@ -186,6 +186,6 @@ export default function VendorAdAuctionDetail() {
           )}
         </Card>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

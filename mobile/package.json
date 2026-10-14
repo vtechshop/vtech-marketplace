@@ -5,8 +5,10 @@
   "dependencies": {
     "@tanstack/react-query": "^5.102.8",
     "expo": "~57.0.19",
+    "expo-clipboard": "~57.0.2",
     "expo-constants": "~57.0.17",
     "expo-device": "~57.0.1",
+    "expo-document-picker": "~57.0.3",
     "expo-image": "~57.0.4",
     "expo-image-picker": "~57.0.15",
     "expo-linking": "~57.0.9",

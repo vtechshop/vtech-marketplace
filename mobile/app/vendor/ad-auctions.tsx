@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { FlatList, KeyboardAvoidingView, Platform, Pressable, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
 import { BidForm } from '../../src/components/ads/BidForm';
@@ -34,6 +34,7 @@ import {
   Row,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 
 /**
@@ -257,9 +258,8 @@ export default function VendorAdAuctions() {
   const items = showAuctions && !auctions.isError ? (auctions.data?.items ?? []) : [];
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Placement auctions' }} />
       <FlatList
@@ -348,6 +348,6 @@ export default function VendorAdAuctions() {
           </View>
         }
       />
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

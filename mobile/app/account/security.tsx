@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { ScrollView } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { passwordProblem, useChangePassword } from '../../src/features/account/useAccount';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { Alert, AppText, Button, Card, Input, PageHeader, colors, spacing } from '../../src/ui';
+import { Alert, AppText, Button, Card, PageHeader, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
 /**
@@ -58,9 +58,8 @@ export default function SecurityScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
+    <KeyboardScreen
       style={{ flex: 1, backgroundColor: colors.background }}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
       <Stack.Screen options={{ title: 'Password and security' }} />
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
@@ -72,21 +71,19 @@ export default function SecurityScreen() {
         </Alert>
 
         <Card>
-          <Input
+          <PasswordInput
             label="Current password"
             value={current}
             onChangeText={setCurrent}
-            secureTextEntry
             autoCapitalize="none"
             textContentType="password"
             error={serverField('currentPassword') ?? wrongCurrent}
             testID="security-current"
           />
-          <Input
+          <PasswordInput
             label="New password"
             value={next}
             onChangeText={setNext}
-            secureTextEntry
             autoCapitalize="none"
             textContentType="newPassword"
             hint="At least 8 characters, with a letter and a number."
@@ -97,11 +94,10 @@ export default function SecurityScreen() {
             }
             testID="security-new"
           />
-          <Input
+          <PasswordInput
             label="Confirm new password"
             value={confirm}
             onChangeText={setConfirm}
-            secureTextEntry
             autoCapitalize="none"
             textContentType="newPassword"
             error={mismatch ? 'The passwords do not match' : undefined}
@@ -128,6 +124,6 @@ export default function SecurityScreen() {
           sign-in screen and we will email you a link to set a new one.
         </AppText>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </KeyboardScreen>
   );
 }

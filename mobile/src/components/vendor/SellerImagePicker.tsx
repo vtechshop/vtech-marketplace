@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
+import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
 import { Alert, Button, spacing } from '../../ui';
 import type { PickedFile } from '../../features/vendor/sellerProfile';
@@ -58,12 +59,47 @@ function toPickedFile(asset: ImagePicker.ImagePickerAsset): { file?: PickedFile;
   return { file: { uri: asset.uri, name, type, size: asset.fileSize } };
 }
 
+/**
+ * A PDF, as the phone's file chooser hands it over — `toPickedFile`'s sibling.
+ *
+ * The website's upload form takes `application/pdf` beside the image types, and
+ * so does the server (`middleware/upload.js`: a verification document may be
+ * any accepted image, or a PDF). This is the check made HERE, to say something
+ * useful before a request is spent; the server still reads the file's own first
+ * bytes and its size, and refuses what it does not accept. Nothing here stands
+ * in for that.
+ */
+export function toPickedPdf(asset: {
+  uri: string;
+  name?: string | null;
+  mimeType?: string | null;
+  size?: number | null;
+}): { file?: PickedFile; problem?: string } {
+  const name = asset.name ?? `document-${Date.now()}.pdf`;
+  const isPdf =
+    (asset.mimeType ?? '').toLowerCase() === 'application/pdf' ||
+    (!asset.mimeType && extensionOf(name) === 'pdf');
+
+  if (asset.size === 0) {
+    return {
+      problem: `“${name}” is empty (0 bytes), so there is nothing to upload. It may not have finished downloading or saving — get a fresh copy and choose it again.`,
+    };
+  }
+
+  if (!isPdf) {
+    return { problem: 'That file is not a PDF. Choose a PDF, or upload a photo of the document instead.' };
+  }
+
+  return { file: { uri: asset.uri, name, type: 'application/pdf', size: asset.size ?? undefined } };
+}
+
 export function SellerImagePicker({
   onPicked,
   disabled = false,
   loading = false,
   libraryLabel = 'Choose a photo',
   cameraLabel = 'Take a photo',
+  pdfLabel,
   testID,
 }: {
   /** Called with a file that passed the checks above. Not called when the person backs out. */
@@ -73,6 +109,12 @@ export function SellerImagePicker({
   loading?: boolean;
   libraryLabel?: string;
   cameraLabel?: string;
+  /**
+   * Offer a PDF as well, under this label. Only where the server takes one: a
+   * seller's verification documents. Product pictures are pictures, and this
+   * is left out there.
+   */
+  pdfLabel?: string;
   testID?: string;
 }) {
   const [problem, setProblem] = useState<string | null>(null);
@@ -118,6 +160,31 @@ export function SellerImagePicker({
     }
   };
 
+  const choosePdf = async () => {
+    setProblem(null);
+    setOpening(true);
+
+    try {
+      // The system file chooser, showing PDFs only. It hands over just the file
+      // that is chosen, copied to where the app can read it for the upload.
+      const result = await DocumentPicker.getDocumentAsync({
+        type: 'application/pdf',
+        multiple: false,
+        copyToCacheDirectory: true,
+      });
+      // Backing out of the chooser is not an error: nothing was chosen.
+      if (result.canceled || !result.assets?.length) return;
+
+      const { file, problem: refusal } = toPickedPdf(result.assets[0]);
+      if (refusal) setProblem(refusal);
+      else if (file) onPicked(file);
+    } catch {
+      setProblem('Your files could not be opened just now. Please try again.');
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const busy = disabled || loading || opening;
 
   return (
@@ -137,6 +204,15 @@ export function SellerImagePicker({
         disabled={busy}
         testID={testID ? `${testID}-camera` : undefined}
       />
+      {pdfLabel ? (
+        <Button
+          title={pdfLabel}
+          variant="ghost"
+          onPress={() => void choosePdf()}
+          disabled={busy}
+          testID={testID ? `${testID}-pdf` : undefined}
+        />
+      ) : null}
       {problem ? (
         <Alert tone="danger" testID={testID ? `${testID}-problem` : undefined}>
           {problem}
