@@ -355,11 +355,14 @@ async function ensureCategories(admin) {
  * Seller documents land in PRIVATE Cloudinary delivery. With no Cloudinary
  * credentials configured the upload endpoint cannot succeed, so the API path is
  * attempted first (its failure is recorded as evidence) and the document row is
- * then written directly, because verification submission requires at least one.
+ * then written directly, because verification submission requires both the GST
+ * certificate and the PAN card (`VERIFICATION_REQUIREMENTS` in seller.service.js).
  */
-async function ensureSellerDocument(sellerId, vendorActor) {
-  const existing = await SellerDocument.findOne({ seller: sellerId, deletedAt: null });
+async function ensureSellerDocument(sellerId, vendorActor, type = 'GST_CERTIFICATE') {
+  const existing = await SellerDocument.findOne({ seller: sellerId, type, deletedAt: null });
   if (existing) return existing;
+
+  const file = type === 'PAN_CARD' ? 'pan' : 'gst';
 
   // A one-pixel PNG, so the magic-byte check has real bytes to inspect.
   const png = Buffer.from(
@@ -367,32 +370,32 @@ async function ensureSellerDocument(sellerId, vendorActor) {
     'base64',
   );
   const form = new FormData();
-  form.append('file', new Blob([png], { type: 'image/png' }), 'gst.png');
-  form.append('type', 'GST_CERTIFICATE');
+  form.append('file', new Blob([png], { type: 'image/png' }), `${file}.png`);
+  form.append('type', type);
   const attempted = await vendorActor.request('POST', '/vendor/documents', { raw: form });
 
   if (attempted.ok) {
-    note('seller document uploaded through POST /vendor/documents');
-    return SellerDocument.findOne({ seller: sellerId, deletedAt: null });
+    note(`seller document ${type} uploaded through POST /vendor/documents`);
+    return SellerDocument.findOne({ seller: sellerId, type, deletedAt: null });
   }
 
   directWrite(
-    `SellerDocument(seller=${sellerId}, type=GST_CERTIFICATE)`,
+    `SellerDocument(seller=${sellerId}, type=${type})`,
     `POST /vendor/documents returned ${attempted.status} ${attempted.code ?? ''} ` +
-      '(Cloudinary is not configured locally) and submitVerification requires at least one document',
+      '(Cloudinary is not configured locally) and submitVerification requires the GST certificate and the PAN card',
   );
 
   return SellerDocument.create({
     seller: sellerId,
-    type: 'GST_CERTIFICATE',
+    type,
     label: 'Audit seed placeholder',
     // The model stores a storage handle and deliberately no URL.
     storage: {
-      publicId: `audit-seed/${sellerId}/gst`,
+      publicId: `audit-seed/${sellerId}/${file}`,
       resourceType: 'image',
       format: 'png',
       bytes: png.length,
-      originalFilename: 'gst.png',
+      originalFilename: `${file}.png`,
       visibility: 'PRIVATE',
     },
     uploadedBy: vendorActor.user?.id ?? vendorActor.user?._id,
@@ -400,8 +403,28 @@ async function ensureSellerDocument(sellerId, vendorActor) {
 }
 
 /**
- * Full onboarding through the API: profile → channels → document →
- * verification → admin review.
+ * The details a seller must have filled in before asking to be reviewed — the
+ * FIELD half of `VERIFICATION_REQUIREMENTS` (seller.service.js). Made-up, and
+ * well-formed only so the formats validate: `example.com` mail, a PAN of the
+ * right shape (AAAAA9999A) and a GSTIN built from it, with Tamil Nadu's state
+ * code to match the seed address. Distinct per seller, from its label.
+ */
+function demoVerificationDetails(vendor) {
+  const label = String(vendor.label ?? 'seller');
+  const digits = String([...label].reduce((sum, char) => (sum * 31 + char.charCodeAt(0)) % 10000, 7)).padStart(4, '0');
+  const panNumber = `AUDTS${digits}Z`;
+  return {
+    contactPerson: 'Operations desk',
+    businessEmail: `${label.toLowerCase()}.business@example.com`,
+    businessPhone: '+91 98400 00000',
+    gstNumber: `33${panNumber}1Z5`,
+    panNumber,
+  };
+}
+
+/**
+ * Full onboarding through the API: profile → channels → verification details →
+ * documents → verification → admin review.
  *
  * @param {'APPROVE'|'REJECT'|'SUBMIT_ONLY'|'PROFILE_ONLY'} outcome
  */
@@ -467,9 +490,18 @@ async function onboardVendor(vendor, admin, { businessName, outcome }) {
   must(await vendor.put('/vendor/channels', { sellingChannels: ['B2C', 'B2B'] }), 'set channels');
 
   if (seller.status === 'PENDING' || seller.status === 'CHANGES_REQUIRED' || seller.status === 'REJECTED') {
-    await ensureSellerDocument(sellerId, vendor);
-    const submitted = await vendor.post('/vendor/verification/submit', { note: 'Audit seed submission' });
-    if (!submitted.ok && submitted.status !== 400) must(submitted, 'submit verification');
+    must(await vendor.patch('/vendor/profile', demoVerificationDetails(vendor)), 'complete verification details');
+    await ensureSellerDocument(sellerId, vendor, 'GST_CERTIFICATE');
+    await ensureSellerDocument(sellerId, vendor, 'PAN_CARD');
+    /**
+     * Every status that reaches here is one the server accepts a submission
+     * from (`SUBMITTABLE` in seller.service.js), with everything it asks for
+     * supplied above — so ANY refusal is a real failure, and is surfaced with
+     * the server's own words. Tolerating a 400 here is what hid a new
+     * verification requirement: every seller silently stayed PENDING and the
+     * seed failed two steps later on "still under review".
+     */
+    must(await vendor.post('/vendor/verification/submit', { note: 'Audit seed submission' }), 'submit verification');
   }
 
   if (outcome === 'SUBMIT_ONLY') {
