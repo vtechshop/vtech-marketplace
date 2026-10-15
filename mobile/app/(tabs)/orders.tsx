@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { FlatList, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useOrders } from '../../src/features/commerce/useCommerce';
@@ -79,6 +79,14 @@ export default function OrdersScreen() {
   const goToSignIn = useGoToSignIn();
   const orders = useOrders();
   const [pulling, setPulling] = useState(false);
+  /**
+   * A next page this screen has asked for and not yet received. Set the moment
+   * it is asked for, not when the list re-renders: the end of the list can be
+   * reported again before React has drawn `isFetchingNextPage`, and that stale
+   * render would ask a second time (React Query's `fetchNextPage` cancels and
+   * restarts by default rather than ignoring it).
+   */
+  const asking = useRef(false);
 
   if (!isAuthenticated) {
     return (
@@ -119,9 +127,17 @@ export default function OrdersScreen() {
     isFetchingNextPage: orders.isFetchingNextPage,
     isFetchNextPageError: orders.isFetchNextPageError,
   };
+  /** Ask for the next page, unless this screen already has. Settled — loaded or failed — it may be asked again. */
+  const askForNextPage = () => {
+    if (asking.current) return;
+    asking.current = true;
+    void orders.fetchNextPage().finally(() => {
+      asking.current = false;
+    });
+  };
   /** The next page, asked for by a person: "Try again" under a page that failed. */
   const loadMore = () => {
-    if (mayLoadNextPage(paging)) void orders.fetchNextPage();
+    if (mayLoadNextPage(paging)) askForNextPage();
   };
 
   const refresh = () => {
@@ -143,7 +159,7 @@ export default function OrdersScreen() {
         // Not while one is loading — and not straight after one FAILED: the end
         // of the list is still on screen, and asking again by itself would be
         // a request loop. The "Try again" below asks again.
-        if (mayAutoLoadNextPage(paging)) void orders.fetchNextPage();
+        if (mayAutoLoadNextPage(paging)) askForNextPage();
       }}
       ListHeaderComponent={
         list.length > 0 ? (

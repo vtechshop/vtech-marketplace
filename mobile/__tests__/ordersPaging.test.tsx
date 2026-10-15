@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { setAccessToken, setSessionLostHandler } from '../src/api/client';
 
 /**
@@ -149,6 +149,9 @@ describe('loading orders', () => {
 
     await reachEnd();
     await waitFor(() => expect(requestsFor(2)).toHaveLength(1));
+    // The list now SAYS page 2 is on its way. Only then is the end reported
+    // again — what a person scrolling while it loads does.
+    await screen.findByText('Loading more…');
     await reachEnd();
     await reachEnd();
     await settle();
@@ -156,6 +159,29 @@ describe('loading orders', () => {
 
     release(pageOf(2, [3, 4], false));
     await waitFor(() => expect(screen.getByTestId('order-o4')).toBeTruthy());
+  });
+
+  it('does not ask twice when the end is reported again before the list has redrawn', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    answers[2] = () => new Promise((resolve) => (release = resolve));
+    await mount();
+    await waitFor(() => expect(screen.getByTestId('order-o2')).toBeTruthy());
+
+    // Twice from the SAME render: the second call still sees "not loading".
+    const { onEndReached } = screen.getByTestId('orders-list').props;
+    await act(async () => {
+      onEndReached({ distanceFromEnd: 0 });
+      onEndReached({ distanceFromEnd: 0 });
+    });
+    await settle();
+    expect(requestsFor(2)).toHaveLength(1);
+
+    release(pageOf(2, [3, 4], false));
+    await waitFor(() => expect(screen.getByTestId('order-o4')).toBeTruthy());
+    // Settled, the guard is down: there is simply no page three to ask for.
+    await reachEnd();
+    await settle();
+    expect(requestsFor(3)).toHaveLength(0);
   });
 });
 

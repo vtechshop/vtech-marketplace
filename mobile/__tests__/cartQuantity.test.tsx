@@ -379,8 +379,9 @@ describe('what the server says', () => {
     await type('20');
     await waitFor(() => expect(patches()).toBe(1));
 
-    // The box cannot be typed in, and − and + are off.
-    expect(box().props.editable).toBe(false);
+    // The box cannot be typed in, and − and + are off. The request leaves
+    // before the screen has drawn the change as on its way; asked once it has.
+    await waitFor(() => expect(box().props.editable).toBe(false));
     await fireEvent.press(screen.getByTestId('cart-quantity-line-1-plus'));
     await fireEvent.press(screen.getByTestId('cart-quantity-line-1-minus'));
     await type('30');
