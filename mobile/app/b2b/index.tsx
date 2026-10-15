@@ -134,66 +134,69 @@ export default function B2BHome() {
         raise one) a request for quotation. One slim row, so the listings below
         are on the first screen.
       */}
-      <Row gap={spacing.sm}>
-        <View style={{ flex: 1 }}>
-          <Button
-            title={canTransact ? 'Browse catalogue' : 'Browse the wholesale catalogue'}
-            variant={canTransact ? 'secondary' : 'primary'}
-            size="sm"
-            onPress={() => router.push('/b2b/products' as never)}
-            testID="b2b-browse-catalogue"
-          />
-        </View>
-        {/* Offered only to an account that can actually raise one. */}
-        {canTransact ? (
+      {/* The ways in and the listings are one group: no wide gap between them. */}
+      <View style={{ gap: spacing.lg }}>
+        <Row gap={spacing.sm}>
           <View style={{ flex: 1 }}>
             <Button
-              title="Request a quote"
+              title={canTransact ? 'Browse catalogue' : 'Browse the wholesale catalogue'}
+              variant={canTransact ? 'secondary' : 'primary'}
               size="sm"
-              onPress={() => router.push('/b2b/rfq/new' as never)}
-              testID="b2b-request-quote"
+              onPress={() => router.push('/b2b/products' as never)}
+              testID="b2b-browse-catalogue"
             />
           </View>
-        ) : null}
-      </Row>
+          {/* Offered only to an account that can actually raise one. */}
+          {canTransact ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Request a quote"
+                size="sm"
+                onPress={() => router.push('/b2b/rfq/new' as never)}
+                testID="b2b-request-quote"
+              />
+            </View>
+          ) : null}
+        </Row>
 
-      {/* ------------------------------------------------------------------ listings */}
-      <View style={{ gap: spacing.md }}>
-        <SectionHeader
-          title="Wholesale listings"
-          description="The newest wholesale listings, with their published terms."
-          actionLabel="View all listings"
-          onAction={() => router.push('/b2b/products' as never)}
-          testID="b2b-all-listings"
-        />
-        {products.isPending ? (
-          <View style={styles.grid} accessibilityLabel="Loading wholesale listings…">
-            {[0, 1, 2, 3].map((key) => (
-              <View key={key} style={{ width: cardWidth }}>
-                <Skeleton height={Math.round(cardWidth * 1.55)} rounded={radius.lg} />
-              </View>
-            ))}
-          </View>
-        ) : null}
-        {products.isError ? (
-          <LoadError error={products.error as ApiError} onRetry={() => void products.refetch()} />
-        ) : null}
-        {products.isSuccess && listings.length === 0 ? (
-          <EmptyState
-            title="No wholesale listings yet"
-            description="Suppliers have not published anything for wholesale."
+        {/* ------------------------------------------------------------------ listings */}
+        <View style={{ gap: spacing.sm }}>
+          <SectionHeader
+            title="Wholesale listings"
+            description="The newest wholesale listings, with their published terms."
+            actionLabel="View all listings"
+            onAction={() => router.push('/b2b/products' as never)}
+            testID="b2b-all-listings"
           />
-        ) : null}
-        {/* The newest six, two to a row — the retail grid's shape. */}
-        {listings.length > 0 ? (
-          <View style={styles.grid} testID="b2b-listings-grid">
-            {listings.slice(0, 6).map((product) => (
-              <View key={product.id} style={{ width: cardWidth }} testID={`b2b-listing-cell-${product.id}`}>
-                <WholesaleProductCard product={product} layout="grid" />
-              </View>
-            ))}
-          </View>
-        ) : null}
+          {products.isPending ? (
+            <View style={styles.grid} accessibilityLabel="Loading wholesale listings…">
+              {[0, 1, 2, 3].map((key) => (
+                <View key={key} style={{ width: cardWidth }}>
+                  <Skeleton height={Math.round(cardWidth * 1.55)} rounded={radius.lg} />
+                </View>
+              ))}
+            </View>
+          ) : null}
+          {products.isError ? (
+            <LoadError error={products.error as ApiError} onRetry={() => void products.refetch()} />
+          ) : null}
+          {products.isSuccess && listings.length === 0 ? (
+            <EmptyState
+              title="No wholesale listings yet"
+              description="Suppliers have not published anything for wholesale."
+            />
+          ) : null}
+          {/* The newest six, two to a row — the retail grid's shape. */}
+          {listings.length > 0 ? (
+            <View style={styles.grid} testID="b2b-listings-grid">
+              {listings.slice(0, 6).map((product) => (
+                <View key={product.id} style={{ width: cardWidth }} testID={`b2b-listing-cell-${product.id}`}>
+                  <WholesaleProductCard product={product} layout="grid" />
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </View>
       </View>
 
       {/* ------------------------------------------------- procurement, or how to get it */}

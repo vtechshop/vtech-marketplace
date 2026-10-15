@@ -34,7 +34,8 @@ import { Fact, FactGrid, Overline } from './bits';
  * nowhere.
  *
  * `layout="grid"` is the same card for HALF a row — the retail grid's shape:
- * a 4:3 picture with the availability badge on it, the brand, two lines of
+ * the retail card's square picture with the availability badge on it, its
+ * brand line, name and price sizes — then the wholesale terms. Two lines of
  * name, and at the card's foot (so two cards side by side line up) the price
  * with its unit, MOQ and lead time side by side, and the tier line. The same
  * values, worked out the same way; only the arrangement differs.
@@ -132,7 +133,7 @@ export function WholesaleProductCard({
         </View>
 
         <View style={styles.gridBody} testID={`wholesale-product-${product.id}-grid`}>
-          <AppText variant="overline" color={colors.muted} numberOfLines={1} style={styles.brand}>
+          <AppText variant="overline" color={colors.muted} numberOfLines={1} style={styles.gridBrand}>
             {product.brand ?? ''}
           </AppText>
           <AppText numberOfLines={2} style={styles.gridName}>
@@ -302,12 +303,16 @@ const styles = StyleSheet.create({
   // ---- half of a two-column grid
   // Fills the cell, so the two cards of a row are the same height.
   gridCard: { flexGrow: 1, padding: spacing.sm, gap: spacing.sm },
-  gridImage: { width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surfaceMuted },
+  // The retail card's square picture, so the two sides' grids look alike.
+  gridImage: { width: '100%', aspectRatio: 1, backgroundColor: colors.surfaceMuted },
+  // The retail card's brand line.
+  gridBrand: { minHeight: 14, textTransform: 'uppercase', fontWeight: '600', letterSpacing: 0.9 },
   gridBody: { flexGrow: 1, paddingHorizontal: 2, gap: 2 },
   gridName: { fontSize: 14, lineHeight: 20, fontWeight: '500', minHeight: 40 },
   gridFoot: { marginTop: 'auto', paddingTop: spacing.xs, gap: 4 },
-  gridPrice: { fontSize: 17, lineHeight: 22, fontWeight: '700', fontVariant: ['tabular-nums'] },
-  gridNoPrice: { lineHeight: 22 },
+  // The retail card's price size.
+  gridPrice: { fontSize: 18, lineHeight: 24, fontWeight: '700', fontVariant: ['tabular-nums'] },
+  gridNoPrice: { lineHeight: 24 },
   // MOQ and lead time, side by side, ruled off above — the website's term grid, small.
   terms: {
     flexDirection: 'row',

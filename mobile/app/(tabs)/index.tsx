@@ -181,9 +181,10 @@ export default function HomeScreen() {
 
       {/* ------------------------------------------------------------ the opening */}
       {/*
-        The website's hero, at a phone's size: the same words, a smaller
-        headline, and — as on the website — the storefront's own products
-        beside it, so there is something to buy on the first screen.
+        The website's hero, at a phone's size — and a compact one: the same
+        words, a heading rather than a banner, the line under it kept to two
+        lines, and "Browse all" a button the size of its words. The products
+        come straight after, so the first screen has something to buy.
       */}
       <View style={styles.hero}>
         <Row gap={spacing.sm}>
@@ -192,31 +193,36 @@ export default function HomeScreen() {
             Shop the storefront
           </AppText>
         </Row>
-        <AppText variant="title" accessibilityRole="header">
+        <AppText variant="heading" accessibilityRole="header">
           Find it, add it to your cart, and it’s on its way
         </AppText>
-        <AppText variant="caption" color={colors.inkSoft}>
+        <AppText variant="caption" color={colors.inkSoft} numberOfLines={2}>
           Approved listings from sellers on Marketplace, with today’s deals, the newest arrivals and
           every category — and tax and delivery shown before you pay.
         </AppText>
         {total > 0 ? (
-          <Button
-            title={`Browse all ${total} products  →`}
-            size="sm"
-            onPress={() => toCatalogue()}
-            testID="home-browse-all"
-          />
-        ) : null}
-
-        {showcase.length > 0 ? (
-          <View style={styles.showcase} testID="home-showcase">
-            <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }} accessibilityRole="header">
-              On the storefront now
-            </AppText>
-            {products(showcase)}
+          <View style={styles.heroAction}>
+            <Button
+              title={`Browse all ${total} products  →`}
+              size="sm"
+              fullWidth={false}
+              onPress={() => toCatalogue()}
+              testID="home-browse-all"
+            />
           </View>
         ) : null}
       </View>
+
+      {/* ------------------------------------------------------ on the storefront now */}
+      {/* The first products, the screen's main business: straight under the opening. */}
+      {showcase.length > 0 ? (
+        <View style={styles.showcase} testID="home-showcase">
+          <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }} accessibilityRole="header">
+            On the storefront now
+          </AppText>
+          {products(showcase)}
+        </View>
+      ) : null}
 
       <View style={styles.sections}>
         {error ? (
@@ -343,21 +349,23 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   // The first of the white shopping area, under the brand's header.
+  // Compact: a heading, two lines and a button, not a banner.
   hero: {
     backgroundColor: colors.surface,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
     borderTopWidth: 1,
     borderTopColor: colors.border,
-    padding: PAGE_PADDING,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.lg,
-    gap: spacing.sm,
+    paddingHorizontal: PAGE_PADDING,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.md,
+    gap: 6,
   },
+  heroAction: { alignSelf: 'flex-start', marginTop: spacing.xs },
   rule: { width: 20, height: 2, backgroundColor: colors.primary },
   sections: { padding: PAGE_PADDING, gap: spacing.xxl },
   section: { gap: spacing.md },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: spacing.lg },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: GRID_GAP },
   sponsored: {
     backgroundColor: colors.surfaceSunken,
     borderWidth: 1,
@@ -366,5 +374,6 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
-  showcase: { gap: spacing.sm, marginTop: spacing.sm },
+  // The first products, on the page's own ground, so the white cards stand out.
+  showcase: { paddingHorizontal: PAGE_PADDING, paddingTop: spacing.md, gap: spacing.sm },
 });
