@@ -129,10 +129,10 @@ name: Admin - grant roles to the throwaway account, Profile shows them
     timeout: 60000
 - assertVisible:
     id: "profile-workspace-B2B_BUYER"
-    text: "Wholesale"
+    text: "Wholesale.*"
 - assertVisible:
     id: "profile-workspace-ADMIN"
-    text: "Administration"
+    text: "Open the full console"
 - takeScreenshot: admin-07-profile-new-workspaces
 
 - tapOn:

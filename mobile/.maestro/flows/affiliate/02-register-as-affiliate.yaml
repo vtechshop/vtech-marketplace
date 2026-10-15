@@ -84,7 +84,7 @@ name: Affiliate 02 - register with the Affiliate account type
     timeout: 60000
 - assertVisible:
     id: "profile-workspace-AFFILIATE"
-    text: "Affiliate"
+    text: "Affiliate workspace"
 - scrollUntilVisible:
     element:
       id: "sign-out"

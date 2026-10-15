@@ -1,29 +1,22 @@
-import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
-import {
-  AdminGate,
-  AdminIntro,
-  AdminScroll,
-  QueryError,
-  SkeletonRows,
-} from '../../src/components/admin';
+import { AdminGate, AdminScroll, errorMessage } from '../../src/components/admin';
+import { ConsoleSections, consoleGroups } from '../../src/components/admin/console';
+import { ActionGrid, ProfileIcon, type ActionItem, type IconName } from '../../src/components/profile';
+import { ApiError } from '../../src/api/client';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { useAdminDashboard } from '../../src/features/admin/core/useAdminCore';
 import type { AdminSummary } from '../../src/features/admin/core/types';
-import {
-  ADMIN_GROUPS,
-  ADMIN_SECTIONS,
-  PERMISSIONS,
-  can,
-} from '../../src/features/admin/permissions';
+import { adminOverview } from '../../src/features/admin/core/overview';
+import { ADMIN_SECTIONS, PERMISSIONS, can } from '../../src/features/admin/permissions';
 import { formatMoney } from '../../src/lib/money';
 import {
   AppText,
-  Badge,
-  Button,
   Card,
+  Chip,
   Row,
+  Skeleton,
   colors,
   radius,
   roleLabel,
@@ -35,13 +28,22 @@ import {
  *  THE PLATFORM CONSOLE — `pages/admin/AdminDashboard.jsx`
  * ==========================================================================
  *
- * A command centre, read top to bottom:
+ * A control centre, read top to bottom, most urgent first:
  *
- *   What needs me?         the six review queues, then the health checks
- *   What is the platform?  the headline totals
- *   Where do I go?         quick actions, and every console screen
- *   What is happening?     orders, catalogue, trade, people, growth
- *   Where is the money?    the ledger, as the stages money moves through
+ *   Who, and what needs me?  the overview band: the operator, how many queues
+ *                            wait, health, failed payouts, when it was counted
+ *   What needs me?           the six review queues, 2×3; then health, one line
+ *                            that opens to the four checks
+ *   What is the platform?    the six headline totals, 3×2
+ *   Where do I go?           quick actions, 4×2, with what waits behind each
+ *   What is happening?       orders, catalogue, trade, people, growth — one
+ *                            hub at a time, chosen from a row of chips
+ *   Where is the money?      three headline amounts; each ledger's stages on tap
+ *   Everything else          every console screen, in the website's groups
+ *
+ * The figures are drawn only once they have arrived: while loading, each
+ * section is an outline; if the first load fails, nothing is drawn with a
+ * stand-in number, and the console's screens are still listed below.
  *
  * EVERY FIGURE IS ONE THE SUMMARY ALREADY RETURNS. One request,
  * `GET /admin/dashboard`. Nothing is invented: no chart, growth rate or
@@ -67,31 +69,19 @@ function toneColor(tone: Tone | undefined, count: number): string {
   return colors.ink;
 }
 
-/** "2 out of stock · 1 suspended", skipping zeros. Only the endpoint's counts. */
-function joinCounts(parts: [number | undefined, string, string?][]): string {
-  return parts
-    .filter(([count]) => (count ?? 0) > 0)
-    .map(([count, one, many]) => `${count} ${count === 1 ? one : (many ?? one)}`)
-    .join(' · ');
-}
 
 /* ========================================================================== *
  * Small pieces
  * ========================================================================== */
 
-function SectionHeading({ title, hint }: { title: string; hint?: string }) {
+function SectionHeading({ title, hint, hintTestID }: { title: string; hint?: string; hintTestID?: string }) {
   return (
-    <Row justify="space-between" align="flex-end">
-      <AppText
-        variant="overline"
-        color={colors.inkSoft}
-        accessibilityRole="header"
-        style={{ textTransform: 'uppercase' }}
-      >
+    <Row justify="space-between" align="flex-end" gap={spacing.md}>
+      <AppText variant="heading" accessibilityRole="header">
         {title}
       </AppText>
       {hint ? (
-        <AppText variant="caption" color={colors.muted}>
+        <AppText variant="caption" color={colors.muted} style={{ flexShrink: 1, textAlign: 'right' }} testID={hintTestID}>
           {hint}
         </AppText>
       ) : null}
@@ -295,16 +285,14 @@ function OpsPanel({
   );
 }
 
-/** Amounts in the order money moves, then any outside the flow. */
+/** Amounts in the order money moves, then any outside the flow. Its title is the row that opens it. */
 function MoneyFlow({
-  title,
   to,
   linkLabel,
   go,
   steps,
   after = [],
 }: {
-  title: string;
   to: string | null;
   linkLabel: string;
   go: Go;
@@ -313,18 +301,15 @@ function MoneyFlow({
 }) {
   return (
     <View style={{ gap: spacing.sm }}>
-      <Row justify="space-between">
-        <AppText variant="smallStrong" accessibilityRole="header" style={{ flex: 1 }}>
-          {title}
-        </AppText>
-        {to ? (
+      {to ? (
+        <Row justify="flex-end">
           <Pressable onPress={() => go(to)} hitSlop={10} accessibilityRole="link" accessibilityLabel={linkLabel}>
             <AppText variant="smallStrong" color={colors.primary}>
               {linkLabel} →
             </AppText>
           </Pressable>
-        ) : null}
-      </Row>
+        </Row>
+      ) : null}
 
       {steps.map(([label, amount, hint]) => (
         <Row key={label} justify="space-between" align="flex-start" gap={spacing.md}>
@@ -373,527 +358,827 @@ function MoneyFlow({
  * The figures
  * ========================================================================== */
 
-function Summary({ summary, reach, go }: { summary: AdminSummary; reach: (to: string) => string | null; go: Go }) {
-  const { people, catalogue, commerce, procurement, growth, finance, actionRequired } = summary;
+type Overview = ReturnType<typeof adminOverview>;
+type Queue = Overview['queues'][number];
 
-  /**
-   * The queues. `to` may be null on purpose: a queue this account cannot open
-   * still belongs here — the number is the point — but it is not a link.
-   */
-  const queues = [
-    { key: 'sellers', label: 'Seller applications', count: actionRequired.sellers, to: reach('/admin/sellers'), description: 'Awaiting verification review' },
-    { key: 'products', label: 'Products', count: actionRequired.products, to: reach('/admin/products'), description: 'Submitted and awaiting approval' },
-    { key: 'disputes', label: 'Disputes', count: actionRequired.disputes, to: reach('/admin/disputes'), description: 'Open cases with no decision yet' },
-    { key: 'campaigns', label: 'Sponsored campaigns', count: actionRequired.campaigns, to: reach('/admin/ads'), description: 'Submitted for moderation' },
-    { key: 'affiliates', label: 'Affiliate applications', count: actionRequired.affiliates, to: reach('/admin/affiliates'), description: 'Awaiting a decision' },
-    { key: 'payouts', label: 'Payouts', count: actionRequired.payouts ?? 0, to: reach('/admin/reconciliation'), description: 'Outcome unknown — money is held' },
-  ];
-  const waiting = queues.filter((queue) => queue.count > 0);
+/** "09:41" — the time the server counted at. */
+function clock(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function queueLabel(queue: Queue): string {
+  const waiting = queue.count > 0;
+  const locked = waiting && !queue.to ? '. You cannot open this queue' : '';
+  return `${queue.label}: ${queue.count}, ${waiting ? 'waiting' : 'clear'}. ${queue.description}${locked}`;
+}
+
+/** The six review queues: a 2×3 grid while anything waits, one calm line when nothing does. */
+function AttentionGrid({ queues, waiting, go }: { queues: Queue[]; waiting: Queue[]; go: Go }) {
   const clear = waiting.length === 0;
 
-  const checks = [
-    {
-      key: 'catalogue',
-      label: 'Catalogue',
-      issues: (catalogue.outOfStockProducts ?? 0) + (catalogue.suspendedProducts ?? 0),
-      issueText: joinCounts([
-        [catalogue.outOfStockProducts, 'out of stock'],
-        [catalogue.suspendedProducts, 'suspended'],
-      ]),
-      okText: 'Every listing in stock, none suspended',
-      to: reach('/admin/inventory') ?? reach('/admin/products'),
-    },
-    {
-      key: 'orders',
-      label: 'Order exceptions',
-      issues: (commerce.refundRequested ?? 0) + (commerce.failedPayments ?? 0),
-      issueText: joinCounts([
-        [commerce.refundRequested, 'refund requested', 'refunds requested'],
-        [commerce.failedPayments, 'failed payment', 'failed payments'],
-      ]),
-      okText: 'No refund requests or failed payments',
-      to: reach('/admin/orders'),
-    },
-    {
-      key: 'accounts',
-      label: 'Accounts',
-      issues: (people.suspendedUsers ?? 0) + (people.suspendedSellers ?? 0),
-      issueText: joinCounts([
-        [people.suspendedUsers, 'suspended user', 'suspended users'],
-        [people.suspendedSellers, 'suspended seller', 'suspended sellers'],
-      ]),
-      okText: 'No suspended users or sellers',
-      to: reach('/admin/users'),
-    },
-    {
-      key: 'disputes',
-      label: 'Disputes',
-      issues: (procurement.openDisputes ?? 0) + (procurement.disputesUnderReview ?? 0),
-      issueText: joinCounts([
-        [procurement.openDisputes, 'open'],
-        [procurement.disputesUnderReview, 'under review'],
-      ]),
-      okText: 'No open or in-review disputes',
-      to: reach('/admin/disputes'),
-    },
-  ];
-  const flagged = checks.filter((check) => check.issues > 0).length;
-
-  const kpis = [
-    { key: 'users', label: 'Users', value: people.users, detail: `${people.activeUsers ?? 0} active`, to: reach('/admin/users') },
-    { key: 'sellers', label: 'Sellers', value: people.sellers, detail: `${people.approvedSellers ?? 0} approved`, to: reach('/admin/sellers') },
-    { key: 'products', label: 'Products', value: catalogue.products, detail: `${catalogue.publishedProducts ?? 0} published`, to: reach('/admin/products') },
-    { key: 'orders', label: 'Orders', value: commerce.orders, detail: `${commerce.b2cOrders ?? 0} retail · ${commerce.b2bOrders ?? 0} wholesale`, to: reach('/admin/orders') },
-    { key: 'affiliates', label: 'Affiliates', value: growth.affiliates, detail: `${growth.activeAffiliates ?? 0} active`, to: null },
-    { key: 'campaigns', label: 'Campaigns', value: growth.campaigns, detail: `${growth.activeCampaigns ?? 0} running`, to: reach('/admin/ads') },
-  ];
-
-  const quickActions = [
-    { to: reach('/admin/sellers'), label: 'Review sellers', waiting: actionRequired.sellers },
-    { to: reach('/admin/products'), label: 'Review products', waiting: actionRequired.products },
-    { to: reach('/admin/orders'), label: 'View orders', waiting: 0 },
-    { to: reach('/admin/disputes'), label: 'Check disputes', waiting: actionRequired.disputes },
-    { to: reach('/admin/ads'), label: 'Manage ads', waiting: actionRequired.campaigns },
-    { to: reach('/admin/inventory'), label: 'Inventory', waiting: 0 },
-    { to: reach('/admin/settlements'), label: 'Settlement', waiting: 0 },
-    { to: reach('/admin/payouts'), label: 'Payouts', waiting: 0 },
-  ].filter((action): action is { to: string; label: string; waiting: number } => Boolean(action.to));
-
-  const link = (to: string, label: string) => (reach(to) ? { to, label } : null);
-
   return (
-    <>
-      {/* --- What needs me ------------------------------------------------- */}
-      <Card style={{ gap: spacing.md, borderColor: clear ? colors.border : colors.warningBorder }} testID="admin-attention">
-        <View style={{ gap: spacing.xs }}>
-          <AppText variant="heading" accessibilityRole="header">
-            Needs attention
-          </AppText>
-          <AppText variant="small" color={colors.muted}>
-            Everything important that currently needs review.
-          </AppText>
-          <Badge
-            tone={clear ? 'success' : 'warning'}
-            label={
-              clear
-                ? 'All queues clear'
-                : `${waiting.length} ${waiting.length === 1 ? 'queue has' : 'queues have'} work waiting`
-            }
-            testID="admin-attention-status"
-          />
+    <View style={{ gap: spacing.sm }} testID="admin-attention">
+      <SectionHeading
+        title="Needs attention"
+        hint={clear ? 'All six clear' : `${waiting.length} of ${queues.length} queues waiting`}
+        hintTestID="admin-attention-status"
+      />
+
+      {clear ? (
+        <View style={[styles.card, { gap: spacing.md }]} testID="admin-attention-clear">
+          <Row gap={spacing.md}>
+            <View style={[styles.mark, { backgroundColor: colors.successSurface }]}>
+              <AppText variant="smallStrong" color={colors.success}>
+                ✓
+              </AppText>
+            </View>
+            <View style={{ flex: 1 }}>
+              <AppText variant="bodyStrong">Nothing needs you right now</AppText>
+              <AppText variant="caption" color={colors.muted}>
+                All six queues are at zero.
+              </AppText>
+            </View>
+          </Row>
+          <View style={styles.zeroChips}>
+            {queues.map((queue) => {
+              const body = (
+                <>
+                  <AppText variant="caption" color={colors.inkSoft} style={{ fontWeight: '500' }}>
+                    {queue.short}
+                  </AppText>
+                  <AppText variant="caption" color={colors.muted} style={[styles.figure, { fontWeight: '700' }]}>
+                    0
+                  </AppText>
+                </>
+              );
+              return queue.to ? (
+                <Pressable
+                  key={queue.key}
+                  onPress={() => go(queue.to!)}
+                  accessibilityRole="link"
+                  accessibilityLabel={queueLabel(queue)}
+                  testID={`admin-queue-${queue.key}`}
+                  style={({ pressed }) => [styles.zeroChip, pressed && { backgroundColor: colors.surfaceSunken }]}
+                >
+                  {body}
+                </Pressable>
+              ) : (
+                <View key={queue.key} style={styles.zeroChip} accessible accessibilityLabel={queueLabel(queue)} testID={`admin-queue-${queue.key}`}>
+                  {body}
+                </View>
+              );
+            })}
+          </View>
         </View>
-
-        {clear ? (
-          <AppText variant="small" color={colors.inkSoft}>
-            <AppText variant="smallStrong">Everything is clear.</AppText> No seller applications, products,
-            disputes, campaigns, affiliate applications or payouts currently require action.
-          </AppText>
-        ) : null}
-
-        <View>
+      ) : (
+        <View style={styles.grid}>
           {queues.map((queue) => {
             const isWaiting = queue.count > 0;
-            return (
-              <LinkRow
-                key={queue.key}
-                to={queue.to}
-                go={go}
-                testID={`admin-queue-${queue.key}`}
-                accessibilityLabel={`${queue.label}: ${queue.count}, ${isWaiting ? 'waiting' : 'clear'}. ${queue.description}`}
-              >
-                <View style={{ flex: 1 }}>
-                  <AppText variant="smallStrong">{queue.label}</AppText>
-                  <AppText variant="caption" color={colors.muted}>
-                    {queue.description}
-                  </AppText>
-                </View>
-                <View style={{ alignItems: 'flex-end' }}>
-                  <AppText
-                    variant="title"
-                    color={isWaiting ? colors.ink : colors.muted}
-                    style={styles.figure}
-                    testID={`admin-queue-${queue.key}-count`}
-                  >
-                    {String(queue.count)}
-                  </AppText>
-                  <AppText variant="overline" color={isWaiting ? colors.warning : colors.success}>
-                    {isWaiting ? 'Waiting' : 'Clear'}
-                  </AppText>
-                </View>
-              </LinkRow>
-            );
-          })}
-        </View>
-      </Card>
-
-      {/* --- Health: the endpoint's own problem counts. No score, no threshold. --- */}
-      <Card style={{ gap: spacing.md }} testID="admin-health">
-        <Row justify="space-between" align="flex-start">
-          <View style={{ flex: 1 }}>
-            <AppText variant="heading" accessibilityRole="header">
-              Platform health
-            </AppText>
-            <AppText variant="small" color={colors.muted}>
-              Problem counts across the marketplace.
-            </AppText>
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <AppText variant="title" style={styles.figure}>
-              {`${checks.length - flagged}/${checks.length}`}
-            </AppText>
-            <AppText variant="overline" color={colors.muted}>
-              checks clear
-            </AppText>
-          </View>
-        </Row>
-
-        <View>
-          {checks.map((check) => {
-            const ok = check.issues === 0;
-            return (
-              <LinkRow
-                key={check.key}
-                to={check.to}
-                go={go}
-                testID={`admin-health-${check.key}`}
-                accessibilityLabel={`${check.label}: ${ok ? check.okText : check.issueText}`}
-              >
-                <View style={[styles.healthMark, { backgroundColor: ok ? colors.successSurface : colors.warningSurface }]}>
-                  <AppText variant="smallStrong" color={ok ? colors.success : colors.warning}>
-                    {ok ? '✓' : '!'}
-                  </AppText>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <AppText variant="smallStrong">{check.label}</AppText>
-                  <AppText variant="caption" color={ok ? colors.muted : colors.warning}>
-                    {ok ? check.okText : check.issueText}
-                  </AppText>
-                </View>
-              </LinkRow>
-            );
-          })}
-        </View>
-
-        <ShareBar
-          label="Catalogue published"
-          part={catalogue.publishedProducts ?? 0}
-          whole={catalogue.products ?? 0}
-          noun="products"
-        />
-      </Card>
-
-      {/* --- The platform, in six numbers --------------------------------- */}
-      <View style={{ gap: spacing.sm }}>
-        <SectionHeading title="Platform snapshot" hint="Totals to date" />
-        <View style={styles.kpiGrid}>
-          {kpis.map((item) => {
+            const sub = !isWaiting ? 'Clear' : queue.to ? queue.description : 'No access';
             const body = (
               <>
-                <AppText variant="overline" color={colors.brandBorder} style={{ textTransform: 'uppercase' }}>
-                  {item.label}
-                  {item.to ? '  ›' : ''}
-                </AppText>
-                <AppText variant="display" color={colors.onPrimary} style={styles.figure} testID={`admin-kpi-${item.key}-value`}>
-                  {String(item.value ?? 0)}
-                </AppText>
-                <AppText variant="caption" color={colors.brandSurfaceStrong}>
-                  {item.detail}
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <AppText variant="smallStrong" color={isWaiting ? colors.ink : colors.inkSoft} numberOfLines={2}>
+                    {queue.label}
+                  </AppText>
+                  <AppText variant="caption" color={isWaiting && queue.to ? colors.warning : colors.muted} numberOfLines={2}>
+                    {sub}
+                  </AppText>
+                </View>
+                <AppText
+                  variant="title"
+                  color={isWaiting ? colors.warning : colors.borderStrong}
+                  style={styles.figure}
+                  testID={`admin-queue-${queue.key}-count`}
+                >
+                  {String(queue.count)}
                 </AppText>
               </>
             );
+            const tile = [styles.queue, isWaiting && styles.queueWaiting];
 
-            return item.to ? (
+            return queue.to ? (
               <Pressable
-                key={item.key}
-                onPress={() => go(item.to!)}
+                key={queue.key}
+                onPress={() => go(queue.to!)}
                 accessibilityRole="link"
-                accessibilityLabel={`${item.label}: ${item.value ?? 0}, ${item.detail}`}
-                style={({ pressed }) => [styles.kpi, pressed && { opacity: 0.9 }]}
-                testID={`admin-kpi-${item.key}`}
+                accessibilityLabel={queueLabel(queue)}
+                testID={`admin-queue-${queue.key}`}
+                style={({ pressed }) => [...tile, pressed && { opacity: 0.85 }]}
               >
                 {body}
               </Pressable>
             ) : (
-              <View
-                key={item.key}
-                style={styles.kpi}
-                accessible
-                accessibilityLabel={`${item.label}: ${item.value ?? 0}, ${item.detail}`}
-                testID={`admin-kpi-${item.key}`}
-              >
+              <View key={queue.key} style={tile} accessible accessibilityLabel={queueLabel(queue)} testID={`admin-queue-${queue.key}`}>
                 {body}
               </View>
             );
           })}
         </View>
-      </View>
+      )}
+    </View>
+  );
+}
 
-      {/* --- Where to go --------------------------------------------------- */}
-      {quickActions.length > 0 ? (
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Quick actions" />
-          <View style={styles.actionGrid}>
-            {quickActions.map((action) => (
-              <Pressable
-                key={action.to}
-                onPress={() => go(action.to)}
-                accessibilityRole="link"
-                accessibilityLabel={action.waiting > 0 ? `${action.label}, ${action.waiting} waiting` : action.label}
-                style={({ pressed }) => [styles.action, pressed && { backgroundColor: colors.brandSurface }]}
-                testID={`admin-action-${action.to.replace('/admin/', '')}`}
-              >
-                <AppText variant="smallStrong" style={{ flex: 1 }}>
-                  {action.label}
-                </AppText>
-                {action.waiting > 0 ? <Badge tone="warning" label={String(action.waiting)} /> : null}
-              </Pressable>
-            ))}
+/** One line — the four checks as dots, and the published share — that opens to the checks, flagged ones first. */
+function HealthCard({
+  checks,
+  flagged,
+  catalogue,
+  go,
+}: {
+  checks: Overview['checks'];
+  flagged: number;
+  catalogue: AdminSummary['catalogue'];
+  go: Go;
+}) {
+  // Open from the start when something is flagged: that is when it is worth reading.
+  const [open, setOpen] = useState(flagged > 0);
+  const clearCount = checks.length - flagged;
+  const ordered = [...checks].sort((a, b) => Number(b.issues > 0) - Number(a.issues > 0));
+  const products = catalogue.products ?? 0;
+  const published = catalogue.publishedProducts ?? 0;
+  const share = products > 0 ? `${published} of ${products} products published` : 'No products yet';
+
+  return (
+    <View style={[styles.card, { padding: 0 }]} testID="admin-health">
+      <Pressable
+        onPress={() => setOpen((was) => !was)}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={`Platform health, ${clearCount} of ${checks.length} checks clear. ${share}`}
+        testID="admin-health-toggle"
+        style={({ pressed }) => [styles.healthHead, pressed && { backgroundColor: colors.surfaceMuted }]}
+      >
+        <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {checks.map((check) => (
+            <View
+              key={check.key}
+              style={[styles.healthDot, { backgroundColor: check.issues > 0 ? colors.accent : colors.success }]}
+            />
+          ))}
+        </View>
+        <View style={{ flex: 1 }}>
+          <AppText variant="smallStrong" testID="admin-health-summary">
+            {`Platform health · ${clearCount} of ${checks.length} clear`}
+          </AppText>
+          <AppText variant="caption" color={colors.muted} testID="admin-health-published">
+            {share}
+          </AppText>
+        </View>
+        <ProfileIcon name={open ? 'collapse' : 'expand'} size={18} color={colors.muted} />
+      </Pressable>
+
+      {open ? (
+        <View style={{ paddingHorizontal: spacing.md, paddingBottom: spacing.md, gap: spacing.md }} testID="admin-health-checks">
+          <View>
+            {ordered.map((check) => {
+              const ok = check.issues === 0;
+              return (
+                <LinkRow
+                  key={check.key}
+                  to={check.to}
+                  go={go}
+                  testID={`admin-health-${check.key}`}
+                  accessibilityLabel={`${check.label}: ${ok ? check.okText : check.issueText}`}
+                >
+                  <View style={[styles.healthDot, { backgroundColor: ok ? colors.success : colors.accent }]} />
+                  <View style={{ flex: 1 }}>
+                    <AppText variant="smallStrong">{check.label}</AppText>
+                    <AppText variant="caption" color={ok ? colors.muted : colors.warning}>
+                      {ok ? check.okText : check.issueText}
+                    </AppText>
+                  </View>
+                </LinkRow>
+              );
+            })}
           </View>
+          <ShareBar label="Catalogue published" part={published} whole={products} noun="products" />
         </View>
       ) : null}
+    </View>
+  );
+}
 
-      {/* --- What is happening -------------------------------------------- */}
+/** Six headline totals, 3×2. A tile is a link only where the account may open the screen behind it. */
+function KpiGrid({ kpis, go }: { kpis: Overview['kpis']; go: Go }) {
+  return (
+    <View style={{ gap: spacing.sm }} testID="admin-kpis">
+      <SectionHeading title="Snapshot" hint="Totals to date" />
+      <View style={styles.grid}>
+        {kpis.map((item) => {
+          const label = `${item.label}: ${item.value ?? 0}, ${item.detail}`;
+          const body = (
+            <>
+              <AppText variant="overline" color={colors.muted} numberOfLines={1} style={{ textTransform: 'uppercase' }}>
+                {item.label}
+              </AppText>
+              <AppText
+                variant="title"
+                color={(item.value ?? 0) > 0 ? colors.ink : colors.muted}
+                style={styles.figure}
+                testID={`admin-kpi-${item.key}-value`}
+              >
+                {String(item.value ?? 0)}
+              </AppText>
+              <AppText variant="caption" color={colors.muted} numberOfLines={2}>
+                {item.detail}
+              </AppText>
+            </>
+          );
+
+          return item.to ? (
+            <Pressable
+              key={item.key}
+              onPress={() => go(item.to!)}
+              accessibilityRole="link"
+              accessibilityLabel={label}
+              style={({ pressed }) => [styles.kpi, styles.kpiLinked, pressed && { backgroundColor: colors.brandSurface }]}
+              testID={`admin-kpi-${item.key}`}
+            >
+              {body}
+            </Pressable>
+          ) : (
+            <View key={item.key} style={styles.kpi} accessible accessibilityLabel={label} testID={`admin-kpi-${item.key}`}>
+              {body}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+const ACTION_ICONS: Record<string, IconName> = {
+  sellers: 'seller',
+  products: 'tag',
+  orders: 'orders',
+  disputes: 'dispute',
+  ads: 'ads',
+  inventory: 'inventory',
+  settlements: 'bank',
+  payouts: 'wallet',
+};
+
+const HUBS = [
+  { key: 'orders', label: 'Orders' },
+  { key: 'catalogue', label: 'Catalogue' },
+  { key: 'procurement', label: 'Procurement' },
+  { key: 'people', label: 'People' },
+  { key: 'growth', label: 'Growth' },
+] as const;
+type Hub = (typeof HUBS)[number]['key'];
+
+/** Orders, catalogue, trade, people, growth — one at a time, chosen from a row of chips. */
+function OperationsHub({ summary, reach, go }: { summary: AdminSummary; reach: (to: string) => string | null; go: Go }) {
+  const { people, catalogue, commerce, procurement, growth } = summary;
+  const [hub, setHub] = useState<Hub>('orders');
+  const link = (to: string, label: string) => (reach(to) ? { to, label } : null);
+
+  return (
+    <View style={{ gap: spacing.sm }} testID="admin-ops">
       <SectionHeading title="Operations" hint="Live counts across the marketplace" />
-
-      <OpsPanel
-        title="Orders"
-        aside={`${commerce.orders ?? 0} total`}
-        links={[link('/admin/orders', 'View orders')]}
-        go={go}
-        testID="admin-panel-orders"
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.hubTabs}
+        testID="admin-ops-tabs"
       >
-        <Stages
-          label="Fulfilment pipeline"
-          stages={[
-            { label: 'Awaiting payment', value: commerce.awaitingPayment },
-            { label: 'Awaiting dispatch', value: commerce.awaitingFulfilment, tone: 'warning' },
-            { label: 'In transit', value: commerce.inTransit, tone: 'brand' },
-          ]}
-        />
-        <ShareBar
-          label="Retail share"
-          part={commerce.b2cOrders ?? 0}
-          whole={commerce.orders ?? 0}
-          noun="orders"
-          rest={`${commerce.b2bOrders ?? 0} wholesale`}
-        />
-        <RowGroup
-          title="Exceptions"
-          rows={[
-            ['Refund requested', commerce.refundRequested, 'warning'],
-            ['Failed payments', commerce.failedPayments, 'danger'],
-            ['Refunded payments', commerce.refundedPayments],
-            ['Cancelled', commerce.cancelledOrders],
-          ]}
-        />
-        <RowGroup
-          title="By channel"
-          rows={[
-            ['Total', commerce.orders],
-            ['Retail', commerce.b2cOrders],
-            ['Wholesale', commerce.b2bOrders],
-            ['Payment verified', commerce.paidOrders],
-          ]}
-        />
-      </OpsPanel>
+        {HUBS.map((entry) => (
+          <Chip
+            key={entry.key}
+            compact
+            label={entry.label}
+            selected={hub === entry.key}
+            onPress={() => setHub(entry.key)}
+            testID={`admin-ops-tab-${entry.key}`}
+          />
+        ))}
+      </ScrollView>
 
-      <OpsPanel
-        title="Catalogue & inventory"
-        links={[link('/admin/inventory', 'Inventory'), link('/admin/products', 'View products')]}
-        go={go}
-        testID="admin-panel-catalogue"
-      >
-        <ShareBar
-          label="Published"
-          part={catalogue.publishedProducts ?? 0}
-          whole={catalogue.products ?? 0}
-          noun="products"
-        />
-        <RowGroup
-          title="Listings"
-          rows={[
-            ['Products', catalogue.products],
-            ['Published', catalogue.publishedProducts],
-            ['Suspended', catalogue.suspendedProducts, 'danger'],
-          ]}
-        />
-        <RowGroup
-          title="Stock"
-          rows={[
-            ['Low stock', catalogue.lowStockProducts, 'warning'],
-            ['Out of stock', catalogue.outOfStockProducts, 'danger'],
-          ]}
-        />
-      </OpsPanel>
+      {hub === 'orders' ? (
+        <OpsPanel
+          title="Orders"
+          aside={`${commerce.orders ?? 0} total`}
+          links={[link('/admin/orders', 'View orders')]}
+          go={go}
+          testID="admin-panel-orders"
+        >
+          <Stages
+            label="Fulfilment pipeline"
+            stages={[
+              { label: 'Awaiting payment', value: commerce.awaitingPayment },
+              { label: 'Awaiting dispatch', value: commerce.awaitingFulfilment, tone: 'warning' },
+              { label: 'In transit', value: commerce.inTransit, tone: 'brand' },
+            ]}
+          />
+          <ShareBar
+            label="Retail share"
+            part={commerce.b2cOrders ?? 0}
+            whole={commerce.orders ?? 0}
+            noun="orders"
+            rest={`${commerce.b2bOrders ?? 0} wholesale`}
+          />
+          <RowGroup
+            title="Exceptions"
+            rows={[
+              ['Refund requested', commerce.refundRequested, 'warning'],
+              ['Failed payments', commerce.failedPayments, 'danger'],
+              ['Refunded payments', commerce.refundedPayments],
+              ['Cancelled', commerce.cancelledOrders],
+            ]}
+          />
+          <RowGroup
+            title="By channel"
+            rows={[
+              ['Total', commerce.orders],
+              ['Retail', commerce.b2cOrders],
+              ['Wholesale', commerce.b2bOrders],
+              ['Payment verified', commerce.paidOrders],
+            ]}
+          />
+        </OpsPanel>
+      ) : null}
 
-      <OpsPanel
-        title="Procurement & disputes"
-        links={[link('/admin/disputes', 'Disputes'), link('/admin/b2b', 'View B2B')]}
-        go={go}
-        testID="admin-panel-procurement"
-      >
-        <Stages
-          label="Dispute stages"
-          stages={[
-            { label: 'Open', value: procurement.openDisputes, tone: 'warning' },
-            { label: 'Under review', value: procurement.disputesUnderReview },
-            { label: 'Resolved', value: procurement.resolvedDisputes, tone: 'success' },
-          ]}
-        />
-        <RowGroup
-          title="Trade"
-          rows={[
-            ['Open RFQs', procurement.openRfqs],
-            ['Live quotations', procurement.liveQuotations],
-          ]}
-        />
-        <RowGroup
-          title="Disputes"
-          rows={[
-            ['Open disputes', procurement.openDisputes, 'warning'],
-            ['Under review', procurement.disputesUnderReview],
-            ['Resolved', procurement.resolvedDisputes],
-          ]}
-        />
-      </OpsPanel>
+      {hub === 'catalogue' ? (
+        <OpsPanel
+          title="Catalogue & inventory"
+          links={[link('/admin/inventory', 'Inventory'), link('/admin/products', 'View products')]}
+          go={go}
+          testID="admin-panel-catalogue"
+        >
+          <ShareBar label="Published" part={catalogue.publishedProducts ?? 0} whole={catalogue.products ?? 0} noun="products" />
+          <RowGroup
+            title="Listings"
+            rows={[
+              ['Products', catalogue.products],
+              ['Published', catalogue.publishedProducts],
+              ['Suspended', catalogue.suspendedProducts, 'danger'],
+            ]}
+          />
+          <RowGroup
+            title="Stock"
+            rows={[
+              ['Low stock', catalogue.lowStockProducts, 'warning'],
+              ['Out of stock', catalogue.outOfStockProducts, 'danger'],
+            ]}
+          />
+        </OpsPanel>
+      ) : null}
 
-      <OpsPanel
-        title="People"
-        links={[link('/admin/sellers', 'Sellers'), link('/admin/users', 'View users')]}
-        go={go}
-        testID="admin-panel-people"
-      >
-        <RowGroup
-          title="Accounts"
-          rows={[
-            ['Users', people.users],
-            ['Active', people.activeUsers],
-            ['Suspended', people.suspendedUsers, 'danger'],
+      {hub === 'procurement' ? (
+        <OpsPanel
+          title="Procurement & disputes"
+          links={[link('/admin/disputes', 'Disputes'), link('/admin/b2b', 'View B2B')]}
+          go={go}
+          testID="admin-panel-procurement"
+        >
+          <Stages
+            label="Dispute stages"
+            stages={[
+              { label: 'Open', value: procurement.openDisputes, tone: 'warning' },
+              { label: 'Under review', value: procurement.disputesUnderReview },
+              { label: 'Resolved', value: procurement.resolvedDisputes, tone: 'success' },
+            ]}
+          />
+          <RowGroup
+            title="Trade"
+            rows={[
+              ['Open RFQs', procurement.openRfqs],
+              ['Live quotations', procurement.liveQuotations],
+            ]}
+          />
+          <RowGroup
+            title="Disputes"
+            rows={[
+              ['Open disputes', procurement.openDisputes, 'warning'],
+              ['Under review', procurement.disputesUnderReview],
+              ['Resolved', procurement.resolvedDisputes],
+            ]}
+          />
+        </OpsPanel>
+      ) : null}
+
+      {hub === 'people' ? (
+        <OpsPanel
+          title="People"
+          links={[link('/admin/sellers', 'Sellers'), link('/admin/users', 'View users')]}
+          go={go}
+          testID="admin-panel-people"
+        >
+          <RowGroup
+            title="Accounts"
+            rows={[
+              ['Users', people.users],
+              ['Active', people.activeUsers],
+              ['Suspended', people.suspendedUsers, 'danger'],
+            ]}
+          />
+          <RowGroup
+            title="Sellers"
+            rows={[
+              ['Sellers', people.sellers],
+              ['Approved sellers', people.approvedSellers],
+              // Registered, but no documents sent yet — so NOT review work. The
+              // queue counts only what a reviewer can act on.
+              ['Awaiting documents', people.sellersAwaitingDocuments],
+              ['Suspended sellers', people.suspendedSellers, 'danger'],
+            ]}
+          />
+        </OpsPanel>
+      ) : null}
+
+      {hub === 'growth' ? (
+        <OpsPanel title="Growth" links={[link('/admin/ads', 'View ads')]} go={go} testID="admin-panel-growth">
+          <RowGroup
+            title="Affiliates"
+            rows={[
+              ['Affiliates', growth.affiliates],
+              ['Active', growth.activeAffiliates],
+              ['Pending commissions', growth.pendingCommissions],
+              ['Payable commissions', growth.payableCommissions],
+            ]}
+          />
+          <RowGroup
+            title="Advertising"
+            rows={[
+              ['Campaigns', growth.campaigns],
+              ['Running', growth.activeCampaigns],
+            ]}
+          />
+        </OpsPanel>
+      ) : null}
+    </View>
+  );
+}
+
+type Finance = NonNullable<AdminSummary['finance']>;
+
+/** The website's one sum on this page: payouts that failed, for the two kinds of payee. A count, not a balance. */
+function payoutsFailed(finance: Finance): number {
+  return (finance.payouts?.SELLER?.failed ?? 0) + (finance.payouts?.AFFILIATE?.failed ?? 0);
+}
+
+/** Three headline amounts, then each ledger's stages behind a tap. */
+function MoneyCentre({ finance, reach, go }: { finance: Finance; reach: (to: string) => string | null; go: Go }) {
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const failed = payoutsFailed(finance);
+
+  const flows = [
+    {
+      key: 'seller',
+      label: 'Seller settlements',
+      sub: 'On hold · Payable · Paying out · Paid',
+      danger: false,
+      body: (
+        <MoneyFlow
+          to={reach('/admin/settlements')}
+          linkLabel="Settlement"
+          go={go}
+          steps={[
+            ['On hold', finance.seller.held, 'Inside the return window'],
+            ['Payable', finance.seller.payable, 'Claimable now'],
+            ['Paying out', finance.seller.processing],
+            ['Paid', finance.seller.paid],
           ]}
         />
-        <RowGroup
-          title="Sellers"
-          rows={[
-            ['Sellers', people.sellers],
-            ['Approved sellers', people.approvedSellers],
-            // Registered, but no documents sent yet — so NOT review work. The
-            // queue counts only what a reviewer can act on.
-            ['Awaiting documents', people.sellersAwaitingDocuments],
-            ['Suspended sellers', people.suspendedSellers, 'danger'],
+      ),
+    },
+    {
+      key: 'affiliate',
+      label: 'Affiliate commissions',
+      sub: 'Approved · Payable · Paid · Reversed',
+      danger: false,
+      body: (
+        <MoneyFlow
+          to={reach('/admin/payouts')}
+          linkLabel="Payouts"
+          go={go}
+          steps={[
+            ['Approved', finance.affiliate.approved],
+            ['Payable', finance.affiliate.payable],
+            ['Paid', finance.affiliate.paid],
+          ]}
+          after={[['Reversed', finance.affiliate.reversed]]}
+        />
+      ),
+    },
+    {
+      key: 'platform',
+      label: 'Platform',
+      sub: failed > 0 ? `${failed} ${failed === 1 ? 'payout' : 'payouts'} failed` : 'Gross settled · Fees earned · Reversed',
+      danger: failed > 0,
+      body: (
+        <MoneyFlow
+          to={reach('/admin/reconciliation')}
+          linkLabel="Reconciliation"
+          go={go}
+          steps={[
+            ['Gross settled', finance.platform.grossSettled],
+            ['Fees earned', finance.platform.feesEarned, 'Net of refunds'],
+          ]}
+          after={[
+            ['Reversed', finance.platform.reversed],
+            ['Payouts failed', failed, failed > 0],
           ]}
         />
-      </OpsPanel>
+      ),
+    },
+  ];
 
-      <OpsPanel title="Growth" links={[link('/admin/ads', 'View ads')]} go={go} testID="admin-panel-growth">
-        <RowGroup
-          title="Affiliates"
-          rows={[
-            ['Affiliates', growth.affiliates],
-            ['Active', growth.activeAffiliates],
-            ['Pending commissions', growth.pendingCommissions],
-            ['Payable commissions', growth.payableCommissions],
-          ]}
-        />
-        <RowGroup
-          title="Advertising"
-          rows={[
-            ['Campaigns', growth.campaigns],
-            ['Running', growth.activeCampaigns],
-          ]}
-        />
-      </OpsPanel>
+  return (
+    <View style={{ gap: spacing.sm }} testID="admin-money-centre">
+      <SectionHeading title="Money centre" hint="Settlement ledger" />
+      <View style={[styles.card, { padding: 0 }]} testID="admin-money">
+        <View style={styles.moneyFigures}>
+          {(
+            [
+              ['seller-payable', 'Seller payable', 'Seller payable', finance.seller.payable, 'Claimable by sellers now'],
+              ['affiliate-payable', 'Affiliate payable', 'Affiliate payable', finance.affiliate.payable, 'Claimable by affiliates now'],
+              ['platform-fees', 'Platform fees', 'Platform fees earned', finance.platform.feesEarned, 'Net of refunds'],
+            ] as const
+          ).map(([key, short, label, amount, hint], index) => (
+            <View
+              key={key}
+              style={[styles.moneyFigure, index > 0 && styles.moneyDivider]}
+              accessible
+              accessibilityLabel={`${label}: ${formatMoney(amount ?? 0)}. ${hint}`}
+            >
+              <AppText variant="caption" color={colors.inkSoft} numberOfLines={1} style={{ fontWeight: '600' }}>
+                {short}
+              </AppText>
+              <AppText
+                variant="heading"
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+                style={styles.figure}
+                testID={`admin-money-${key}`}
+              >
+                {formatMoney(amount ?? 0)}
+              </AppText>
+            </View>
+          ))}
+        </View>
 
-      {/* --- Where the money is ------------------------------------------- */}
-      {finance ? (
-        <View style={{ gap: spacing.sm }}>
-          <SectionHeading title="Money" hint="From the settlement ledger" />
-          <Card style={{ gap: spacing.lg }} testID="admin-money">
-            {(
-              [
-                ['seller-payable', 'Seller payable', finance.seller.payable, 'Claimable by sellers now'],
-                ['affiliate-payable', 'Affiliate payable', finance.affiliate.payable, 'Claimable by affiliates now'],
-                ['platform-fees', 'Platform fees earned', finance.platform.feesEarned, 'Net of refunds'],
-              ] as const
-            ).map(([key, label, amount, hint]) => (
-              <View key={key} style={styles.hero} accessible accessibilityLabel={`${label}: ${formatMoney(amount ?? 0)}. ${hint}`}>
-                <AppText variant="caption" color={colors.inkSoft} style={{ fontWeight: '600' }}>
-                  {label}
-                </AppText>
-                <AppText variant="title" style={styles.figure} testID={`admin-money-${key}`}>
-                  {formatMoney(amount ?? 0)}
-                </AppText>
-                <AppText variant="caption" color={colors.muted}>
-                  {hint}
-                </AppText>
-              </View>
-            ))}
+        {flows.map((flow) => {
+          const expanded = Boolean(open[flow.key]);
+          return (
+            <View key={flow.key} style={styles.flow}>
+              <Pressable
+                onPress={() => setOpen((was) => ({ ...was, [flow.key]: !was[flow.key] }))}
+                accessibilityRole="button"
+                accessibilityState={{ expanded }}
+                accessibilityLabel={`${flow.label}. ${flow.sub}`}
+                testID={`admin-money-flow-${flow.key}`}
+                style={({ pressed }) => [styles.flowHead, pressed && { backgroundColor: colors.surfaceMuted }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <AppText variant="smallStrong">{flow.label}</AppText>
+                  <AppText variant="caption" color={flow.danger ? colors.danger : colors.muted}>
+                    {flow.sub}
+                  </AppText>
+                </View>
+                <ProfileIcon name={expanded ? 'collapse' : 'expand'} size={18} color={colors.muted} />
+              </Pressable>
+              {expanded ? (
+                <View style={styles.flowBody} testID={`admin-money-flow-${flow.key}-body`}>
+                  {flow.body}
+                </View>
+              ) : null}
+            </View>
+          );
+        })}
 
-            <MoneyFlow
-              title="Seller settlements"
-              to={reach('/admin/settlements')}
-              linkLabel="Settlement"
-              go={go}
-              steps={[
-                ['On hold', finance.seller.held, 'Inside the return window'],
-                ['Payable', finance.seller.payable, 'Claimable now'],
-                ['Paying out', finance.seller.processing],
-                ['Paid', finance.seller.paid],
-              ]}
-            />
-            <MoneyFlow
-              title="Affiliate commissions"
-              to={reach('/admin/payouts')}
-              linkLabel="Payouts"
-              go={go}
-              steps={[
-                ['Approved', finance.affiliate.approved],
-                ['Payable', finance.affiliate.payable],
-                ['Paid', finance.affiliate.paid],
-              ]}
-              after={[['Reversed', finance.affiliate.reversed]]}
-            />
-            <PlatformFlow finance={finance} to={reach('/admin/reconciliation')} go={go} />
+        <AppText variant="caption" color={colors.muted} style={styles.moneyNote}>
+          Every money figure here is the settlement ledger, aggregated by the same query the settlement
+          screen runs — not an approximation of it. Seller and affiliate balances are separate and are
+          never combined.
+        </AppText>
+      </View>
+    </View>
+  );
+}
 
-            <AppText variant="caption" color={colors.muted}>
-              Every money figure here is the settlement ledger, aggregated by the same query the
-              settlement screen runs — not an approximation of it. Seller and affiliate balances are
-              separate and are never combined.
-            </AppText>
-          </Card>
+function Summary({
+  summary,
+  overview,
+  reach,
+  go,
+}: {
+  summary: AdminSummary;
+  overview: Overview;
+  reach: (to: string) => string | null;
+  go: Go;
+}) {
+  const { queues, waiting, checks, flagged, kpis, quickActions } = overview;
+
+  const actions: ActionItem[] = quickActions.map((action) => ({
+    key: action.key,
+    label: action.label,
+    icon: ACTION_ICONS[action.key] ?? 'grid',
+    badge: action.waiting > 0 ? action.waiting : null,
+    onPress: () => go(action.to),
+    testID: `admin-action-${action.to.replace('/admin/', '')}`,
+  }));
+
+  return (
+    <>
+      <AttentionGrid queues={queues} waiting={waiting} go={go} />
+      <HealthCard checks={checks} flagged={flagged} catalogue={summary.catalogue} go={go} />
+      <KpiGrid kpis={kpis} go={go} />
+
+      {actions.length > 0 ? (
+        <View style={{ gap: spacing.sm }} testID="admin-actions">
+          <SectionHeading title="Quick actions" />
+          <ActionGrid items={actions} columns={4} />
         </View>
       ) : null}
+
+      <OperationsHub summary={summary} reach={reach} go={go} />
+
+      {summary.finance ? <MoneyCentre finance={summary.finance} reach={reach} go={go} /> : null}
     </>
   );
 }
 
-function PlatformFlow({
-  finance,
-  to,
-  go,
+/* ========================================================================== *
+ * The top of the page — who, what needs them, and how fresh the counts are
+ * ========================================================================== */
+
+function OverviewBand({
+  name,
+  role,
+  dashboard,
+  overview,
 }: {
-  finance: NonNullable<AdminSummary['finance']>;
-  to: string | null;
-  go: Go;
+  name: string;
+  role: string | null;
+  dashboard: ReturnType<typeof useAdminDashboard>;
+  overview: Overview | null;
 }) {
-  // The website's one sum on this page: two counts of the same thing — payouts
-  // that failed — for the two kinds of payee. Not a balance.
-  const payoutsFailed = (finance.payouts?.SELLER?.failed ?? 0) + (finance.payouts?.AFFILIATE?.failed ?? 0);
+  const summary = dashboard.data;
+  const failedFirst = dashboard.isError && !summary;
+  const retryable = dashboard.error instanceof ApiError ? dashboard.error.isRetryable : true;
+
+  let headline = 'Counts unavailable';
+  let sub: string | null = null;
+  if (summary && overview) {
+    const { waiting } = overview;
+    const items = waiting.reduce((sum, queue) => sum + queue.count, 0);
+    const open = waiting.filter((queue) => queue.to).length;
+    headline =
+      waiting.length === 0
+        ? 'All queues clear'
+        : `${waiting.length} ${waiting.length === 1 ? 'queue needs' : 'queues need'} you`;
+    const what =
+      waiting.length === 0
+        ? 'Nothing waiting'
+        : open < waiting.length
+          ? `You can open ${open} of them`
+          : `${items} ${items === 1 ? 'item' : 'items'} waiting`;
+    sub = `${what} · counted live ${clock(summary.generatedAt)}`;
+  }
 
   return (
-    <MoneyFlow
-      title="Platform"
-      to={to}
-      linkLabel="Reconciliation"
-      go={go}
-      steps={[
-        ['Gross settled', finance.platform.grossSettled],
-        ['Fees earned', finance.platform.feesEarned, 'Net of refunds'],
-      ]}
-      after={[
-        ['Reversed', finance.platform.reversed],
-        ['Payouts failed', payoutsFailed, payoutsFailed > 0],
-      ]}
-    />
+    <View style={styles.band} testID="admin-overview">
+      <Row justify="space-between" gap={spacing.sm}>
+        <AppText variant="overline" color={colors.brandBorder} style={{ textTransform: 'uppercase', flex: 1 }}>
+          Admin workspace
+        </AppText>
+        {name ? (
+          <View style={styles.bandTag}>
+            <AppText variant="caption" color={colors.brandSurfaceStrong} numberOfLines={1} testID="admin-operator">
+              {`${name}${role ? ` · ${role}` : ''}`}
+            </AppText>
+          </View>
+        ) : null}
+      </Row>
+
+      <Row align="flex-end" gap={spacing.md}>
+        <View style={{ flex: 1, gap: 2 }}>
+          {dashboard.isPending ? (
+            <View style={{ gap: spacing.sm }} testID="admin-skeleton-overview">
+              <Skeleton width="70%" height={28} style={{ backgroundColor: colors.primaryDeepRaised }} />
+              <Skeleton width="50%" height={14} style={{ backgroundColor: colors.primaryDeepRaised }} />
+            </View>
+          ) : (
+            <AppText variant="display" color={colors.onPrimary} accessibilityRole="header" testID="admin-headline">
+              {headline}
+            </AppText>
+          )}
+          {sub ? (
+            <AppText variant="caption" color={colors.brandSurfaceStrong} testID="admin-counted-at">
+              {sub}
+            </AppText>
+          ) : null}
+        </View>
+        {summary ? (
+          <Pressable
+            onPress={() => dashboard.refetch()}
+            disabled={dashboard.isRefetching}
+            accessibilityRole="button"
+            accessibilityLabel="Refresh the counts"
+            accessibilityState={{ busy: dashboard.isRefetching, disabled: dashboard.isRefetching }}
+            testID="admin-refresh"
+            style={({ pressed }) => [styles.bandButton, pressed && { backgroundColor: colors.primaryDeepLine }]}
+          >
+            {dashboard.isRefetching ? (
+              <ActivityIndicator color={colors.onPrimary} />
+            ) : (
+              <ProfileIcon name="refresh" size={20} color={colors.onPrimary} />
+            )}
+          </Pressable>
+        ) : null}
+      </Row>
+
+      {summary && overview ? (
+        <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+          <View
+            style={styles.bandChip}
+            accessible
+            accessibilityLabel={`Health: ${overview.checks.length - overview.flagged} of ${overview.checks.length} checks clear`}
+            testID="admin-health-chip"
+          >
+            <View style={[styles.healthDot, { backgroundColor: overview.flagged > 0 ? colors.accent : colors.success }]} />
+            <AppText variant="caption" color={colors.onPrimary} style={{ fontWeight: '600' }}>
+              {`Health ${overview.checks.length - overview.flagged}/${overview.checks.length} clear`}
+            </AppText>
+          </View>
+          {summary.finance ? (
+            <View
+              style={[styles.bandChip, payoutsFailed(summary.finance) > 0 && styles.bandChipDanger]}
+              accessible
+              accessibilityLabel={`Payouts failed: ${payoutsFailed(summary.finance)}`}
+              testID="admin-payouts-failed-chip"
+            >
+              <AppText variant="caption" color={colors.onPrimary} style={{ fontWeight: '600' }}>
+                {`Payouts failed ${payoutsFailed(summary.finance)}`}
+              </AppText>
+            </View>
+          ) : null}
+        </Row>
+      ) : null}
+
+      {failedFirst ? (
+        <View style={styles.bandAlert} accessibilityRole="alert" testID="admin-dashboard-error">
+          <AppText variant="smallStrong" color={colors.onPrimary}>
+            Could not load the console
+          </AppText>
+          <AppText variant="caption" color={colors.brandSurfaceStrong}>
+            {errorMessage(dashboard.error)}
+          </AppText>
+          {retryable ? (
+            <Pressable
+              onPress={() => dashboard.refetch()}
+              disabled={dashboard.isRefetching}
+              accessibilityRole="button"
+              accessibilityState={{ busy: dashboard.isRefetching }}
+              testID="admin-dashboard-retry"
+              style={({ pressed }) => [styles.bandRetry, pressed && { opacity: 0.85 }]}
+            >
+              {dashboard.isRefetching ? (
+                <ActivityIndicator color={colors.primaryDeep} />
+              ) : (
+                <AppText variant="smallStrong" color={colors.primaryDeep}>
+                  Try again
+                </AppText>
+              )}
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Each section's outline while the counts are on their way. Says nothing about the queues. */
+function ConsoleSkeleton() {
+  const tiles = (count: number, height: number, basis: `${number}%`) =>
+    Array.from({ length: count }, (_, index) => (
+      <Skeleton key={index} height={height} rounded={radius.lg} style={{ flexBasis: basis, flexGrow: 1, width: undefined }} />
+    ));
+
+  return (
+    <View style={{ gap: spacing.lg }} accessible accessibilityLabel="Loading the console" testID="admin-loading">
+      <View style={{ gap: spacing.sm }} testID="admin-skeleton-attention">
+        <Skeleton width="45%" height={20} />
+        <View style={styles.grid}>{tiles(6, 72, '48%')}</View>
+      </View>
+      <Skeleton height={56} rounded={radius.lg} />
+      <View style={{ gap: spacing.sm }} testID="admin-skeleton-kpis">
+        <Skeleton width="30%" height={20} />
+        <View style={styles.grid}>{tiles(6, 80, '31%')}</View>
+      </View>
+      <View style={{ gap: spacing.sm }} testID="admin-skeleton-actions">
+        <Skeleton width="35%" height={20} />
+        <View style={styles.grid}>{tiles(8, 80, '23%')}</View>
+      </View>
+      <View style={{ gap: spacing.sm }} testID="admin-skeleton-money">
+        <Skeleton width="40%" height={20} />
+        <Skeleton height={140} rounded={radius.lg} />
+      </View>
+    </View>
   );
 }
 
@@ -918,96 +1203,69 @@ function Console() {
   const role = roles.includes('ADMIN') ? roleLabel('ADMIN') : roles[0] ? roleLabel(roles[0]) : null;
   const name = user?.fullName ?? [user?.firstName, user?.lastName].filter(Boolean).join(' ');
 
+  const summary = dashboard.data;
+  // One reading of the summary, shared with the admin's Profile (`features/admin/core/overview.ts`).
+  const overview = summary ? adminOverview(summary, reach) : null;
+  const groups = consoleGroups(user);
+
   return (
     <AdminScroll
       refreshing={dashboard.isRefetching}
       onRefresh={() => dashboard.refetch()}
       testID="admin-dashboard"
     >
-      <View style={{ gap: spacing.sm }}>
-        <AppText variant="overline" color={colors.primaryPressed} style={{ textTransform: 'uppercase' }}>
-          Admin workspace
-        </AppText>
-        <AdminIntro title="Platform console" description="Marketplace operations at a glance." />
-        {name ? (
-          <AppText variant="caption" color={colors.muted} testID="admin-operator">
-            <AppText variant="caption" style={{ fontWeight: '600' }}>
-              {name}
-            </AppText>
-            {role ? ` · ${role}` : ''}
+      <OverviewBand name={name} role={role} dashboard={dashboard} overview={overview} />
+
+      {/* A refresh that failed keeps the figures it has, and says how old they are. */}
+      {dashboard.isError && summary ? (
+        <View style={styles.stale} accessibilityRole="alert" testID="admin-refresh-error">
+          <AppText variant="caption" color={colors.warning} style={{ flex: 1 }}>
+            {`Couldn't refresh — showing the counts from ${clock(summary.generatedAt)}.`}
           </AppText>
-        ) : null}
-        {dashboard.data ? (
-          <Row justify="space-between" gap={spacing.md}>
-            <AppText variant="caption" color={colors.muted} style={{ flex: 1 }} testID="admin-counted-at">
-              Counted live · last at {new Date(dashboard.data.generatedAt).toLocaleTimeString()}
+          <Pressable
+            onPress={() => dashboard.refetch()}
+            disabled={dashboard.isRefetching}
+            accessibilityRole="button"
+            accessibilityLabel="Retry the refresh"
+            testID="admin-refresh-error-retry"
+            style={({ pressed }) => [styles.staleRetry, pressed && { backgroundColor: colors.warningSurface }]}
+          >
+            <AppText variant="smallStrong" color={colors.warning}>
+              Retry
             </AppText>
-            <Button
-              title="Refresh"
-              variant="secondary"
-              size="sm"
-              fullWidth={false}
-              loading={dashboard.isRefetching}
-              onPress={() => dashboard.refetch()}
-              testID="admin-refresh"
-            />
-          </Row>
-        ) : null}
-      </View>
+          </Pressable>
+        </View>
+      ) : null}
 
       {/*
         The loading state claims nothing. "All queues clear" is only said once
         the counts have actually arrived.
       */}
-      {dashboard.isPending ? <SkeletonRows rows={6} label="Loading the console…" /> : null}
+      {dashboard.isPending ? <ConsoleSkeleton /> : null}
 
-      {dashboard.isError ? (
-        <QueryError
-          title="Could not load the console"
-          error={dashboard.error}
-          onRetry={() => dashboard.refetch()}
-          testID="admin-dashboard-error"
-        />
+      {dashboard.isError && !summary ? (
+        <View style={styles.missing} testID="admin-figures-missing">
+          <AppText variant="smallStrong">No figures until the counts load</AppText>
+          <AppText variant="caption" color={colors.muted}>
+            Queues, health, snapshot, operations and money are not drawn with stand-in numbers. Every
+            screen below still works.
+          </AppText>
+        </View>
       ) : null}
 
-      {dashboard.data ? <Summary summary={dashboard.data} reach={reach} go={go} /> : null}
+      {summary && overview ? <Summary summary={summary} overview={overview} reach={reach} go={go} /> : null}
 
       {/*
         Every console screen, under the headings the website's console
         navigation files them under. Shown whether or not the figures loaded:
         a failed count is no reason to strand an administrator on this page.
       */}
-      <View style={{ gap: spacing.sm }} testID="admin-hub">
-        <SectionHeading title="Console" hint="Every screen you can open" />
-        {ADMIN_GROUPS.filter((group) => group.key !== 'overview').map((group) => {
-          const sections = ADMIN_SECTIONS.filter(
-            (section) => section.group === group.key && can(user, section.permission),
-          );
-          // A group whose links are all hidden simply does not appear.
-          if (sections.length === 0) return null;
-
-          return (
-            <Card key={group.key} style={{ gap: spacing.xs }} testID={`admin-hub-${group.key}`}>
-              <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }}>
-                {group.label}
-              </AppText>
-              {sections.map((section) => (
-                <LinkRow
-                  key={section.to}
-                  to={section.to}
-                  go={go}
-                  accessibilityLabel={section.label}
-                  testID={`admin-nav-${section.to.replace('/admin/', '')}`}
-                >
-                  <AppText variant="bodyStrong" style={{ flex: 1 }}>
-                    {section.label}
-                  </AppText>
-                </LinkRow>
-              ))}
-            </Card>
-          );
-        })}
-      </View>
+      {groups.length > 0 ? (
+        <View style={{ gap: spacing.sm }} testID="admin-hub">
+          <SectionHeading title="Console" hint="Every screen you can open" />
+          <ConsoleSections groups={groups} initiallyOpen="marketplace" onSelect={(section) => go(section.to)} testID="admin-hub" />
+        </View>
+      ) : null}
     </AdminScroll>
   );
 }
@@ -1025,6 +1283,14 @@ export default function AdminDashboardScreen() {
 
 const styles = StyleSheet.create({
   figure: { fontVariant: ['tabular-nums'] },
+  card: {
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    overflow: 'hidden',
+  },
   linkRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1046,37 +1312,6 @@ const styles = StyleSheet.create({
   stage: { flex: 1, padding: spacing.md, gap: 2 },
   stageDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
   countRow: { paddingVertical: 6, borderTopWidth: 1, borderTopColor: colors.border },
-  healthMark: {
-    width: 32,
-    height: 32,
-    borderRadius: radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  kpiGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  kpi: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    gap: spacing.xs,
-    padding: spacing.lg,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primaryDeep,
-  },
-  actionGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
-  action: {
-    flexBasis: '47%',
-    flexGrow: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    minHeight: 48,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
   dot: {
     width: 10,
     height: 10,
@@ -1086,10 +1321,160 @@ const styles = StyleSheet.create({
     borderColor: colors.borderStrong,
     backgroundColor: colors.surface,
   },
-  hero: {
-    gap: 2,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    backgroundColor: colors.brandSurface,
+
+  // The overview band: full width, on the deep brand ground.
+  band: {
+    marginHorizontal: -spacing.lg,
+    marginTop: -spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
+    gap: spacing.sm,
+    backgroundColor: colors.primaryDeep,
   },
+  bandTag: {
+    flexShrink: 1,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.primaryDeepLine,
+    backgroundColor: colors.primaryDeepRaised,
+  },
+  bandButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.primaryDeepLine,
+    backgroundColor: colors.primaryDeepRaised,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bandChip: {
+    minHeight: 32,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.primaryDeepLine,
+    backgroundColor: colors.primaryDeepRaised,
+  },
+  bandChipDanger: { borderColor: colors.danger, backgroundColor: colors.danger },
+  bandAlert: {
+    gap: spacing.sm,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.primaryDeepLine,
+    backgroundColor: colors.primaryDeepRaised,
+  },
+  bandRetry: {
+    alignSelf: 'flex-start',
+    minHeight: 44,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  stale: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.warningSurface,
+  },
+  staleRetry: {
+    minHeight: 40,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.warningBorder,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  missing: {
+    gap: 4,
+    padding: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.borderStrong,
+    backgroundColor: colors.surface,
+  },
+
+  // Tiles laid out in columns: queues 2, figures 3.
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  queue: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    minHeight: 72,
+    padding: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  queueWaiting: { borderColor: colors.warningBorder, backgroundColor: colors.warningSurface },
+  mark: { width: 32, height: 32, borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+  zeroChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  zeroChip: {
+    minHeight: 32,
+    paddingHorizontal: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceMuted,
+  },
+  healthHead: {
+    minHeight: 56,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  dots: { flexDirection: 'row', gap: 4 },
+  healthDot: { width: 10, height: 10, borderRadius: radius.pill },
+  kpi: {
+    flexBasis: '31%',
+    flexGrow: 1,
+    minHeight: 80,
+    padding: spacing.sm + 2,
+    gap: 1,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  kpiLinked: { borderColor: colors.brandBorder },
+  hubTabs: { gap: spacing.sm, paddingVertical: 7 },
+  moneyFigures: { flexDirection: 'row', backgroundColor: colors.brandSurface },
+  moneyFigure: { flex: 1, minWidth: 0, gap: 2, padding: spacing.md },
+  moneyDivider: { borderLeftWidth: 1, borderLeftColor: colors.brandBorder },
+  flow: { borderTopWidth: 1, borderTopColor: colors.border },
+  flowHead: {
+    minHeight: 56,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  flowBody: { paddingHorizontal: spacing.md, paddingBottom: spacing.md },
+  moneyNote: { padding: spacing.md, borderTopWidth: 1, borderTopColor: colors.border },
 });

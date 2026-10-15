@@ -1,6 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, Share, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
+import React, { useState } from 'react';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import {
@@ -21,6 +20,7 @@ import {
 } from '../../src/features/affiliate/affiliateDisplay';
 import type { AffiliateDashboard, AffiliateProfile } from '../../src/features/affiliate/types';
 import { StatTile } from '../../src/components/affiliate/StatTile';
+import { useReferralShare } from '../../src/features/affiliate/useReferralShare';
 import { formatMoney } from '../../src/lib/money';
 import {
   Alert,
@@ -303,64 +303,10 @@ function Dashboard({
  * Referral link
  * -------------------------------------------------------------------------- */
 
-/** How long the button reads "Copied" — the website's two seconds. */
-const COPIED_FOR_MS = 2000;
-
 function ReferralCard({ profile }: { profile: AffiliateProfile }) {
   const isActive = profile.status === 'ACTIVE';
-  // The link when there is one; the code works on its own when there is not.
-  const shareable = profile.referralUrl ?? profile.referralCode;
-
-  /**
-   * "Copy" — the website's button (`AffiliateDashboard.jsx` `ReferralCard`).
-   *
-   * WHAT IS COPIED is `shareable`: the link the server gave, or the code when
-   * there is no link. Nothing is put together on the phone.
-   *
-   * "COPIED" IS SAID ONLY WHEN IT WAS. The clipboard answers whether the text
-   * was placed on it; a refusal, or an error, leaves the button reading "Copy"
-   * — the code and the link are on screen either way. After two seconds it
-   * reads "Copy" again, as on the website.
-   */
-  const [copied, setCopied] = useState(false);
-  const copying = useRef(false);
-  const revert = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Leaving the screen within the two seconds must not leave a timer behind.
-  useEffect(
-    () => () => {
-      if (revert.current) clearTimeout(revert.current);
-    },
-    [],
-  );
-
-  const copy = async () => {
-    // One tap, one copy: a second tap while the first is being done does nothing.
-    if (copying.current) return;
-    copying.current = true;
-
-    let placed = false;
-    try {
-      placed = await Clipboard.setStringAsync(shareable);
-    } catch {
-      // Clipboard access can be refused; the code is on screen either way.
-      placed = false;
-    }
-    copying.current = false;
-
-    if (revert.current) clearTimeout(revert.current);
-    setCopied(placed);
-    if (placed) revert.current = setTimeout(() => setCopied(false), COPIED_FOR_MS);
-  };
-
-  /**
-   * "Share" — the phone's own way to send it somewhere: the system share
-   * sheet, with every app the link could go through. Kept beside Copy.
-   */
-  const share = () => {
-    // Dismissing the sheet is not an error, and neither is having nowhere to
-    // send it: the code and the link stay on screen either way.
-    Share.share({ message: shareable }).catch(() => undefined);
-  };
+  // Copy and Share, shared with the affiliate's Profile (`features/affiliate/useReferralShare.ts`).
+  const { copied, copy, share } = useReferralShare(profile);
 
   return (
     <Card testID="affiliate-referral-card">

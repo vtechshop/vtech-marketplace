@@ -32,31 +32,37 @@ name: Admin - hub walk, Marketplace and Commerce screens
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: users
       TITLE: "Users"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: sellers
       TITLE: "Seller verification"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: products
       TITLE: "Product review"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: categories
       TITLE: "Categories"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: inventory
       TITLE: "Inventory"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: marketplace
       NAV: orders
       TITLE: "Orders"
 
@@ -64,35 +70,42 @@ name: Admin - hub walk, Marketplace and Commerce screens
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: b2b
       TITLE: "B2B oversight"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: disputes
       TITLE: "Disputes"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: ads
       TITLE: "Sponsored campaigns"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: sponsored-spaces
       TITLE: "Sponsored spaces"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: ad-auctions
       TITLE: "Placement auctions"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: ad-content
       TITLE: "Ad creative"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: commerce
       NAV: affiliates
       TITLE: "Affiliates"

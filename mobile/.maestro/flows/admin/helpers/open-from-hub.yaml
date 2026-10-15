@@ -5,11 +5,12 @@
 #   - runFlow:
 #       file: helpers/open-from-hub.yaml
 #       env:
+#         GROUP: marketplace      # the hub group the row is filed under
 #         NAV: users              # the hub row is admin-nav-<NAV>
 #         TITLE: "Users"          # the screen's own heading (a regex)
 #
-# Starts and ends on the platform console (/admin). Scrolls DOWN to the hub
-# row, taps it as a person would, and requires of the screen that opens:
+# Starts and ends on the platform console (/admin). Opens the row's group if
+# it is closed, scrolls DOWN to the hub row, taps it as a person would, and requires of the screen that opens:
 #   - its heading is shown
 #   - its first read has finished ("Loading…"/"Checking…" is gone)
 #   - it is not an error state ("Could not load …") and not "Access denied"
@@ -19,6 +20,10 @@
 # position, so callers ask for rows in the hub's own order.
 appId: host.exp.exponent
 ---
+- runFlow:
+    file: expand-hub-group.yaml
+    env:
+      GROUP: ${GROUP}
 - scrollUntilVisible:
     element:
       id: ${'admin-nav-' + NAV}

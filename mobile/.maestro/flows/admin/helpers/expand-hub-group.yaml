@@ -1,0 +1,29 @@
+# ==========================================================================
+#  HELPER — open one group of the console's navigation, if it is closed
+# ==========================================================================
+#
+#   - runFlow:
+#       file: helpers/expand-hub-group.yaml
+#       env:
+#         GROUP: commerce         # marketplace | commerce | money | operations | system
+#
+# The console lists its screens as an accordion: Marketplace open, the other
+# groups closed to one line naming their screens (admin-hub-<GROUP>-summary,
+# drawn only while closed). Scrolls DOWN to the group's heading and taps it
+# only when that line is showing, so a group already open stays open.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${'admin-hub-' + GROUP + '-toggle'}
+    direction: DOWN
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: ${'admin-hub-' + GROUP + '-summary'}
+    commands:
+      - tapOn:
+          id: ${'admin-hub-' + GROUP + '-toggle'}
+- assertNotVisible:
+    id: ${'admin-hub-' + GROUP + '-summary'}

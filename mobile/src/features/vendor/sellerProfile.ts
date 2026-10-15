@@ -288,12 +288,16 @@ export const sellerKeys = {
   rfqSummary: ['vendor', 'rfqs', 'summary'] as const,
 };
 
-export function useMySeller() {
+/**
+ * `enabled` lets a screen that is not the seller wing (the Profile) ask only
+ * when the account can hold a seller profile at all. Default: whenever signed in.
+ */
+export function useMySeller(enabled = true) {
   const { isAuthenticated } = useAuth();
 
   return useQuery({
     queryKey: sellerKeys.me,
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && enabled,
     queryFn: ({ signal }) => api.get<MySeller>(PATHS.me, { signal }),
     staleTime: 30_000,
   });

@@ -354,9 +354,10 @@ export function useVendorQuotations(status?: string) {
  * Carries no bank detail — `PayoutProfile` never stores a full account number
  * and the DTO exposes only a last-4 and a masked holder name (Phase K).
  */
-export function useSellerBalance() {
+export function useSellerBalance(enabled = true) {
   return useQuery({
     queryKey: vendorKeys.balance(),
+    enabled,
     queryFn: ({ signal }) =>
       // `GET /vendor/settlements/balance` — `vendorSettlements.controller.js` `getBalance`.
       api.get<{ balance: SellerBalanceDTO; destination?: unknown }>(ENDPOINTS.vendor.balance, {

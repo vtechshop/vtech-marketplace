@@ -32,21 +32,25 @@ name: Admin - hub walk, Money, Operations and System screens
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: money
       NAV: payments
       TITLE: "Payments"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: money
       NAV: settlements
       TITLE: "Settlement"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: money
       NAV: payouts
       TITLE: "Payouts"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: money
       NAV: reconciliation
       TITLE: "Reconciliation"
 
@@ -54,16 +58,19 @@ name: Admin - hub walk, Money, Operations and System screens
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: operations
       NAV: notification-delivery
       TITLE: "Notification delivery"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: operations
       NAV: notification-templates
       TITLE: "Notification templates"
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: operations
       NAV: audit
       TITLE: "Audit log"
 
@@ -71,5 +78,6 @@ name: Admin - hub walk, Money, Operations and System screens
 - runFlow:
     file: helpers/open-from-hub.yaml
     env:
+      GROUP: system
       NAV: settings
       TITLE: "Platform settings"

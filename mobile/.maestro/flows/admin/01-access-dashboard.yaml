@@ -3,20 +3,25 @@
 # ==========================================================================
 #
 # PROVES
-#   - an administrator's Profile lists "Administration" under Your workspaces,
-#     and tapping it opens the platform console (visible navigation, not a route)
-#   - the console names the operator and their role, and says when it counted
+#   - an administrator's Profile leads with the console card, and "Open the
+#     full console" opens the platform console (visible navigation, not a route)
+#   - the overview band names the operator and their role, says how many
+#     queues need them (or that all are clear), the health and failed-payout
+#     chips, and when it counted
 #   - every dashboard section renders WITH FIGURES from GET /admin/dashboard:
 #       Needs attention   the six review queues, each "<name>: <n>, waiting|clear"
-#       Platform health   the four checks and "n/4 checks clear"
-#       Platform snapshot the six totals (users, sellers, products, orders,
+#       Platform health   one line "Platform health · n of 4 clear" that opens
+#                         to the four checks
+#       Snapshot          the six totals (users, sellers, products, orders,
 #                         affiliates, campaigns), each a number
 #       Quick actions     the eight tiles; one is tapped (View orders -> Orders)
-#       Operations        Orders, Catalogue & inventory, Procurement & disputes,
-#                         People, Growth panels
-#       Money             seller payable, affiliate payable, platform fees — as
-#                         amounts — and the three flows under them; never a
-#                         combined "total owed"
+#       Operations        one hub at a time, switched with the chips: Orders,
+#                         Catalogue & inventory, Procurement & disputes,
+#                         People, Growth
+#       Money centre      seller payable, affiliate payable, platform fees — as
+#                         amounts — and the three flows, opened on a tap; never
+#                         a combined "total owed"
+#       Console           the screens in their groups; Marketplace open
 #   - Refresh asks again and the console is still a console afterwards
 #
 # PRECONDITIONS  the seeded stack. Nothing else.
@@ -29,16 +34,19 @@ name: Admin - console from Profile, dashboard sections and figures
     env:
       EMAIL: ${ADMIN_EMAIL}
 
-# ------------------------------------------------ Profile -> Administration
+# ------------------------------------------------ Profile -> the console
 - assertVisible: "Administrator"
 - scrollUntilVisible:
     element:
       id: "profile-workspace-ADMIN"
     direction: DOWN
     timeout: 60000
+# The console leads an administrator's Profile: its card, and the way in.
+- assertVisible:
+    id: "profile-admin-card"
 - assertVisible:
     id: "profile-workspace-ADMIN"
-    text: "Administration"
+    text: "Open the full console"
 - takeScreenshot: admin-01-profile-administration-row
 - tapOn:
     id: "profile-workspace-ADMIN"
@@ -47,6 +55,8 @@ name: Admin - console from Profile, dashboard sections and figures
     visible:
       id: "admin-dashboard"
     timeout: 30000
+
+# ------------------------------------------------------------ Overview band
 - assertVisible: "Admin workspace"
 - assertVisible:
     id: "admin-operator"
@@ -58,6 +68,20 @@ name: Admin - console from Profile, dashboard sections and figures
     timeout: 45000
 - assertNotVisible:
     id: "admin-dashboard-error"
+- assertNotVisible:
+    id: "admin-refresh-error"
+- assertVisible:
+    id: "admin-headline"
+    text: "All queues clear|[0-9]+ queues? needs? you"
+- assertVisible:
+    id: "admin-counted-at"
+    text: ".* · counted live .+"
+- assertVisible:
+    id: "admin-health-chip"
+    text: "Health: [0-4] of 4 checks clear"
+- assertVisible:
+    id: "admin-payouts-failed-chip"
+    text: "Payouts failed: [0-9]+"
 - takeScreenshot: admin-01-console-top
 
 # ---------------------------------------------------------- Needs attention
@@ -66,7 +90,9 @@ name: Admin - console from Profile, dashboard sections and figures
       id: "admin-queue-payouts"
     direction: DOWN
     timeout: 60000
-- assertVisible: "All queues clear|[0-9]+ queues? ha(s|ve) work waiting"
+- assertVisible:
+    id: "admin-attention-status"
+    text: "All six clear|[0-6] of 6 queues waiting"
 - assertVisible:
     id: "admin-queue-sellers"
     text: "Seller applications: [0-9]+, (waiting|clear)\\. Awaiting verification review"
@@ -88,17 +114,27 @@ name: Admin - console from Profile, dashboard sections and figures
 - takeScreenshot: admin-01-needs-attention
 
 # ---------------------------------------------------------- Platform health
+# One line; opened when something is flagged, and opened here if it is not.
 - scrollUntilVisible:
-    element: "Platform health"
+    element:
+      id: "admin-health-toggle"
     direction: DOWN
     timeout: 60000
+- assertVisible:
+    id: "admin-health-summary"
+    text: "Platform health · [0-4] of 4 clear"
+- runFlow:
+    when:
+      notVisible:
+        id: "admin-health-checks"
+    commands:
+      - tapOn:
+          id: "admin-health-toggle"
 - scrollUntilVisible:
     element:
       id: "admin-health-disputes"
     direction: DOWN
     timeout: 60000
-- assertVisible: "[0-4]/4"
-- assertVisible: "checks clear"
 - assertVisible:
     id: "admin-health-catalogue"
     text: "Catalogue: .+"
@@ -113,9 +149,9 @@ name: Admin - console from Profile, dashboard sections and figures
     text: "Disputes: .+"
 - takeScreenshot: admin-01-platform-health
 
-# -------------------------------------------------------- Platform snapshot
+# ----------------------------------------------------------------- Snapshot
 - scrollUntilVisible:
-    element: "Platform snapshot"
+    element: "Snapshot"
     direction: DOWN
     timeout: 60000
 - scrollUntilVisible:
@@ -186,11 +222,13 @@ name: Admin - console from Profile, dashboard sections and figures
     timeout: 30000
 
 # --------------------------------------------------------------- Operations
+# One hub at a time: Orders first, the others chosen from the chips.
 - scrollUntilVisible:
-    element: "Live counts across the marketplace"
+    element:
+      id: "admin-ops-tabs"
     direction: DOWN
     timeout: 60000
-- assertVisible: "Operations"
+- assertVisible: "Live counts across the marketplace"
 - scrollUntilVisible:
     element: "Fulfilment pipeline"
     direction: DOWN
@@ -209,6 +247,15 @@ name: Admin - console from Profile, dashboard sections and figures
 - takeScreenshot: admin-01-operations-orders
 
 - scrollUntilVisible:
+    element:
+      id: "admin-ops-tabs"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "admin-ops-tab-catalogue"
+- assertNotVisible:
+    id: "admin-panel-orders"
+- scrollUntilVisible:
     element: "Out of stock"
     direction: DOWN
     timeout: 60000
@@ -216,6 +263,13 @@ name: Admin - console from Profile, dashboard sections and figures
 - assertVisible: "Low stock"
 - takeScreenshot: admin-01-operations-catalogue
 
+- scrollUntilVisible:
+    element:
+      id: "admin-ops-tabs"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "admin-ops-tab-procurement"
 - scrollUntilVisible:
     element: "Live quotations"
     direction: DOWN
@@ -225,50 +279,66 @@ name: Admin - console from Profile, dashboard sections and figures
 - takeScreenshot: admin-01-operations-procurement
 
 - scrollUntilVisible:
+    element:
+      id: "admin-ops-tabs"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "admin-ops-tab-people"
+- scrollUntilVisible:
     element: "Awaiting documents"
     direction: DOWN
     timeout: 60000
-- assertVisible: "People"
 - assertVisible: "Approved sellers"
 - takeScreenshot: admin-01-operations-people
 
 - scrollUntilVisible:
+    element:
+      id: "admin-ops-tabs"
+    direction: UP
+    timeout: 60000
+# The ops row scrolls sideways; Growth is its last chip.
+- scrollUntilVisible:
+    element:
+      id: "admin-ops-tab-growth"
+    direction: RIGHT
+    timeout: 30000
+- tapOn:
+    id: "admin-ops-tab-growth"
+- scrollUntilVisible:
     element: "Payable commissions"
     direction: DOWN
     timeout: 60000
-- assertVisible: "Growth"
 - assertVisible: "Pending commissions"
 - takeScreenshot: admin-01-operations-growth
 
-# -------------------------------------------------------------------- Money
+# ------------------------------------------------------------- Money centre
 # Amounts, from the settlement ledger. Seller and affiliate money are shown
 # side by side and never as one total.
 - scrollUntilVisible:
-    element: "From the settlement ledger"
+    element: "Money centre"
     direction: DOWN
     timeout: 60000
-- assertVisible: "Money"
 - scrollUntilVisible:
     element: "Seller payable: .*[0-9]+\\.[0-9]{2}\\. Claimable by sellers now"
     direction: DOWN
     timeout: 60000
-- scrollUntilVisible:
-    element: "Affiliate payable: .*[0-9]+\\.[0-9]{2}\\. Claimable by affiliates now"
-    direction: DOWN
-    timeout: 60000
-- scrollUntilVisible:
-    element: "Platform fees earned: .*[0-9]+\\.[0-9]{2}\\. Net of refunds"
-    direction: DOWN
-    timeout: 60000
+- assertVisible: "Affiliate payable: .*[0-9]+\\.[0-9]{2}\\. Claimable by affiliates now"
+- assertVisible: "Platform fees earned: .*[0-9]+\\.[0-9]{2}\\. Net of refunds"
 - takeScreenshot: admin-01-money-headline
 - scrollUntilVisible:
-    element: "Seller settlements"
+    element:
+      id: "admin-money-flow-platform"
     direction: DOWN
     timeout: 60000
-- scrollUntilVisible:
-    element: "Affiliate commissions"
-    direction: DOWN
-    timeout: 60000
+- tapOn:
+    id: "admin-money-flow-seller"
+- assertVisible:
+    id: "admin-money-flow-seller-body"
+- tapOn:
+    id: "admin-money-flow-affiliate"
+- tapOn:
+    id: "admin-money-flow-platform"
 - scrollUntilVisible:
     element: "Payouts failed"
     direction: DOWN
@@ -278,6 +348,16 @@ name: Admin - console from Profile, dashboard sections and figures
 - takeScreenshot: admin-01-money-flows
 
 # ------------------------------------------------------------------ the hub
+# Marketplace is open; the other groups are one line until tapped.
+- scrollUntilVisible:
+    element:
+      id: "admin-nav-orders"
+    direction: DOWN
+    timeout: 60000
+- runFlow:
+    file: helpers/expand-hub-group.yaml
+    env:
+      GROUP: system
 - scrollUntilVisible:
     element:
       id: "admin-nav-settings"
@@ -302,4 +382,6 @@ name: Admin - console from Profile, dashboard sections and figures
     timeout: 30000
 - assertNotVisible:
     id: "admin-dashboard-error"
+- assertNotVisible:
+    id: "admin-refresh-error"
 - assertVisible: "Platform console"

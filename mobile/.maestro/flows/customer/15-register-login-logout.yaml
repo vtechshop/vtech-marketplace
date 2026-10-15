@@ -76,7 +76,9 @@ name: Customer 15 - Register a new customer, sign out, sign in again
       id: "profile-account"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Welcome back, Maestro"
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
     direction: UP
     timeout: 30000
 - assertVisible: ${output.newEmail}
@@ -162,7 +164,9 @@ name: Customer 15 - Register a new customer, sign out, sign in again
       id: "profile-account"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Welcome back, Maestro"
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
     direction: UP
     timeout: 30000
 - assertVisible: ${output.newEmail}

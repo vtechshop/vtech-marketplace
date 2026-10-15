@@ -71,7 +71,8 @@ name: Admin - revoke roles from the throwaway account, console is denied
     id: "profile-workspace-ADMIN"
 - assertNotVisible:
     id: "profile-workspace-B2B_BUYER"
-- assertNotVisible: "Administration"
+- assertNotVisible:
+    id: "profile-admin-card"
 - takeScreenshot: admin-08-profile-no-workspaces
 
 # The console by its route: refused, and nothing of it is drawn.

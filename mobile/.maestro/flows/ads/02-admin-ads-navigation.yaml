@@ -53,6 +53,11 @@ name: Ads 02 - admin reaches the advertising consoles from the hub
     visible:
       id: "admin-dashboard"
     timeout: 60000
+# The advertising screens are filed under Commerce, closed until opened.
+- runFlow:
+    file: ../admin/helpers/expand-hub-group.yaml
+    env:
+      GROUP: commerce
 - scrollUntilVisible:
     element:
       id: "admin-nav-ads"
@@ -73,6 +78,11 @@ name: Ads 02 - admin reaches the advertising consoles from the hub
     file: ../common/open.yaml
     env:
       ROUTE: /admin
+# The advertising screens are filed under Commerce, closed until opened.
+- runFlow:
+    file: ../admin/helpers/expand-hub-group.yaml
+    env:
+      GROUP: commerce
 - scrollUntilVisible:
     element:
       id: "admin-nav-sponsored-spaces"
@@ -92,6 +102,11 @@ name: Ads 02 - admin reaches the advertising consoles from the hub
     file: ../common/open.yaml
     env:
       ROUTE: /admin
+# The advertising screens are filed under Commerce, closed until opened.
+- runFlow:
+    file: ../admin/helpers/expand-hub-group.yaml
+    env:
+      GROUP: commerce
 - scrollUntilVisible:
     element:
       id: "admin-nav-ad-auctions"
@@ -112,6 +127,11 @@ name: Ads 02 - admin reaches the advertising consoles from the hub
     file: ../common/open.yaml
     env:
       ROUTE: /admin
+# The advertising screens are filed under Commerce, closed until opened.
+- runFlow:
+    file: ../admin/helpers/expand-hub-group.yaml
+    env:
+      GROUP: commerce
 - scrollUntilVisible:
     element:
       id: "admin-nav-ad-content"

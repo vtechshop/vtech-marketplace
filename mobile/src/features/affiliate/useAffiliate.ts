@@ -71,13 +71,17 @@ export const affiliateKeys = {
  * than a 404, so a screen chooses between "join the programme" and "your
  * dashboard" from one call and never has to treat an error as a state.
  */
-export function useAffiliateProfile() {
+/**
+ * `enabled` lets a screen other than the affiliate one (the Profile) ask only
+ * for an account that can hold affiliate earnings. Default: whenever signed in.
+ */
+export function useAffiliateProfile(enabled = true) {
   const { isAuthenticated } = useAuth();
 
   return useQuery({
     queryKey: affiliateKeys.me(),
     queryFn: ({ signal }) => api.get<AffiliateMe>(PATHS.me, { signal }),
-    enabled: isAuthenticated,
+    enabled: isAuthenticated && enabled,
   });
 }
 

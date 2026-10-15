@@ -4,10 +4,10 @@ import { useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { SymbolView } from 'expo-symbols';
 import { useAuth } from '../../src/auth/AuthProvider';
-import { notificationKeys, useUnreadCount } from '../../src/features/notifications/useNotifications';
+import { useUnreadCount } from '../../src/features/notifications/useNotifications';
 import { useCartBadge } from '../../src/features/commerce/useCartBadge';
-import { commerceKeys, useCart, useRecentOrders } from '../../src/features/commerce/useCommerce';
-import { useWishlist, wishlistKeys, type SavedItem } from '../../src/features/wishlist/useWishlist';
+import { useCart, useRecentOrders } from '../../src/features/commerce/useCommerce';
+import { useWishlist, type SavedItem } from '../../src/features/wishlist/useWishlist';
 import { formatDay, orderStatusTone, plural } from '../../src/features/orders/orderDisplay';
 import { LineThumb } from '../../src/components/customer/LineBits';
 import { formatMoney } from '../../src/lib/money';
@@ -22,7 +22,6 @@ import {
   EmptyState,
   Row,
   Skeleton,
-  roleLabel,
   colors,
   radius,
   spacing,
@@ -30,70 +29,66 @@ import {
 import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 import { useRfqSummary } from '../../src/features/b2b/useB2B';
 import { B2B_PERMISSIONS, hasPermission } from '../../src/features/b2b/display';
+import { PERMISSIONS, can } from '../../src/features/admin/permissions';
+import { useMySeller } from '../../src/features/vendor/sellerProfile';
+import { useAffiliateProfile } from '../../src/features/affiliate/useAffiliate';
+import {
+  ListGroup,
+  ListRow,
+  ProfileIcon,
+  ProfileIdentity,
+  SectionTitle,
+  type IconName,
+} from '../../src/components/profile';
+import {
+  AdminWorkspace,
+  AffiliateWorkspace,
+  ProcurementWorkspace,
+  SellerWorkspace,
+} from '../../src/components/profile/workspaces';
 
 /**
  * ==========================================================================
- *  PROFILE — the account's hub
+ *  PROFILE — the account's hub, led by the workspace it is here for
  * ==========================================================================
  *
- * The phone's version of the website's dashboard and account pages
- * (`pages/Dashboard.jsx`, `pages/account/*`): who is signed in, what they have
- * been doing, and the way to everything that belongs to them.
+ * The phone's version of the website's dashboard, its account pages and its
+ * Workspaces menu (`pages/Dashboard.jsx`, `components/layout/Navbar.jsx`).
  *
- *   shopping     orders, saved items, the cart — with how many of each
- *   at a glance  recent orders, saved items and the cart — the dashboard's panels
- *   account      personal information, password, addresses, notifications
- *   workspaces   the seller, wholesale, affiliate and admin sides this account holds
+ *   who it is    the account, its roles, the way to its details
+ *   workspaces   console, seller, procurement, affiliate — in that order, the
+ *                first with its shortcuts, any other as a card
+ *   shopping     orders, saved items, the cart, Retail and Wholesale
+ *   account      details, password, addresses, notifications
  *   help         contact and the policies — reachable signed out as well
  *
- * EVERY NUMBER HERE IS A REAL ONE. Orders, saved items, the cart and the unread
- * count each come from the request the matching screen already makes, so
- * nothing here can disagree with the screen it leads to, and no endpoint exists
- * for this screen alone. There is no "profile 80% complete" and no savings
- * total, because the platform stores neither.
+ * WHO GETS WHICH WORKSPACE is the website's rule, word for word:
+ *   Console       `admin:panel:access`
+ *   Seller        `GET /vendor/me` says the account is a seller (asked only by
+ *                 an account holding `seller:profile:manage`, which every
+ *                 seller does — an ordinary customer is never asked)
+ *   Earnings      `settlement:read:own` AND a seller
+ *   Procurement   `b2b:quote:request`
+ *   Affiliate     `GET /affiliate/me` says the account is registered (asked
+ *                 only by an account holding `commission:read:own`)
+ * Showing a workspace grants nothing and hiding one protects nothing: every
+ * screen behind these cards asks the server, and the server decides.
  *
- * WHICH ROWS ARE LISTED follows the account's roles and permissions, and that
- * is a convenience, not a lock: every screen behind these rows asks the server
- * for its data, and the server refuses an account that may not have it. Hiding
- * a row protects nothing, and nothing here relies on it.
+ * EVERY NUMBER HERE IS A REAL ONE, from the request the matching screen
+ * already makes — one cached read, so the two can never disagree, and no
+ * endpoint exists for this screen alone.
  *
  * ORDER HISTORY IS A PERMISSION, NOT A GIVEN. The orders API is guarded by
- * `order:read:own`, and an account can be signed in without it — one holding
- * only the seller role, say. For that account the orders panel is not drawn,
- * and because the request lives inside it, the call that would only answer 403
- * is never made. The website's dashboard applies the same rule.
+ * `order:read:own`; an account without it is not shown orders, and the call
+ * that would only answer 403 is never made — as on the website's dashboard.
  */
 
 /** The permissions this screen reads — `server/src/constants/permissions.js`, verbatim. */
 const ORDER_READ_OWN = 'order:read:own';
 const B2B_CATALOG_READ = 'b2b:catalog:read';
-
-const WORKSPACES: { role: string; label: string; description: string; href: string }[] = [
-  {
-    role: 'VENDOR',
-    label: 'Seller console',
-    description: 'Products, inventory, orders and settlements',
-    href: '/vendor',
-  },
-  {
-    role: 'B2B_BUYER',
-    label: 'Wholesale',
-    description: 'RFQs, quotations and B2B orders',
-    href: '/b2b',
-  },
-  {
-    role: 'AFFILIATE',
-    label: 'Affiliate',
-    description: 'Referral link, commissions and payouts',
-    href: '/affiliate',
-  },
-  {
-    role: 'ADMIN',
-    label: 'Administration',
-    description: 'Operate and moderate the platform',
-    href: '/admin',
-  },
-];
+const SELLER_PROFILE_MANAGE = 'seller:profile:manage';
+const SETTLEMENT_READ_OWN = 'settlement:read:own';
+const COMMISSION_READ_OWN = 'commission:read:own';
 
 /** Reachable by anyone, signed in or not — the website's footer. */
 const HELP_LINKS: { key: string; label: string; description: string; href: string }[] = [
@@ -121,74 +116,128 @@ function Chevron() {
   );
 }
 
-/** One way out of the hub: what it is, a line about it, and a count if there is one. */
-function LinkRow({
-  label,
-  description,
-  count,
-  countLabel,
-  onPress,
-  testID,
-  last = false,
-}: {
-  label: string;
-  description?: string;
-  count?: number;
-  /** What the count is a count OF, said aloud — "3 orders". The number alone is the default. */
-  countLabel?: string;
-  onPress: () => void;
-  testID?: string;
-  last?: boolean;
-}) {
-  return (
-    <Pressable
-      testID={testID}
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={count ? `${label}, ${countLabel ?? count}` : label}
-      style={({ pressed }) => [styles.row, !last && styles.rowDivider, pressed && { backgroundColor: colors.surfaceMuted }]}
-    >
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <AppText variant="bodyStrong">{label}</AppText>
-        {description ? (
-          <AppText variant="caption" color={colors.muted}>
-            {description}
-          </AppText>
-        ) : null}
-      </View>
-      {count ? (
-        <Badge label={count > 99 ? '99+' : String(count)} tone="brand" testID={testID ? `${testID}-count` : undefined} />
-      ) : null}
-      <Chevron />
-    </Pressable>
-  );
-}
-
-function Group({ title, children }: { title: string; children: React.ReactNode }) {
+function HelpGroup({ onOpen }: { onOpen: (href: string) => void }) {
   return (
     <View style={{ gap: spacing.sm }}>
-      <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }} accessibilityRole="header">
-        {title}
-      </AppText>
-      <Card style={{ padding: 0, overflow: 'hidden' }}>{children}</Card>
+      <SectionTitle title="Help and legal" />
+      <ListGroup>
+        {HELP_LINKS.map((entry, index) => (
+          <ListRow
+            key={entry.key}
+            label={entry.label}
+            description={entry.description}
+            onPress={() => onOpen(entry.href)}
+            testID={`profile-help-${entry.key}`}
+            last={index === HELP_LINKS.length - 1}
+          />
+        ))}
+      </ListGroup>
     </View>
   );
 }
 
-function HelpGroup({ onOpen }: { onOpen: (href: string) => void }) {
+/** One shortcut with its count: Orders, Saved, Cart, Addresses. */
+function Shortcut({
+  label,
+  icon,
+  count,
+  countLabel,
+  onPress,
+  testID,
+}: {
+  label: string;
+  icon: IconName;
+  count?: number;
+  countLabel?: string;
+  onPress: () => void;
+  testID: string;
+}) {
   return (
-    <Group title="Help and legal">
-      {HELP_LINKS.map((entry, index) => (
-        <LinkRow
-          key={entry.key}
-          label={entry.label}
-          description={entry.description}
-          onPress={() => onOpen(entry.href)}
-          testID={`profile-help-${entry.key}`}
-          last={index === HELP_LINKS.length - 1}
-        />
-      ))}
-    </Group>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={count ? `${label}, ${countLabel ?? count}` : label}
+      testID={testID}
+      style={({ pressed }) => [styles.shortcut, pressed && { backgroundColor: colors.surfaceMuted }]}
+    >
+      <ProfileIcon name={icon} size={22} color={colors.primary} />
+      <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }} numberOfLines={1}>
+        {label}
+      </AppText>
+      {/* No count when there is nothing: a zero is not made into a badge. */}
+      {count ? (
+        <AppText variant="caption" color={colors.muted} style={{ fontWeight: '700' }} testID={`${testID}-count`}>
+          {count > 99 ? '99+' : String(count)}
+        </AppText>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** Retail or wholesale, side by side — the dashboard's two shopping modes. */
+function ModeTile({
+  title,
+  hint,
+  wholesale = false,
+  onPress,
+  testID,
+}: {
+  title: string;
+  hint: string;
+  wholesale?: boolean;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${title}. ${hint}`}
+      testID={testID}
+      style={({ pressed }) => [
+        styles.mode,
+        {
+          backgroundColor: wholesale ? colors.tradeSurface : colors.brandSurface,
+          borderColor: wholesale ? colors.tradeBorder : colors.brandBorder,
+        },
+        pressed && { opacity: 0.9 },
+      ]}
+    >
+      <AppText variant="smallStrong" color={wholesale ? colors.trade : colors.primaryDeep}>
+        {title} →
+      </AppText>
+      <AppText variant="caption" color={colors.inkSoft} numberOfLines={1}>
+        {hint}
+      </AppText>
+    </Pressable>
+  );
+}
+
+/** "Sell on Marketplace", "Affiliate programme" — what this account could do next. */
+function OpportunityTile({
+  label,
+  hint,
+  onPress,
+  testID,
+}: {
+  label: string;
+  hint: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}. ${hint}`}
+      testID={testID}
+      style={({ pressed }) => [styles.opportunity, pressed && { backgroundColor: colors.surfaceMuted }]}
+    >
+      <AppText variant="smallStrong">{label}</AppText>
+      <AppText variant="caption" color={colors.muted} numberOfLines={2}>
+        {hint}
+      </AppText>
+    </Pressable>
   );
 }
 
@@ -577,57 +626,11 @@ function ContinueRow({
   );
 }
 
-/** Retail or wholesale — the dashboard's two shopping modes. */
-function ShoppingMode({
-  eyebrow,
-  title,
-  description,
-  cta,
-  wholesale = false,
-  onPress,
-  testID,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  cta: string;
-  wholesale?: boolean;
-  onPress: () => void;
-  testID?: string;
-}) {
-  const tint = wholesale ? colors.trade : colors.primaryDeep;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={`${title}. ${description}`}
-      testID={testID}
-      style={({ pressed }) => [
-        styles.mode,
-        {
-          backgroundColor: wholesale ? colors.tradeSurface : colors.brandSurface,
-          borderColor: wholesale ? colors.tradeBorder : colors.brandBorder,
-        },
-        pressed && { opacity: 0.9 },
-      ]}
-    >
-      <AppText variant="overline" color={tint} style={{ textTransform: 'uppercase' }}>
-        {eyebrow}
-      </AppText>
-      <AppText variant="bodyStrong">{title}</AppText>
-      <AppText variant="small" color={colors.inkSoft}>
-        {description}
-      </AppText>
-      <AppText variant="smallStrong" color={tint} style={{ marginTop: spacing.xs }}>
-        {cta} →
-      </AppText>
-    </Pressable>
-  );
-}
-
 /* ========================================================================== *
  * The screen
  * ========================================================================== */
+
+type WorkspaceKey = 'admin' | 'seller' | 'procurement' | 'affiliate';
 
 export default function ProfileScreen() {
   const router = useRouter();
@@ -638,20 +641,29 @@ export default function ProfileScreen() {
   const unread = useUnreadCount();
   const cartCount = useCartBadge();
   const wishlist = useWishlist();
+  const permissions = user?.permissions ?? [];
+  const holds = (permission: string) => Boolean(isAuthenticated && permissions.includes(permission));
+
   /**
    * How many orders there are — the dashboard's "Orders" shortcut. The SAME
-   * request the recent-orders panel below makes (one cached read, its
-   * pagination total), and asked only by an account that may read orders.
+   * request the recent-orders panel makes (one cached read), and asked only by
+   * an account that may read orders.
    */
-  const mayReadOrders = Boolean(isAuthenticated && user?.permissions?.includes(ORDER_READ_OWN));
+  const mayReadOrders = holds(ORDER_READ_OWN);
   const recentOrders = useRecentOrders(mayReadOrders);
-  /**
-   * Requests waiting on this buyer — the website's Procurement badge, from the
-   * server's own summary. Asked only by an account that can hold requests
-   * (`b2b:quote:request`), as there: for anyone else it would only be refused.
-   */
+
+  /** The website's Procurement entry: `b2b:quote:request`, with its "need your action" count. */
   const mayRequestQuotes = Boolean(isAuthenticated && hasPermission(user, B2B_PERMISSIONS.quoteRequest));
   const rfqSummary = useRfqSummary(mayRequestQuotes);
+
+  /** Seller: `GET /vendor/me`, the only source that knows whether the account is one. */
+  const seller = useMySeller(holds(SELLER_PROFILE_MANAGE));
+  const isSeller = Boolean(seller.data?.isSeller ?? seller.data?.seller);
+
+  /** Affiliate: `GET /affiliate/me`, which answers "not registered" rather than refusing. */
+  const affiliate = useAffiliateProfile(holds(COMMISSION_READ_OWN));
+  const affiliateProfile = affiliate.data?.isRegistered ? affiliate.data.affiliate : null;
+
   const [showAccess, setShowAccess] = useState(false);
   const [pulling, setPulling] = useState(false);
 
@@ -682,7 +694,6 @@ export default function ProfileScreen() {
   }
 
   const roles = user.roles ?? [];
-  const permissions = user.permissions ?? [];
   const canReadOrders = permissions.includes(ORDER_READ_OWN);
   /**
    * Wholesale is open to whoever may BROWSE it — `b2b:catalog:read`, which is
@@ -692,283 +703,301 @@ export default function ProfileScreen() {
    */
   const canWholesale = permissions.includes(B2B_CATALOG_READ) || roles.includes('B2B_BUYER');
 
-  const workspaces = WORKSPACES.filter((entry) => roles.includes(entry.role));
-  /** What this account does not do yet, and could. The way in is an application, not a switch. */
-  const opportunities = [
-    roles.includes('VENDOR')
-      ? null
-      : {
-          key: 'sell',
-          label: 'Sell on Marketplace',
-          description: 'Apply to sell to retail and business buyers',
-          href: '/vendor/onboarding',
-        },
-    roles.includes('AFFILIATE')
-      ? null
-      : {
-          key: 'affiliate',
-          label: 'Affiliate programme',
-          description: 'Promote listings and earn commission',
-          href: '/affiliate',
-        },
-  ].filter((entry): entry is { key: string; label: string; description: string; href: string } => entry !== null);
+  /** The workspaces this account holds, in the order the Profile leads with them. */
+  const workspaces: WorkspaceKey[] = [
+    can(user, PERMISSIONS.ADMIN_PANEL_ACCESS) ? ('admin' as const) : null,
+    isSeller && seller.data?.seller ? ('seller' as const) : null,
+    mayRequestQuotes ? ('procurement' as const) : null,
+    affiliateProfile ? ('affiliate' as const) : null,
+  ].filter((key): key is WorkspaceKey => key !== null);
+  const primary = workspaces[0];
+  const shopper = workspaces.length === 0;
+
+  /** The website's Earnings entry: `settlement:read:own` and a seller. */
+  const mayEarnings = permissions.includes(SETTLEMENT_READ_OWN) && isSeller;
 
   const savedItems = wishlist.data?.items ?? [];
   const savedCount = wishlist.data?.total ?? 0;
   const orderCount = recentOrders.data?.total ?? 0;
-  const waitingOnMe = mayRequestQuotes ? rfqSummary.data?.action ?? 0 : 0;
-  const initial = (user.firstName ?? user.email ?? '?').trim().charAt(0).toUpperCase();
 
   /** Everything on this screen, asked for again — the account itself included. */
   const refresh = () => {
     setPulling(true);
     void Promise.all([
       refreshProfile().catch(() => {}),
-      queryClient.invalidateQueries({ queryKey: commerceKeys.orders }),
-      queryClient.invalidateQueries({ queryKey: commerceKeys.cart }),
-      queryClient.invalidateQueries({ queryKey: wishlistKeys.all }),
-      queryClient.invalidateQueries({ queryKey: notificationKeys.unread() }),
-      mayRequestQuotes ? rfqSummary.refetch() : Promise.resolve(),
+      queryClient.refetchQueries({ type: 'active' }),
     ]).finally(() => setPulling(false));
+  };
+
+  const shortcuts = (
+    <View style={styles.shortcuts} testID="profile-shortcuts">
+      {canReadOrders ? (
+        <Shortcut
+          label="Orders"
+          icon="box"
+          count={orderCount}
+          countLabel={plural(orderCount, 'order', 'orders')}
+          onPress={() => router.push('/(tabs)/orders')}
+          testID="profile-orders"
+        />
+      ) : null}
+      <Shortcut label="Saved" icon="heart" count={savedCount} onPress={() => router.push('/account/saved')} testID="profile-saved" />
+      <Shortcut label="Cart" icon="cart" count={cartCount} onPress={() => router.push('/(tabs)/cart')} testID="profile-cart" />
+      {shopper ? (
+        <Pressable
+          onPress={() => router.push('/account/addresses')}
+          accessibilityRole="button"
+          accessibilityLabel="Addresses"
+          testID="profile-addresses"
+          style={({ pressed }) => [styles.shortcut, pressed && { backgroundColor: colors.surfaceMuted }]}
+        >
+          <ProfileIcon name="pin" size={22} color={colors.primary} />
+          <AppText variant="caption" color={colors.ink} style={{ fontWeight: '600' }}>
+            Addresses
+          </AppText>
+          <AppText variant="caption" color={colors.muted}>
+            Manage
+          </AppText>
+        </Pressable>
+      ) : null}
+    </View>
+  );
+
+  const modes = (
+    <View style={styles.pair}>
+      <ModeTile title="Shop retail" hint="Everyday purchases" onPress={() => open('/(tabs)')} testID="profile-mode-retail" />
+      {canWholesale ? (
+        <ModeTile title="Wholesale" hint="Bulk pricing · RFQ" wholesale onPress={() => open('/b2b')} testID="profile-mode-wholesale" />
+      ) : null}
+    </View>
+  );
+
+  const renderWorkspace = (key: WorkspaceKey) => {
+    const isPrimary = key === primary;
+    switch (key) {
+      case 'admin':
+        return <AdminWorkspace key={key} user={user} primary={isPrimary} open={open} />;
+      case 'seller':
+        return seller.data?.seller ? (
+          <SellerWorkspace key={key} seller={seller.data.seller} mayEarnings={mayEarnings} primary={isPrimary} open={open} />
+        ) : null;
+      case 'procurement':
+        return (
+          <ProcurementWorkspace
+            key={key}
+            summary={{
+              data: rfqSummary.data as Record<string, number> | undefined,
+              isPending: rfqSummary.isPending,
+              isError: rfqSummary.isError,
+            }}
+            primary={isPrimary}
+            open={open}
+          />
+        );
+      case 'affiliate':
+        return affiliateProfile ? (
+          <AffiliateWorkspace key={key} user={user} profile={affiliateProfile} primary={isPrimary} open={open} />
+        ) : null;
+    }
   };
 
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.xl }}
+      contentContainerStyle={{ paddingBottom: spacing.xxl }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
+      testID="profile"
     >
       {/* ------------------------------------------------------------ who it is */}
-      <View style={{ gap: spacing.md }}>
-        <View>
-          <AppText variant="title" accessibilityRole="header">
-            Welcome back, {user.firstName}
-          </AppText>
-          <AppText variant="small" color={colors.muted}>
-            Your shopping activity at a glance.
-          </AppText>
+      <ProfileIdentity
+        user={user}
+        onAccount={() => router.push('/account/profile')}
+        avatarColor={primary === 'admin' ? colors.primaryDeep : primary === 'procurement' ? colors.trade : colors.primary}
+      >
+        {/* A shopper's own shortcuts live with who they are. */}
+        {shopper ? shortcuts : null}
+      </ProfileIdentity>
+
+      <View style={styles.body}>
+        {/* ----------------------------------------------------------- workspaces */}
+        {workspaces.length > 0 ? (
+          <View style={{ gap: spacing.xl }} testID="profile-workspaces">
+            {workspaces.map(renderWorkspace)}
+          </View>
+        ) : null}
+
+        {/* ------------------------------------------------------------- shopping */}
+        {shopper ? (
+          <>
+            {canReadOrders ? <RecentOrders onOpen={open} /> : null}
+            <CartPanel canWholesale={canWholesale} onOpen={open} />
+            <SavedPanel query={wishlist} items={savedItems} onOpen={open} />
+            {modes}
+          </>
+        ) : (
+          <View style={{ gap: spacing.sm }} testID="profile-your-shopping">
+            <SectionTitle
+              title="Your shopping"
+              actionLabel={canReadOrders ? 'Orders' : undefined}
+              onAction={() => router.push('/(tabs)/orders')}
+              testID="profile-your-orders"
+            />
+            {shortcuts}
+            {modes}
+          </View>
+        )}
+
+        {/* ------------------------------------------------------------- do more */}
+        {!isSeller || !affiliateProfile ? (
+          <View style={styles.pair}>
+            {!isSeller ? (
+              <OpportunityTile
+                label="Sell on Marketplace"
+                hint="Apply to sell to retail and business buyers"
+                onPress={() => open('/vendor/onboarding')}
+                testID="profile-sell"
+              />
+            ) : null}
+            {!affiliateProfile ? (
+              <OpportunityTile
+                label="Affiliate programme"
+                hint="Promote listings and earn commission"
+                onPress={() => open('/affiliate')}
+                testID="profile-affiliate"
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {/* -------------------------------------------------------------- account */}
+        <View style={{ gap: spacing.sm }}>
+          <SectionTitle title="Account" />
+          <ListGroup>
+            <ListRow
+              label="Personal information"
+              description="Your name and phone number"
+              icon="person"
+              onPress={() => router.push('/account/profile')}
+              testID="profile-details"
+            />
+            <ListRow
+              label="Password and security"
+              description="Change your password"
+              icon="lock"
+              onPress={() => router.push('/account/security')}
+              testID="profile-security"
+            />
+            {shopper ? null : (
+              <ListRow
+                label="Addresses"
+                description="Manage saved addresses"
+                icon="pin"
+                onPress={() => router.push('/account/addresses')}
+                testID="profile-addresses"
+              />
+            )}
+            <ListRow
+              label="Notifications"
+              description={
+                unread > 0 ? `${unread} unread ${unread === 1 ? 'message' : 'messages'}` : 'You are all caught up'
+              }
+              icon="bell"
+              count={unread}
+              countLabel={`${unread} unread`}
+              onPress={() => router.push('/notifications')}
+              testID="profile-notifications"
+            />
+            <ListRow
+              label="Notification settings"
+              description="What we tell you about, and how"
+              icon="tune"
+              onPress={() => router.push('/notifications/preferences')}
+              testID="profile-notification-settings"
+              last
+            />
+          </ListGroup>
         </View>
 
-        <Card testID="profile-account">
-          <Row gap={spacing.md} align="flex-start">
-            <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-              <AppText variant="title" color={colors.primaryDeep}>
-                {initial}
-              </AppText>
-            </View>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <AppText variant="title" numberOfLines={2}>
-                {user.firstName} {user.lastName}
-              </AppText>
-              <AppText variant="small" color={colors.muted} numberOfLines={1}>
-                {user.email}
-              </AppText>
-            </View>
-          </Row>
-          <Row gap={spacing.xs} style={{ marginTop: spacing.md, flexWrap: 'wrap' }}>
-            {roles.map((role) => (
-              <Badge key={role} label={roleLabel(role)} tone="brand" />
-            ))}
-            {user.emailVerified === undefined ? null : user.emailVerified ? (
-              <Badge label="Email verified" tone="success" />
-            ) : (
-              <Badge label="Email not verified" tone="warning" />
-            )}
-          </Row>
-        </Card>
-      </View>
+        <HelpGroup onOpen={open} />
 
-      {/* ------------------------------------------------------------- shopping */}
-      <Group title="Shopping">
-        {canReadOrders ? (
-          <LinkRow
-            label="Orders"
-            description="Track, pay for and review what you have bought"
-            count={orderCount}
-            countLabel={plural(orderCount, 'order', 'orders')}
-            onPress={() => router.push('/(tabs)/orders')}
-            testID="profile-orders"
-          />
+        {/* ------------------------------------------- account access, kept quiet */}
+        {permissions.length > 0 ? (
+          <Card style={{ padding: 0, overflow: 'hidden' }}>
+            <Pressable
+              onPress={() => setShowAccess((value) => !value)}
+              accessibilityRole="button"
+              accessibilityState={{ expanded: showAccess }}
+              accessibilityLabel="Account access. What this account is allowed to do"
+              testID="profile-access-toggle"
+              style={styles.row}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <AppText variant="smallStrong" color={colors.inkSoft}>
+                  Account access
+                </AppText>
+                <AppText variant="caption" color={colors.muted}>
+                  What this account is allowed to do
+                </AppText>
+              </View>
+              <AppText variant="body" color={colors.muted}>
+                {showAccess ? '▴' : '▾'}
+              </AppText>
+            </Pressable>
+            {showAccess ? (
+              <View style={[styles.panelBody, { borderTopWidth: 1, borderTopColor: colors.border }]} testID="profile-access">
+                <AppText variant="caption" color={colors.muted}>
+                  Granted by the server&apos;s role matrix and re-checked on every request. Shown for
+                  reference; changing what you can do is not done from here.
+                </AppText>
+                <Row gap={spacing.xs} style={{ marginTop: spacing.md, flexWrap: 'wrap' }}>
+                  {permissions.map((permission) => (
+                    <Badge key={permission} label={permission} />
+                  ))}
+                </Row>
+              </View>
+            ) : null}
+          </Card>
         ) : null}
-        <LinkRow
-          label="Saved items"
-          description="Products you have saved for later"
-          count={savedCount}
-          onPress={() => router.push('/account/saved')}
-          testID="profile-saved"
-        />
-        <LinkRow
-          label="Your cart"
-          description="What you are about to buy"
-          count={cartCount}
-          onPress={() => router.push('/(tabs)/cart')}
-          testID="profile-cart"
-          last
-        />
-      </Group>
 
-      {/* ------------------------------------------------------- shopping modes */}
-      <View style={{ gap: spacing.md }}>
-        <ShoppingMode
-          eyebrow="Retail"
-          title="Retail shopping"
-          description="Browse products and everyday purchases."
-          cta="Shop retail"
-          onPress={() => open('/(tabs)')}
-          testID="profile-mode-retail"
+        <Button
+          title="Sign out"
+          variant="secondary"
+          onPress={() => void signOut()}
+          testID="sign-out"
+          accessibilityHint="Ends your session on this device"
         />
-        {canWholesale ? (
-          <ShoppingMode
-            eyebrow="Wholesale / B2B"
-            title="Business purchasing"
-            description="Browse wholesale products and buy in business quantities."
-            cta="Explore wholesale"
-            wholesale
-            onPress={() => open('/b2b')}
-            testID="profile-mode-wholesale"
-          />
-        ) : null}
       </View>
-
-      {/* ------------------------------------------------------------- activity */}
-      {canReadOrders ? <RecentOrders onOpen={open} /> : null}
-      <SavedPanel query={wishlist} items={savedItems} onOpen={open} />
-      <CartPanel canWholesale={canWholesale} onOpen={open} />
-
-      {/* -------------------------------------------------------------- account */}
-      <Group title="Account">
-        <LinkRow
-          label="Personal information"
-          description="Your name and phone number"
-          onPress={() => router.push('/account/profile')}
-          testID="profile-details"
-        />
-        <LinkRow
-          label="Password and security"
-          description="Change your password"
-          onPress={() => router.push('/account/security')}
-          testID="profile-security"
-        />
-        <LinkRow
-          label="Addresses"
-          description="Manage saved addresses"
-          onPress={() => router.push('/account/addresses')}
-          testID="profile-addresses"
-        />
-        <LinkRow
-          label="Notifications"
-          description={
-            unread > 0
-              ? `${unread} unread ${unread === 1 ? 'message' : 'messages'}`
-              : 'You are all caught up'
-          }
-          count={unread}
-          onPress={() => router.push('/notifications')}
-          testID="profile-notifications"
-        />
-        <LinkRow
-          label="Notification settings"
-          description="What we tell you about, and how"
-          onPress={() => router.push('/notifications/preferences')}
-          testID="profile-notification-settings"
-          last
-        />
-      </Group>
-
-      {/* ----------------------------------------------------------- workspaces */}
-      {workspaces.length > 0 ? (
-        <Group title="Your workspaces">
-          {workspaces.map((entry, index) => (
-            <LinkRow
-              key={entry.role}
-              label={entry.label}
-              description={entry.description}
-              // Wholesale only: how many requests need this buyer's action.
-              count={entry.role === 'B2B_BUYER' ? waitingOnMe : undefined}
-              countLabel={`${waitingOnMe} ${waitingOnMe === 1 ? 'request needs' : 'requests need'} your action`}
-              onPress={() => open(entry.href)}
-              testID={`profile-workspace-${entry.role}`}
-              last={index === workspaces.length - 1}
-            />
-          ))}
-        </Group>
-      ) : null}
-
-      {opportunities.length > 0 ? (
-        <Group title="Do more">
-          {opportunities.map((entry, index) => (
-            <LinkRow
-              key={entry.key}
-              label={entry.label}
-              description={entry.description}
-              onPress={() => open(entry.href)}
-              testID={`profile-${entry.key}`}
-              last={index === opportunities.length - 1}
-            />
-          ))}
-        </Group>
-      ) : null}
-
-      <HelpGroup onOpen={open} />
-
-      {/* ------------------------------------------- account access, kept quiet */}
-      {permissions.length > 0 ? (
-        <Card style={{ padding: 0, overflow: 'hidden' }}>
-          <Pressable
-            onPress={() => setShowAccess((value) => !value)}
-            accessibilityRole="button"
-            accessibilityState={{ expanded: showAccess }}
-            accessibilityLabel="Account access. What this account is allowed to do"
-            testID="profile-access-toggle"
-            style={styles.row}
-          >
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <AppText variant="smallStrong" color={colors.inkSoft}>
-                Account access
-              </AppText>
-              <AppText variant="caption" color={colors.muted}>
-                What this account is allowed to do
-              </AppText>
-            </View>
-            <AppText variant="body" color={colors.muted}>
-              {showAccess ? '▴' : '▾'}
-            </AppText>
-          </Pressable>
-          {showAccess ? (
-            <View style={[styles.panelBody, { borderTopWidth: 1, borderTopColor: colors.border }]} testID="profile-access">
-              <AppText variant="caption" color={colors.muted}>
-                Granted by the server&apos;s role matrix and re-checked on every request. Shown for
-                reference; changing what you can do is not done from here.
-              </AppText>
-              <Row gap={spacing.xs} style={{ marginTop: spacing.md, flexWrap: 'wrap' }}>
-                {permissions.map((permission) => (
-                  <Badge key={permission} label={permission} />
-                ))}
-              </Row>
-            </View>
-          ) : null}
-        </Card>
-      ) : null}
-
-      <Button
-        title="Sign out"
-        variant="secondary"
-        onPress={() => void signOut()}
-        testID="sign-out"
-        accessibilityHint="Ends your session on this device"
-      />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  avatar: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: colors.brandSurfaceStrong,
+  body: { padding: spacing.lg, gap: spacing.xl },
+  shortcuts: { flexDirection: 'row', gap: spacing.sm },
+  shortcut: {
+    flex: 1,
+    minHeight: 72,
+    paddingVertical: 10,
+    paddingHorizontal: 4,
+    gap: 2,
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  pair: { flexDirection: 'row', gap: spacing.sm },
+  mode: { flex: 1, minHeight: 56, padding: spacing.md, gap: 2, borderWidth: 1, borderRadius: radius.md },
+  opportunity: {
+    flex: 1,
+    minHeight: 64,
+    padding: spacing.md,
+    gap: 2,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
   },
   row: {
     flexDirection: 'row',
@@ -1005,12 +1034,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  mode: {
-    gap: 2,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderRadius: radius.lg,
   },
   continueRow: {
     flexDirection: 'row',

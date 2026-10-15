@@ -59,6 +59,11 @@ export const colors = {
   trade: '#2a4765', // trade-700
   tradeSurface: '#f1f6fb', // trade-50
   tradeBorder: '#c5d7e7', // trade-200
+  // The workspace cards on Profile: a raised row and a hairline on a dark ground.
+  primaryDeepRaised: '#0b5653', // on primaryDeep
+  primaryDeepLine: '#1d6763', // on primaryDeep
+  tradeRaised: '#3b5a7b', // on trade
+  tradeLine: '#4d6a88', // on trade
 
   // Surfaces — `--color-surface*`
   background: '#f5f8f8', // surface-muted: the page behind the cards

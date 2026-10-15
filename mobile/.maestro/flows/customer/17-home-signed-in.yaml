@@ -94,10 +94,14 @@ name: Customer 17 - Home signed in, header actions, tabs
       id: "profile-account"
     timeout: 30000
 - scrollUntilVisible:
-    element: "Welcome back, Maestro"
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
     direction: UP
     timeout: 30000
-- assertVisible: "Your shopping activity at a glance."
+# A shopper's own shortcuts sit with who they are.
+- assertVisible:
+    id: "profile-shortcuts"
 - assertVisible:
     id: "profile-orders"
 - assertVisible:

@@ -1,5 +1,7 @@
 import { Stack } from 'expo-router';
+import { View } from 'react-native';
 import { AdminGate } from '../../src/components/admin';
+import { AdminConsoleButton } from '../../src/components/admin/console';
 import { AdminBell, workspaceScreenOptions } from '../../src/components/AppHeader';
 import { PERMISSIONS } from '../../src/features/admin/permissions';
 
@@ -25,8 +27,14 @@ export default function AdminLayout() {
           screenOptions={{
             ...workspaceScreenOptions,
             // The platform's own unread notifications, on every console screen —
-            // the website's header bell under `/admin`.
-            headerRight: () => <AdminBell />,
+            // the website's header bell under `/admin` — and, on every screen but
+            // the console's own page, the sheet of the other screens it may open.
+            headerRight: () => (
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <AdminConsoleButton />
+                <AdminBell />
+              </View>
+            ),
           }}
         />
       </AdminGate>

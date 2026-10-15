@@ -80,6 +80,10 @@ jest.mock('@tanstack/react-query', () => ({
 jest.mock('../src/auth/AuthProvider', () => ({ useAuth: () => mockAuth }));
 jest.mock('../src/ui/Toast', () => ({ useToast: () => ({ show: jest.fn() }) }));
 jest.mock('../src/features/vendor/sellerProfile', () => ({ useMySeller: () => ({ data: { isSeller: false } }) }));
+jest.mock('../src/features/affiliate/useAffiliate', () => ({
+  useAffiliateProfile: () => ({ data: { isRegistered: false, affiliate: null } }),
+  useAffiliateDashboard: () => ({ data: undefined, isPending: false, isError: false }),
+}));
 jest.mock('../src/features/notifications/usePush', () => ({
   usePushRegistration: () => ({ register: jest.fn() }),
 }));

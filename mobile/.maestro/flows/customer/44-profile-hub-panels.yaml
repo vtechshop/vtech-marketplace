@@ -28,10 +28,14 @@ name: Customer 44 - profile hub and its panels
     env:
       ROUTE: /profile
 - scrollUntilVisible:
-    element: "Welcome back, Chitra"
+    element:
+      id: "profile-name"
+      text: "Chitra Kumar"
     direction: UP
     timeout: 60000
-- assertVisible: "Your shopping activity at a glance\\."
+# A shopper's own shortcuts sit with who they are.
+- assertVisible:
+    id: "profile-shortcuts"
 - assertVisible:
     text: "Chitra Kumar"
     childOf:
