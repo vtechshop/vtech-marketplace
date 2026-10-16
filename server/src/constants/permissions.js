@@ -36,6 +36,26 @@ export const PERMISSIONS = Object.freeze({
   // Catalog
   CATALOG_READ: 'catalog:read',
   CATALOG_MANAGE: 'catalog:manage',
+  /**
+   * Add ONE new category, and nothing else.
+   *
+   * DELIBERATELY NOT `CATEGORY_MANAGE`. That permission curates the tree —
+   * rename, re-parent, deactivate — and moving a category rewrites every
+   * descendant's materialised path. Handing that to every seller would let
+   * any one of them restructure the whole catalogue.
+   *
+   * This one is create-only, and the route behind it accepts a NAME and
+   * nothing else: no parent, no position, no tax rate. A seller filing a
+   * product under a category that does not exist yet should not have to wait
+   * for an administrator, but that is the entire need and this is the
+   * entire capability.
+   *
+   * Named `category:create` rather than `category:suggest` because nothing
+   * is suggested: there is no review queue and the category is live the
+   * moment it is made. A permission name should not imply a workflow the
+   * system does not have.
+   */
+  CATEGORY_CREATE: 'category:create',
 
   // Orders
   ORDER_READ_OWN: 'order:read:own',
@@ -314,6 +334,8 @@ export const ROLE_PERMISSIONS = Object.freeze({
 
     // Catalog + inventory
     PERMISSIONS.CATALOG_MANAGE,
+    // Create-only. CATEGORY_MANAGE is NOT granted — see its own note.
+    PERMISSIONS.CATEGORY_CREATE,
     PERMISSIONS.INVENTORY_READ,
     PERMISSIONS.INVENTORY_MANAGE,
 

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import SellerDocument from '../../src/models/SellerDocument.js';
+import { satisfyVerification } from '../helpers/factories.js';
 import SellerVerification from '../../src/models/SellerVerification.js';
 import User from '../../src/models/User.js';
 import { ROLES } from '../../src/constants/roles.js';
@@ -83,6 +84,8 @@ async function suspendedSeller({ reason = 'Repeated late dispatch' } = {}) {
    * Asserting here does not make the helper more robust; it makes it fail
    * where the problem is.
    */
+  await satisfyVerification(registered.body.data.seller.id, vendor.user.id);
+
   const submitted = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
   expect(submitted.status, `verification submit failed: ${JSON.stringify(submitted.body)}`).toBe(
     201,

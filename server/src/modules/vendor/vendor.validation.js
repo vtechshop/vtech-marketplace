@@ -56,6 +56,19 @@ const gstNumber = optionalFormatted(
   ),
 );
 
+/**
+ * PAN: five letters, four digits, one letter — AAAAA9999A.
+ *
+ * `optionalFormatted` for the same reason `gstNumber` uses it: the field is
+ * optional at REGISTRATION, and becomes mandatory only at submission, where
+ * `seller.service.js` checks the whole checklist at once. A seller filling in
+ * their profile over several visits should not be refused for an empty field
+ * they have not reached yet; one asking to be reviewed should.
+ */
+const panNumber = optionalFormatted(
+  trimmed(10).regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/i, 'Enter a valid 10-character PAN'),
+);
+
 export const registerSellerSchema = z.object({
   businessName: required('Business name', 200),
   sellerType: z.enum(SELLER_TYPES),
@@ -67,6 +80,7 @@ export const registerSellerSchema = z.object({
     trimmed(20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
   ),
   gstNumber,
+  panNumber,
   businessRegistrationNumber: optional(60),
   address: addressSchema.optional(),
   yearsInBusiness: z.coerce.number().int().min(0).max(200).optional(),
@@ -128,6 +142,23 @@ export const listQueueSchema = z.object({
 /* -------------------------------------------------------------------------- *
  * Category curation (admin) and product review
  * -------------------------------------------------------------------------- */
+
+/**
+ * What a SELLER may send when adding a category: a name.
+ *
+ * Separate from `createCategorySchema` below, which is the administrator's
+ * and also accepts `parentId`, `position` and `defaultTaxRateBasisPoints`.
+ * Reusing that schema here would mean the narrow permission guarded a wide
+ * payload — a seller could place a category anywhere in the tree and set its
+ * tax rate. Declaring the fields a seller may send is what actually makes
+ * the capability narrow; the permission only says who may call it.
+ *
+ * Anything else in the body is dropped by `validate()`, so a crafted request
+ * cannot smuggle a parent or a tax rate through.
+ */
+export const createVendorCategorySchema = z.object({
+  name: required('Category name', 120),
+});
 
 export const createCategorySchema = z.object({
   name: required('Category name', 120),

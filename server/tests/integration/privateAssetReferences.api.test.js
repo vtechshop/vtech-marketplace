@@ -41,7 +41,8 @@ vi.mock('../../src/config/storage.js', async (importOriginal) => {
 });
 
 const { api, authed, registerAndLogin } = await import('../helpers/api.js');
-const { makeSeller, makeProduct, b2bConfig, addressInput } = await import('../helpers/factories.js');
+const { makeSeller, makeProduct, b2bConfig, addressInput, satisfyVerificationForUser } =
+  await import('../helpers/factories.js');
 const { signPrivateUrl, uploadAsset, isAssetInFolder, FOLDERS, VISIBILITY } = await import('../../src/config/storage.js');
 const { CHANNELS, PRODUCT_STATUS, SELLER_STATUS, DISPUTE_STATUS } = await import('../../src/constants/status.js');
 const { ROLES } = await import('../../src/constants/roles.js');
@@ -576,6 +577,7 @@ describe('a seller’s own verification document', () => {
     await User.updateOne({ _id: admin.user.id }, { $set: { roles: [ROLES.ADMIN] } });
     const login = await api().post('/api/v1/auth/login').send({ email: admin.email, password: admin.password });
 
+    await satisfyVerificationForUser(owner.user.id);
     const submitted = await authed(owner.token).post('/api/v1/vendor/verification/submit').send({});
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
 

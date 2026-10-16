@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import SellerProfile from '../../src/models/SellerProfile.js';
 import SellerDocument from '../../src/models/SellerDocument.js';
+import { satisfyVerification } from '../helpers/factories.js';
 import SellerVerification from '../../src/models/SellerVerification.js';
 import User from '../../src/models/User.js';
 import { ROLES } from '../../src/constants/roles.js';
@@ -240,17 +241,46 @@ describe('a seller cannot approve themselves', () => {
 });
 
 describe('verification lifecycle', () => {
-  it('refuses to submit with no documents', async () => {
-    const { token } = await registeredSeller();
+  it('refuses to submit with nothing supplied, naming every missing item', async () => {
+    /**
+     * Registered with only what REGISTRATION requires. Every one of the seven
+     * mandatory checks is therefore unmet, which is what makes this spec able
+     * to assert that each is named — `registeredSeller()` on its own supplies
+     * name, email, phone and GST, so it would have proved far less.
+     */
+    const { token } = await registeredSeller({
+      contactPerson: undefined,
+      businessEmail: undefined,
+      businessPhone: undefined,
+      gstNumber: undefined,
+    });
     const res = await authed(token).post(`${VENDOR}/verification/submit`).send({});
 
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/at least one verification document/i);
+
+    /**
+     * The old assertion here was `/at least one verification document/`. That
+     * gate was replaced by the full checklist, which is strictly stricter: a
+     * GST certificate and a PAN card are both required, so "no documents" is
+     * still refused — now alongside the other missing items, each named so the
+     * seller knows what to do next rather than being told only the first fault.
+     */
+    for (const item of [
+      /full name/i,
+      /email address/i,
+      /phone number/i,
+      /GST number/i,
+      /GST certificate/i,
+      /PAN number/i,
+      /PAN card/i,
+    ]) {
+      expect(res.body.message, `the refusal did not mention ${item}`).toMatch(item);
+    }
   });
 
   it('submits and moves the seller to UNDER_REVIEW', async () => {
     const { token, seller, user } = await registeredSeller();
-    await seedDocument(seller.id, user.id);
+    await satisfyVerification(seller.id, user.id);
 
     const res = await authed(token).post(`${VENDOR}/verification/submit`).send({});
 
@@ -261,7 +291,7 @@ describe('verification lifecycle', () => {
 
   it('refuses a second submission while one is under review', async () => {
     const { token, seller, user } = await registeredSeller();
-    await seedDocument(seller.id, user.id);
+    await satisfyVerification(seller.id, user.id);
     await authed(token).post(`${VENDOR}/verification/submit`).send({});
 
     const again = await authed(token).post(`${VENDOR}/verification/submit`).send({});
@@ -270,7 +300,7 @@ describe('verification lifecycle', () => {
 
   it('opens a NEW round on resubmission rather than editing the old one', async () => {
     const { token, seller, user } = await registeredSeller();
-    await seedDocument(seller.id, user.id);
+    await satisfyVerification(seller.id, user.id);
     await authed(token).post(`${VENDOR}/verification/submit`).send({});
 
     const admin = await adminSession();
@@ -296,7 +326,7 @@ describe('verification lifecycle', () => {
 describe('admin review', () => {
   async function submitted() {
     const vendor = await registeredSeller();
-    await seedDocument(vendor.seller.id, vendor.user.id);
+    await satisfyVerification(vendor.seller.id, vendor.user.id);
     await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
 
     const admin = await adminSession();

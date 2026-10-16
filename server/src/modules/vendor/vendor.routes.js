@@ -25,10 +25,12 @@ import {
   uploadDocumentSchema,
   submitVerificationSchema,
   documentIdSchema,
+  createVendorCategorySchema,
 } from './vendor.validation.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 import * as vendorPickers from './pickers/vendorPickers.controller.js';
+import * as vendorCategories from './categories/vendorCategories.controller.js';
 import {
   vendorProductPickerSchema,
   categoryPickerSchema,
@@ -219,6 +221,23 @@ router.get(
   authorize(PERMISSIONS.CATALOG_MANAGE),
   validate({ query: categoryPickerSchema }),
   vendorPickers.pickCategories,
+);
+
+/**
+ * Add a category the product form is missing.
+ *
+ * `requireSellerContext` for the same reason every other catalogue route here
+ * carries it: adding to the public category tree is acting as a live business,
+ * so a pending, rejected or suspended seller is refused before the handler
+ * runs. `CATEGORY_CREATE` is create-only and is NOT `CATEGORY_MANAGE` — there
+ * is deliberately no PATCH or DELETE on this path.
+ */
+router.post(
+  '/categories',
+  requireSellerContext,
+  authorize(PERMISSIONS.CATEGORY_CREATE),
+  validate({ body: createVendorCategorySchema }),
+  vendorCategories.createCategory,
 );
 
 router.get('/dashboard', requireSellerContext, vendorController.getDashboard);

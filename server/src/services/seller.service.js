@@ -5,7 +5,7 @@ import SellerVerification, {
   VERIFICATION_DECISION,
   statusForDecision,
 } from '../models/SellerVerification.js';
-import SellerDocument from '../models/SellerDocument.js';
+import SellerDocument, { DOCUMENT_STATUS } from '../models/SellerDocument.js';
 import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import sellerVisibilityService from './sellerVisibility.service.js';
@@ -157,6 +157,7 @@ const SELLER_EDITABLE_FIELDS = Object.freeze([
   'businessEmail',
   'businessPhone',
   'gstNumber',
+  'panNumber',
   'businessRegistrationNumber',
   'address',
   'yearsInBusiness',
@@ -234,6 +235,86 @@ export async function setChannels(userId, channels, { req } = {}) {
  * Verification
  * ========================================================================== */
 
+/* ========================================================================== *
+ * What verification requires — the ONE definition
+ * ========================================================================== */
+
+/**
+ * ==========================================================================
+ *  THE FIVE MANDATORY ITEMS
+ * ==========================================================================
+ *
+ * Full name, email, phone, GST (number + certificate) and PAN (number + card).
+ * The last two are each one item to a seller and two things to check, so the
+ * list below has seven entries: a seller who has typed their GST number but not
+ * attached the certificate has to be told which half is missing, and "GST" on
+ * its own does not tell them.
+ *
+ * WHY THIS IS A TABLE AND NOT A RUN OF `if`s
+ * ------------------------------------------
+ * Three callers need the same answer: the submit gate refuses without it, the
+ * seller's own page draws a checklist from it, and the admin review surface
+ * shows what was captured. Written three times it would be three rules, and the
+ * UI would eventually enable a button the server refuses — the failure mode that
+ * makes a seller think the application is broken rather than incomplete.
+ *
+ * So the server owns it and hands the evaluated list to the client. Nothing in
+ * `client/` decides what is mandatory.
+ *
+ * `field` is where the value lives on SellerProfile; `document` is the
+ * SellerDocument type that satisfies it. Exactly one of the two per row.
+ */
+export const VERIFICATION_REQUIREMENTS = Object.freeze([
+  { key: 'contactPerson', label: 'Full name', field: 'contactPerson' },
+  { key: 'businessEmail', label: 'Email address', field: 'businessEmail' },
+  { key: 'businessPhone', label: 'Phone number', field: 'businessPhone' },
+  { key: 'gstNumber', label: 'GST number', field: 'gstNumber' },
+  { key: 'gstCertificate', label: 'GST certificate', document: 'GST_CERTIFICATE' },
+  { key: 'panNumber', label: 'PAN number', field: 'panNumber' },
+  { key: 'panCard', label: 'PAN card', document: 'PAN_CARD' },
+]);
+
+/**
+ * Whether a document of this type counts as supplied.
+ *
+ * A REJECTED document does NOT. The reviewer has already said that file will
+ * not do, and treating it as satisfied would let a seller resubmit the same
+ * round unchanged and wait for the same refusal. PENDING and ACCEPTED both
+ * count, so a seller is never asked to re-upload a file that is merely still
+ * being looked at.
+ *
+ * Soft-deleted documents are excluded by the CALLER's query (`deletedAt: null`)
+ * rather than here, because the submit path already loads exactly that set
+ * inside its transaction and re-filtering would hide which set was judged.
+ */
+function documentSatisfied(documents, type) {
+  return documents.some(
+    (document) => document.type === type && document.status !== DOCUMENT_STATUS.REJECTED,
+  );
+}
+
+/**
+ * The checklist, evaluated. Safe to serialise: it names what is required and
+ * whether it is present, never the value itself — no PAN or GST number travels
+ * in it, so it can be rendered anywhere the seller's own page can be.
+ */
+export function verificationChecklist(seller, documents = []) {
+  return VERIFICATION_REQUIREMENTS.map((requirement) => ({
+    key: requirement.key,
+    label: requirement.label,
+    kind: requirement.document ? 'DOCUMENT' : 'FIELD',
+    documentType: requirement.document ?? null,
+    satisfied: requirement.document
+      ? documentSatisfied(documents, requirement.document)
+      : Boolean(String(seller?.[requirement.field] ?? '').trim()),
+  }));
+}
+
+/** Just the unmet ones, in the order the seller is asked for them. */
+export function missingVerificationRequirements(seller, documents = []) {
+  return verificationChecklist(seller, documents).filter((item) => !item.satisfied);
+}
+
 /**
  * Submit (or resubmit) for review.
  *
@@ -295,8 +376,24 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
       deletedAt: null,
     }).session(session);
 
-    if (documents.length === 0) {
-      throw ApiError.badRequest('Upload at least one verification document before submitting');
+    /**
+     * THE GATE. Checked inside the transaction, against rows read through the
+     * session, so it is the same evidence the submission is recorded from.
+     *
+     * This replaces the old "upload at least one document" check and is
+     * strictly stricter than it: a GST certificate and a PAN card are both
+     * required, so no submission can now carry fewer than two documents. The
+     * client draws the same checklist from `verificationChecklist`, so this
+     * should be unreachable through the UI — it is here because the UI is not
+     * the authority, and a direct API call has to meet the same bar.
+     */
+    const missing = missingVerificationRequirements(seller, documents);
+    if (missing.length > 0) {
+      throw ApiError.badRequest(
+        `Verification needs all of these before you can submit: ${missing
+          .map((item) => item.label)
+          .join(', ')}.`,
+      );
     }
 
     const lastRound = await SellerVerification.findOne({ seller: seller._id })
@@ -311,11 +408,21 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
           round,
           submittedBy: userId,
           documents: documents.map((document) => document._id),
+          /**
+           * Everything the reviewer has to see, as it stood at submission.
+           * Read from `seller`, which was loaded inside this session, so a
+           * retried attempt snapshots the database rather than the attempt
+           * before it.
+           */
           submittedSnapshot: {
             businessName: seller.businessName,
             sellerType: seller.sellerType,
             gstNumber: seller.gstNumber,
+            panNumber: seller.panNumber,
             businessRegistrationNumber: seller.businessRegistrationNumber,
+            contactPerson: seller.contactPerson,
+            businessEmail: seller.businessEmail,
+            businessPhone: seller.businessPhone,
           },
           reviewNote: note ?? null,
         },
@@ -644,6 +751,13 @@ export function toOwnerProfile(seller) {
     businessEmail: seller.businessEmail,
     businessPhone: seller.businessPhone,
     gstNumber: seller.gstNumber,
+    /**
+     * The seller's own profile and the ADMIN review surface, both of which call
+     * this. Never the public one: `toPublicProfile` above is an independent
+     * allowlist that carries no registration or contact detail, so adding a
+     * field here cannot reach the storefront.
+     */
+    panNumber: seller.panNumber,
     businessRegistrationNumber: seller.businessRegistrationNumber,
     address: seller.address,
     yearsInBusiness: seller.yearsInBusiness,
@@ -693,6 +807,9 @@ export const sellerService = Object.freeze({
   listSellers,
   toPublicProfile,
   toOwnerProfile,
+  VERIFICATION_REQUIREMENTS,
+  verificationChecklist,
+  missingVerificationRequirements,
   findPublicSellers,
   CHANNELS,
 });

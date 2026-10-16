@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
 import { authed, registerAndLogin } from '../helpers/api.js';
 import SellerDocument from '../../src/models/SellerDocument.js';
+import { satisfyVerification } from '../helpers/factories.js';
 import User from '../../src/models/User.js';
 import { ROLES } from '../../src/constants/roles.js';
 
@@ -59,12 +60,10 @@ async function registeredSeller(overrides = {}) {
 /** A seller who has submitted: profile UNDER_REVIEW, one PENDING verification. */
 async function submittedSeller() {
   const seller = await registeredSeller();
-  await SellerDocument.create({
-    seller: seller.seller.id,
-    uploadedBy: seller.user.id,
-    type: 'GST_CERTIFICATE',
-    storage: { publicId: `test/${new mongoose.Types.ObjectId()}`, resourceType: 'image' },
-  });
+
+  // The whole mandatory checklist, not one certificate — see the helper.
+  await satisfyVerification(seller.seller.id, seller.user.id);
+
   const submitted = await authed(seller.token).post(`${VENDOR}/verification/submit`).send({});
   if (submitted.status !== 201) {
     throw new Error(`submit failed: ${JSON.stringify(submitted.body)}`);

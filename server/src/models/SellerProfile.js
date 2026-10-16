@@ -84,6 +84,26 @@ const sellerProfileSchema = new Schema(
     // Registration — values are validated on submission, not here, because
     // requirements differ by country and seller type.
     gstNumber: { type: String, trim: true, uppercase: true, maxlength: 20 },
+    /**
+     * PAN. The only field added here for mandatory verification, because
+     * nothing already stored it — name, email, phone and GST were all
+     * present (`contactPerson`, `businessEmail`, `businessPhone`,
+     * `gstNumber`) and are reused as they are.
+     *
+     * The NUMBER lives here; the PAN CARD does not. That scan is a
+     * SellerDocument of type `PAN_CARD`, which stores a storage handle and
+     * no URL, exactly as the GST certificate does — see the note at the top
+     * of `SellerDocument.js`. Keeping the image out of this document is what
+     * stops it reaching any response that serialises a seller profile.
+     *
+     * Format is asserted by `vendor.validation.js`, not here, for the same
+     * reason as `gstNumber` above: requirements differ by country and seller
+     * type, and the schema is shared by seed data and migrations.
+     *
+     * `observability/redact.js` matches secret key FRAGMENTS, so `panNumber`
+     * contains `pan` and is already redacted from every log line.
+     */
+    panNumber: { type: String, trim: true, uppercase: true, maxlength: 10 },
     businessRegistrationNumber: { type: String, trim: true, maxlength: 60 },
 
     address: { type: addressSchema, default: () => ({}) },

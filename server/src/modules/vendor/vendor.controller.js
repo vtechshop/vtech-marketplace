@@ -52,6 +52,19 @@ export const getMySeller = asyncHandler(async (req, res) => {
       seller: sellerService.toOwnerProfile(req.seller),
       verifications: verifications.map((entry) => entry.toJSONSafe()),
       documents: documents.map((document) => document.toSellerJSON()),
+      /**
+       * What verification still needs, decided by the SERVER.
+       *
+       * The seller's page renders this list and disables the submit button
+       * while anything is unsatisfied. It does not decide what is mandatory —
+       * `seller.service.js::VERIFICATION_REQUIREMENTS` is the only definition,
+       * and the submit endpoint refuses against the same function. Had the
+       * client kept its own copy, the two would drift and the button would
+       * eventually offer a submission the server rejects.
+       *
+       * Carries labels and booleans only: no GST or PAN value is in it.
+       */
+      verificationChecklist: sellerService.verificationChecklist(req.seller, documents),
     },
   });
 });
