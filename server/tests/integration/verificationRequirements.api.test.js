@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import mongoose from 'mongoose';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import { satisfyVerification } from '../helpers/factories.js';
@@ -9,6 +9,20 @@ import SellerVerification from '../../src/models/SellerVerification.js';
 import sellerService from '../../src/services/seller.service.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { SELLER_STATUS } from '../../src/constants/status.js';
+
+/**
+ * No Cloudinary here, as in CI: the reviewer's screen signs a link per document
+ * through `signPrivateUrl`, which refuses without credentials. Only the signing
+ * is stood in for — one placeholder per asset — as `sellerDocuments.api.test.js`
+ * does; the permission check in front of it, and everything else, is real.
+ */
+vi.mock('../../src/config/storage.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    signPrivateUrl: vi.fn((publicId) => `https://signed.example.test/${publicId}`),
+  };
+});
 
 /**
  * ==========================================================================
@@ -391,6 +405,8 @@ describe('the review team sees what was submitted', () => {
     expect(types).toEqual(['GST_CERTIFICATE', 'PAN_CARD']);
     for (const document of review.body.data.documents) {
       expect(document.url, `${document.type} had no signed link`).toBeTruthy();
+      // Minted by the signer for this request, not read back from storage.
+      expect(document.url.startsWith('https://signed.example.test/')).toBe(true);
     }
   });
 
