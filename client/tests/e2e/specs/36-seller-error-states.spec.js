@@ -186,6 +186,25 @@ test.describe('saving the low-stock warning', () => {
 test.describe('the category list in the product form', () => {
   const CATEGORIES = '**/api/v1/catalog/categories';
 
+  /**
+   * The dropdown holds three kinds of option: the "Choose a category"
+   * placeholder (value ""), one option per category the SERVER sent, and the
+   * "+ Add New Category" action (a sentinel value, VendorProductEditor.jsx),
+   * which opens a dialog and is not a category. The assertions below are about
+   * the server's categories, so they count only those, and check the other two
+   * on their own.
+   */
+  const ADD_CATEGORY = '__add_new_category__';
+  const placeholder = (select) => select.locator('option[value=""]');
+  const addCategory = (select) => select.locator(`option[value="${ADD_CATEGORY}"]`);
+  const serverCategories = (select) => select.locator(`option:not([value=""]):not([value="${ADD_CATEGORY}"])`);
+  /** Exactly the server's categories, in the server's order — not merely as many. */
+  async function expectServerCategories(select, categories) {
+    await expect(serverCategories(select)).toHaveCount(categories.length);
+    const values = await serverCategories(select).evaluateAll((options) => options.map((option) => option.value));
+    expect(values).toEqual(categories.map((category) => category.id));
+  }
+
   async function openNewProduct(page) {
     await page.goto('/vendor/products/new');
     await expect(page.getByLabel('Product name')).toBeVisible();
@@ -200,9 +219,11 @@ test.describe('the category list in the product form', () => {
     await expect(page.getByText('Could not load the categories')).toBeVisible();
     await expect(page.getByText('The category list is unavailable.')).toBeVisible();
     await expect(page.getByText('No categories have been set up yet')).toHaveCount(0);
-    // Nothing was invented to fill the gap: only the placeholder is there.
-    await expect(select.locator('option')).toHaveCount(1);
-    await expect(select.locator('option')).toHaveText('Choose a category');
+    // Nothing was invented to fill the gap: no category at all, only the
+    // placeholder (and the action to add one, which is not a category).
+    await expect(serverCategories(select)).toHaveCount(0);
+    await expect(placeholder(select)).toHaveText('Choose a category');
+    await expect(addCategory(select)).toHaveText('+ Add New Category');
 
     await page.unroute(CATEGORIES);
     const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/catalog/categories');
@@ -211,7 +232,7 @@ test.describe('the category list in the product form', () => {
     expect(categories.length).toBeGreaterThan(0);
 
     await expect(page.getByText('Could not load the categories')).toHaveCount(0);
-    await expect(select.locator('option')).toHaveCount(categories.length + 1);
+    await expectServerCategories(select, categories);
     // And the form is usable: a category can be chosen.
     await select.selectOption(categories[0].id);
     await expect(select).toHaveValue(categories[0].id);
@@ -223,7 +244,9 @@ test.describe('the category list in the product form', () => {
     const select = await openNewProduct(page);
     const categories = (await (await loaded).json()).data.categories;
 
-    await expect(select.locator('option')).toHaveCount(categories.length + 1);
+    await expectServerCategories(select, categories);
+    await expect(placeholder(select)).toHaveCount(1);
+    await expect(addCategory(select)).toHaveCount(1);
     await expect(page.getByText('Could not load the categories')).toHaveCount(0);
     await expect(page.getByText('No categories have been set up yet')).toHaveCount(0);
     await expect(page.getByText('Loading categories…')).toHaveCount(0);
@@ -242,7 +265,10 @@ test.describe('the category list in the product form', () => {
     await expect(page.getByText('No categories have been set up yet')).toBeVisible();
     await expect(page.getByText('Could not load the categories')).toHaveCount(0);
     await expect(page.getByRole('button', { name: /^try again$/i })).toHaveCount(0);
-    await expect(select.locator('option')).toHaveCount(1);
+    // Zero categories from the server; the way to add one is still offered.
+    await expect(serverCategories(select)).toHaveCount(0);
+    await expect(placeholder(select)).toHaveCount(1);
+    await expect(addCategory(select)).toHaveCount(1);
     page.expectClean();
   });
 

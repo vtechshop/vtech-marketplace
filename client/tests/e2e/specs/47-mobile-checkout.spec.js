@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
+import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL, stockedRetailProduct, productCard } from '../fixtures.mjs';
 import { formatMoney } from '../../../src/lib/money.js';
 
 /**
@@ -122,6 +122,8 @@ test.describe('checkout and payment on a phone', () => {
   }) => {
     test.setTimeout(150_000);
     const adminToken = await tokenFor(request, 'admin');
+    // A product that can be bought, whatever earlier specs bought before this one.
+    const retail = await stockedRetailProduct(request, { quantity: 5 });
     await signIn('customer');
 
     // One product in a clean cart, put there the way a shopper does.
@@ -134,7 +136,7 @@ test.describe('checkout and payment on a phone', () => {
     }
     await page.goto('/products');
     await settled(page);
-    await main(page).locator('a[href^="/products/"]').filter({ hasText: /\S/ }).first().tap();
+    await productCard(page, retail).tap();
     await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}$/);
     await settled(page);
     const heading = main(page).getByRole('heading', { level: 1 }).first();

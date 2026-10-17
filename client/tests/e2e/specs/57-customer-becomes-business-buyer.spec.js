@@ -1,4 +1,4 @@
-import { test, expect, settled, PASSWORD } from '../fixtures.mjs';
+import { test, expect, settled, PASSWORD, stockedRetailProduct, productCard } from '../fixtures.mjs';
 
 /**
  * ==========================================================================
@@ -60,7 +60,7 @@ async function openWholesaleProduct(page) {
 }
 
 test.describe('a customer becomes a business buyer', () => {
-  test('from a wholesale product: one button, the same session, and a request for a quote sent', async ({ page }) => {
+  test('from a wholesale product: one button, the same session, and a request for a quote sent', async ({ page, request: apiRequest }) => {
     test.setTimeout(150_000);
     const email = await registerCustomer(page, 'buyer');
 
@@ -161,9 +161,11 @@ test.describe('a customer becomes a business buyer', () => {
     await settled(page);
     await expect(page).toHaveURL(/\/account\/profile$/);
     await expect(main(page)).toContainText(email);
+    // A product that can be bought, whatever earlier specs bought before this one.
+    const retail = await stockedRetailProduct(apiRequest, { quantity: 5 });
     await page.goto('/products');
     await settled(page);
-    await main(page).locator('a[href^="/products/"]').filter({ hasText: /\S/ }).first().click();
+    await productCard(page, retail).click();
     await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}$/);
     await settled(page);
     await main(page).getByRole('button', { name: /^add to cart$/i }).click();
