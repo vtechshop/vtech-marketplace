@@ -32,7 +32,7 @@ name: Ads 07 - shopper sees the sponsored card on Home and Search
       ROUTE: /
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 90000
 # Pull to refresh, as a shopper would: Home may have been loaded before the

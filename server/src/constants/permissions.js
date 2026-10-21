@@ -180,6 +180,13 @@ export const PERMISSIONS = Object.freeze({
    * materialised path, and that is a catalogue operation, not a settings one.
    */
   CATEGORY_MANAGE: 'category:manage',
+  /**
+   * Curate the storefront's own content — the Home banners. Not
+   * SPONSORSHIP_MODERATE (paid seller advertising) and not
+   * PLATFORM_SETTINGS_MANAGE (how the platform behaves): what the marketplace
+   * itself promotes is a decision of its own.
+   */
+  CONTENT_MANAGE: 'content:manage',
   /** Read any order, across every seller and both channels. */
   ORDER_READ_ANY: 'order:read:any',
   /** Read any payment and its event history. NOT the ability to refund. */

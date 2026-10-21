@@ -107,7 +107,7 @@ name: Customer 44 - profile hub and its panels
     id: "profile-mode-retail"
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 - runFlow:
@@ -238,7 +238,7 @@ name: Customer 44 - profile hub and its panels
     id: "profile-continue-retail"
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 

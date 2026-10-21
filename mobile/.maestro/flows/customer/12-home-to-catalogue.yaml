@@ -3,8 +3,6 @@
 # ==========================================================================
 #
 # PROVES (each by tapping what is on Home - nothing is opened by route)
-#   - "Browse all N products" opens the catalogue with nothing applied, and the
-#     catalogue's own total is the N the button said.
 #   - A category (Home has no category row by the owner's choice; it is the
 #     Search tab's category row) filters the catalogue to that category, shown
 #     as a chip that can be taken off.
@@ -29,41 +27,9 @@ name: Customer 12 - Home leads into the catalogue
 # The Search tab remembers what was last done in it; start it clean.
 - runFlow: parts-a/reset-search.yaml
 
-- tapOn: ".*, Home"
-- extendedWaitUntil:
-    visible:
-      id: "home"
-    timeout: 60000
-- scrollUntilVisible:
-    element:
-      id: "home-browse-all"
-    direction: UP
-    timeout: 60000
-
-# ----------------------------------------------------------------- Browse all
-- copyTextFrom:
-    id: "home-browse-all"
-- evalScript: ${output.totalPublished = maestro.copiedText.replace(/[^0-9]/g, '')}
-- tapOn:
-    id: "home-browse-all"
-- extendedWaitUntil:
-    visible:
-      id: "search-count"
-      text: ${'Showing [0-9]+ of ' + output.totalPublished + ' products?'}
-    timeout: 45000
-- assertVisible:
-    id: "search-sort"
-    text: "Sort by: Relevance"
-- assertVisible:
-    id: "search-filters"
-    text: "Filters"
-- assertNotVisible:
-    id: "filter-clear-all"
-- takeScreenshot: customer-12-browse-all
-
 # ----------------------------------------------------------------- a category
 # Home has no category row; the catalogue's own row, under Sort and Filters,
-# is where a category is chosen. "Browse all" left the catalogue unfiltered.
+# is where a category is chosen. The reset above left the catalogue unfiltered.
 - assertVisible:
     id: "search-category-.*"
     text: "Browse Angle Grinders, [0-9]+ products?"

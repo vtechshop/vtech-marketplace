@@ -86,7 +86,7 @@ const answer = async (url: unknown) => {
 /* ------------------------------------------------------------------ accounts */
 
 const ALL = [
-  'admin:panel:access', 'user:read:any', 'seller:approve', 'product:approve', 'category:manage', 'inventory:manage',
+  'admin:panel:access', 'user:read:any', 'seller:approve', 'product:approve', 'category:manage', 'content:manage', 'inventory:manage',
   'order:read:any', 'b2b:read:any', 'dispute:manage', 'sponsorship:moderate', 'affiliate:read:any', 'payment:read:any',
   'settlement:read:any', 'payout:read:any', 'reconciliation:manage', 'notification:read:any',
   'notification:template:manage', 'audit:log:read', 'platform:settings:read',
@@ -344,7 +344,8 @@ describe('console navigation', () => {
       'admin-hub-marketplace', 'admin-hub-commerce', 'admin-hub-money', 'admin-hub-operations', 'admin-hub-system',
     ]);
     expect(order(/^admin-nav-/)).toEqual([
-      'admin-nav-users', 'admin-nav-sellers', 'admin-nav-products', 'admin-nav-categories', 'admin-nav-inventory', 'admin-nav-orders',
+      'admin-nav-users', 'admin-nav-sellers', 'admin-nav-products', 'admin-nav-categories', 'admin-nav-banners', 'admin-nav-inventory',
+      'admin-nav-orders',
     ]);
     expect(text('admin-hub-commerce-summary')).toBe('B2B, Disputes, Ads, Ad spaces, Auctions, Ad creative, Affiliates');
 

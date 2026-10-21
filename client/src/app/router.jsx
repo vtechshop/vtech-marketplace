@@ -130,6 +130,7 @@ const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
 const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
 const AdminCategories = lazy(() => import('@/pages/admin/AdminCategories'));
+const AdminBanners = lazy(() => import('@/pages/admin/AdminBanners'));
 const AdminPayments = lazy(() => import('@/pages/admin/AdminPayments'));
 const AdminSponsoredSpaces = lazy(() => import('@/pages/admin/AdminSponsoredSpaces'));
 const AdminSpaceAuctions = lazy(() => import('@/pages/admin/AdminSpaceAuctions'));
@@ -445,6 +446,11 @@ export const router = createBrowserRouter([
             // CATEGORY_MANAGE is what every /admin/categories endpoint checks.
             element: <RoleRoute permissions={[PERMISSIONS.CATEGORY_MANAGE]} />,
             children: [{ path: 'admin/categories', element: withSuspense(AdminCategories) }],
+          },
+          {
+            // CONTENT_MANAGE is what every /admin/banners endpoint checks.
+            element: <RoleRoute permissions={[PERMISSIONS.CONTENT_MANAGE]} />,
+            children: [{ path: 'admin/banners', element: withSuspense(AdminBanners) }],
           },
           {
             // PAYMENT_READ_ANY opens the list. Refunding needs PAYMENT_REFUND as

@@ -26,7 +26,8 @@ import {
   radius,
   spacing,
 } from '../../src/ui';
-import { pickShowcase } from '../../src/features/catalog/storefront';
+import { HomeBanners } from '../../src/components/HomeBanners';
+import { useStorefrontBanners } from '../../src/features/banners/useBanners';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
 
@@ -72,12 +73,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 function HomeSkeleton({ cardWidth }: { cardWidth: number }) {
   return (
     <View style={{ padding: PAGE_PADDING, gap: spacing.xl }} accessibilityLabel="Loading the storefront">
-      <View style={{ gap: spacing.sm }}>
-        <Skeleton width={140} height={12} />
-        <Skeleton height={30} />
-        <Skeleton width="80%" height={30} />
-        <Skeleton height={48} rounded={radius.md} style={{ marginTop: spacing.sm }} />
-      </View>
+      <Skeleton height={Math.round(cardWidth * 0.66)} rounded={radius.lg} />
       <Skeleton width={180} height={24} />
       <Grid>
         {[0, 1, 2, 3].map((key) => (
@@ -122,6 +118,8 @@ export default function HomeScreen() {
   const sponsored = useSponsored();
   // No filters: the brands across the whole storefront, with their counts.
   const facets = useFacets();
+  // The administrator's Home banners — the website's list, from the same endpoint.
+  const banners = useStorefrontBanners();
 
   // Each ad shown is reported once; a tap on one is reported as a click.
   useSponsoredImpressions(sponsored.data?.sponsored);
@@ -131,7 +129,8 @@ export default function HomeScreen() {
     void home.refetch();
     void sponsored.refetch();
     void facets.refetch();
-  }, [home, sponsored, facets]);
+    void banners.refetch();
+  }, [home, sponsored, facets, banners]);
 
   if (home.isPending) {
     return (
@@ -163,9 +162,6 @@ export default function HomeScreen() {
   const deals = home.data?.deals ?? [];
   const arrivals = home.data?.newArrivals ?? [];
   const placements = sponsored.data?.sponsored ?? [];
-  // "On the storefront now": two of the storefront's own products, where a
-  // visitor sees them first. The website's selection, from data already loaded.
-  const showcase = pickShowcase(deals, arrivals);
   const brands = facets.data?.brands ?? [];
 
   return (
@@ -179,50 +175,11 @@ export default function HomeScreen() {
       {/* The website's header search, first thing under the header. */}
       <HomeSearchBar />
 
-      {/* ------------------------------------------------------------ the opening */}
-      {/*
-        The website's hero, at a phone's size — and a compact one: the same
-        words, a heading rather than a banner, the line under it kept to two
-        lines, and "Browse all" a button the size of its words. The products
-        come straight after, so the first screen has something to buy.
-      */}
-      <View style={styles.hero}>
-        <Row gap={spacing.sm}>
-          <View style={styles.rule} />
-          <AppText variant="overline" color={colors.primaryPressed} style={{ textTransform: 'uppercase' }}>
-            Shop the storefront
-          </AppText>
-        </Row>
-        <AppText variant="heading" accessibilityRole="header">
-          Find it, add it to your cart, and it’s on its way
-        </AppText>
-        <AppText variant="caption" color={colors.inkSoft} numberOfLines={2}>
-          Approved listings from sellers on Marketplace, with today’s deals, the newest arrivals and
-          every category — and tax and delivery shown before you pay.
-        </AppText>
-        {total > 0 ? (
-          <View style={styles.heroAction}>
-            <Button
-              title={`Browse all ${total} products  →`}
-              size="sm"
-              fullWidth={false}
-              onPress={() => toCatalogue()}
-              testID="home-browse-all"
-            />
-          </View>
-        ) : null}
+      {/* ------------------------------------------------------------ the banners */}
+      {/* The administrator's Home banners, as on the website: the artwork first. */}
+      <View style={styles.banners}>
+        <HomeBanners query={banners} inset={PAGE_PADDING} />
       </View>
-
-      {/* ------------------------------------------------------ on the storefront now */}
-      {/* The first products, the screen's main business: straight under the opening. */}
-      {showcase.length > 0 ? (
-        <View style={styles.showcase} testID="home-showcase">
-          <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }} accessibilityRole="header">
-            On the storefront now
-          </AppText>
-          {products(showcase)}
-        </View>
-      ) : null}
 
       <View style={styles.sections}>
         {error ? (
@@ -348,21 +305,7 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
-  // The first of the white shopping area, under the brand's header.
-  // Compact: a heading, two lines and a button, not a banner.
-  hero: {
-    backgroundColor: colors.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    paddingHorizontal: PAGE_PADDING,
-    paddingTop: spacing.md,
-    paddingBottom: spacing.md,
-    gap: 6,
-  },
-  heroAction: { alignSelf: 'flex-start', marginTop: spacing.xs },
-  rule: { width: 20, height: 2, backgroundColor: colors.primary },
+  banners: { paddingTop: spacing.md },
   sections: { padding: PAGE_PADDING, gap: spacing.xxl },
   section: { gap: spacing.md },
   grid: { flexDirection: 'row', flexWrap: 'wrap', columnGap: GRID_GAP, rowGap: GRID_GAP },
@@ -374,6 +317,4 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     gap: spacing.sm,
   },
-  // The first products, on the page's own ground, so the white cards stand out.
-  showcase: { paddingHorizontal: PAGE_PADDING, paddingTop: spacing.md, gap: spacing.sm },
 });

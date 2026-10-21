@@ -43,6 +43,8 @@ export const ENDPOINTS = Object.freeze({
   // --- DEMAND side, Person 1 ---
   catalog: {
     home: '/catalog/home',
+    // The Home banners a shopper sees, in order — the same list the app uses.
+    banners: '/catalog/banners',
     facets: '/catalog/facets',
     products: '/catalog/products',
     categories: '/catalog/categories',
@@ -306,6 +308,12 @@ export const ENDPOINTS = Object.freeze({
     reviewProduct: (id) => `/admin/products/${id}/review`,
     categories: '/admin/categories',
     categoryById: (id) => `/admin/categories/${id}`,
+
+    banners: '/admin/banners',
+    bannerById: (id) => `/admin/banners/${id}`,
+    bannerImage: (id) => `/admin/banners/${id}/image`,
+    bannerActive: (id) => `/admin/banners/${id}/active`,
+    bannerOrder: '/admin/banners/order',
 
     // --- Phase J — the Super Admin console. ---
     dashboard: '/admin/dashboard',
