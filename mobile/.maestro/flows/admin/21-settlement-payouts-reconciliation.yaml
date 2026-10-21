@@ -1,0 +1,222 @@
+# ==========================================================================
+#  ADMIN — Settlement overview, Payouts list and filters, Reconciliation
+# ==========================================================================
+#
+# PROVES
+#   SETTLEMENT  the overview loads with money figures: Seller money (on hold,
+#     payable, paying out, paid), Platform revenue, Seller payouts, Affiliate
+#     payouts, and Seller balances (rows or "No balances yet"). There is no
+#     control that sets a balance.
+#   PAYOUTS  the list loads (rows or "No payouts"); the Status and Payee
+#     filters are sent to the server and shown ("Status: Paid", "Payee:
+#     Sellers"); "Pay a seller" opens a sheet that takes a payee and NO amount,
+#     warns that the whole payable balance is sent, and does nothing for an id
+#     that is not an id. No Approve / Reject / Mark as paid exists.
+#   RECONCILIATION  the view loads and states its finding: "Everything
+#     reconciles", or the unknown / stuck payouts, or a drifted balance.
+#     There is no "mark as paid".
+#
+# Deliberately NOT pressed: "Release due earnings", "Send payout", "Ask the
+#   provider", Retry/Cancel on a payout — the payout chain's own flows do those.
+#
+# PRECONDITIONS  the seeded stack. Any state of the ledger passes.
+# LEAVES BEHIND  nothing. Read only. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - settlement overview, payouts filters, reconciliation
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ============================================================== SETTLEMENT
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settlements
+- extendedWaitUntil:
+    visible:
+      id: "admin-settlements"
+    timeout: 45000
+- assertNotVisible:
+    id: "settlement-error"
+- assertVisible: "What sellers have earned, what the platform has taken, and what has been paid out\\."
+- scrollUntilVisible:
+    element:
+      id: "settlement-payable"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Seller money"
+- assertVisible:
+    id: "settlement-held"
+    text: ".*[0-9]\\.[0-9]{2}"
+- assertVisible:
+    id: "settlement-payable"
+    text: ".*[0-9]\\.[0-9]{2}"
+- takeScreenshot: admin-21-settlement-seller-money
+- scrollUntilVisible:
+    element: "Platform revenue"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element: "[0-9]+ seller\\(s\\) are owed money.*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Fees earned"
+- assertVisible: "Gross settled"
+- scrollUntilVisible:
+    element: "Seller payouts"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Affiliate payouts"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: admin-21-settlement-payout-totals
+- scrollUntilVisible:
+    element: "Who is owed money, largest first\\."
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "settlement-sweep"
+    direction: DOWN
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "balances-error"
+- assertNotVisible: "Adjust balance|Set balance|Edit balance"
+- takeScreenshot: admin-21-settlement-balances
+
+# ================================================================= PAYOUTS
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payouts
+- extendedWaitUntil:
+    visible:
+      id: "payouts-status"
+    timeout: 45000
+- assertVisible: "Money leaving the business\\. Amounts are computed from the payable balance . nobody types one\\."
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payouts-error"
+- assertNotVisible: "Approve|Reject|Mark as paid"
+- takeScreenshot: admin-21-payouts-list
+
+# Filters.
+- tapOn:
+    id: "payouts-status"
+- tapOn:
+    id: "payouts-status-option-PAID"
+- assertVisible:
+    id: "payouts-status"
+    text: "Status: Paid"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payouts-error"
+- assertNotVisible: "Requested|In progress|Needs checking|Failed"
+- tapOn:
+    id: "payouts-payee"
+- tapOn:
+    id: "payouts-payee-option-SELLER"
+- assertVisible:
+    id: "payouts-payee"
+    text: "Payee: Sellers"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payouts-error"
+- assertNotVisible: "Affiliate"
+- takeScreenshot: admin-21-payouts-filtered-paid-sellers
+- tapOn:
+    id: "payouts-payee"
+- tapOn:
+    id: "payouts-payee-option-AFFILIATE"
+- assertVisible:
+    id: "payouts-payee"
+    text: "Payee: Affiliates"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payouts-error"
+- assertNotVisible: "Seller"
+- tapOn:
+    id: "payouts-payee"
+- tapOn:
+    id: "payouts-payee-option-none"
+- tapOn:
+    id: "payouts-status"
+- tapOn:
+    id: "payouts-status-option-none"
+- assertVisible:
+    id: "payouts-status"
+    text: "Status: All payouts"
+- assertVisible:
+    id: "payouts-payee"
+    text: "Payee: Everyone"
+
+# "Pay a seller": a payee, no amount. Opened, checked, cancelled.
+- scrollUntilVisible:
+    element:
+      id: "payouts-manual"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "payouts-manual"
+- extendedWaitUntil:
+    visible:
+      id: "manual-payout-id"
+    timeout: 15000
+- assertVisible: "Pay a payee"
+- assertVisible: "This sends the payee.s entire payable balance to their verified bank account\\. The amount is computed by the server; it cannot be set here\\."
+- assertVisible:
+    id: "manual-payout-type"
+    text: "Payee type: Seller"
+- tapOn:
+    id: "manual-payout-id"
+- inputText: "not-an-id"
+- hideKeyboard
+- tapOn:
+    id: "manual-payout-submit"
+# Not an id: nothing was sent, the sheet is still open, no error came back.
+- assertVisible:
+    id: "manual-payout-id"
+- assertNotVisible:
+    id: "manual-payout-error"
+- takeScreenshot: admin-21-manual-payout-sheet
+- tapOn: "Cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "manual-payout-id"
+    timeout: 15000
+- assertNotVisible:
+    id: "payouts-created"
+
+# ========================================================== RECONCILIATION
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/reconciliation
+- extendedWaitUntil:
+    visible:
+      id: "admin-reconciliation"
+    timeout: 45000
+- assertNotVisible:
+    id: "reconciliation-error"
+- assertVisible: "Payouts whose outcome we are not sure about, and any disagreement between a cached balance and the ledger behind it\\."
+- assertVisible: "Everything reconciles|Unknown outcome|Stuck in progress|A cached balance disagrees with the ledger"
+- takeScreenshot: admin-21-reconciliation
+- scrollUntilVisible:
+    element: "Resolving an exception asks the payment provider what actually happened\\..*"
+    direction: DOWN
+    timeout: 45000
+- assertNotVisible: "Mark as paid"

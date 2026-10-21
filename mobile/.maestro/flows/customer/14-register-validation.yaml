@@ -1,0 +1,244 @@
+# ==========================================================================
+#  CUSTOMER 14 — registration refuses what it should, and says why
+# ==========================================================================
+#
+# PROVES
+#   - The form offers four account types (Customer, Business buyer, Vendor,
+#     Affiliate) and never Administrator.
+#   - "Create account" cannot be pressed until the form is complete and the
+#     password is at least 8 characters.
+#   - A malformed email and a password with no number are refused by the SERVER
+#     (422) and each field shows the server's own message under it.
+#   - An email that already has an account is refused (409) with the server's
+#     message, and the form then offers the two ways out: "Sign in instead"
+#     (which opens sign-in with the address already typed) and "Reset your
+#     password" (which opens the reset form).
+#
+# PRECONDITIONS  the seeded ${CUSTOMER_EMAIL} exists (it is the "already
+#   registered" address). Nothing is done TO that account: the registration is
+#   refused, and nobody signs in.
+# LEAVES BEHIND  no account - every submission in this flow is refused.
+#   Nobody is signed in at the end.
+#
+# The passwords typed here are throwaways made up for this flow; the seeded
+# password is not used.
+appId: host.exp.exponent
+name: Customer 14 - Registration validation and the duplicate-email offers
+---
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /register
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the empty form
+- assertVisible: "Create your account"
+- assertVisible: "One account, whether you are buying for yourself or for a business."
+- assertVisible: "At least 8 characters, including a letter and a number."
+- assertVisible:
+    id: "register-role"
+    text: "Account type: Customer"
+- assertVisible: "Shop and track your orders."
+- scrollUntilVisible:
+    element:
+      id: "register-to-login"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-submit"
+    enabled: false
+- assertVisible:
+    id: "register-to-login"
+    text: 'Already registered\? Sign in'
+- takeScreenshot: customer-14-register-empty
+
+# ----------------------------------------------------------------- the account types
+- tapOn:
+    id: "register-role"
+- extendedWaitUntil:
+    visible:
+      id: "register-role-option-CUSTOMER"
+    timeout: 15000
+- assertVisible:
+    id: "register-role-option-B2B_BUYER"
+    text: "Business buyer"
+- assertVisible:
+    id: "register-role-option-VENDOR"
+    text: "Vendor"
+- assertVisible:
+    id: "register-role-option-AFFILIATE"
+    text: "Affiliate"
+- assertVisible: "Buy at wholesale terms and request quotes."
+- assertVisible: "Sell to both retail and business buyers."
+- assertVisible: "Promote listings and earn commission."
+# Administrator cannot be chosen: it is not on the list.
+- assertNotVisible:
+    id: "register-role-option-ADMIN"
+- assertNotVisible: "Administrator"
+- takeScreenshot: customer-14-account-types
+- tapOn:
+    id: "register-role-option-CUSTOMER"
+- extendedWaitUntil:
+    notVisible:
+      id: "register-role-option-VENDOR"
+    timeout: 15000
+
+# ----------------------------------------------------------------- too short a password: not sendable
+- scrollUntilVisible:
+    element:
+      id: "register-firstName"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "register-firstName"
+- inputText: "Maestro"
+- tapOn:
+    id: "register-lastName"
+- inputText: "Tester"
+- tapOn:
+    id: "register-email"
+- inputText: "not-an-email"
+- tapOn:
+    id: "register-password"
+- inputText: "short1"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+# Six characters: the form will not send it.
+- assertVisible:
+    id: "register-submit"
+    enabled: false
+
+# ----------------------------------------------------------------- long enough, but no number: the server refuses
+- scrollUntilVisible:
+    element:
+      id: "register-password"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "register-password"
+- eraseText: 20
+- inputText: "passwordonly"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-submit"
+    enabled: true
+- tapOn:
+    id: "register-submit"
+- scrollUntilVisible:
+    element:
+      id: "register-error"
+    direction: UP
+    timeout: 45000
+- assertVisible: "Request validation failed"
+- scrollUntilVisible:
+    element: "Enter a valid email address"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Password must contain at least one number"
+    direction: DOWN
+    timeout: 30000
+# A validation refusal is not "this address is taken".
+- assertNotVisible:
+    id: "register-sign-in-instead"
+- takeScreenshot: customer-14-server-validation-errors
+
+# ----------------------------------------------------------------- an address that already has an account
+- scrollUntilVisible:
+    element:
+      id: "register-email"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "register-email"
+- eraseText: 40
+- inputText: ${CUSTOMER_EMAIL}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-password"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-password"
+- eraseText: 20
+# A well-formed throwaway: a letter, a number, more than 8 characters.
+- inputText: ${'Maestro' + RUN_ID + 'x9'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-submit"
+- scrollUntilVisible:
+    element:
+      id: "register-sign-in-instead"
+    direction: UP
+    timeout: 45000
+- assertVisible:
+    id: "register-error"
+- assertVisible: "An account with this email already exists"
+- assertVisible:
+    id: "register-sign-in-instead"
+    text: "Sign in instead"
+- assertVisible:
+    id: "register-reset-password"
+    text: "Reset your password"
+- takeScreenshot: customer-14-duplicate-email-offers
+- scrollUntilVisible:
+    element: "Already registered"
+    direction: DOWN
+    timeout: 30000
+
+# Reset your password -> the reset form; back returns to the offers.
+- scrollUntilVisible:
+    element:
+      id: "register-reset-password"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "register-reset-password"
+- extendedWaitUntil:
+    visible:
+      id: "forgot-email"
+    timeout: 30000
+- assertVisible: "Reset your password"
+- assertVisible:
+    id: "forgot-submit"
+    text: "Send reset link"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "register-sign-in-instead"
+    timeout: 30000
+
+# Sign in instead -> sign-in, with the address already there.
+- tapOn:
+    id: "register-sign-in-instead"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- assertVisible:
+    id: "login-email"
+    text: ${CUSTOMER_EMAIL}
+# The password is the person's to type: nothing is signed in by this.
+- assertVisible:
+    id: "login-submit"
+    enabled: false
+- takeScreenshot: customer-14-sign-in-instead

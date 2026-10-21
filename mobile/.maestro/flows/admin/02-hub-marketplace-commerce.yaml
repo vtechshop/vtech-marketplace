@@ -1,0 +1,111 @@
+# ==========================================================================
+#  ADMIN — every hub entry opens its screen: Marketplace and Commerce
+# ==========================================================================
+#
+# PROVES  each row of the console hub under MARKETPLACE and COMMERCE, tapped
+#   from the hub, opens its own screen with its heading, finishes its first
+#   read, and is neither an error state nor "Access denied":
+#     Users, Sellers, Products, Categories, Inventory, Orders,
+#     B2B, Disputes, Ads, Ad spaces, Auctions, Ad creative, Affiliates
+#   A screenshot of each is taken (admin-hub-<row>).
+#   03-hub-money-operations-system.yaml walks the rest of the hub.
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  nothing. Every screen is only opened and read.
+appId: host.exp.exponent
+name: Admin - hub walk, Marketplace and Commerce screens
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+
+# MARKETPLACE
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: users
+      TITLE: "Users"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: sellers
+      TITLE: "Seller verification"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: products
+      TITLE: "Product review"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: categories
+      TITLE: "Categories"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: inventory
+      TITLE: "Inventory"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: marketplace
+      NAV: orders
+      TITLE: "Orders"
+
+# COMMERCE
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: b2b
+      TITLE: "B2B oversight"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: disputes
+      TITLE: "Disputes"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: ads
+      TITLE: "Sponsored campaigns"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: sponsored-spaces
+      TITLE: "Sponsored spaces"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: ad-auctions
+      TITLE: "Placement auctions"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: ad-content
+      TITLE: "Ad creative"
+- runFlow:
+    file: helpers/open-from-hub.yaml
+    env:
+      GROUP: commerce
+      NAV: affiliates
+      TITLE: "Affiliates"

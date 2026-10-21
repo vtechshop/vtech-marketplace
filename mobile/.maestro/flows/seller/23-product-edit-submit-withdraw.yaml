@@ -1,0 +1,258 @@
+# ==========================================================================
+#  SELLER 23 — edit a live product; it leaves the storefront; submit, withdraw
+# ==========================================================================
+#
+# PROVES   on the seeded LIVE product "CutMaster 850W Angle Grinder":
+#            - the editor warns that saving returns it to draft for re-review
+#            - a description edit and a new offer price SAVE, the status
+#              becomes Draft, and both are still there when the product is
+#              opened again from the list (the list shows the new price)
+#            - it is ready (it has its seeded image), so "Submit for review"
+#              is ON; pressed, the status is Pending Review, the fields lock,
+#              and the screen says to withdraw before changing anything
+#            - "Withdraw to draft" asks first, then returns it to Draft
+#            - submitted again, it is left in the administrator's queue
+#            - meanwhile a shopper's search no longer finds it
+# NEEDS    seed: SKU AUD-A-GRIND-01 published, retail only, MRP 4499 /
+#          selling 3999, one image row. Not in anybody's cart is not required.
+# LEAVES   that product PENDING_REVIEW and OFF the storefront, with
+#            description  … + " Rev <RUN_ID>."
+#            offer price  3000 + (a number below 900 worked out from RUN_ID)
+#          24 approves it and puts it back on sale. RUN 24 STRAIGHT AFTER.
+#
+# The offer price is derived from RUN_ID so that 24 can work out the same
+# figure without anything being passed between the flows.
+appId: host.exp.exponent
+name: Seller 23 - edit a live product, submit, withdraw, resubmit
+---
+- evalScript: ${var s = 0; var r = String(RUN_ID); for (var i = 0; i < r.length; i++) { s = (s * 31 + r.charCodeAt(i)) % 900; } var pad = ('00' + s).slice(-3); output.offerTyped = '3' + pad; output.offerField = '3' + pad + '.00'; output.offerShown = String.fromCharCode(8377) + '3,?' + pad + '.00';}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- inputText: "AUD-A-GRIND-01"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-total"
+      text: "1 product"
+    timeout: 30000
+- assertVisible: "CutMaster 850W Angle Grinder"
+- tapOn:
+    id: "vendor-product-edit-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: "CutMaster 850W Angle Grinder"
+    timeout: 60000
+
+# ----------------------------------------------------------------- live, and warned
+# (On a re-run that stopped before 24 it may already be a draft: then there is
+# no warning to show and the edit below is the same.)
+- runFlow:
+    when:
+      visible:
+        text: "Published"
+        childOf:
+          id: "product-status"
+    commands:
+      - assertVisible:
+          id: "product-live"
+      - assertVisible: "This product is live"
+      - assertVisible: "Saving any change here returns it to draft for re-review, and it stops appearing to buyers.*"
+      # A live product is not submitted; it is edited.
+      - assertNotVisible:
+          id: "product-submit"
+      - takeScreenshot: 23-live-warning
+
+# ----------------------------------------------------------------- the description
+- scrollUntilVisible:
+    element:
+      id: "product-edit-description"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-edit-description"
+- inputText: ${' Rev ' + RUN_ID + '.'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-details-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-details-save"
+- scrollUntilVisible:
+    element:
+      id: "product-details-saved"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: "Draft"
+      childOf:
+        id: "product-status"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "product-live"
+- takeScreenshot: 23-back-to-draft
+
+# ----------------------------------------------------------------- the price
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-b2c-offer-price
+      VALUE: ${output.offerTyped}
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-b2c-save"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-saved"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "product-save-error"
+
+# ----------------------------------------------------------------- still there
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- inputText: "AUD-A-GRIND-01"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: ${'SKU AUD-A-GRIND-01 · Retail ' + output.offerShown}
+    timeout: 30000
+- takeScreenshot: 23-list-new-price
+- tapOn:
+    id: "vendor-product-edit-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: "CutMaster 850W Angle Grinder"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-edit-description"
+      text: ${'.*Rev ' + RUN_ID + '..*'}
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-offer-price"
+      text: ${output.offerField}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 23-edit-persisted
+
+# ----------------------------------------------------------------- submit
+- scrollUntilVisible:
+    element:
+      id: "product-submit"
+    direction: UP
+    timeout: 60000
+# Complete, so nothing is listed as missing and the button is on.
+- assertNotVisible:
+    id: "product-readiness"
+- assertVisible:
+    id: "product-submit"
+    enabled: true
+- tapOn:
+    id: "product-submit"
+- extendedWaitUntil:
+    visible:
+      text: "Pending Review"
+      childOf:
+        id: "product-status"
+    timeout: 60000
+- assertVisible:
+    id: "product-locked"
+- assertVisible: "This product is with our review team\\. Withdraw it to draft to make changes\\."
+- assertNotVisible:
+    id: "product-submit"
+- takeScreenshot: 23-in-review-locked
+# Locked: no save button on any panel, no way to add an image.
+- scrollUntilVisible:
+    element:
+      id: "product-edit-description"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "product-media-add-library"
+- assertNotVisible:
+    id: "product-details-save"
+
+# ----------------------------------------------------------------- withdraw
+- scrollUntilVisible:
+    element:
+      id: "product-withdraw"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "product-withdraw"
+- extendedWaitUntil:
+    visible: "Withdraw from review\\?"
+    timeout: 15000
+- assertVisible: "The product goes back to draft so you can change it\\. You will need to submit it for review again\\."
+- takeScreenshot: 23-withdraw-dialog
+- tapOn:
+    id: "product-withdraw-dialog-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Draft"
+      childOf:
+        id: "product-status"
+    timeout: 60000
+- assertNotVisible:
+    id: "product-locked"
+- assertNotVisible:
+    id: "product-save-error"
+- takeScreenshot: 23-withdrawn
+
+# ----------------------------------------------------------------- and submit again
+- tapOn:
+    id: "product-submit"
+- extendedWaitUntil:
+    visible:
+      text: "Pending Review"
+      childOf:
+        id: "product-status"
+    timeout: 60000
+
+# ----------------------------------------------------------------- off the storefront
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search?q=CutMaster
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 60000
+# The seller's other grinder is wholesale-only and never in a retail search.
+- assertNotVisible:
+    id: "product-card-.*"
+    text: "CutMaster 850W Angle Grinder, .*"
+- takeScreenshot: 23-not-on-storefront

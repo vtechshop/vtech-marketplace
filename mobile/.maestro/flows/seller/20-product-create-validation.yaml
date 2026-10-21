@@ -1,0 +1,238 @@
+# ==========================================================================
+#  SELLER 20 — creating a product: price rules, the draft, what it still needs
+# ==========================================================================
+#
+# PROVES   (parity/ already covers the plain create; this is the RULES)
+#            - "Save draft" stays off until name, SKU, category, MRP and
+#              selling price are there, and while an amount is unreadable
+#            - the SERVER's price rules, each under its own field:
+#                selling price above MRP      "Retail price cannot exceed MRP"
+#                offer above selling price    "Offer price cannot exceed the retail price"
+#            - corrected, the draft is created and its editor opens: status
+#              Draft, retail enabled, wholesale not enabled
+#            - the readiness list is the server's: with a description given,
+#              the ONE thing missing is "Add at least one product image"
+#            - "Submit for review" is off while that list is not empty
+#            - the image panel says none exist and offers library and camera
+# NEEDS    seed: audit.vendor.a@example.com approved; category "Cordless Drills".
+# LEAVES   a DRAFT "Maestro Drill <RUN_ID>" (SKU MD-<RUN_ID>, MRP 1000,
+#          selling 900, offer 850) for 21 and 22.
+#
+# NOT AUTOMATABLE: the image upload itself (and so the 503 it answers here).
+# "Choose a photo" opens Android's photo picker and "Take a photo" the camera;
+# both leave the app. The buttons are asserted, not tapped.
+appId: host.exp.exponent
+name: Seller 20 - create a product, price validation and readiness
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-add"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-name"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the basics
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-name
+      VALUE: ${'Maestro Drill ' + RUN_ID}
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-sku
+      VALUE: ${'MD-' + RUN_ID}
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-brand
+      VALUE: Maestro
+- scrollUntilVisible:
+    element:
+      id: "product-category"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-category"
+- extendedWaitUntil:
+    visible: ".*Cordless Drills"
+    timeout: 30000
+- takeScreenshot: 20-category-sheet
+- tapOn: ".*Cordless Drills"
+- extendedWaitUntil:
+    visible:
+      id: "product-category"
+      text: "Category: .*Cordless Drills"
+    timeout: 15000
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-description
+      VALUE: ${'Created on a phone in run ' + RUN_ID}
+
+# ----------------------------------------------------------------- an unreadable amount
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-mrp
+      VALUE: "12.345"
+- assertVisible: "Enter an amount in rupees, for example 249\\.50"
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-mrp
+      VALUE: "1000"
+- assertNotVisible: "Enter an amount in rupees, for example 249\\.50"
+# No selling price yet: nothing to save.
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "product-save"
+    enabled: false
+- scrollUntilVisible:
+    element:
+      id: "product-retail-price"
+    direction: UP
+    timeout: 30000
+
+# ----------------------------------------------------------------- selling price above MRP
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-retail-price
+      VALUE: "1200"
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+      enabled: true
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-save"
+- scrollUntilVisible:
+    element: "Retail price cannot exceed MRP"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: 20-retail-above-mrp
+# Still the new-product form: nothing was created.
+- assertVisible:
+    id: "product-retail-price"
+
+# ----------------------------------------------------------------- offer above selling price
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-retail-price
+      VALUE: "900"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-offer-price
+      VALUE: "950"
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-save"
+- scrollUntilVisible:
+    element: "Offer price cannot exceed the retail price"
+    direction: UP
+    timeout: 60000
+- assertNotVisible: "Retail price cannot exceed MRP"
+- takeScreenshot: 20-offer-above-retail
+
+# ----------------------------------------------------------------- saved
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: product-offer-price
+      VALUE: "850"
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-save"
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: ${'Maestro Drill ' + RUN_ID}
+    timeout: 60000
+- assertVisible:
+    text: "Draft"
+    childOf:
+      id: "product-status"
+- assertVisible: ${'SKU MD-' + RUN_ID}
+
+# ----------------------------------------------------------------- what it still needs
+- assertVisible:
+    id: "product-submit"
+    text: "Submit for review"
+    enabled: false
+- scrollUntilVisible:
+    element: "• Add at least one product image"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Not ready to submit yet"
+# A description, a category and prices were given, so none of those is listed.
+- assertNotVisible: "• Add a description"
+- assertNotVisible: "• Choose a category"
+- assertNotVisible: "• Set a retail price"
+- takeScreenshot: 20-draft-readiness
+
+- scrollUntilVisible:
+    element:
+      id: "product-media-add-camera"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "No images yet\\. At least one is required to submit\\."
+- assertVisible:
+    id: "product-media-add-library"
+    text: "Choose a photo"
+- assertVisible:
+    id: "product-media-add-camera"
+    text: "Take a photo"
+- assertNotVisible:
+    id: "product-media-error"
+- takeScreenshot: 20-draft-images
+
+# ----------------------------------------------------------------- channels as created
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-state"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Enabled"
+    childOf:
+      id: "product-b2c-state"
+- scrollUntilVisible:
+    element:
+      id: "product-b2b-open"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Not enabled"
+    childOf:
+      id: "product-b2b-state"
+- assertVisible:
+    id: "product-b2b-open"
+    text: "Enable"

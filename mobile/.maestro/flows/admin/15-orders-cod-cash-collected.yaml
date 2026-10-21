@@ -1,0 +1,107 @@
+# ==========================================================================
+#  ADMIN — Orders: record cash on delivery as collected
+# ==========================================================================
+#
+# PROVES
+#   - a cash-on-delivery order that has shipped and whose cash is still due
+#     shows "COD · cash due" and the one action on this screen, "Cash collected"
+#   - the action asks first, naming the amount and the order number, and says
+#     what recording it does (payment marked paid, seller settled)
+#   - Cancel records nothing
+#   - confirming records it: searched by its number, that order now reads
+#     "COD · collected", its line says "payment verified", and the action is
+#     no longer offered on it
+#
+# PRECONDITIONS — ALL REQUIRED, none produced by this flow:
+#   1. cash on delivery is switched ON in platform settings (seed default: OFF)
+#   2. a customer placed a retail order choosing cash on delivery
+#   3. the seller shipped it (order status SHIPPED, IN_TRANSIT, DELIVERED,
+#      BUYER_CONFIRMED or COMPLETED) and nobody has recorded the cash yet
+#   4. that order is among the 20 most recent orders
+#   Without such an order the flow stops at "Cash collected" not being found —
+#   that is the precondition failing, not the screen.
+# LEAVES BEHIND  that order's COD payment VERIFIED (the seller's share enters
+#   settlement, as for an online payment). Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - record COD cash as collected on a shipped order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/orders
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 30000
+
+# ------------------------------------------------ an order with cash due
+- scrollUntilVisible:
+    element:
+      id: "admin-order-.*-collect"
+    direction: DOWN
+    timeout: 120000
+- takeScreenshot: admin-15-cod-cash-due-row
+- tapOn:
+    id: "admin-order-.*-collect"
+    index: 0
+
+# ------------------------------------------------ asked first
+- extendedWaitUntil:
+    visible: "Record the cash as collected\\?"
+    timeout: 15000
+- assertVisible: "Confirm the platform has received .* in cash for order ORD-[0-9A-Za-z-]+\\. The payment is marked paid and the seller is settled their share, as for an online payment\\."
+- copyTextFrom: "Confirm the platform has received .* in cash for order .*"
+- evalScript: ${output.codOrder = maestro.copiedText.split('for order ')[1].split('. The payment')[0]}
+- takeScreenshot: admin-15-cod-confirmation
+
+# Cancel records nothing: the action is still offered.
+- tapOn:
+    id: "admin-orders-collect-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Record the cash as collected\\?"
+    timeout: 15000
+
+# ------------------------------------------------ that one order, by number
+- scrollUntilVisible:
+    element:
+      id: "admin-orders-search"
+    direction: UP
+    timeout: 90000
+- tapOn:
+    id: "admin-orders-search"
+- inputText: ${output.codOrder}
+- hideKeyboard
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-order-.*-status"
+      index: 1
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "admin-order-.*-collect"
+    timeout: 30000
+- assertVisible: "COD . cash due"
+
+# ------------------------------------------------ confirmed
+- tapOn:
+    id: "admin-order-.*-collect"
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-collect-confirm-confirm"
+    timeout: 15000
+- tapOn:
+    id: "admin-orders-collect-confirm-confirm"
+- extendedWaitUntil:
+    visible: "COD . collected"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-orders-collect-error"
+- assertNotVisible:
+    id: "admin-order-.*-collect"
+- assertNotVisible: "COD . cash due"
+- assertVisible: "[0-9]+ items? . .* . payment verified.*"
+- takeScreenshot: admin-15-cod-collected

@@ -1,0 +1,168 @@
+# ==========================================================================
+#  SELLER 53 — the seller asks to be paid, is paid, and sees it in history
+# ==========================================================================
+#
+# PROVES   - "Request ₹<available>" → "Request this payout?" → "Yes, pay me":
+#            the payout is created ONCE, the card says
+#            "Payout requested: PO-…, ₹<the same amount>."
+#          - the money has moved, by the server's account: Available now is
+#            ₹0.00, the button reads "Request ₹0.00", is off, and says
+#            "You have nothing available to pay out yet."
+#          - the payout is listed on Earnings with its amount, "Paid" (the mock
+#            provider settles at once) and the account's last four digits
+#          - "See all" opens Payouts, whose history lists the same payout; and
+#            Payouts carries the same "Get paid" card with the same answer
+#          - the statement's sale is no longer "Available": filtering State
+#            "Paid" + Kind "Sale" finds it
+# NEEDS    IN THIS ORDER
+#            1. 52's preconditions (an available balance, a verified destination)
+#            2. COORDINATOR: cooling period set to 0 hours
+#               (scratch t-seller/settlement-terms.mjs zero-cooling)
+# LEAVES   one PAID payout for vendor A; nothing available. AFTERWARDS the
+#          coordinator restores the terms (settlement-terms.mjs restore).
+appId: host.exp.exponent
+name: Seller 53 - payout requested and paid, payouts history
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 60000
+- assertNotVisible:
+    id: "balance-available"
+    text: "₹0\\.00"
+- copyTextFrom:
+    id: "balance-available"
+- evalScript: ${output.available = maestro.copiedText}
+
+# ----------------------------------------------------------------- ask
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+      enabled: true
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "payout-request"
+- extendedWaitUntil:
+    visible: "Request this payout\\?"
+    timeout: 15000
+- assertVisible: ${output.available + ' will be sent to .*••••[0-9]{4}. Bank transfers usually arrive within a working day.'}
+- tapOn:
+    id: "payout-request-dialog-confirm"
+- extendedWaitUntil:
+    notVisible: "Request this payout\\?"
+    timeout: 60000
+
+# ----------------------------------------------------------------- paid
+- scrollUntilVisible:
+    element:
+      id: "payout-request-result"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "${'Payout requested: .*, ' + output.available + '.'}"
+- assertNotVisible:
+    id: "payout-request-error"
+- takeScreenshot: 53-payout-requested
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+      text: "Request ₹0\\.00"
+      enabled: false
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-blocked-reason"
+    text: ".*You have nothing available to pay out yet\\..*"
+
+# In the list on this screen: the amount, Paid, the last four.
+- scrollUntilVisible:
+    element:
+      id: "payout-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.available}
+        - text: "Paid"
+        - text: ".* · .* · ••••[0-9]{4}"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: "No payouts yet"
+- takeScreenshot: 53-payout-in-earnings
+
+- scrollUntilVisible:
+    element:
+      id: "balance-available"
+      text: "₹0\\.00"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: 53-nothing-available
+
+# ----------------------------------------------------------------- the statement moved with it
+- scrollUntilVisible:
+    element:
+      id: "statement-state"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "statement-state"
+- tapOn:
+    id: "statement-state-option-PAID"
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "statement-type"
+- tapOn:
+    id: "statement-type-option-SELLER_EARNING"
+- scrollUntilVisible:
+    element:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "Sale"
+        - text: "Paid"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: 53-statement-paid
+
+# ----------------------------------------------------------------- Payouts, by "See all"
+- scrollUntilVisible:
+    element:
+      id: "payouts-see-all"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "payouts-see-all"
+- extendedWaitUntil:
+    visible: "Where your money goes, and everything we have sent you\\."
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Payout history"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "payout-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.available}
+        - text: "Paid"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "vendor-payout-list-error"
+- takeScreenshot: 53-payouts-history
+# The same card, the same answer.
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+      text: "Request ₹0\\.00"
+      enabled: false
+    direction: UP
+    timeout: 60000

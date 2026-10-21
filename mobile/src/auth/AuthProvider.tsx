@@ -3,7 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, setAccessToken, setSessionLostHandler, ApiError } from '../api/client';
 import { ENDPOINTS } from '../api/endpoints';
 import { sessionStore, type SessionUser } from './session';
-import { unregisterDevice } from '../features/notifications/usePush';
+import { unregisterDevice } from '../features/notifications/deviceRegistration';
 
 /**
  * ==========================================================================
@@ -38,6 +38,15 @@ interface AuthState {
   signUp: (input: SignUpInput) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
+  /**
+   * Forget the session on THIS device, without asking the server to end it.
+   *
+   * For the one case where the server has ended it already: changing the
+   * password revokes every session, this one included. Signing out normally
+   * would call the server with a session that no longer exists. It can only
+   * ever sign somebody OUT.
+   */
+  endSessionLocally: () => Promise<void>;
 }
 
 export interface SignUpInput {
@@ -243,8 +252,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       signOut,
       refreshProfile,
+      endSessionLocally: clearSession,
     }),
-    [user, isRestoring, signIn, signUp, signOut, refreshProfile],
+    [user, isRestoring, signIn, signUp, signOut, refreshProfile, clearSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

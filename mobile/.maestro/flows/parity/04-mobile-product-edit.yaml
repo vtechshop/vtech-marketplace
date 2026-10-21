@@ -1,0 +1,107 @@
+# ==========================================================================
+#  PARITY, MOBILE -> WEB — a product edited on the phone
+# ==========================================================================
+#
+# PRECONDITION: flow 03 created "Parity Mobile Saw ${RUN_ID}".
+#
+# On the phone the seller renames it "Parity Mobile Saw ${RUN_ID} edited",
+# gives it the short description "Edited on the phone", and changes the retail
+# selling price from 2100 to 2000. Each save must be confirmed by the app.
+#
+# AFTERWARDS (on the WEBSITE): the editor there must hold the new name, the new
+# short description and the new price.
+appId: host.exp.exponent
+name: Parity mobile to web - product edited on the phone
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- eraseText: 60
+- inputText: ${'Parity Mobile Saw ' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: ${'Parity Mobile Saw ' + RUN_ID + '.*'}
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-edit-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+    timeout: 60000
+
+# ----------------------------------------------------------------- details
+- scrollUntilVisible:
+    element:
+      id: "product-edit-name"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-edit-name"
+- inputText: " edited"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-edit-short-description"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-edit-short-description"
+- inputText: "Edited on the phone"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-details-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-details-save"
+- scrollUntilVisible:
+    element:
+      id: "product-details-saved"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: parity-04-details-saved
+
+# ----------------------------------------------------------------- retail price
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-open"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-b2c-open"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-retail-price"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-b2c-retail-price"
+- eraseText: 12
+- inputText: "2000"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-b2c-save"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-saved"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: parity-04-price-saved

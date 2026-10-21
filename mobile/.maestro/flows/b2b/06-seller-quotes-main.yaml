@@ -1,0 +1,171 @@
+# ==========================================================================
+#  WHOLESALE 06 — the supplier sends a quotation (and the form's own checks)
+# ==========================================================================
+#
+# PROVES: the answered request is the supplier's move again ("Buyer
+# answered"), with the buyer's answer in the thread; the quotation form
+# refuses an empty price and a validity date in the past, at the field; and a
+# quotation with a unit price, lead time, a validity date TYPED as
+# YYYY-MM-DD, a shipping charge, payment and delivery terms and a message is
+# sent — after which the terms are on the table and the move is the buyer's.
+#
+# PRECONDITIONS: 05.
+# LEAVES BEHIND: quotation v1 on the main request — 12 x 6,800.00, lead time
+# 7 days, shipping 500.00, valid 15 days.
+appId: host.exp.exponent
+name: Wholesale 06 - supplier sends a quotation with a typed validity date
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "ProDrill 18V Cordless Drill"
+      STAGE: "Buyer answered"
+      TAG: "Maestro main ${RUN_ID}"
+- scrollUntilVisible:
+    element: "Thirteen millimetre keyless ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+
+- scrollUntilVisible:
+    element:
+      id: "rfq-send-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "rfq-send-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "quote-unit-price-0"
+    timeout: 30000
+# The quantity starts as the buyer asked; no price is assumed.
+- assertVisible:
+    id: "quote-quantity-0"
+    text: "12"
+- assertVisible: ".*buyer.s target .*6,500.00"
+
+# ---------------------------------------------------------------- refused at the field
+# No price, and a date that has passed.
+- scrollUntilVisible:
+    element:
+      id: "quote-valid-until"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-valid-until"
+- inputText: "2020-01-01"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-submit"
+- scrollUntilVisible:
+    element: "Enter a date as YYYY-MM-DD, today or later."
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Enter a price above zero."
+    direction: UP
+    timeout: 60000
+- takeScreenshot: b2b-06-quotation-refused
+
+# ---------------------------------------------------------------- the quotation
+- scrollUntilVisible:
+    element:
+      id: "quote-unit-price-0"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "quote-unit-price-0"
+- inputText: "6800"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-lead-time"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-lead-time"
+- inputText: "7"
+- hideKeyboard
+# Fifteen days from today, typed. (UTC date: today or later in every time zone.)
+- scrollUntilVisible:
+    element:
+      id: "quote-valid-until"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-valid-until"
+- eraseText: 12
+- inputText: "${new Date(Date.now() + 1296000000).toISOString().slice(0, 10)}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-shipping"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-shipping"
+- inputText: "500"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-payment-terms"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-payment-terms"
+- inputText: "Half in advance ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-delivery-terms"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-delivery-terms"
+- inputText: "FOB Chennai"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "quote-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-message"
+- inputText: "Best price ${RUN_ID}"
+- hideKeyboard
+- takeScreenshot: b2b-06-quotation-form
+- scrollUntilVisible:
+    element:
+      id: "quote-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-submit"
+
+# ---------------------------------------------------------------- on the table
+- extendedWaitUntil:
+    visible: "Quote sent"
+    timeout: 60000
+- assertVisible:
+    id: "rfq-current-unit-price"
+    text: ".*6,800.00.*"
+- assertVisible:
+    id: "rfq-current-total"
+- takeScreenshot: b2b-06-quote-sent
+- scrollUntilVisible:
+    element:
+      id: "rfq-decline"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "rfq-revise"
+- assertNotVisible:
+    id: "rfq-send-quotation"

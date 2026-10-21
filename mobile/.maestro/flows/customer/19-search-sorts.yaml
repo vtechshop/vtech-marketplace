@@ -1,0 +1,219 @@
+# ==========================================================================
+#  CUSTOMER 19 — the six orders the catalogue can be put in
+# ==========================================================================
+#
+# PROVES  the sort sheet offers all six, each can be chosen, and - wherever the
+#   order can be checked from what is on screen - the list really is in it:
+#     Relevance (no search)   same first product as Newest first (the server
+#                             orders an un-searched list by newest)
+#     Price: low to high      first price <= second price, and the first price
+#                             is the lowest the Filters sheet says there is
+#     Price: high to low      first price >= second price, and the first price
+#                             is the highest the Filters sheet says there is
+#     Name: A to Z            first name <= second name
+#     Biggest discount        can be chosen and lists products. Its ORDER is
+#                             checked in flow 12 against Home's deals; a card's
+#                             label does not carry its discount.
+#     Newest first            also checked in flow 12 against Home's arrivals.
+#
+# Prices and names are READ from the first two cards (a card's label is
+# "<name>, <price>"), so this does not depend on which products exist.
+#
+# PRECONDITIONS  at least two published retail products (the demo seed).
+# LEAVES BEHIND  nothing. The Search tab is left on Relevance.
+appId: host.exp.exponent
+name: Customer 19 - All six sorts
+---
+- runFlow: parts-a/reset-search.yaml
+
+# What the prices run from and to, as the Filters sheet states it.
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible: "These results run from .* to .*"
+    timeout: 30000
+- copyTextFrom: "These results run from .* to .*"
+- evalScript: ${var parts = maestro.copiedText.split(' to '); output.rangeMin = parseFloat(parts[0].replace(/[^0-9.]/g, '')); output.rangeMax = parseFloat(parts[1].replace(/[^0-9.]/g, ''))}
+- tapOn: "Close Filters"
+- extendedWaitUntil:
+    notVisible:
+      id: "filters-apply"
+    timeout: 15000
+
+# ----------------------------------------------------------------- Relevance (as it opens)
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${output.firstByRelevance = maestro.copiedText}
+
+# ----------------------------------------------------------------- the sheet offers all six
+- tapOn:
+    id: "search-sort"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort-option-newest"
+    timeout: 15000
+- assertVisible:
+    id: "search-sort-option-relevance"
+    text: "Relevance"
+- assertVisible:
+    id: "search-sort-option-newest"
+    text: "Newest first"
+- assertVisible:
+    id: "search-sort-option-price_asc"
+    text: "Price: low to high"
+- assertVisible:
+    id: "search-sort-option-price_desc"
+    text: "Price: high to low"
+- assertVisible:
+    id: "search-sort-option-discount"
+    text: "Biggest discount"
+- assertVisible:
+    id: "search-sort-option-name_asc"
+    text: "Name: A to Z"
+- takeScreenshot: customer-19-sort-sheet
+
+# ----------------------------------------------------------------- Newest first
+- tapOn:
+    id: "search-sort-option-newest"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Newest first"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- assertTrue:
+    condition: ${maestro.copiedText === output.firstByRelevance}
+    label: "Without a search, Relevance and Newest first start with the same product"
+
+# ----------------------------------------------------------------- Price: low to high
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-price_asc"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Price: low to high"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${var t = maestro.copiedText; output.p0 = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 1
+- evalScript: ${var t = maestro.copiedText; output.p1 = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- assertTrue:
+    condition: ${output.p0 <= output.p1}
+    label: "Price low to high: the first card costs no more than the second"
+- assertTrue:
+    condition: ${output.p0 === output.rangeMin}
+    label: "Price low to high: the first card is the lowest price in the catalogue"
+- takeScreenshot: customer-19-price-low-to-high
+
+# ----------------------------------------------------------------- Price: high to low
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-price_desc"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Price: high to low"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${var t = maestro.copiedText; output.p0 = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 1
+- evalScript: ${var t = maestro.copiedText; output.p1 = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- assertTrue:
+    condition: ${output.p0 >= output.p1}
+    label: "Price high to low: the first card costs no less than the second"
+- assertTrue:
+    condition: ${output.p0 === output.rangeMax}
+    label: "Price high to low: the first card is the highest price in the catalogue"
+- takeScreenshot: customer-19-price-high-to-low
+
+# ----------------------------------------------------------------- Name: A to Z
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-name_asc"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Name: A to Z"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${var t = maestro.copiedText; output.n0 = t.substring(0, t.lastIndexOf(', '))}
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 1
+- evalScript: ${var t = maestro.copiedText; output.n1 = t.substring(0, t.lastIndexOf(', '))}
+- assertTrue:
+    condition: ${output.n0 <= output.n1}
+    label: "Name A to Z: the first card's name sorts before the second's"
+- takeScreenshot: customer-19-name-a-to-z
+
+# ----------------------------------------------------------------- Biggest discount
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-discount"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Biggest discount"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- assertVisible:
+    id: "product-card-.*"
+    index: 0
+- takeScreenshot: customer-19-biggest-discount
+
+# ----------------------------------------------------------------- back to Relevance
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-relevance"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Relevance"
+    timeout: 15000

@@ -1,0 +1,83 @@
+# ==========================================================================
+#  PARITY, WEB -> MOBILE — a product made on the website is on the phone
+# ==========================================================================
+#
+# PRECONDITION (done on the WEBSITE, through its own form, before this runs):
+#   the seller created "Parity Web Drill ${RUN_ID}" — SKU PAR-W-${RUN_ID},
+#   brand ParityBrand, MRP 1500, selling price 1200.
+#
+# The phone must show that same product, with those same values, from the same
+# server: in the seller's product list, and field for field in the editor.
+# Nothing is typed into the app here except the search.
+appId: host.exp.exponent
+name: Parity web to mobile - product created on the website
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- inputText: ${'Parity Web Drill ' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: ${'Parity Web Drill ' + RUN_ID}
+    timeout: 60000
+# The row: the SKU and the price the website was given.
+- assertVisible: ${'SKU PAR-W-' + RUN_ID + '.*1,200.*'}
+- assertVisible: "Draft"
+- assertVisible: "Retail"
+- takeScreenshot: parity-01-list
+
+# The editor: every value, as the website saved it.
+- tapOn:
+    id: "vendor-product-edit-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+    timeout: 60000
+- assertVisible:
+    id: "product-title"
+    text: ${'Parity Web Drill ' + RUN_ID}
+- scrollUntilVisible:
+    element:
+      id: "product-edit-brand"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "product-edit-name"
+    text: ${'Parity Web Drill ' + RUN_ID}
+- assertVisible:
+    id: "product-edit-brand"
+    text: "ParityBrand"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-open"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "product-b2c-state"
+    text: "Enabled"
+- tapOn:
+    id: "product-b2c-open"
+- scrollUntilVisible:
+    element:
+      id: "product-b2c-retail-price"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "product-b2c-mrp"
+    text: "1500(.00)?"
+- assertVisible:
+    id: "product-b2c-retail-price"
+    text: "1200(.00)?"
+- takeScreenshot: parity-01-editor

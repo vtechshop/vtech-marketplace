@@ -1,0 +1,115 @@
+# ==========================================================================
+#  WHOLESALE 12 — the supplier answers the dispute with a proposed resolution
+# ==========================================================================
+#
+# PROVES: the case reaches the supplier (seller hub -> Disputes) as open, with
+# the buyer's own words; the supplier's reply and its proposed resolution are
+# added to the correspondence and the case moves to "Seller Responded"; and
+# the order behind it is shown to the supplier as in dispute, fulfilment
+# paused.
+#
+# PRECONDITIONS: 11. LEAVES BEHIND: one supplier response with a proposal.
+appId: host.exp.exponent
+name: Wholesale 12 - supplier replies to the dispute with a proposed resolution
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-disputes"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "hub-disputes"
+- extendedWaitUntil:
+    visible: "Dispute .*, open"
+    timeout: 60000
+- takeScreenshot: b2b-12-supplier-disputes
+- tapOn:
+    text: "Dispute .*, open"
+    index: 0
+
+# The case, and that it is this run's.
+- extendedWaitUntil:
+    visible:
+      id: "vendor-dispute-number"
+    timeout: 60000
+- assertVisible: "Maestro dispute main ${RUN_ID} two cartons short"
+- assertVisible: "Open"
+- assertVisible: "Short delivery"
+- scrollUntilVisible:
+    element: "No response from you yet."
+    direction: DOWN
+    timeout: 60000
+
+# Reply, with a proposal.
+- scrollUntilVisible:
+    element:
+      id: "dispute-response-body"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispute-response-body"
+- inputText: "We will send the missing cartons ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "dispute-response-proposal"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispute-response-proposal"
+- inputText: "Replacement within five days ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "dispute-response-send"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-12-reply-form
+- tapOn:
+    id: "dispute-response-send"
+# Back to the top, where the case's status is; then down to the reply itself.
+- scrollUntilVisible:
+    element:
+      id: "vendor-dispute-number"
+    direction: UP
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Seller Responded"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "We will send the missing cartons ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Proposed: Replacement within five days ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "vendor-dispute-open-order"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: b2b-12-seller-responded
+
+# The order behind it: in dispute, and no fulfilment step is offered.
+- tapOn:
+    id: "vendor-dispute-open-order"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-order-open-dispute"
+    timeout: 60000
+- assertVisible: "This order is in dispute"
+- assertVisible: "Fulfilment is paused until it is settled."
+- assertNotVisible:
+    id: "record-delivery"
+- assertNotVisible:
+    id: "process-order"
+- takeScreenshot: b2b-12-order-in-dispute

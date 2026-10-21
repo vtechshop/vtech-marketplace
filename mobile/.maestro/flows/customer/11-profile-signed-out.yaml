@@ -1,0 +1,146 @@
+# ==========================================================================
+#  CUSTOMER 11 — Profile, for a visitor who is not signed in
+# ==========================================================================
+#
+# PROVES
+#   - Profile says "You are not signed in" and offers Sign in and Create an
+#     account, and each button opens its form.
+#   - "Help and legal" is there without an account, and each of its four rows
+#     (Contact us, Terms, Privacy, Refund policy) opens the right page - reached
+#     here by TAPPING the rows, so the navigation itself is what is tested.
+#   - Each page is left again by a way a person has: the phone's back button,
+#     and the arrow in a legal page's own header.
+#
+# PRECONDITIONS  none.
+# LEAVES BEHIND  nothing. Nobody is signed in at the end.
+appId: host.exp.exponent
+name: Customer 11 - Profile signed out, help and legal links
+---
+# Ends on Profile, signed out.
+- runFlow: ../common/sign-out.yaml
+
+- assertVisible: "You are not signed in"
+- assertVisible: "Sign in to see your orders, addresses and saved items."
+- assertVisible:
+    id: "profile-register"
+    text: "Create an account"
+- assertNotVisible:
+    id: "profile-account"
+- assertNotVisible:
+    id: "sign-out"
+- takeScreenshot: customer-11-profile-signed-out
+
+# ----------------------------------------------------------------- Sign in
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- assertVisible: "Welcome back"
+- assertVisible: "Use the email address you registered with."
+- back
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000
+
+# ----------------------------------------------------------------- Create an account
+- tapOn:
+    id: "profile-register"
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 30000
+- assertVisible: "Create your account"
+- back
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000
+
+# ----------------------------------------------------------------- Help and legal
+- scrollUntilVisible:
+    element:
+      id: "profile-help-refund-policy"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Help and legal"
+- assertVisible:
+    id: "profile-help-contact"
+    text: "Contact us"
+- assertVisible:
+    id: "profile-help-terms"
+    text: "Terms"
+- assertVisible:
+    id: "profile-help-privacy"
+    text: "Privacy"
+- assertVisible:
+    id: "profile-help-refund-policy"
+    text: "Refund policy"
+- takeScreenshot: customer-11-help-and-legal
+
+# Contact us
+- tapOn:
+    id: "profile-help-contact"
+- extendedWaitUntil:
+    visible:
+      id: "contact"
+    timeout: 30000
+- assertVisible: "Contact Us"
+- assertNotVisible:
+    id: "login-submit"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-terms"
+    timeout: 30000
+
+# Terms - left by the arrow in the page's own header.
+- tapOn:
+    id: "profile-help-terms"
+- extendedWaitUntil:
+    visible:
+      id: "legal-terms"
+    timeout: 30000
+- assertVisible: "Terms & Conditions"
+- assertVisible:
+    id: "workspace-back"
+- tapOn:
+    id: "workspace-back"
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-privacy"
+    timeout: 30000
+
+# Privacy
+- tapOn:
+    id: "profile-help-privacy"
+- extendedWaitUntil:
+    visible:
+      id: "legal-privacy"
+    timeout: 30000
+- assertVisible: "Privacy Policy"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-refund-policy"
+    timeout: 30000
+
+# Refund policy
+- tapOn:
+    id: "profile-help-refund-policy"
+- extendedWaitUntil:
+    visible:
+      id: "legal-refund-policy"
+    timeout: 30000
+- assertVisible: "Refund & Cancellation Policy"
+- tapOn:
+    id: "workspace-back"
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-refund-policy"
+    timeout: 30000
+
+# Still nobody signed in, after all of that.
+- scrollUntilVisible:
+    element: "You are not signed in"
+    direction: UP
+    timeout: 30000

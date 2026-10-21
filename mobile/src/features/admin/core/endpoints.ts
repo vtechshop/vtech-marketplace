@@ -1,0 +1,42 @@
+/**
+ * The console's routes — `client/src/api/endpoints.js` `ENDPOINTS.admin`, the
+ * part this area uses. Paths only; every one is under `/api/v1/admin`, which
+ * the server puts behind `authenticate` and `ADMIN_PANEL_ACCESS` before the
+ * route's own permission is checked.
+ */
+export const ADMIN_ENDPOINTS = {
+  dashboard: '/admin/dashboard',
+
+  users: '/admin/users',
+  suspendUser: (id: string) => `/admin/users/${id}/suspend`,
+  reactivateUser: (id: string) => `/admin/users/${id}/reactivate`,
+  userRoles: (id: string) => `/admin/users/${id}/roles`,
+
+  verificationQueue: '/admin/sellers/verifications',
+  verificationById: (id: string) => `/admin/sellers/verifications/${id}`,
+  reviewVerification: (id: string) => `/admin/sellers/verifications/${id}/review`,
+
+  pendingProducts: '/admin/products/pending',
+  productById: (id: string) => `/admin/products/${id}`,
+  reviewProduct: (id: string) => `/admin/products/${id}/review`,
+
+  categories: '/admin/categories',
+  categoryById: (id: string) => `/admin/categories/${id}`,
+
+  inventory: '/admin/inventory',
+  adjustInventory: (productId: string) => `/admin/inventory/${productId}/adjust`,
+
+  orders: '/admin/orders',
+  collectCash: (id: string) => `/admin/orders/${id}/cod/collect`,
+
+  rfqs: '/admin/b2b/rfqs',
+  quotations: '/admin/b2b/quotations',
+
+  disputes: '/admin/disputes',
+  disputeById: (id: string) => `/admin/disputes/${id}`,
+  reviewDispute: (id: string) => `/admin/disputes/${id}/review`,
+  resolveDispute: (id: string) => `/admin/disputes/${id}/resolve`,
+
+  audit: '/admin/audit',
+  settings: '/admin/settings',
+} as const;

@@ -1,0 +1,250 @@
+# ==========================================================================
+#  CUSTOMER 22 — a product's page, for a visitor who is not signed in
+# ==========================================================================
+#
+# PROVES (ProDrill 18V Cordless Drill, SKU AUD-A-DRILL-01)
+#   - The summary: brand, name, price, the struck-through list price, the
+#     discount, the tax line and the stock badge ("In stock").
+#   - The picture area: the listing's one image is there (not the "no image"
+#     stand-in), and there is no "N photos - swipe" line for a single image.
+#   - Quantity starts at the product's minimum (1), "-" is disabled there and
+#     does nothing, "+" raises it and "-" brings it back.
+#   - The facts: SKU, unit, delivery charge, returns, replacement, warranty.
+#   - "About this product".
+#   - Reviews: the empty state and the sign-in prompt for a signed-out visitor.
+#   - Related products are listed, and one opens ITS page (with its own price
+#     and a quantity that starts again at 1).
+#   - Signed out there is no wholesale cross-link, and Add to cart leads to
+#     sign-in.
+#   - A low-stock product says "Only a few left".
+#   - A product that does not exist says so, and offers the catalogue.
+#
+# PRECONDITIONS  the demo seed; GuardPro Vented Helmet still LOW in stock (the
+#   seed gives it 3 units - if another flow has bought them all the badge would
+#   read "Out of stock" and the last-but-one section fails for that reason).
+# LEAVES BEHIND  nothing. Nobody is signed in at the end.
+#
+# NOT AUTOMATABLE HERE
+#   - Swiping between several images: every seeded product has exactly one, and
+#     uploads are off in this environment, so a second cannot be added. The
+#     seeded image is a relative URL and draws blank (environment).
+#   - "Key features" and "Specifications": no seeded product has any.
+#   - "Sold in minimums of N": every seeded product's minimum is 1.
+appId: host.exp.exponent
+name: Customer 22 - Product detail, signed out
+---
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-DRILL-01
+      NAME: "ProDrill 18V Cordless Drill"
+
+# ----------------------------------------------------------------- pictures and summary
+- assertNotVisible: "No image available"
+- assertNotVisible: ".* photos . swipe to see them"
+- assertVisible: "ProLine"
+- assertVisible: "ProDrill 18V Cordless Drill"
+- takeScreenshot: customer-22-product-top
+- scrollUntilVisible:
+    element:
+      id: "stock-status"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "₹7,999.00"
+- assertVisible: "₹9,999.00"
+- assertVisible: "20% off"
+- assertVisible: "Inclusive of 18% tax"
+- assertVisible:
+    text: "In stock"
+    childOf:
+      id: "stock-status"
+
+# ----------------------------------------------------------------- quantity
+- scrollUntilVisible:
+    element:
+      id: "quantity-plus"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Quantity"
+- assertVisible:
+    id: "quantity-value"
+    text: "1"
+- assertVisible:
+    id: "quantity-minus"
+    enabled: false
+- assertNotVisible: "Sold in minimums of .*"
+# At the minimum, "-" does nothing.
+- tapOn:
+    id: "quantity-minus"
+    retryTapIfNoChange: false
+- assertVisible:
+    id: "quantity-value"
+    text: "1"
+- tapOn:
+    id: "quantity-plus"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "quantity-value"
+      text: "2"
+    timeout: 10000
+- assertVisible:
+    id: "quantity-minus"
+    enabled: true
+- tapOn:
+    id: "quantity-plus"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "quantity-value"
+      text: "3"
+    timeout: 10000
+- takeScreenshot: customer-22-quantity-three
+- tapOn:
+    id: "quantity-minus"
+    retryTapIfNoChange: false
+- tapOn:
+    id: "quantity-minus"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "quantity-value"
+      text: "1"
+    timeout: 10000
+- assertVisible:
+    id: "quantity-minus"
+    enabled: false
+- assertVisible:
+    id: "save-for-later"
+    text: "Save for later"
+- assertVisible:
+    id: "add-to-cart"
+    text: "Add to cart"
+
+# ----------------------------------------------------------------- facts
+- scrollUntilVisible:
+    element: "AUD-A-DRILL-01"
+    direction: DOWN
+    timeout: 60000
+    centerElement: true
+# The wholesale cross-link sits between Save and the facts - and only for
+# somebody signed in. This page is public; that one is not.
+- assertNotVisible:
+    id: "wholesale-link"
+- assertVisible: "SKU"
+- scrollUntilVisible:
+    element: "Warranty"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Sold in"
+- assertVisible: "piece"
+- assertVisible: "Delivery charge"
+- assertVisible: "Free"
+- assertVisible: "Returns"
+- assertVisible: "7-day return window"
+- assertVisible: "Replacement"
+- assertVisible: "Not available"
+- assertVisible: "Not specified"
+- takeScreenshot: customer-22-facts
+
+- scrollUntilVisible:
+    element: "About this product"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "ProDrill 18V Cordless Drill by ProLine, listed under Cordless Drills."
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- reviews, signed out
+- scrollUntilVisible:
+    element: "Ratings and reviews"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Sign in to review a product you have received."
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "No reviews yet"
+- assertVisible: "Reviews come from customers who have received this product."
+- assertNotVisible:
+    id: "write-review"
+- takeScreenshot: customer-22-reviews-signed-out
+
+# ----------------------------------------------------------------- related
+- scrollUntilVisible:
+    element: "Related products"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "ProDrill 12V Compact Drill, ₹5,999.00"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-22-related
+- tapOn:
+    id: "product-card-.*"
+    text: "ProDrill 12V Compact Drill, ₹5,999.00"
+- extendedWaitUntil:
+    visible: "AUD-A-DRILL-02|ProDrill 12V Compact Drill"
+    timeout: 45000
+- scrollUntilVisible:
+    element:
+      id: "quantity-value"
+      text: "1"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "₹5,999.00"
+# Listed at its retail price with no offer: no discount is claimed.
+- assertNotVisible: "[0-9]+% off"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "ProDrill 12V Compact Drill, ₹5,999.00"
+    timeout: 30000
+
+# ----------------------------------------------------------------- Add to cart, signed out
+- tapOn:
+    id: "add-to-cart"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- takeScreenshot: customer-22-add-to-cart-needs-sign-in
+
+# ----------------------------------------------------------------- low stock
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-HELM-02
+      NAME: "GuardPro Vented Helmet"
+- scrollUntilVisible:
+    element:
+      id: "stock-status"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Only a few left"
+    childOf:
+      id: "stock-status"
+- takeScreenshot: customer-22-low-stock
+
+# ----------------------------------------------------------------- a product that is not there
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /product/000000000000000000000000
+- extendedWaitUntil:
+    visible: "Product not available"
+    timeout: 45000
+- assertVisible: "It may have been withdrawn, or is not sold on this channel."
+- takeScreenshot: customer-22-product-not-available
+- tapOn: "Browse all products"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000

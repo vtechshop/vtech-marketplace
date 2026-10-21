@@ -1,0 +1,30 @@
+# ==========================================================================
+#  WHOLESALE 20 — a request BELOW the minimum order (start of MOQ branch)
+# ==========================================================================
+#
+# BRANCH 20 -> 24: CutMaster 1200W Heavy Grinder, supplier A, minimum order 5.
+#
+# PROVES: asking for less than the supplier's published minimum is allowed at
+# the request stage — 3 units against a minimum of 5 is sent like any other
+# request. (The minimum is enforced when a quotation becomes an order: 22.)
+#
+# PRECONDITIONS: seed only.
+# LEAVES BEHIND: the buyer's newest request — 3 x CutMaster 1200W, "Maestro
+# moq <RUN_ID>" — at "Quote requested".
+appId: host.exp.exponent
+name: Wholesale 20 - a request below the minimum order quantity is accepted
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/create-rfq.yaml
+    env:
+      SEARCH: "CutMaster 1200W"
+      PRODUCT: "CutMaster 1200W Heavy Grinder"
+      HINT: "Minimum order 5 "
+      QTY: "3"
+      TARGET: "5500"
+      TAG: "Maestro moq ${RUN_ID}"
+- takeScreenshot: b2b-20-below-minimum-request

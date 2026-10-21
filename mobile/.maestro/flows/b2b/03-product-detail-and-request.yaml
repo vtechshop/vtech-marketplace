@@ -1,0 +1,213 @@
+# ==========================================================================
+#  WHOLESALE 03 — a wholesale listing, and the request that starts from it
+# ==========================================================================
+#
+# START OF THE MAIN CHAIN (03 -> 15): ProDrill 18V Cordless Drill, supplier A.
+#
+# PROVES: the listing page shows the supplier's published terms — price,
+# minimum order (10), the tier table, supply terms, and that contact is through
+# an RFQ; the quantity box only INDICATES (which tier, roughly how much) and
+# WARNS below the minimum without refusing; "Request a quote" carries the
+# product and the chosen quantity (12) into the request form; the form sends
+# the request to the product's supplier; and the buyer can message the supplier
+# on the request straight away.
+#
+# PRECONDITIONS: seed only.
+# LEAVES BEHIND: the buyer's newest request — 12 x ProDrill 18V, target
+# 6,500.00, requirements "Maestro main <RUN_ID>" — at "Quote requested", with
+# one buyer message in its conversation.
+appId: host.exp.exponent
+name: Wholesale 03 - listing terms, then a request for quotation from it
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- catalogue -> listing
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/products
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-count"
+    timeout: 60000
+- tapOn:
+    id: "wholesale-search"
+- inputText: "ProDrill 18V"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Results for .ProDrill 18V."
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "ProDrill 18V Cordless Drill, wholesale .*"
+    timeout: 30000
+- tapOn: "ProDrill 18V Cordless Drill, wholesale .*"
+
+# ---------------------------------------------------------------- published terms
+- extendedWaitUntil:
+    visible: "SKU AUD-A-DRILL-01"
+    timeout: 60000
+- assertVisible: "ProDrill 18V Cordless Drill"
+- scrollUntilVisible:
+    element:
+      id: "wholesale-quantity"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "wholesale-price"
+    text: ".*6,999.00.*"
+- assertVisible: "Minimum order"
+- assertVisible: "Ships from stock"
+- assertVisible: "An indication at the published price. The price you pay is agreed on the quotation."
+- takeScreenshot: b2b-03-listing-price
+
+# Fifty falls in the 50+ tier, and the total is an indication (50 x 6,499.00).
+- tapOn:
+    id: "wholesale-quantity"
+- eraseText: 10
+- inputText: "50"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Tier 50. . .*6,499.00 each"
+    timeout: 30000
+- assertVisible:
+    id: "wholesale-indication"
+    text: ".*3,?24,?950.00"
+
+# Three is below the minimum: a warning, not a refusal.
+- tapOn:
+    id: "wholesale-quantity"
+- eraseText: 10
+- inputText: "3"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Below the supplier.s 10-.* minimum. You can still ask, but an order needs at least 10."
+    timeout: 30000
+- takeScreenshot: b2b-03-below-minimum
+
+# Twelve is what this buyer wants.
+- tapOn:
+    id: "wholesale-quantity"
+- eraseText: 10
+- inputText: "12"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Tier 10 . 49 . .*6,999.00 each"
+    timeout: 30000
+
+# The tier table, the supply terms and the supplier.
+- scrollUntilVisible:
+    element: "Saving vs base 7%"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Tier pricing"
+- assertVisible: "Your quantity"
+- takeScreenshot: b2b-03-tier-pricing
+- scrollUntilVisible:
+    element: "Supply and delivery terms"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "wholesale-more-from-supplier"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "This supplier has not published contact details on this listing.*"
+- takeScreenshot: b2b-03-supply-and-supplier
+
+# ---------------------------------------------------------------- request a quote, prefilled
+- scrollUntilVisible:
+    element:
+      id: "wholesale-request-quote"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "wholesale-request-quote"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-change"
+    timeout: 60000
+- assertVisible: "ProDrill 18V Cordless Drill"
+- assertVisible: ".*Minimum order 10 .*"
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-quantity"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "rfq-line-0-quantity"
+    text: "12"
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-target"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-target"
+- inputText: "6500"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-requirements"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-requirements"
+- inputText: "Maestro main ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-city"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-city"
+- inputText: "Chennai"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-submit"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-03-request-form
+- tapOn:
+    id: "rfq-submit"
+
+# ---------------------------------------------------------------- the request
+- extendedWaitUntil:
+    visible: "Quote requested"
+    timeout: 60000
+- assertVisible: "ProDrill 18V Cordless Drill"
+- assertVisible: "Waiting for the supplier"
+- assertVisible: ".*Supplier: Audit Vendor A Industries.*"
+- takeScreenshot: b2b-03-request-sent
+- scrollUntilVisible:
+    element: ".*Maestro main ${RUN_ID}.*"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: ".*target .*6,500.00"
+- assertVisible: "Deliver to Chennai"
+
+# ---------------------------------------------------------------- a message to the supplier
+- scrollUntilVisible:
+    element:
+      id: "conversation-input"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "conversation-input"
+- inputText: "Buyer hello ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "conversation-send"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "conversation-send"
+- extendedWaitUntil:
+    visible: "Buyer hello ${RUN_ID}"
+    timeout: 30000
+- takeScreenshot: b2b-03-message-sent

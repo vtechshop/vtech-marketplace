@@ -1,0 +1,148 @@
+# ==========================================================================
+#  ACCESS — a signed-out visitor is sent to sign in, wherever they aim
+# ==========================================================================
+#
+# Nobody is signed in. Each protected area is opened BY ITS ROUTE — not by a
+# button, because there is no button a signed-out visitor could press — and
+# each one must land on the sign-in form instead of showing anything.
+#
+# This is the app's navigation gate. It is a courtesy, not the lock: the lock
+# is the server, which answers 401 to every one of these screens' requests
+# without a session. `rbac/04-server-refuses.md` records that half.
+appId: host.exp.exponent
+name: Access - signed-out visitor cannot open protected areas
+---
+- runFlow: ../common/sign-out.yaml
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- assertNotVisible: "Platform console"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/users
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- assertNotVisible: "Seller workspace"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /account/addresses
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- takeScreenshot: rbac-01-signed-out-sent-to-sign-in
+
+# AND THERE IS A WAY OUT. The protected screen is still behind the sign-in form,
+# so "back" used to land on it and be sent straight here again — a visitor who
+# decided not to sign in could not leave. Back goes to the store; so does the
+# button that says so.
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- assertNotVisible:
+    id: "login-submit"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "login-browse"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "login-browse"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+# The public pages stay public.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/terms
+- extendedWaitUntil:
+    visible: "Terms & Conditions"
+    timeout: 30000
+- assertNotVisible:
+    id: "login-submit"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /contact
+- extendedWaitUntil:
+    visible: "Contact Us"
+    timeout: 30000

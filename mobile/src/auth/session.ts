@@ -44,9 +44,15 @@ export interface SessionUser {
   id: string;
   firstName: string;
   lastName: string;
+  fullName?: string;
   email: string;
+  phone?: string | null;
   roles: string[];
+  /** What the account may do, as the server works it out from its roles. */
+  permissions?: string[];
   status: string;
+  emailVerified?: boolean;
+  createdAt?: string;
 }
 
 /**

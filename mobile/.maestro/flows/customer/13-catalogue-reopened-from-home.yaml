@@ -1,0 +1,133 @@
+# ==========================================================================
+#  CUSTOMER 13 — Home's ways into the catalogue, used a SECOND time
+# ==========================================================================
+#
+# !! EXPECTED TO FAIL UNTIL THE APP IS FIXED - see "SUSPECTED DEFECT" below.
+#    It is its own flow so that it does not stop flow 12, which passes.
+#
+# PROVES (the correct behaviour)
+#   A. After a shopper has typed a search of their own, "Browse all N products"
+#      on Home still shows ALL N products - not the search they typed earlier.
+#   B. After a shopper has chosen a category and taken its chip off, choosing
+#      the SAME category again filters to it again. (Home has no category row
+#      by the owner's choice, so the category is chosen in the Search tab's
+#      category row.)
+#
+# SUSPECTED DEFECT (mobile UI) - mobile/app/(tabs)/search.tsx:139-151
+#   The Search tab re-seeds its term, order and filters from the route only when
+#   `routeKey` ([q, category, brand, sort] joined) CHANGES. The tab stays
+#   mounted, so:
+#     A. "Browse all" arrives with no parameters. If the tab was last opened
+#        with no parameters too (the shopper used the Search tab directly), the
+#        key is unchanged and whatever they typed or filtered is still applied:
+#        "Browse all 10 products" shows 3.
+#     B. The same category tile arrives with the same parameters as last time,
+#        so the key is unchanged and the filter the shopper removed by hand is
+#        not put back: the tile opens the unfiltered catalogue.
+#   Expected: a tap on Home's button/tile always shows what it names.
+#
+# PRECONDITIONS  the demo seed. Signed in or out; does not change who is signed in.
+# LEAVES BEHIND  nothing on the server.
+appId: host.exp.exponent
+name: Customer 13 - Home's catalogue links work a second time (suspected defect)
+---
+- runFlow: parts-a/reset-search.yaml
+
+# ================================================================= A. Browse all
+# First time: Home -> Browse all. (Flow 12 proves this shows everything.)
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "home-browse-all"
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+
+# There, the shopper searches for something themselves...
+- tapOn:
+    id: "search-input"
+- inputText: "AUD-A-GLOVE-01"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing 1 of 1 product"
+    timeout: 45000
+
+# ...goes back to Home and asks for everything.
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- copyTextFrom:
+    id: "home-browse-all"
+- evalScript: ${output.totalPublished = maestro.copiedText.replace(/[^0-9]/g, '')}
+- tapOn:
+    id: "home-browse-all"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- takeScreenshot: customer-13-browse-all-after-own-search
+# Everything: the total the button named, and the earlier search gone.
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: ${'Showing [0-9]+ of ' + output.totalPublished + ' products?'}
+    timeout: 30000
+- assertNotVisible:
+    id: "search-input"
+    text: "AUD-A-GLOVE-01"
+
+# ================================================================= B. the same category, twice
+- runFlow: parts-a/reset-search.yaml
+- tapOn:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Angle Grinders"
+    timeout: 45000
+
+# The shopper takes the filter off by its chip...
+- tapOn:
+    id: "filter-chip-category"
+- extendedWaitUntil:
+    notVisible:
+      id: "filter-chip-category"
+    timeout: 15000
+
+# ...and later chooses the same category again.
+- tapOn:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- takeScreenshot: customer-13-same-category-second-time
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Angle Grinders"
+    timeout: 30000
+- assertVisible:
+    id: "search-count"
+    text: "Showing [0-9]+ of [0-9]+ products? in Angle Grinders"

@@ -1,0 +1,270 @@
+# ==========================================================================
+#  CUSTOMER 32 — checkout: address, the server's figures, an order note, place
+# ==========================================================================
+#
+# PROVES  · Cart -> "Proceed to checkout" opens Checkout (visible navigation).
+#         · The default delivery address is preselected and said to be selected.
+#         · The order summary is the SERVER's: one GuardPro Safety Helmet is
+#           699.00 + 5% tax 34.95 + free delivery = 733.95
+#           (seed: offerPrice 69900, taxRateBasisPoints 500, no delivery charge;
+#           server/src/services/order.service.js priceLines).
+#         · An ORDER NOTE typed at checkout is kept with the order.
+#         · "Place order" creates the order and opens Payment for the SAME
+#           amount; nothing is chosen for the buyer and Continue is unavailable
+#           until a method is chosen; switching method is possible.
+#         · The new order's own page: Payment Pending, "Awaiting payment" with
+#           Pay now, the note, the delivery address it was placed with, the
+#           total, and a Cancel order button (the server allows it while unpaid).
+#
+# NEEDS   the seeded customer and its seeded default address ("Chitra Kumar,
+#         4 Anna Salai, Chennai, Tamil Nadu 600002"), and the seeded helmet in stock.
+# LEAVES  ONE order waiting for payment (helmet, 733.95, with the note
+#         "Maestro note <RUN_ID> ..."), an empty cart. customer/35 and
+#         customer/43 use an unpaid order.
+appId: host.exp.exponent
+name: Customer 32 - checkout summary, order note, place order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GuardPro Safety Helmet"
+
+# ----------------------------------------------------------------- the cart
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+    timeout: 60000
+- assertVisible:
+    id: "cart-subtotal"
+    text: "[^0-9]*699\\.00"
+- assertVisible:
+    id: "checkout-button"
+    text: "Proceed to checkout"
+    enabled: true
+- takeScreenshot: customer-32-01-cart
+- tapOn:
+    id: "checkout-button"
+
+# ----------------------------------------------------------------- checkout
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 60000
+- assertVisible:
+    id: "checkout-count"
+    text: "1 item"
+- assertVisible: "Delivery address"
+# The default address, preselected — and selection is said, not only drawn.
+- assertVisible:
+    id: "checkout-address-.*"
+    text: "Deliver to Chitra Kumar, 4 Anna Salai"
+    selected: true
+- assertVisible:
+    id: "checkout-manage-addresses"
+- takeScreenshot: customer-32-02-checkout-address
+
+# What is being bought, at the server's price and tax rate.
+- scrollUntilVisible:
+    element:
+      id: "checkout-line-.*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: "GuardPro Safety Helmet"
+    childOf:
+      id: "checkout-line-.*"
+- assertVisible:
+    text: "1 . [^0-9]*699\\.00 . 5% tax"
+    childOf:
+      id: "checkout-line-.*"
+- assertVisible:
+    text: "[^0-9]*733\\.95"
+    childOf:
+      id: "checkout-line-.*"
+
+# The note.
+- scrollUntilVisible:
+    element:
+      id: "checkout-note"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Optional\\. Anything the seller should know\\."
+- tapOn:
+    id: "checkout-note"
+- inputText: ${'Maestro note ' + RUN_ID + ' - leave at the gate'}
+- hideKeyboard
+- assertVisible:
+    id: "checkout-note"
+    text: ${'Maestro note ' + RUN_ID + ' - leave at the gate'}
+
+# The summary: every figure is the server's.
+- scrollUntilVisible:
+    element:
+      id: "checkout-total"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Order summary"
+- assertVisible:
+    text: "[^0-9]*699\\.00"
+    rightOf: "Subtotal"
+- assertVisible:
+    text: "[^0-9]*34\\.95"
+    rightOf: "Tax"
+- assertVisible:
+    text: "Free"
+    rightOf: "Delivery"
+- assertNotVisible: "Discount"
+- assertVisible:
+    id: "checkout-total"
+    text: "[^0-9]*733\\.95"
+- takeScreenshot: customer-32-03-checkout-summary
+
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Your order is created and its stock reserved at this step.*Nothing is charged until the payment provider confirms it\\."
+- assertVisible:
+    id: "place-order"
+    text: "Place order"
+    enabled: true
+- tapOn:
+    id: "place-order"
+
+# ----------------------------------------------------------------- payment, same amount
+- extendedWaitUntil:
+    visible: "You are about to pay .*"
+    timeout: 60000
+- assertVisible: "You are about to pay [^0-9]*733\\.95\\."
+# "Order <number> · <total>" — the number is read for the order page below.
+- copyTextFrom:
+    text: "Order .* [^0-9]*733\\.95"
+- evalScript: ${output.orderNumber = maestro.copiedText.split(' ')[1]}
+- assertVisible: "Payment method"
+- assertVisible:
+    id: "method-UPI"
+    text: "Pay by UPI / GPay"
+    selected: false
+- assertVisible:
+    id: "method-CARD"
+    text: "Pay by Credit / Debit Card"
+    selected: false
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+# Nothing chosen for the buyer: Continue cannot be pressed.
+- assertVisible:
+    id: "pay-continue"
+    enabled: false
+- assertVisible: "The amount is taken from your order on the server\\. Nothing on this screen can change it\\."
+# Choosing, and changing one's mind.
+- tapOn:
+    id: "method-UPI"
+- assertVisible:
+    id: "method-UPI"
+    selected: true
+- assertVisible:
+    id: "pay-continue"
+    enabled: true
+- tapOn:
+    id: "method-CARD"
+- assertVisible:
+    id: "method-CARD"
+    selected: true
+- assertVisible:
+    id: "method-UPI"
+    selected: false
+- takeScreenshot: customer-32-04-payment-methods
+# No attempt is opened here: the order is left unpaid on purpose.
+- scrollUntilVisible:
+    element:
+      id: "back-to-order"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "back-to-order"
+
+# ----------------------------------------------------------------- the order's own page
+- extendedWaitUntil:
+    visible:
+      id: "order-status"
+    timeout: 60000
+- assertVisible: ${output.orderNumber}
+- assertVisible:
+    text: "Payment Pending"
+    childOf:
+      id: "order-status"
+- assertVisible: "Payment: Pending"
+- assertVisible:
+    id: "order-awaiting-payment"
+- assertVisible: "Awaiting payment"
+- assertVisible: "This order is held until payment is completed, and the stock is reserved for you in the meantime\\. [^0-9]*733\\.95 is still to be paid\\."
+- assertVisible:
+    id: "pay-now"
+    text: "Pay now"
+- assertNotVisible:
+    id: "order-cod-due"
+- assertNotVisible:
+    id: "order-payment-failed"
+- takeScreenshot: customer-32-05-order-awaiting-payment
+
+- scrollUntilVisible:
+    element:
+      id: "order-total"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "order-total"
+    text: "[^0-9]*733\\.95"
+- scrollUntilVisible:
+    element:
+      id: "order-payment-status"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-payment-status"
+    text: "Pending"
+
+# The address the order was placed with — the snapshot, in full.
+- scrollUntilVisible:
+    element: "\\+91 98400 11111"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Chitra Kumar"
+- assertVisible: "4 Anna Salai, Chennai, Tamil Nadu, 600002"
+- assertVisible: "India"
+
+# The note, as typed.
+- scrollUntilVisible:
+    element: "Your note"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element: ${'Maestro note ' + RUN_ID + ' - leave at the gate'}
+    direction: DOWN
+    timeout: 30000
+
+# Unpaid, so the server lets the buyer cancel it: the button is drawn.
+- scrollUntilVisible:
+    element:
+      id: "cancel-order"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "cancel-order"
+    text: "Cancel order"
+    enabled: true
+- assertNotVisible:
+    id: "confirm-delivery"
+- takeScreenshot: customer-32-06-order-note-and-cancel

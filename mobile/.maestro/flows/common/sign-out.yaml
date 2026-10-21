@@ -1,0 +1,40 @@
+# ==========================================================================
+#  COMMON — be signed out
+# ==========================================================================
+#
+# Through the app's own button. If nobody is signed in, nothing happens.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible: ".*, Profile"
+    timeout: 90000
+# The tab keeps its scroll position from an earlier visit; the account panel is
+# at the top of it. (Only when somebody is signed in — otherwise there is none.)
+- runFlow:
+    when:
+      notVisible: "You are not signed in"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "profile-account"
+          direction: UP
+          timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "profile-account"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "sign-out"
+          direction: DOWN
+          timeout: 60000
+      - tapOn:
+          id: "sign-out"
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000

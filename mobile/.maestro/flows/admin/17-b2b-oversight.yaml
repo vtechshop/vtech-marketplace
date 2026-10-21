@@ -1,0 +1,106 @@
+# ==========================================================================
+#  ADMIN — B2B oversight: the Requests and Quotations tabs. Read only.
+# ==========================================================================
+#
+# PROVES
+#   - the screen says it is read-only, and offers two tabs, Requests first
+#   - each tab finishes its own read and shows either its rows (a request:
+#     number, status, "n lines · date"; a quotation: number, status, date and
+#     total) or "Nothing here yet" — never an error state
+#   - switching tabs switches the list (a request row never shows under
+#     Quotations, and the reverse)
+#   - there is no control to answer, edit or close a request or a quotation
+#
+# PRECONDITIONS  the seeded stack. The seed has no RFQs or quotations, so both
+#   tabs are empty unless the B2B flows have run first; either state passes,
+#   and the screenshots show which was seen.
+# LEAVES BEHIND  nothing. Read only. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - B2B oversight tabs
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/b2b
+- extendedWaitUntil:
+    visible:
+      id: "admin-b2b-tab-rfqs"
+    timeout: 30000
+- assertVisible: "B2B oversight"
+- assertVisible: "Read-only\\. The platform watches procurement; it does not take part in a negotiation between two of its customers\\."
+- assertVisible:
+    id: "admin-b2b-tab-rfqs"
+    text: "Requests"
+- assertVisible:
+    id: "admin-b2b-tab-quotations"
+    text: "Quotations"
+
+# ------------------------------------------------ Requests
+- extendedWaitUntil:
+    notVisible: "Loading requests.*"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "Nothing here yet|[0-9]+ lines? . .*"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-b2b-error"
+- assertNotVisible:
+    id: "admin-quotation-.*"
+- runFlow:
+    when:
+      visible:
+        id: "admin-rfq-.*"
+    commands:
+      - assertVisible:
+          text: "[0-9]+ lines? . .*"
+          index: 0
+- runFlow:
+    when:
+      notVisible:
+        id: "admin-rfq-.*"
+    commands:
+      - assertVisible: "Nothing here yet"
+      - assertVisible: "Requests and quotations appear as buyers and suppliers create them\\."
+- assertNotVisible: "Respond|Send quotation|Accept|Reject|Close request|Edit"
+- takeScreenshot: admin-17-b2b-requests
+
+# ------------------------------------------------ Quotations
+- tapOn:
+    id: "admin-b2b-tab-quotations"
+- extendedWaitUntil:
+    notVisible: "Loading quotations.*"
+    timeout: 45000
+# Loaded: the empty state, or a quotation's "date [· total]" line.
+- extendedWaitUntil:
+    visible: "Nothing here yet|[0-9]{1,2} [A-Za-z]+ [0-9]{4}.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-b2b-error"
+- assertNotVisible:
+    id: "admin-rfq-.*"
+- runFlow:
+    when:
+      notVisible:
+        id: "admin-quotation-.*"
+    commands:
+      - assertVisible: "Nothing here yet"
+- assertNotVisible: "Respond|Send quotation|Accept|Reject|Close request|Edit"
+- takeScreenshot: admin-17-b2b-quotations
+
+# ------------------------------------------------ and back
+- tapOn:
+    id: "admin-b2b-tab-rfqs"
+- extendedWaitUntil:
+    notVisible: "Loading requests.*"
+    timeout: 45000
+- extendedWaitUntil:
+    visible: "Nothing here yet|[0-9]+ lines? . .*"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-b2b-error"
+- assertNotVisible:
+    id: "admin-quotation-.*"

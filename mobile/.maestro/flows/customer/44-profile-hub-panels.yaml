@@ -1,0 +1,275 @@
+# ==========================================================================
+#  CUSTOMER 44 — the profile hub: who it is, shopping rows, and the three panels
+# ==========================================================================
+#
+# PROVES  · The hub says who is signed in (name, email, role).
+#         · Shopping rows — Orders, Saved items, Your cart — each open their screen.
+#         · The two shopping modes open Home and Wholesale.
+#         · RECENT ORDERS panel: three rows, each opening its order, and
+#           "View all N orders" opening the list.
+#         · SAVED ITEMS panel: either its empty state with a way out, or rows
+#           that open the product and "View all" opening Saved items.
+#         · YOUR CART panel: empty -> "Nothing in your cart yet" with the
+#           Retail/Wholesale rows; with an item -> the count, the server
+#           subtotal and "View cart".
+#
+# NEEDS   the seeded customer with at least four orders (customer/32..41).
+# LEAVES  an empty cart.
+appId: host.exp.exponent
+name: Customer 44 - profile hub and its panels
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow: parts-b/empty-cart.yaml
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-name"
+      text: "Chitra Kumar"
+    direction: UP
+    timeout: 60000
+# A shopper's own shortcuts sit with who they are.
+- assertVisible:
+    id: "profile-shortcuts"
+- assertVisible:
+    text: "Chitra Kumar"
+    childOf:
+      id: "profile-account"
+- assertVisible:
+    text: "Customer"
+    childOf:
+      id: "profile-account"
+- takeScreenshot: customer-44-01-hub-top
+
+# ----------------------------------------------------------------- shopping rows
+- scrollUntilVisible:
+    element:
+      id: "profile-orders"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-orders"
+    text: "Orders"
+- tapOn:
+    id: "profile-orders"
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-saved"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "profile-saved"
+- extendedWaitUntil:
+    visible: "Nothing saved yet|[0-9]+ saved items?.*"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-cart"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-cart"
+    text: "Your cart"
+- tapOn:
+    id: "profile-cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 60000
+
+# ----------------------------------------------------------------- shopping modes
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-mode-retail"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "profile-mode-retail"
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-mode-wholesale"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "profile-mode-wholesale"
+# The wholesale home opens: its products come first now, so it is known by its
+# way into the catalogue at the top rather than by the intro further down.
+- extendedWaitUntil:
+    visible:
+      id: "b2b-browse-catalogue"
+    timeout: 60000
+- assertVisible:
+    id: "b2b-all-listings"
+
+# ----------------------------------------------------------------- recent orders
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-recent-orders-all"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Recent orders"
+- assertVisible:
+    id: "profile-recent-orders-all"
+    text: "View all [0-9]+ orders"
+- scrollUntilVisible:
+    element:
+      id: "profile-order-.*"
+      index: 2
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-order-.*"
+    text: "View order ORD-.*"
+    index: 0
+- takeScreenshot: customer-44-02-recent-orders
+- tapOn:
+    id: "profile-order-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "order-status"
+    timeout: 60000
+- back
+- scrollUntilVisible:
+    element:
+      id: "profile-recent-orders-all"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "profile-recent-orders-all"
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+
+# ----------------------------------------------------------------- saved items
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-saved-panel"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "profile-cart-panel"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-44-03-saved-and-cart-panels
+- runFlow:
+    when:
+      visible: "Nothing saved yet"
+    commands:
+      - assertVisible: "Tap the heart on a product to keep it here for later\\."
+      - assertVisible: "Browse products"
+- runFlow:
+    when:
+      visible:
+        id: "profile-saved-panel-all"
+    commands:
+      - tapOn:
+          id: "profile-saved-[0-9a-f]{24}"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: "save-for-later"
+          timeout: 60000
+      - back
+      - tapOn:
+          id: "profile-saved-panel-all"
+      - extendedWaitUntil:
+          visible:
+            id: "saved-count"
+          timeout: 60000
+      - runFlow:
+          file: ../common/open.yaml
+          env:
+            ROUTE: /profile
+
+# ----------------------------------------------------------------- the cart panel, empty
+- scrollUntilVisible:
+    element:
+      id: "profile-continue-retail"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Nothing in your cart yet"
+- assertVisible:
+    id: "profile-continue-retail"
+    text: "Retail, Everyday products"
+- assertVisible:
+    id: "profile-continue-wholesale"
+    text: "Wholesale / B2B, Business quantities"
+- tapOn:
+    id: "profile-continue-retail"
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+
+# ----------------------------------------------------------------- the cart panel, with something in it
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GuardPro Safety Helmet"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-view-cart"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "1 item"
+    childOf:
+      id: "profile-cart-panel"
+- assertVisible:
+    text: "[^0-9]*699\\.00"
+    childOf:
+      id: "profile-cart-panel"
+- takeScreenshot: customer-44-04-cart-panel-filled
+- tapOn:
+    id: "profile-view-cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+      text: "[^0-9]*699\\.00"
+    timeout: 60000
+- runFlow: parts-b/empty-cart.yaml

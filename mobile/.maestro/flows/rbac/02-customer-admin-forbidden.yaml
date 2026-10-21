@@ -1,0 +1,143 @@
+# ==========================================================================
+#  ACCESS — a customer cannot open the admin console, by any route
+# ==========================================================================
+#
+# PROVES  signed in as a CUSTOMER:
+#   - /admin, /admin/users, /admin/payments, /admin/settings, /admin/audit and
+#     /admin/orders, each opened BY ITS ROUTE, show the "Access denied" page
+#     (403, "Your account does not have permission to view this page…") and
+#     nothing of the screen behind it: no heading, no rows, no admin data
+#   - "Back to dashboard" on that page leads back to the account's Profile
+#   - Profile lists no Administration row
+#
+# The gate is the console layout's permission check (admin:panel:access); the
+# screens are never mounted, so no admin request is made. The server refuses
+# the same requests itself (authorize(ADMIN_PANEL_ACCESS) on the /admin router).
+#
+# PRECONDITIONS  the seeded stack; ${CUSTOMER_EMAIL} holds only CUSTOMER.
+# LEAVES BEHIND  nothing. The phone is signed in as the customer.
+appId: host.exp.exponent
+name: Access - customer is denied the admin console by route
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- assertNotVisible: "Administrator"
+
+# ------------------------------------------------ /admin
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "403"
+- assertVisible: "Access denied"
+- assertVisible: "Your account does not have permission to view this page\\. If you think that is wrong, contact an administrator\\."
+- assertNotVisible:
+    id: "admin-dashboard"
+- assertNotVisible: "Platform console"
+- assertNotVisible:
+    id: "admin-hub"
+- assertNotVisible:
+    id: "admin-nav-.*"
+- takeScreenshot: rbac-02-customer-admin-denied
+
+# ------------------------------------------------ /admin/users
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/users
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "admin-users-search"
+- assertNotVisible:
+    id: "admin-user-.*"
+- assertNotVisible: ".*audit\\.admin@example\\.com.*"
+- takeScreenshot: rbac-02-customer-admin-users-denied
+
+# ------------------------------------------------ /admin/payments
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payments
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "payments-status"
+- assertNotVisible:
+    id: "payment-.*"
+- takeScreenshot: rbac-02-customer-admin-payments-denied
+
+# ------------------------------------------------ /admin/settings
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "admin-settings-.*"
+- assertNotVisible: "Maintenance mode"
+- takeScreenshot: rbac-02-customer-admin-settings-denied
+
+# ------------------------------------------------ /admin/audit, /admin/orders
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/audit
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-audit-.*"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/orders
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-order.*"
+
+# ------------------------------------------------ the way out, and Profile
+- tapOn:
+    id: "admin-forbidden-back"
+- extendedWaitUntil:
+    visible: "You are not signed in|Saved items(, [0-9]+)?|Welcome back, .*"
+    timeout: 30000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-account"
+    direction: UP
+    timeout: 60000
+- assertVisible: ${CUSTOMER_EMAIL}
+- scrollUntilVisible:
+    element:
+      id: "profile-sell"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "profile-workspace-ADMIN"
+- assertNotVisible: "Administration"
+- takeScreenshot: rbac-02-customer-profile-no-administration

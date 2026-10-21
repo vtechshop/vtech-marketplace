@@ -1,0 +1,283 @@
+# ==========================================================================
+#  CUSTOMER SMOKE — a product goes into the cart, and comes out again
+# ==========================================================================
+#
+# The real app, on a real phone, against the real backend:
+#
+#   Home -> a product -> Add to cart -> Cart -> one more -> Remove
+#
+# Everything is done by tapping what a person would tap. Nothing is mocked, no
+# API is called, no token is set and no app data is cleared.
+#
+# RUN IT
+#   maestro test -e TEST_EMAIL=... -e TEST_PASSWORD=... \
+#     mobile/.maestro/flows/customer/01-smoke-cart.yaml
+#
+#   Metro and the backend must be running, and the phone on the same network.
+#   EXPO_URL below is this machine's Metro address; pass -e EXPO_URL=... if it
+#   has changed. The credentials are used ONLY if the app is signed out, and
+#   are never written here.
+#
+# THIS IS EXPO GO. The app runs inside Expo Go, so it is opened by its link
+# rather than launched by an app id of its own.
+#
+# IT DOES NOT ASSUME AN EMPTY CART. Whatever was in the cart before is left
+# there: the flow acts only on the line for the product it added, found by that
+# product's name, and says the cart is empty at the end only if it was empty at
+# the start. It does refuse to run if the product it is about to add is ALREADY
+# in the cart — removing it afterwards would take away something the flow did
+# not put there.
+#
+# IT DOES NOT ASSUME A QUANTITY OF ONE. A product is added in its own minimum
+# quantity, so the starting quantity is read from the screen and "+" is checked
+# to make it one more than that.
+#
+# SELECTORS are the app's own test ids where it has them (product-card-*,
+# add-to-cart, cart-line-*, cart-subtotal, login-*, sign-out) and the visible
+# text where it does not ("+", "Remove").
+#
+# THE TABS are tapped by their own accessibility label — ", Home", ", Cart" —
+# and never by the bare word. Android's own navigation bar has a button labelled
+# "Home" too, and a tap on plain "Home" lands on THAT one and leaves the app.
+
+appId: host.exp.exponent
+name: Customer smoke - add to cart, change quantity, remove
+env:
+  EXPO_URL: exp://192.168.1.34:8081
+---
+# ----------------------------------------------------------------- open it
+# At Home, by its route. The project may have been left anywhere — on a screen
+# with no tab bar, or on one opened by a link with nothing behind it — so the
+# flow goes to the tabs by address rather than by stepping back.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- extendedWaitUntil:
+    visible: "Orders"
+    timeout: 90000
+
+# ----------------------------------------------------------------- signed in?
+- tapOn: ".*, Profile"
+- runFlow:
+    when:
+      visible: "You are not signed in"
+    commands:
+      - tapOn: "Sign in"
+      - tapOn:
+          id: "login-email"
+      - inputText: ${TEST_EMAIL}
+      - tapOn:
+          id: "login-password"
+      - inputText: ${TEST_PASSWORD}
+      - hideKeyboard
+      - tapOn:
+          id: "login-submit"
+      - extendedWaitUntil:
+          notVisible:
+            id: "login-submit"
+          timeout: 30000
+      - tapOn: ".*, Profile"
+# Signed in, by the app's own account of it: the account's own panel, and the
+# sign-out control at the foot of the screen under it.
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 30000
+
+# ----------------------------------------------------------------- Home
+- tapOn: ".*, Home"
+# The tab keeps its scroll position from last time. Back to the top of it —
+# the storefront's opening panel and its "Browse all N products" button.
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    id: "home-browse-all"
+    text: "Browse all [0-9]+ products.*"
+# Down to the newest products. Cards are taken from BELOW this heading, so a
+# paid placement further up the page is never the one that gets tapped.
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "New arrivals"
+- assertVisible:
+    id: "product-card-.*"
+    below: "New arrivals"
+    index: 0
+- takeScreenshot: 01-home
+
+# A card's own label is "<name>, <price>". The name is everything before the
+# last ", " — it is what the cart will be searched for.
+#
+# TWO candidates are read: the first card and the second. The flow uses the
+# first unless that product is already in the cart, and then the second — see
+# the precondition below.
+#
+# A selector's text is a regular expression, so anything in a name that means
+# something to one is escaped. `b` is a backslash, written as a character code
+# because a literal backslash does not survive being written inline here.
+- copyTextFrom:
+    id: "product-card-.*"
+    below: "New arrivals"
+    index: 0
+- evalScript: ${var b = String.fromCharCode(92); var t = maestro.copiedText; var n = t.substring(0, t.lastIndexOf(', ')); output.firstNameRe = n.split(b).join(b+b).split('.').join(b+'.').split('(').join(b+'(').split(')').join(b+')').split('+').join(b+'+').split('*').join(b+'*').split('?').join(b+'?').split('[').join(b+'[').split(']').join(b+']').split('|').join(b+'|').split('^').join(b+'^')}
+- copyTextFrom:
+    id: "product-card-.*"
+    below: "New arrivals"
+    index: 1
+- evalScript: ${var b = String.fromCharCode(92); var t = maestro.copiedText; var n = t.substring(0, t.lastIndexOf(', ')); output.secondNameRe = n.split(b).join(b+b).split('.').join(b+'.').split('(').join(b+'(').split(')').join(b+')').split('+').join(b+'+').split('*').join(b+'*').split('?').join(b+'?').split('[').join(b+'[').split(']').join(b+']').split('|').join(b+'|').split('^').join(b+'^')}
+- evalScript: ${output.productNameRe = output.firstNameRe}
+
+# ----------------------------------------------------------------- the cart, before
+- evalScript: ${output.cartWasEmpty = false}
+- tapOn: ".*, Cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "Your cart is empty"
+    commands:
+      - evalScript: ${output.cartWasEmpty = true}
+# WHICH PRODUCT. This flow removes what it adds, so it must not pick something
+# that is in the cart already — removing it would take away a line somebody
+# else put there. If the first card's product is here, the second is used.
+- runFlow:
+    when:
+      visible: ${output.firstNameRe}
+    commands:
+      - evalScript: ${output.productNameRe = output.secondNameRe}
+# PRECONDITION. Whichever was chosen is not in the cart. If both are, the flow
+# stops here rather than touch either.
+- assertNotVisible:
+    text: ${output.productNameRe}
+
+# ----------------------------------------------------------------- the product
+- tapOn: ".*, Home"
+# The tab keeps its scroll position from last time. Back to the top of it,
+# then down to the chosen product's own card — found by its name, so it is the
+# same product whichever row the scrolling stops on. A card that is a paid
+# placement ends ", sponsored" and is not the one this taps.
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: ${output.productNameRe + ', (?!.*sponsored).*'}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: ${output.productNameRe + ', (?!.*sponsored).*'}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+    timeout: 30000
+- assertVisible: ${output.productNameRe}
+- assertVisible:
+    id: "add-to-cart"
+    text: "Add to cart"
+
+# ----------------------------------------------------------------- add it
+- tapOn:
+    id: "add-to-cart"
+- extendedWaitUntil:
+    visible: "Added to cart"
+    timeout: 30000
+- assertVisible: "View cart"
+# Still on the product: adding does not navigate anywhere.
+- assertVisible: ${output.productNameRe}
+- takeScreenshot: 02-product-added
+
+# ----------------------------------------------------------------- the cart
+- tapOn: "View cart"
+- extendedWaitUntil:
+    visible:
+      id: "cart-subtotal"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: ${output.productNameRe}
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: ${output.productNameRe}
+- assertVisible:
+    id: "cart-subtotal"
+- takeScreenshot: 03-cart-with-product
+
+# ----------------------------------------------------------------- one more
+# What the line starts at is read, not assumed: it is the product's minimum.
+- copyTextFrom:
+    text: "[0-9]+"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: ${output.productNameRe}
+- evalScript: ${output.quantityBefore = maestro.copiedText; output.quantityAfter = String(Number(maestro.copiedText) + 1)}
+- copyTextFrom:
+    id: "cart-subtotal"
+- evalScript: ${var b = String.fromCharCode(92); output.subtotalBeforeRe = maestro.copiedText.split(b).join(b+b).split('.').join(b+'.').split('(').join(b+'(').split(')').join(b+')').split('+').join(b+'+').split('*').join(b+'*').split('?').join(b+'?').split('[').join(b+'[').split(']').join(b+']').split('|').join(b+'|').split('^').join(b+'^')}
+
+- tapOn:
+    text: "\\+"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: ${output.productNameRe}
+- extendedWaitUntil:
+    visible:
+      text: ${output.quantityAfter}
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: ${output.productNameRe}
+    timeout: 30000
+# One more of it costs more: the subtotal is no longer what it was.
+- extendedWaitUntil:
+    notVisible:
+      id: "cart-subtotal"
+      text: ${output.subtotalBeforeRe}
+    timeout: 30000
+
+# ----------------------------------------------------------------- take it out
+- tapOn:
+    text: "Remove"
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: ${output.productNameRe}
+- extendedWaitUntil:
+    notVisible:
+      text: ${output.productNameRe}
+    timeout: 30000
+- assertNotVisible:
+    id: "cart-line-.*"
+    containsDescendants:
+      - text: ${output.productNameRe}
+# Empty only if it was empty before this flow touched it.
+- runFlow:
+    when:
+      true: ${output.cartWasEmpty}
+    commands:
+      - assertVisible: "Your cart is empty"
+- takeScreenshot: 04-cart-after-removal

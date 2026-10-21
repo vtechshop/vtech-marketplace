@@ -1,0 +1,233 @@
+# ==========================================================================
+#  PART — the seller fulfils retail order `output.orderNumber`, end to end
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts/seller-fulfil.yaml
+#       env:
+#         SELLER_EMAIL: ${VENDOR_EMAIL}
+#         COLLECT_CASH: 'yes'      # 'yes': the SELLER records the COD cash; 'no': leaves it due
+#
+# Confirmed → Start processing → Mark ready to ship → Create a shipment →
+# Mark dispatched → (Cash collected) → Record delivery. Every button is one
+# the SERVER offered on this order (`canProcess`, `canReadyToShip`, `canShip`,
+# `canCollectCash`), and each next state is waited for, never assumed.
+#
+# NEEDS `output.orderNumber` from parts/place-cod-order.yaml earlier in the
+# same flow. The order is found by typing its number into the queue's search.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/sign-in.yaml
+    env:
+      EMAIL: ${SELLER_EMAIL}
+
+# ----------------------------------------------------------------- the queue
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2C
+- extendedWaitUntil:
+    visible:
+      id: "vendor-orders-search"
+    timeout: 60000
+- assertVisible: "Orders placed from the storefront\\. Payment is verified before an order reaches you\\."
+- tapOn:
+    id: "vendor-orders-search"
+- eraseText: 40
+- inputText: ${output.orderNumber}
+- hideKeyboard
+# The row's own label: "Order ORD-…, confirmed, ₹…".
+- scrollUntilVisible:
+    element:
+      id: "vendor-order-[0-9a-f]{24}"
+      text: ${'Order ' + output.orderNumber + ', confirmed, .*'}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: retail-queue-confirmed
+- tapOn:
+    id: "vendor-order-[0-9a-f]{24}"
+    text: ${'Order ' + output.orderNumber + ', confirmed, .*'}
+
+# ----------------------------------------------------------------- confirmed
+- extendedWaitUntil:
+    visible:
+      id: "process-order"
+    timeout: 60000
+- assertVisible:
+    id: "vendor-order-number"
+    text: ${output.orderNumber}
+- assertVisible:
+    text: "Confirmed"
+    childOf:
+      id: "vendor-order-status"
+- assertVisible: "Retail"
+- assertVisible: ".*Cash on delivery.*cash due on delivery.*"
+# Not dispatched yet, so the cash cannot be recorded and delivery cannot be either.
+- assertNotVisible:
+    id: "collect-cash"
+- assertNotVisible:
+    id: "record-delivery"
+- takeScreenshot: retail-order-confirmed
+
+# ----------------------------------------------------------------- processing
+- tapOn:
+    id: "process-order"
+- extendedWaitUntil:
+    visible:
+      text: "Processing"
+      childOf:
+        id: "vendor-order-status"
+    timeout: 30000
+- assertNotVisible:
+    id: "process-order"
+
+# ----------------------------------------------------------------- ready
+- tapOn:
+    id: "ready-to-ship"
+- extendedWaitUntil:
+    visible:
+      text: "Ready To Ship"
+      childOf:
+        id: "vendor-order-status"
+    timeout: 30000
+- assertNotVisible:
+    id: "ready-to-ship"
+
+# ----------------------------------------------------------------- a shipment
+- tapOn:
+    id: "open-shipment-form"
+- extendedWaitUntil:
+    visible:
+      id: "create-shipment"
+    timeout: 30000
+- assertVisible: "This covers everything on the order that has not been shipped yet.*"
+# Zero packages is not a number of packages: said, and not sent.
+- tapOn:
+    id: "package-count"
+- inputText: "0"
+- hideKeyboard
+- assertVisible: "Enter a whole number of packages\\."
+- assertVisible:
+    id: "create-shipment"
+    enabled: false
+- tapOn:
+    id: "package-count"
+- eraseText: 5
+- inputText: "1"
+- hideKeyboard
+- assertNotVisible: "Enter a whole number of packages\\."
+# Created WITHOUT a carrier: the form says it can be added later.
+- tapOn:
+    id: "create-shipment"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-order-number"
+    timeout: 30000
+- assertNotVisible:
+    id: "shipment-error"
+- scrollUntilVisible:
+    element:
+      id: "dispatch-carrier-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Consignments"
+
+# ----------------------------------------------------------------- dispatch
+# Neither a carrier nor a tracking reference: it cannot be dispatched.
+- scrollUntilVisible:
+    element:
+      id: "dispatch-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "dispatch-[0-9a-f]{24}"
+    enabled: false
+- tapOn:
+    id: "dispatch-carrier-[0-9a-f]{24}"
+- inputText: "Maestro Freight"
+- hideKeyboard
+- tapOn:
+    id: "dispatch-tracking-[0-9a-f]{24}"
+- inputText: ${'TRK' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "dispatch-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: retail-order-consignment
+- tapOn:
+    id: "dispatch-[0-9a-f]{24}"
+- scrollUntilVisible:
+    element:
+      id: "vendor-order-status"
+    direction: UP
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      text: "Shipped"
+      childOf:
+        id: "vendor-order-status"
+    timeout: 30000
+- assertVisible:
+    id: "record-delivery"
+
+# ----------------------------------------------------------------- the cash
+- runFlow:
+    when:
+      true: ${COLLECT_CASH == 'yes'}
+    commands:
+      # Offered only now that the order has left.
+      - assertVisible:
+          id: "collect-cash"
+      - tapOn:
+          id: "collect-cash"
+      - extendedWaitUntil:
+          visible: "Record the cash as collected\\?"
+          timeout: 15000
+      - assertVisible: ${'.*in cash for order ' + output.orderNumber + '. You keep the cash, so nothing is paid out to you for this sale.*'}
+      - takeScreenshot: retail-order-cash-dialog
+      - tapOn:
+          id: "collect-cash-dialog-confirm"
+      - extendedWaitUntil:
+          visible: ".*Cash on delivery.*cash collected.*"
+          timeout: 30000
+      # Recorded once: the button is gone.
+      - assertNotVisible:
+          id: "collect-cash"
+
+# ----------------------------------------------------------------- delivered
+- tapOn:
+    id: "record-delivery"
+- extendedWaitUntil:
+    visible: "Record delivery\\?"
+    timeout: 15000
+- tapOn:
+    id: "record-delivery-dialog-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Delivered"
+      childOf:
+        id: "vendor-order-status"
+    timeout: 30000
+- assertNotVisible:
+    id: "record-delivery"
+- assertNotVisible:
+    id: "vendor-order-action-error"
+- takeScreenshot: retail-order-delivered
+# The order's own history, as the server kept it.
+- scrollUntilVisible:
+    element:
+      id: "order-history"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Delivered"
+    childOf:
+      id: "order-history"
+- assertVisible:
+    text: "Shipped"
+    childOf:
+      id: "order-history"
+- takeScreenshot: retail-order-history

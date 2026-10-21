@@ -1,0 +1,57 @@
+# ==========================================================================
+#  SELLER 00 — cash on delivery is switched ON (precondition for 40, 41, 52)
+# ==========================================================================
+#
+# PROVES   the administrator's "Cash on delivery available" switch is reachable
+#          on the phone, saves, and reads back as on.
+# WHY      cash on delivery is OFF by default (PlatformSetting.cod.enabled) and
+#          the seed does not turn it on. The seller's retail-fulfilment flows
+#          need a retail order that reaches the seller without a card gateway,
+#          and COD is the only payment a phone can complete by itself here.
+# NEEDS    the seeded administrator.
+# LEAVES   cash on delivery ON, with whatever ceiling was already set. If it
+#          was already on, nothing is changed.
+#
+# NOTE     the check box's on/off state is read from the accessibility
+#          `checked` attribute (Checkbox sets accessibilityState.checked).
+appId: host.exp.exponent
+name: Seller 00 - admin switches cash on delivery on
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible: "Platform settings"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Cash on delivery"
+- assertVisible: "Let retail buyers pay the courier in cash\\. Online payments are unaffected\\."
+
+# Off: switch it on. One tap is one PATCH; the card re-reads the saved record.
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-cod-enabled"
+        checked: false
+    commands:
+      - tapOn:
+          id: "admin-settings-cod-enabled"
+
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+      checked: true
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- takeScreenshot: 00-cod-enabled

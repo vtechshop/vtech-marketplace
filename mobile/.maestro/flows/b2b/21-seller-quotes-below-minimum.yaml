@@ -1,0 +1,29 @@
+# ==========================================================================
+#  WHOLESALE 21 — the supplier quotes the below-minimum request as asked
+# ==========================================================================
+#
+# PROVES: the supplier can price the 3 units the buyer asked for.
+#
+# PRECONDITIONS: 20. LEAVES BEHIND: quotation v1 — 3 x 5,800.00.
+appId: host.exp.exponent
+name: Wholesale 21 - supplier quotes the below-minimum request
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "CutMaster 1200W Heavy Grinder"
+      STAGE: "New request"
+      TAG: "Maestro moq ${RUN_ID}"
+- runFlow:
+    file: sub/seller-send-quotation.yaml
+    env:
+      PRICE: "5800"
+      SHOWN: "5,800.00"
+      LEAD: "10"
+      PAYTERMS: "On delivery ${RUN_ID}"
+      MESSAGE: "Three units ${RUN_ID}"
+- takeScreenshot: b2b-21-quoted

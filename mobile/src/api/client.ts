@@ -124,7 +124,6 @@ export function setSessionLostHandler(handler: (() => void) | null): void {
  * Refresh — single flight
  * ========================================================================== */
 
-let refreshInFlight: Promise<string | null> | null = null;
 
 /**
  * Exchange the stored refresh token for a new session.
@@ -138,25 +137,90 @@ let refreshInFlight: Promise<string | null> | null = null;
  * the body and return the rotated one there. See server/src/modules/auth/
  * nativeClient.js.
  */
-async function refreshSession(): Promise<string | null> {
+/**
+ * WHAT AN ATTEMPT TO RENEW THE SESSION CAME TO. Three different things, and
+ * they must not be confused:
+ *
+ *   renewed      the server issued a new access token (and rotated the refresh
+ *                token). Carry on.
+ *
+ *   rejected     the server looked at the refresh token and REFUSED it —
+ *                expired, revoked, already used, the account suspended — or
+ *                there was none to send. The session is over: the stored token
+ *                is deleted and the app signs out. Nothing below softens this.
+ *
+ *   unavailable  the server never gave an answer ABOUT THE TOKEN: it was down
+ *                or restarting (5xx), it was rate limiting (429), it timed out
+ *                (408), or it could not be reached at all. That says nothing
+ *                about whether the session is good. The stored token is KEPT,
+ *                nobody is signed out, and the request that needed the session
+ *                fails with an error that says "try again" — the next request
+ *                asks once more. On the website the same failure leaves the
+ *                session cookie in place, and a reload recovers.
+ *
+ * "Unavailable" is decided by a short list of statuses, on purpose. Anything
+ * else the server says about a refresh token — 400, 401, 403, 404, 422 — is
+ * its verdict on the token, and is treated as a refusal.
+ */
+type RefreshOutcome =
+  | { kind: 'renewed'; accessToken: string }
+  | { kind: 'rejected' }
+  | { kind: 'unavailable'; error: ApiError };
+
+/** A status that means "not now", not "no". */
+const isTemporary = (status: number) => status >= 500 || status === 429 || status === 408;
+
+const sessionUnavailable = (status: number, isNetworkError = false) =>
+  new ApiError({
+    status,
+    isNetworkError,
+    code: isNetworkError ? 'NETWORK_ERROR' : 'SESSION_REFRESH_UNAVAILABLE',
+    message: isNetworkError
+      ? 'No connection. Check your network and try again.'
+      : status === 429
+        ? 'Too many requests just now. Please wait a moment and try again.'
+        : 'We could not confirm your session just now. Please try again.',
+  });
+
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+
+async function renewSession(): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
 
-  refreshInFlight = (async () => {
-    const refreshToken = await sessionStore.getRefreshToken();
-    if (!refreshToken) return null;
+  refreshInFlight = (async (): Promise<RefreshOutcome> => {
+    // The same limit every other request has. Without one, a network that
+    // connects and then never answers left this "in flight" for good: launch
+    // sat on "Restoring your session…" and every later 401 waited on it too.
+    // Running out of time is a network failure — the token is kept.
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
 
     try {
+      // INSIDE the `try`, so that `finally` below always runs. Read outside it,
+      // an attempt with nothing stored returned early and left this marked as
+      // "in flight" for good — and every later attempt was handed that same
+      // finished answer without asking the server anything.
+      const refreshToken = await sessionStore.getRefreshToken();
+      if (!refreshToken) return { kind: 'rejected' };
+
       const response = await fetch(apiUrl('/auth/refresh'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Client': 'mobile' },
         body: JSON.stringify({ refreshToken }),
+        signal: controller.signal,
       });
 
       if (!response.ok) {
+        // The server is not answering questions right now. That is not an
+        // answer about this token: it is kept, to be tried again.
+        if (isTemporary(response.status)) {
+          return { kind: 'unavailable', error: sessionUnavailable(response.status) };
+        }
+
         // An invalid or already-rotated token is unrecoverable. Clearing it is
         // what stops the app retrying a dead session on every launch.
         await sessionStore.clear();
-        return null;
+        return { kind: 'rejected' };
       }
 
       const payload = (await response.json()) as ApiEnvelope<{
@@ -170,18 +234,30 @@ async function refreshSession(): Promise<string | null> {
       }
 
       accessToken = payload.data.accessToken;
-      return accessToken;
+      return { kind: 'renewed', accessToken };
     } catch {
       // A network failure is NOT an invalid session. Keep the token so the
       // next attempt on a working connection can still recover — clearing it
       // here would sign people out every time they walked into a lift.
-      return null;
+      return { kind: 'unavailable', error: sessionUnavailable(0, true) };
     } finally {
+      clearTimeout(timeout);
       refreshInFlight = null;
     }
   })();
 
   return refreshInFlight;
+}
+
+/**
+ * The access token, or `null` when there is none to be had right now — for the
+ * launch-time restore. `null` covers both "refused" (the stored token is gone)
+ * and "unavailable" (it is still there); the caller tells them apart by
+ * looking at the store, as it always has.
+ */
+async function refreshSession(): Promise<string | null> {
+  const outcome = await renewSession();
+  return outcome.kind === 'renewed' ? outcome.accessToken : null;
 }
 
 /* ========================================================================== *
@@ -306,12 +382,24 @@ async function execute<T>(path: string, options: RequestOptions, isRetry: boolea
    * it a revoked account refreshes and retries for ever.
    */
   if (response.status === 401 && !isRetry && !options.anonymous) {
-    const renewed = await refreshSession();
-    if (renewed) return execute<T>(path, options, true);
+    const failure = await toApiError(response);
+
+    // NOT EVERY 401 IS A STALE SESSION. "Change password" answers 401
+    // INVALID_CREDENTIALS when the CURRENT password typed into the form is
+    // wrong — the session is fine. Refreshing and replaying that would send the
+    // wrong password a second time, and count twice against the account.
+    if (failure.code === 'INVALID_CREDENTIALS') throw failure;
+
+    const outcome = await renewSession();
+    if (outcome.kind === 'renewed') return execute<T>(path, options, true);
+
+    // The server could not be asked. The session is NOT given up: the stored
+    // token stays, nobody is signed out, and this request fails as "try again".
+    if (outcome.kind === 'unavailable') throw outcome.error;
 
     accessToken = null;
     onSessionLost?.();
-    throw await toApiError(response);
+    throw failure;
   }
 
   if (!response.ok) throw await toApiError(response);
@@ -329,9 +417,17 @@ async function execute<T>(path: string, options: RequestOptions, isRetry: boolea
 export async function requestEnvelope<T>(
   path: string,
   options: RequestOptions = {},
+  isRetry = false,
 ): Promise<ApiEnvelope<T>> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeout ?? DEFAULT_TIMEOUT_MS);
+
+  // A caller-supplied signal (a list whose filter changed, a screen unmounting)
+  // must also abort, as it does for every other request.
+  if (options.signal) {
+    if (options.signal.aborted) controller.abort();
+    else options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+  }
 
   const headers: Record<string, string> = { Accept: 'application/json', 'X-Client': 'mobile' };
   if (!options.anonymous && accessToken) headers.Authorization = `Bearer ${accessToken}`;
@@ -343,12 +439,18 @@ export async function requestEnvelope<T>(
       signal: controller.signal,
     });
 
-    if (response.status === 401 && !options.anonymous) {
-      const renewed = await refreshSession();
-      if (renewed) {
+    // The same loop guard as `execute`: refresh ONCE, replay ONCE. A second 401
+    // after a successful refresh means the session is finished — without the
+    // guard a list screen would refresh and retry for ever.
+    if (response.status === 401 && !isRetry && !options.anonymous) {
+      const outcome = await renewSession();
+      if (outcome.kind === 'renewed') {
         clearTimeout(timeout);
-        return requestEnvelope<T>(path, { ...options, anonymous: false });
+        return requestEnvelope<T>(path, { ...options, anonymous: false }, true);
       }
+      // As in `execute`: a server that could not be asked is not a refusal.
+      if (outcome.kind === 'unavailable') throw outcome.error;
+
       accessToken = null;
       onSessionLost?.();
     }

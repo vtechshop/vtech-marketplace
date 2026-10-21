@@ -1,8 +1,10 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
-import { Text } from 'react-native';
-import { colors, typography } from '../../src/ui/theme';
+import { View, type ColorValue } from 'react-native';
+import { SymbolView, type SymbolViewProps } from 'expo-symbols';
+import { colors, fonts, typography } from '../../src/ui/theme';
 import { useCartBadge } from '../../src/features/commerce/useCartBadge';
+import { BrandLockup, HeaderActions, headerColors } from '../../src/components/AppHeader';
 
 /**
  * Customer bottom tabs.
@@ -12,18 +14,40 @@ import { useCartBadge } from '../../src/features/commerce/useCartBadge';
  * surfaces are reached from Profile rather than competing for a tab, because
  * most people who hold those roles are shoppers most of the time.
  */
-function TabIcon({ label, focused }: { label: string; focused: boolean }) {
+const TAB_ICON_SIZE = 24;
+
+/**
+ * A tab's icon.
+ *
+ * A real symbol — SF Symbols on iOS, Material Symbols on Android — through
+ * `expo-symbols`, which Expo Router already brings with it. These used to be
+ * emoji written as `label="\u{1F3E0}"`: a quoted JSX attribute is taken
+ * literally, so the bar showed the escape itself, cut off at `\u{`.
+ *
+ * Coloured by the tab bar's own tint, so the active and inactive states are the
+ * ones the bar already defines rather than a second opinion about opacity.
+ */
+type SymbolName = Extract<SymbolViewProps['name'], object>;
+
+function TabIcon({ name, color }: { name: SymbolName; color: ColorValue }) {
   return (
-    <Text
-      style={{
-        fontSize: 18,
-        opacity: focused ? 1 : 0.45,
-      }}
-    >
-      {label}
-    </Text>
+    <SymbolView
+      name={name}
+      size={TAB_ICON_SIZE}
+      tintColor={color}
+      // Holds the space where a platform has no symbol, so the labels do not jump.
+      fallback={<View style={{ width: TAB_ICON_SIZE, height: TAB_ICON_SIZE }} />}
+    />
   );
 }
+
+const ICONS = {
+  home: { ios: 'house', android: 'home', web: 'home' },
+  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
+  cart: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
+  orders: { ios: 'shippingbox', android: 'package_2', web: 'package_2' },
+  profile: { ios: 'person', android: 'person', web: 'person' },
+} as const satisfies Record<string, SymbolName>;
 
 export default function TabsLayout() {
   const cartCount = useCartBadge();
@@ -33,31 +57,35 @@ export default function TabsLayout() {
       screenOptions={{
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
-        tabBarLabelStyle: { fontSize: typography.caption.fontSize },
-        tabBarStyle: { minHeight: 56, borderTopColor: colors.border },
-        headerStyle: { backgroundColor: colors.background },
-        headerTintColor: colors.ink,
+        tabBarLabelStyle: { fontSize: typography.caption.fontSize, fontFamily: fonts.sansMedium },
+        tabBarStyle: { minHeight: 56, borderTopColor: colors.border, backgroundColor: colors.surface },
+        ...headerColors,
+        headerTitleAlign: 'left',
+        // Saved items and notifications, from every tab — as in the website's header.
+        headerRight: () => <HeaderActions />,
       }}
     >
       <Tabs.Screen
         name="index"
         options={{
           title: 'Home',
-          tabBarIcon: ({ focused }) => <TabIcon label="\u{1F3E0}" focused={focused} />,
+          // The marketplace's name, where the website has it.
+          headerTitle: () => <BrandLockup />,
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.home} color={color} />,
         }}
       />
       <Tabs.Screen
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ focused }) => <TabIcon label="\u{1F50D}" focused={focused} />,
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.search} color={color} />,
         }}
       />
       <Tabs.Screen
         name="cart"
         options={{
           title: 'Cart',
-          tabBarIcon: ({ focused }) => <TabIcon label="\u{1F6D2}" focused={focused} />,
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.cart} color={color} />,
           tabBarBadge: cartCount > 0 ? cartCount : undefined,
         }}
       />
@@ -65,14 +93,14 @@ export default function TabsLayout() {
         name="orders"
         options={{
           title: 'Orders',
-          tabBarIcon: ({ focused }) => <TabIcon label="\u{1F4E6}" focused={focused} />,
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.orders} color={color} />,
         }}
       />
       <Tabs.Screen
         name="profile"
         options={{
           title: 'Profile',
-          tabBarIcon: ({ focused }) => <TabIcon label="\u{1F464}" focused={focused} />,
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.profile} color={color} />,
         }}
       />
     </Tabs>

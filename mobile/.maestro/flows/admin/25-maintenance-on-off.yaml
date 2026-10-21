@@ -1,0 +1,172 @@
+# ==========================================================================
+#  ADMIN — Maintenance mode: ON (confirmed), still operable, then OFF again
+# ==========================================================================
+#
+# RUN THIS LAST in the admin area, and never in parallel with anything.
+#
+# PROVES
+#   - "Turn maintenance on" asks first; "Yes, enable it" switches it on
+#   - ON is real server state: the screen shows "Maintenance mode is ON —
+#     Every write across the API is returning 503…", "Enabled <when>", and the
+#     button becomes "Turn maintenance off"; leaving and reopening the screen
+#     still shows it ON
+#   - THE ADMINISTRATOR CAN STILL WORK WHILE IT IS ON: the console opens, and
+#     "Turn maintenance off" (itself a write) is accepted — one tap, no
+#     question — after which the alert is gone and it reads "Turn maintenance
+#     on" again, also after reopening
+#
+# WHY SWITCHING IT ON HERE IS SAFE (server/src/middleware/maintenanceMode.js):
+#   while maintenance is on, GET/HEAD/OPTIONS always pass, /auth always passes
+#   (so anybody can still sign in), and any request from an account holding
+#   admin:panel:access passes — including PATCH /admin/settings, the request
+#   that switches it off. Only non-admin writes get 503.
+#
+# SELF-HEALING: if a previous run died with maintenance left ON, the first
+#   thing this flow does is switch it OFF. If this flow fails midway, RE-RUN
+#   IT before anything else — every customer and seller write is refused
+#   until it has.
+#
+# NOT COVERED: a customer's write being refused with 503 while it is on. That
+#   would mean signing the administrator out with the platform down; the
+#   window is kept as short as the screen allows instead.
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  maintenance OFF. Two audit entries (enabled, disabled).
+appId: host.exp.exponent
+name: Admin - maintenance mode on, confirmed, then off again
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-platform-name"
+    timeout: 45000
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-maintenance-toggle"
+    direction: DOWN
+    timeout: 60000
+
+# ------------------------------------------------ left on by a dead run? off.
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-maintenance-toggle"
+        text: "Turn maintenance off"
+    commands:
+      - tapOn:
+          id: "admin-settings-maintenance-toggle"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-settings-maintenance-toggle"
+            text: "Turn maintenance on"
+          timeout: 30000
+- assertVisible:
+    id: "admin-settings-maintenance-toggle"
+    text: "Turn maintenance on"
+- assertVisible: "Blocks every write across the API and returns 503 with the message below\\. Reads, sign-in and the admin console stay open . otherwise nobody could turn it back off\\."
+
+# ------------------------------------------------ ON
+- tapOn:
+    id: "admin-settings-maintenance-toggle"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-maintenance-confirm-confirm"
+    timeout: 15000
+- assertVisible: "Take the platform down for maintenance\\?"
+- tapOn:
+    id: "admin-settings-maintenance-confirm-confirm"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-maintenance-toggle"
+      text: "Turn maintenance off"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-maintenance-error"
+- assertVisible: "Enabled .*\\."
+- takeScreenshot: admin-25-maintenance-on-card
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-maintenance-on"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Maintenance mode is ON"
+- assertVisible: "Every write across the API is returning 503\\. Reads, sign-in and this console still work\\."
+- takeScreenshot: admin-25-maintenance-on-alert
+
+# Still ON for a screen opened afresh — and the console still opens.
+- back
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-dashboard-error"
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-maintenance-on"
+    timeout: 45000
+
+# ------------------------------------------------ OFF (a write, while it is on)
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-maintenance-toggle"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "admin-settings-maintenance-toggle"
+    text: "Turn maintenance off"
+- tapOn:
+    id: "admin-settings-maintenance-toggle"
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-maintenance-toggle"
+      text: "Turn maintenance on"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-maintenance-error"
+- assertNotVisible: "Take the platform down for maintenance\\?"
+- takeScreenshot: admin-25-maintenance-off-card
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-platform-name"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "admin-settings-maintenance-on"
+
+# And OFF for a screen opened afresh.
+- back
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-platform-name"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-settings-maintenance-on"
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-maintenance-toggle"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "admin-settings-maintenance-toggle"
+    text: "Turn maintenance on"
+- takeScreenshot: admin-25-maintenance-off-reopened

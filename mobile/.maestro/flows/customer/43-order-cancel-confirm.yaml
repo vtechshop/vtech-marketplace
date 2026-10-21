@@ -1,0 +1,177 @@
+# ==========================================================================
+#  CUSTOMER 43 — cancel an unpaid order, with its "are you sure?"
+# ==========================================================================
+#
+# PROVES  · An order still waiting for payment has a Cancel order button
+#           (the server sent canCancel=true).
+#         · The button ASKS first: "Cancel this order?" with "Cancel order" and
+#           "Keep order". Keep order changes nothing.
+#         · Confirming cancels it: status Cancelled, no Pay now, no Cancel
+#           button any more; tracking ends at Cancelled (with the server note)
+#           and draws none of the stops it never reached.
+#         · The list shows it as cancelled.
+#         (That a confirmed/paid order has NO cancel button is customer/34, 37.)
+#
+# NEEDS   an unpaid order of the seeded customer (customer/41 leaves the newest).
+# LEAVES  that order CANCELLED, and an "Order cancelled" notification for the
+#         buyer (customer/55 opens it).
+appId: host.exp.exponent
+name: Customer 43 - cancel an order, with confirmation
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /orders
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "order-.*"
+      text: "View order .*, payment pending, .*"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "order-.*"
+    text: "View order .*, payment pending, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      text: "Payment Pending"
+      childOf:
+        id: "order-status"
+    timeout: 60000
+- copyTextFrom:
+    text: "ORD-.*"
+- evalScript: ${output.orderNumber = maestro.copiedText}
+
+# ----------------------------------------------------------------- asked first; "Keep order" keeps it
+- scrollUntilVisible:
+    element:
+      id: "cancel-order"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "cancel-order"
+- extendedWaitUntil:
+    visible: "Cancel this order\\?"
+    timeout: 15000
+- assertVisible: "The order will be cancelled and nothing will be charged\\. This cannot be undone\\."
+- assertVisible:
+    id: "cancel-order-dialog-confirm"
+    text: "Cancel order"
+- assertVisible:
+    id: "cancel-order-dialog-cancel"
+    text: "Keep order"
+- takeScreenshot: customer-43-01-cancel-dialog
+- tapOn:
+    id: "cancel-order-dialog-cancel"
+- extendedWaitUntil:
+    notVisible: "Cancel this order\\?"
+    timeout: 15000
+- assertVisible:
+    id: "cancel-order"
+    enabled: true
+- scrollUntilVisible:
+    element:
+      id: "order-status"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    text: "Payment Pending"
+    childOf:
+      id: "order-status"
+
+# ----------------------------------------------------------------- confirmed: cancelled
+- scrollUntilVisible:
+    element:
+      id: "cancel-order"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "cancel-order"
+- extendedWaitUntil:
+    visible:
+      id: "cancel-order-dialog-confirm"
+    timeout: 15000
+- tapOn:
+    id: "cancel-order-dialog-confirm"
+- extendedWaitUntil:
+    notVisible: "Cancel this order\\?"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "order-status"
+    direction: UP
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      text: "Cancelled"
+      childOf:
+        id: "order-status"
+    timeout: 30000
+- assertVisible: ${output.orderNumber}
+- assertNotVisible:
+    id: "order-action-error"
+- assertNotVisible:
+    id: "pay-now"
+- assertNotVisible:
+    id: "order-awaiting-payment"
+- takeScreenshot: customer-43-02-order-cancelled
+
+# Tracking: where it got to, then where it ended — and nothing it never reached.
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-CANCELLED"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-PAYMENT_PENDING"
+    text: "Payment Pending . completed.*"
+- assertVisible:
+    id: "tracking-step-CANCELLED"
+    text: "Cancelled . current status.*Cancelled by customer"
+- assertNotVisible:
+    id: "tracking-step-CONFIRMED"
+- assertNotVisible:
+    id: "tracking-step-PROCESSING"
+- scrollUntilVisible:
+    element:
+      id: "order-history-toggle"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-history-toggle"
+    text: "Full status history, 3 updates"
+- takeScreenshot: customer-43-03-tracking-cancelled
+
+# To the end of the page: no action is offered on a cancelled order.
+- scrollUntilVisible:
+    element: "\\+91 98400 11111"
+    direction: DOWN
+    timeout: 30000
+- scroll
+- assertNotVisible:
+    id: "cancel-order"
+
+# ----------------------------------------------------------------- and the list agrees
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /orders
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "order-.*"
+      text: ${'View order ' + output.orderNumber + ', cancelled, .*'}
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: customer-43-04-list-cancelled

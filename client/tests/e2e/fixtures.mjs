@@ -231,3 +231,58 @@ export async function settled(page) {
     .waitFor({ state: 'hidden', timeout: 10_000 })
     .catch(() => {});
 }
+
+/**
+ * A retail product to buy, chosen by what it IS rather than where it is listed.
+ *
+ * Specs that add to the cart used to open whichever card came first in
+ * `/products`. That order shifts as the run goes on, and the first card was at
+ * times the seed's deliberately scarce two-unit listing, already bought out by
+ * an earlier spec — so a later spec found "Add to cart" disabled. The answer
+ * depended on which specs ran before it.
+ *
+ * This picks the seeded vendor's published, retail, stock-tracked product with
+ * the lowest SKU, and makes sure at least `quantity` units are available,
+ * topping the shelf up through the seller's own inventory API if an earlier
+ * spec has sold it down. Only ever upwards, and only when short: a spec never
+ * takes stock away from the ones after it.
+ *
+ * Returns `{ id, name }`; open it with `productCard(page, product)`.
+ */
+export async function stockedRetailProduct(request, { quantity = 5 } = {}) {
+  const api = `${API_URL}/api/v1`;
+  const login = await request.post(`${api}/auth/login`, {
+    data: { email: ACCOUNTS.vendor, password: PASSWORD },
+  });
+  expect(login.status(), 'the seeded vendor could not sign in over the API').toBe(200);
+  const auth = { headers: { Authorization: `Bearer ${(await login.json()).data.accessToken}` } };
+
+  const rows = (await (await request.get(`${api}/vendor/inventory?limit=100`, auth)).json()).data;
+  const candidates = rows
+    .filter(
+      (row) =>
+        row.product?.status === 'PUBLISHED' &&
+        row.product.channels.includes('B2C') &&
+        row.mode === 'SHARED' &&
+        row.trackInventory,
+    )
+    .sort((a, b) => a.product.sku.localeCompare(b.product.sku));
+  expect(candidates.length, 'the seeded vendor has no published, stock-tracked retail product').toBeGreaterThan(0);
+  const [row] = candidates;
+
+  const { onHand, reserved } = row.buckets.ALL;
+  if (onHand - reserved < quantity) {
+    const topUp = await request.post(`${api}/vendor/inventory/${row.product.id}/adjust`, {
+      ...auth,
+      data: { setTo: reserved + quantity, reason: 'E2E: stock for a purchase flow' },
+    });
+    expect(topUp.status(), 'the seller API refused the stock top-up').toBe(200);
+  }
+
+  return { id: row.product.id, name: row.product.name };
+}
+
+/** That product's card in a listing — the link a shopper taps. */
+export function productCard(page, product) {
+  return page.locator(`#main-content a[href="/products/${product.id}"]`).filter({ hasText: /\S/ }).first();
+}

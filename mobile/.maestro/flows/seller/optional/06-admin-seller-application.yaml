@@ -1,0 +1,165 @@
+# ==========================================================================
+#  SELLER optional/06 — the administrator opens a seller's application
+# ==========================================================================
+#
+# NOT PART OF THE DEFAULT RUN: it needs optional/05 to have put an application
+# in the queue (see the warning there).
+#
+# PROVES, IN THIS ENVIRONMENT (media storage off)
+#          the queue lists "Audit Vendor Rejected Co"; opening it asks the
+#          server for the application, the server cannot mint the document
+#          links and answers 503, and the phone shows "Could not load the
+#          application" with the server's own message and a way to retry —
+#          no decision buttons are offered over a failed read.
+#
+# PROVES, WHERE STORAGE IS CONFIGURED (the second branch below; it does not
+#          run here, and is written from app/admin/seller/[id].tsx)
+#          the application's details and documents, that Approve and Reject
+#          each ask first and can be backed out of, and that "Request changes"
+#          with a note and a list sends the application back and empties the
+#          queue. It deliberately ends on REQUEST CHANGES, not APPROVE: the
+#          seller can resubmit from there, where an approval cannot be undone.
+#
+# NEEDS    optional/05. The seeded administrator.
+# LEAVES   here: nothing changed. With storage: that seller CHANGES_REQUIRED.
+appId: host.exp.exponent
+name: Seller optional 06 - admin opens the seller application
+---
+- runFlow:
+    file: ../../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /admin/sellers
+- extendedWaitUntil:
+    visible: "Audit Vendor Rejected Co, round [0-9]+, submitted .*"
+    timeout: 60000
+- assertNotVisible: "Nothing to review"
+- takeScreenshot: opt06-queue-with-application
+- tapOn: "Audit Vendor Rejected Co, round [0-9]+, submitted .*"
+
+- extendedWaitUntil:
+    visible:
+      id: "admin-seller-error|admin-seller-decision"
+    timeout: 90000
+
+# ----------------------------------------------------------------- this environment
+- runFlow:
+    when:
+      visible:
+        id: "admin-seller-error"
+    commands:
+      - assertVisible: "Could not load the application"
+      - assertVisible: "Media storage is not configured.*"
+      # A failed read offers no decision.
+      - assertNotVisible:
+          id: "admin-seller-approve"
+      - assertNotVisible:
+          id: "admin-seller-reject"
+      - assertNotVisible:
+          id: "admin-seller-request-changes"
+      - takeScreenshot: opt06-application-503
+
+# ----------------------------------------------------------------- storage configured
+- runFlow:
+    when:
+      visible:
+        id: "admin-seller-decision"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-name"
+            text: "Audit Vendor Rejected Co"
+          direction: UP
+          timeout: 30000
+      - assertVisible: "Round [0-9]+"
+      - assertVisible: "Coimbatore, Tamil Nadu"
+      - assertVisible: "B2C, B2B"
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-documents"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible: "GST CERTIFICATE"
+      - assertVisible: "gst\\.png"
+      - takeScreenshot: opt06-application
+
+      # Approve asks first; "Cancel" decides nothing.
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-approve"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "admin-seller-approve"
+      - extendedWaitUntil:
+          visible: "Approve this seller\\?"
+          timeout: 15000
+      - assertVisible: "They will be able to list products\\. Nothing is published by this: each product is approved separately\\."
+      - tapOn:
+          id: "admin-seller-confirm-cancel"
+      - extendedWaitUntil:
+          notVisible: "Approve this seller\\?"
+          timeout: 15000
+
+      # Reject asks first too.
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-reject"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "admin-seller-reject"
+      - extendedWaitUntil:
+          visible: "Reject this application\\?"
+          timeout: 15000
+      - tapOn:
+          id: "admin-seller-confirm-cancel"
+      - extendedWaitUntil:
+          notVisible: "Reject this application\\?"
+          timeout: 15000
+      - assertNotVisible:
+          id: "admin-seller-review-error"
+
+      # Request changes, with a note and what to change.
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-note"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "admin-seller-note"
+      - inputText: ${'Maestro ' + RUN_ID + ' please send a clearer certificate'}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-changes"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "admin-seller-changes"
+      - inputText: "Clearer GST certificate"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "admin-seller-request-changes"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "admin-seller-request-changes"
+      - extendedWaitUntil:
+          visible: "Request changes\\?"
+          timeout: 15000
+      - tapOn:
+          id: "admin-seller-confirm-confirm"
+      # Decided: back to the queue, and the application is no longer in it.
+      - extendedWaitUntil:
+          visible: "[0-9]+ applications? awaiting review, oldest first\\."
+          timeout: 60000
+      - extendedWaitUntil:
+          notVisible: "Audit Vendor Rejected Co, round [0-9]+, submitted .*"
+          timeout: 30000
+      - takeScreenshot: opt06-queue-after-decision

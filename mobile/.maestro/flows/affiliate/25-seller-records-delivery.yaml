@@ -1,0 +1,49 @@
+# ==========================================================================
+#  AFFILIATE 25 — the seller records delivery of the referred order
+# ==========================================================================
+#
+# PROVES
+#   - the shipped order (again proved to be this run's by its recipient) has
+#     "Record delivery"; it asks first; the order then reads "Delivered"
+#
+# WHY: `order.delivered` is what approves the commission (commission.service.js
+# approveForOrder). Flow 26 looks at the affiliate's side of it.
+#
+# PRECONDITIONS
+#   Flow 23 in this run, and no newer SHIPPED retail order for ${VENDOR_EMAIL}.
+#
+# LEAVES BEHIND
+#   The order DELIVERED, its commission APPROVED. Signed in as the seller.
+appId: host.exp.exponent
+name: Affiliate 25 - seller records delivery of the referred order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: lib/vendor-open-order.yaml
+    env:
+      STATUS: SHIPPED
+      STATUS_WORDS: shipped
+- assertVisible: ".*Cash on delivery · cash collected.*"
+- tapOn:
+    id: "record-delivery"
+- extendedWaitUntil:
+    visible: 'Record delivery\?'
+    timeout: 15000
+- assertVisible: 'Confirm order .+ has reached the buyer\. This cannot be undone here\.'
+- takeScreenshot: affiliate-25-delivery-confirm
+- tapOn:
+    id: "record-delivery-dialog-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Delivered"
+      childOf:
+        id: "vendor-order-status"
+    timeout: 30000
+- assertNotVisible:
+    id: "vendor-order-action-error"
+- assertNotVisible:
+    id: "record-delivery"
+- takeScreenshot: affiliate-25-delivered

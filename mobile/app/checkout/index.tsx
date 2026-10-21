@@ -1,13 +1,17 @@
 import React, { useState } from 'react';
-import { ScrollView, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { RefreshControl, ScrollView, View } from 'react-native';
+import { Stack, useRouter } from 'expo-router';
 import {
   useAddresses,
+  useCart,
   useCheckoutSummary,
   usePlaceOrder,
 } from '../../src/features/commerce/useCommerce';
 import { formatMoney } from '../../src/lib/money';
+import { formatRate, plural } from '../../src/features/orders/orderDisplay';
+import { LineThumb, StockBadge } from '../../src/components/customer/LineBits';
 import {
+  Alert,
   AppText,
   Badge,
   Button,
@@ -15,16 +19,22 @@ import {
   Divider,
   EmptyState,
   ErrorState,
+  Input,
   Loading,
   Row,
+  SectionHeader,
+  SummaryRow,
   colors,
   spacing,
+  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
+import { chooseShippingAddress } from '../../src/features/catalog/storefront';
 
 /**
  * ==========================================================================
- *  CHECKOUT  (Phase P7, P14, P16)
+ *  CHECKOUT  (Phase P7, P14, P16) — `client/src/pages/Checkout.jsx`
  * ==========================================================================
  *
  * THE TOTAL ON THIS SCREEN IS THE SERVER'S TOTAL.
@@ -34,21 +44,38 @@ import { ApiError } from '../../src/api/client';
  * number and never computes one — the amount shown and the amount charged come
  * from the same place, which is the only way they cannot disagree.
  *
+ * Placing the order sends a delivery address id and an optional note. There is
+ * no field in the request through which a total could be proposed.
+ *
+ * PLACING AND PAYING ARE TWO STEPS, ON PURPOSE. Placement reserves the stock
+ * and fixes the price; payment happens on the next screen, against the
+ * provider — and this screen says exactly that.
+ *
  * ---------------------------------------------------------------------------
  * PLACING AN ORDER IS NEVER RETRIED
  * ---------------------------------------------------------------------------
  * The button disables itself on the first tap and the mutation has `retry: 0`.
  * A retried order is a second stock hold and a second thing to pay for, and a
- * timeout does not mean the server did nothing — so on failure this screen
- * sends the user to their orders list, where the first attempt appears if it
- * actually succeeded (Phase P16).
+ * timeout does not mean the server did nothing — so when the answer never
+ * arrived this screen sends the user to their orders list, where the first
+ * attempt appears if it actually succeeded (Phase P16).
+ *
+ * A REFUSAL IS SHOWN AS THE SERVER WORDED IT. Most often it is stock that ran
+ * out after the screen loaded; the cart is read again (`usePlaceOrder`), so the
+ * line that ran out is labelled here without leaving the screen.
  */
+
+/** The longest note `placeOrderSchema` accepts. */
+const NOTE_MAX = 1000;
+
 export default function CheckoutScreen() {
   const router = useRouter();
 
   const summary = useCheckoutSummary();
   const addresses = useAddresses();
   const placeOrder = usePlaceOrder();
+  // Only for the stock band each line carries; the prices come from the summary.
+  const cart = useCart();
 
   /**
    * The address is DERIVED, with an explicit choice layered on top.
@@ -59,45 +86,80 @@ export default function CheckoutScreen() {
    * reads `null`. Deriving it during render means it is never briefly absent.
    */
   const [chosenAddressId, setChosenAddressId] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [pulling, setPulling] = useState(false);
+
   const addressList = addresses.data?.addresses ?? [];
-  const defaultAddress = addressList.find((a) => a.isDefault) ?? addressList[0];
-  const addressId = chosenAddressId ?? defaultAddress?.id ?? null;
+  // The website's rule (`chooseShippingAddress`): the one chosen here, else the
+  // default, else the first. Somebody who had no address, went to add one from
+  // this screen and came back, finds it already selected.
+  const addressId = chooseShippingAddress(addressList, chosenAddressId);
 
-
-  if (summary.isPending || addresses.isPending) return <Loading label="Preparing checkout…" />;
+  if (summary.isPending || addresses.isPending) return <Loading label="Preparing your order…" />;
 
   if (summary.isError) {
     const error = summary.error as ApiError;
+    // The server's own answer for a cart with nothing in it.
+    if (/cart is empty/i.test(error.message)) {
+      return (
+        <EmptyState
+          title="Your cart is empty"
+          description="Add something to your cart before checking out."
+          actionLabel="Browse products"
+          onAction={() => router.replace('/(tabs)')}
+        />
+      );
+    }
+    return (
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <ErrorState
+          error={error}
+          title="Could not prepare your order"
+          message={error.message}
+          onRetry={error.isRetryable ? () => void summary.refetch() : undefined}
+          testID="checkout-error"
+        />
+        <View style={{ padding: spacing.lg }}>
+          <Button
+            title="Back to cart"
+            variant="secondary"
+            onPress={() => router.replace('/(tabs)/cart')}
+            testID="checkout-back-to-cart"
+          />
+        </View>
+      </View>
+    );
+  }
+
+  if (addresses.isError) {
+    const error = addresses.error as ApiError;
     return (
       <ErrorState
+        error={error}
+        title="Could not load your addresses"
         message={error.message}
-        onRetry={error.isRetryable ? () => void summary.refetch() : undefined}
+        onRetry={error.isRetryable ? () => void addresses.refetch() : undefined}
       />
     );
   }
 
   const data = summary.data;
-
-  if (addressList.length === 0) {
-    return (
-      <EmptyState
-        title="Add a delivery address"
-        description="We need somewhere to send your order."
-        actionLabel="Add an address"
-        onAction={() => router.push('/account/addresses')}
-      />
-    );
-  }
+  const lines = data?.lines ?? [];
+  const totals = data?.totals;
+  const sellerCount = data?.sellerCount ?? 0;
+  const stockByProduct = new Map(
+    (cart.data?.cart?.lines ?? []).map((line) => [line.productId, line.availability]),
+  );
 
   const onPlace = () => {
     if (!addressId) return;
 
     placeOrder.mutate(
-      { shippingAddressId: addressId },
+      { shippingAddressId: addressId, note: note.trim() || undefined },
       {
         onSuccess: (result) => {
-          // Straight to payment. The order exists and holds no stock until an
-          // attempt is opened, so this is the next step rather than a detour.
+          // Straight to payment, and `replace` so Back cannot return to a
+          // checkout whose cart the server has already emptied.
           router.replace({
             pathname: '/checkout/payment',
             params: { orderId: result.order.id },
@@ -107,108 +169,223 @@ export default function CheckoutScreen() {
     );
   };
 
+  const refresh = () => {
+    setPulling(true);
+    void Promise.all([summary.refetch(), addresses.refetch(), cart.refetch()]).finally(() =>
+      setPulling(false),
+    );
+  };
+
   const error = placeOrder.error as ApiError | null;
+  // No answer at all: the order may or may not exist. A refusal is a different thing.
+  const outcomeUnknown = Boolean(error) && (error!.status === 0 || error!.status >= 500);
+  const quantityRefused = (error?.fieldErrors ?? []).some(
+    (f) => f.field.replace('body.', '') === 'quantity',
+  );
+  const noteError = (error?.fieldErrors ?? []).find((f) => f.field.replace('body.', '') === 'note');
 
   return (
-    <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
-      <Card>
-        <AppText variant="heading">Deliver to</AppText>
-        <Divider />
-        {addressList.map((address) => {
-          const selected = address.id === addressId;
-          return (
-            <View key={address.id} style={{ marginBottom: spacing.sm }}>
-              <Card
-                onPress={() => setChosenAddressId(address.id)}
-                accessibilityLabel={`Deliver to ${address.recipientName}, ${address.line1}`}
-                accessibilityState={{ selected }}
-                style={{
-                  borderColor: selected ? colors.primary : colors.border,
-                  borderWidth: selected ? 2 : 1,
-                }}
-              >
-                <Row justify="space-between">
-                  <AppText variant="bodyStrong">{address.recipientName}</AppText>
-                  {address.isDefault ? <Badge label="Default" tone="info" /> : null}
-                </Row>
-                <AppText variant="caption" color={colors.muted}>
-                  {address.line1}
-                  {address.line2 ? `, ${address.line2}` : ''}, {address.city}, {address.state}{' '}
-                  {address.pincode}
-                </AppText>
-              </Card>
-            </View>
-          );
-        })}
-      </Card>
+    <KeyboardScreen
+      style={{ flex: 1, backgroundColor: colors.background }}
+    >
+      <Stack.Screen options={{ title: 'Checkout' }} />
+      <ScrollView
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
+      >
+        {/* Cart ✓ — Details — Payment: the website's steps. */}
+        <CheckoutSteps current={CHECKOUT_STEP.details} />
 
-      <Card>
-        <AppText variant="heading">Order summary</AppText>
-        <Divider />
-        {data?.lines.map((line) => (
-          <Row key={line.productId} justify="space-between" style={{ marginBottom: spacing.xs }}>
-            <View style={{ flex: 1, paddingRight: spacing.md }}>
-              <AppText variant="caption" numberOfLines={2}>
-                {line.name} × {line.quantity}
-              </AppText>
-            </View>
-            <AppText variant="caption">{formatMoney(line.lineTotal)}</AppText>
-          </Row>
-        ))}
-
-        <Divider />
-
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Subtotal
-          </AppText>
-          <AppText variant="caption">{formatMoney(data?.totals.subtotal)}</AppText>
-        </Row>
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Tax
-          </AppText>
-          <AppText variant="caption">{formatMoney(data?.totals.tax)}</AppText>
-        </Row>
-        <Row justify="space-between">
-          <AppText variant="caption" color={colors.muted}>
-            Delivery
-          </AppText>
-          <AppText variant="caption">{formatMoney(data?.totals.delivery)}</AppText>
-        </Row>
-        <Row justify="space-between" style={{ marginTop: spacing.sm }}>
-          <AppText variant="bodyStrong">Total</AppText>
-          <AppText variant="bodyStrong" testID="checkout-total">
-            {formatMoney(data?.totals.grandTotal)}
-          </AppText>
-        </Row>
-      </Card>
-
-      {error ? (
         <View>
-          <AppText variant="caption" color={colors.danger} accessibilityLiveRegion="polite">
-            {error.message}
+          <AppText variant="title" accessibilityRole="header">
+            Checkout
           </AppText>
-          {/*
-            The order may or may not have been created. Sending the user to
-            look is honest; sending the request again is not.
-          */}
-          <Button
-            title="Check your orders"
-            variant="secondary"
-            onPress={() => router.replace('/(tabs)/orders')}
-          />
+          <AppText variant="small" color={colors.muted} testID="checkout-count">
+            {plural(lines.length, 'item', 'items')}
+            {sellerCount > 1 ? ` from ${sellerCount} sellers` : ''}
+          </AppText>
         </View>
-      ) : null}
 
-      <Button
-        title="Place order"
-        onPress={onPlace}
-        loading={placeOrder.isPending}
-        disabled={!addressId || !data?.canPlaceOrder || placeOrder.isPending}
-        testID="place-order"
-        accessibilityHint="Creates your order, then opens payment"
-      />
-    </ScrollView>
+        {error ? (
+          <Alert tone="danger" testID="checkout-place-error">
+            <AppText variant="small" color={colors.inkSoft}>
+              {error.message}
+            </AppText>
+            {quantityRefused ? (
+              <Button
+                title="Review your cart"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={() => router.replace('/(tabs)/cart')}
+                testID="checkout-review-cart"
+              />
+            ) : null}
+            {/*
+              The order may or may not have been created. Sending the user to
+              look is honest; sending the request again is not.
+            */}
+            {outcomeUnknown ? (
+              <Button
+                title="Check your orders"
+                variant="secondary"
+                size="sm"
+                fullWidth={false}
+                onPress={() => router.replace('/(tabs)/orders')}
+                testID="checkout-check-orders"
+              />
+            ) : null}
+          </Alert>
+        ) : null}
+
+        {/* ------------------------------------------------------------ address */}
+        <Card>
+          <SectionHeader
+            title="Delivery address"
+            actionLabel="Manage"
+            onAction={() => router.push('/account/addresses')}
+            testID="checkout-manage-addresses"
+          />
+          <Divider />
+          {addressList.length === 0 ? (
+            <View style={{ gap: spacing.md }}>
+              <AppText variant="small" color={colors.muted}>
+                You need a delivery address before you can place an order.
+              </AppText>
+              <Button
+                title="Add an address"
+                fullWidth={false}
+                onPress={() => router.push('/account/addresses')}
+                testID="checkout-add-address"
+              />
+            </View>
+          ) : (
+            <View style={{ gap: spacing.sm }} accessibilityRole="radiogroup">
+              {addressList.map((address) => {
+                const selected = address.id === addressId;
+                return (
+                  <Card
+                    key={address.id}
+                    onPress={() => setChosenAddressId(address.id)}
+                    accessibilityLabel={`Deliver to ${address.recipientName}, ${address.line1}`}
+                    accessibilityState={{ selected }}
+                    testID={`checkout-address-${address.id}`}
+                    style={{
+                      borderColor: selected ? colors.primary : colors.borderStrong,
+                      borderWidth: selected ? 2 : 1,
+                      backgroundColor: selected ? colors.brandSurface : colors.surface,
+                    }}
+                  >
+                    <Row justify="space-between" align="flex-start">
+                      <AppText variant="bodyStrong" style={{ flex: 1 }}>
+                        {address.recipientName}
+                      </AppText>
+                      {address.isDefault ? <Badge label="Default" tone="brand" /> : null}
+                    </Row>
+                    <AppText variant="small" color={colors.muted}>
+                      {[address.line1, address.line2, address.landmark, address.city, address.state, address.pincode]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </AppText>
+                    <AppText variant="small" color={colors.muted}>
+                      {address.recipientPhone}
+                    </AppText>
+                  </Card>
+                );
+              })}
+            </View>
+          )}
+        </Card>
+
+        {/* -------------------------------------------------------------- items */}
+        <Card>
+          <AppText variant="heading" accessibilityRole="header">
+            Items
+          </AppText>
+          <Divider />
+          <View style={{ gap: spacing.md }}>
+            {lines.map((line) => (
+              <View
+                key={line.productId}
+                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
+                testID={`checkout-line-${line.productId}`}
+              >
+                <LineThumb uri={line.image} size={56} />
+                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                  <AppText variant="smallStrong" numberOfLines={2}>
+                    {line.name}
+                  </AppText>
+                  <AppText variant="caption" color={colors.muted}>
+                    {line.quantity} × {formatMoney(line.unitPrice)}
+                    {(line.taxRateBasisPoints ?? 0) > 0 ? ` · ${formatRate(line.taxRateBasisPoints)} tax` : ''}
+                  </AppText>
+                  <StockBadge availability={stockByProduct.get(line.productId)} />
+                </View>
+                <AppText variant="smallStrong" style={{ fontVariant: ['tabular-nums'] }}>
+                  {formatMoney(line.lineTotal)}
+                </AppText>
+              </View>
+            ))}
+          </View>
+        </Card>
+
+        {/* --------------------------------------------------------------- note */}
+        <Card>
+          <AppText variant="heading" accessibilityRole="header">
+            Order note
+          </AppText>
+          <AppText variant="small" color={colors.muted} style={{ marginBottom: spacing.md }}>
+            Optional. Anything the seller should know.
+          </AppText>
+          <Input
+            label="Order note"
+            value={note}
+            onChangeText={setNote}
+            maxLength={NOTE_MAX}
+            multiline
+            error={noteError?.message}
+            hint={note.length > NOTE_MAX - 100 ? `${note.length} of ${NOTE_MAX} characters` : undefined}
+            testID="checkout-note"
+          />
+        </Card>
+
+        {/* ------------------------------------------------------------ summary */}
+        <Card>
+          <AppText variant="heading" accessibilityRole="header">
+            Order summary
+          </AppText>
+          <Divider />
+          <SummaryRow label="Subtotal" value={formatMoney(totals?.subtotal)} />
+          <SummaryRow label="Tax" value={formatMoney(totals?.taxTotal)} />
+          <SummaryRow
+            label="Delivery"
+            value={totals?.deliveryTotal === 0 ? 'Free' : formatMoney(totals?.deliveryTotal)}
+          />
+          {(totals?.discountTotal ?? 0) > 0 ? (
+            <SummaryRow label="Discount" value={`− ${formatMoney(totals?.discountTotal)}`} />
+          ) : null}
+          <Divider />
+          <SummaryRow label="Total" value={formatMoney(totals?.grandTotal)} strong testID="checkout-total" />
+        </Card>
+
+        <View style={{ gap: spacing.sm }}>
+          <Button
+            title="Place order"
+            onPress={onPlace}
+            loading={placeOrder.isPending}
+            // An address is the one thing this screen needs before it can ask. The
+            // list is the live one, so an address added a moment ago counts.
+            disabled={!addressId || addressList.length === 0 || placeOrder.isPending}
+            testID="place-order"
+            accessibilityHint="Creates your order, then opens payment"
+          />
+          <AppText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
+            Your order is created and its stock reserved at this step; you pay on the next one. Nothing
+            is charged until the payment provider confirms it.
+          </AppText>
+        </View>
+      </ScrollView>
+    </KeyboardScreen>
   );
 }

@@ -1,0 +1,118 @@
+# ==========================================================================
+#  AFFILIATE 03 — what an applicant who has not been approved sees
+# ==========================================================================
+#
+# PROVES, for the seeded PENDING affiliate (${AFFILIATE2_EMAIL}, "Arun Ref"):
+#   - Profile → Your workspaces → "Affiliate" opens the programme
+#   - the status is "Awaiting approval" and the review notice is shown
+#   - a code is shown, with the sentence that it does not work yet — and NOT
+#     the sentence an active affiliate reads
+#   - nothing has been earned or referred: both lists say so in place
+#   - the money screen opens and is honest about it: nothing available, no
+#     destination yet, and the request button cannot be pressed
+#
+# PRECONDITIONS
+#   The seed: ${AFFILIATE2_EMAIL} registered as an affiliate and left PENDING.
+#   No flow in this area approves, rejects or otherwise changes that account.
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as ${AFFILIATE2_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 03 - the pending affiliate sees a pending state
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE2_EMAIL}
+
+# Through the visible navigation: Profile → Your workspaces → Affiliate.
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-AFFILIATE"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-workspace-AFFILIATE"
+- extendedWaitUntil:
+    visible:
+      id: "referral-code"
+    timeout: 60000
+
+- assertVisible:
+    text: "Awaiting approval"
+    childOf:
+      id: "affiliate-status"
+- assertVisible:
+    id: "affiliate-pending"
+- assertVisible: "Your application is being reviewed"
+- assertVisible: 'Your referral link starts working once you are approved\. Nothing is tracked until then\.'
+- assertNotVisible:
+    id: "affiliate-suspended"
+- takeScreenshot: affiliate-03-pending-top
+
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Your referral link"
+- assertVisible: 'This starts working once your account is approved\.'
+- assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- assertVisible:
+    id: "referral-code"
+    text: "[A-HJKMNP-Z2-9]{8}"
+- scrollUntilVisible:
+    element:
+      id: "referral-stats"
+    direction: DOWN
+    timeout: 30000
+# Nobody can have been attributed to a code that does not work.
+- assertVisible:
+    id: "referral-stats"
+    text: "[0-9]+ visits? · 0 referred · 0 converted.*"
+- takeScreenshot: affiliate-03-pending-referral-card
+
+- scrollUntilVisible:
+    element:
+      text: "No referrals yet"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: 'Share your link and they will appear here\.'
+- scrollUntilVisible:
+    element:
+      text: "Nothing earned yet"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: 'A commission appears when a referred order is paid for\.'
+- takeScreenshot: affiliate-03-pending-empty-lists
+
+# The money screen, from the button on the dashboard.
+- scrollUntilVisible:
+    element:
+      id: "affiliate-payouts"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "affiliate-payouts"
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 30000
+- assertVisible:
+    id: "payout-available"
+    text: '₹0\.00'
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "payout-request"
+    text: 'Request ₹0\.00'
+    enabled: false
+- scrollUntilVisible:
+    element:
+      text: "No payouts yet"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: affiliate-03-pending-payouts

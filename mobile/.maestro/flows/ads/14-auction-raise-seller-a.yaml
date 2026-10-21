@@ -1,0 +1,145 @@
+# ==========================================================================
+#  ADS 14 — seller A finds they were outbid, and raises
+# ==========================================================================
+#
+# PROVES   The outbid seller's auction screen says "You've been outbid", shows
+#          the new leading amount and their own lower bid; a raise under the new
+#          minimum is refused in the server's words; a raise that clears it is
+#          accepted and A leads again; My bids shows the new bid Leading and the
+#          old one Outbid.
+# NEEDS    Flow 13 (${VENDOR_B_EMAIL} leading with 700.00).
+# LEAVES   ${VENDOR_EMAIL} leading with 900.00 (three bids on the auction).
+appId: host.exp.exponent
+name: Ads 14 - seller A sees they were outbid and raises
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-auctions
+- extendedWaitUntil:
+    visible:
+      id: "auctions-tab-open"
+    timeout: 60000
+- tapOn:
+    id: "auctions-tab-open"
+- scrollUntilVisible:
+    element:
+      text: ${output.auction1}
+    direction: DOWN
+    timeout: 90000
+# The list card: the leader's amount, and this seller's own lower bid.
+- assertVisible:
+    id: "auction-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.auction1}
+      - text: ".*700\\.00"
+- takeScreenshot: ads-14-outbid-on-list
+- tapOn:
+    text: ${output.auction1}
+- extendedWaitUntil:
+    visible:
+      id: "auction-standing"
+    timeout: 30000
+
+# ------------------------------------------------------------ outbid
+- assertVisible: "You.ve been outbid"
+- assertVisible:
+    id: "highest-bid"
+    text: ".*700\\.00"
+- assertVisible:
+    id: "minimum-next-bid"
+    text: ".*800\\.00"
+- assertVisible:
+    id: "your-highest-bid"
+    text: ".*500\\.00"
+- takeScreenshot: ads-14-outbid-detail
+
+# ------------------------------------------------------------ a raise that is too small
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-amount"
+- inputText: "750"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-submit"
+- extendedWaitUntil:
+    visible: "A bid must be at least 80000 paise\\."
+    timeout: 30000
+
+# ------------------------------------------------------------ a raise that leads
+- tapOn:
+    id: "bid-amount"
+- eraseText: 12
+- inputText: "900"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-submit"
+- scrollUntilVisible:
+    element:
+      id: "bid-placed"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Bid of .*900\\.00 placed\\. You can bid again if somebody outbids you\\."
+- scrollUntilVisible:
+    element:
+      id: "auction-standing"
+    direction: UP
+    timeout: 60000
+- assertVisible: "You.re leading"
+- assertVisible:
+    id: "highest-bid"
+    text: ".*900\\.00"
+- assertVisible:
+    id: "minimum-next-bid"
+    text: ".*1,000\\.00"
+- assertVisible:
+    id: "your-highest-bid"
+    text: ".*900\\.00"
+- assertVisible: "3 bids so far\\. Bidders are not named.*"
+- takeScreenshot: ads-14-leading-again
+
+# ------------------------------------------------------------ My bids: new one leads, old one outbid
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-auctions?tab=bids
+- extendedWaitUntil:
+    visible:
+      id: "my-bids"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "my-bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*900\\.00"
+        - text: "Leading"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "my-bid-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ".*500\\.00"
+        - text: "Outbid"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-14-my-bids

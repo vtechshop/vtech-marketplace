@@ -1,0 +1,46 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the buyer opens their newest request
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow:
+#       file: sub/buyer-open-newest-rfq.yaml
+#       env:
+#         STAGE: "Quote received"                    where the server says it stands, in the buyer's words
+#         PRODUCT: "RivalTech Hammer Drill"
+#         TAG: "Maestro reject ${RUN_ID}"
+#
+# A request's row tells the buyer its number and its stage and nothing else
+# ("Open RFQ RFQ-…, Quote received"), so the row cannot be picked by product.
+# The list is newest first, and each thread of this suite is finished before
+# the next request is created — so the request in play is always the FIRST row.
+# That is then PROVED, not assumed: the page that opens must be at STAGE, be
+# for PRODUCT, and carry this run's TAG in the request the buyer wrote. If any
+# of the three is wrong the flow stops here, before anything is done to it.
+#
+# PRECONDITION: the business buyer is signed in.
+# LEAVES BEHIND: the request's page, scrolled down to the buyer's own request
+# in the negotiation. Callers scroll back UP to the button they want.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs
+- extendedWaitUntil:
+    visible: ${'Open RFQ .*, ' + STAGE}
+    timeout: 60000
+- tapOn:
+    text: "Open RFQ .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "rfq-attention"
+    timeout: 60000
+- assertVisible: ${STAGE}
+- assertVisible: ${PRODUCT}
+- scrollUntilVisible:
+    element: ${'.*' + TAG + '.*'}
+    direction: DOWN
+    timeout: 90000

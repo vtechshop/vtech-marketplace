@@ -1,0 +1,77 @@
+# ==========================================================================
+#  WHOLESALE 30 — the supplier records the delivery
+# ==========================================================================
+#
+# PROVES: with the dispute withdrawn the order is the supplier's to finish;
+# "Record delivery" asks first and then makes the order Delivered, with no
+# fulfilment step left; and the supplier's Disputes list shows both of this
+# run's cases settled (one resolved by the administrator, one closed by the
+# buyer).
+#
+# PRECONDITIONS: 29 (and 14 for the resolved case).
+# LEAVES BEHIND: the second order Delivered.
+appId: host.exp.exponent
+name: Wholesale 30 - supplier records delivery of the released order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2B
+- extendedWaitUntil:
+    visible: "Order .*, shipped, .*"
+    timeout: 60000
+- tapOn:
+    text: "Order .*, shipped, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "record-delivery"
+    timeout: 60000
+- assertNotVisible:
+    id: "vendor-order-open-dispute"
+- scrollUntilVisible:
+    element: "ProDrill 12V Compact Drill"
+    direction: DOWN
+    timeout: 60000
+
+- scrollUntilVisible:
+    element:
+      id: "record-delivery"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "record-delivery"
+- extendedWaitUntil:
+    visible: "Record delivery\\?"
+    timeout: 30000
+- takeScreenshot: b2b-30-record-delivery-question
+- tapOn:
+    id: "record-delivery-dialog-confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "record-delivery"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Delivered"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "process-order"
+- assertNotVisible:
+    id: "ready-to-ship"
+- takeScreenshot: b2b-30-delivered
+
+# Both of this run's cases, settled.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/disputes
+- extendedWaitUntil:
+    visible: "Dispute .*, closed"
+    timeout: 60000
+- assertVisible: "Dispute .*, resolved"
+- takeScreenshot: b2b-30-supplier-disputes-settled

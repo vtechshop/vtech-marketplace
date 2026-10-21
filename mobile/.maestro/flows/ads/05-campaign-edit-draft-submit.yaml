@@ -1,0 +1,201 @@
+# ==========================================================================
+#  ADS 05 — a seller edits a draft campaign, then submits it for review
+# ==========================================================================
+#
+# PROVES   The list's status filter finds the draft; "Edit the draft" refuses an
+#          amount that is not money (three decimals) on the phone, refuses a cost
+#          per click above the budget in the server's words, and saves a valid
+#          change ("Draft updated."), which the Budget card then shows; "Submit
+#          for review" moves the campaign to "In review" and the editor goes away.
+# NEEDS    Flow 03 (the draft "Maestro Ad ${RUN_ID}", budget 500.00, 5.00 per click).
+# LEAVES   "Maestro Ad ${RUN_ID}" IN REVIEW with budget 1,000.00 and 25.00 per
+#          click, for flow 06 to approve.
+appId: host.exp.exponent
+name: Ads 05 - seller edits the draft and submits it for review
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter"
+    timeout: 60000
+
+# ------------------------------------------------------------ the Draft filter
+- tapOn:
+    id: "campaign-status-filter"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter-option-DRAFT"
+    timeout: 30000
+- takeScreenshot: ads-05-status-filter-sheet
+- tapOn:
+    id: "campaign-status-filter-option-DRAFT"
+- scrollUntilVisible:
+    element:
+      text: ${output.adLink}
+    direction: DOWN
+    timeout: 60000
+# The category campaign went to review in flow 04, so it is not among the drafts.
+- assertNotVisible:
+    text: ${output.catAdLink}
+- tapOn:
+    text: ${output.adLink}
+- extendedWaitUntil:
+    visible:
+      id: "campaign-submit"
+    timeout: 30000
+
+# ------------------------------------------------------------ the editor
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-save"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Edit the draft"
+- assertVisible: "Only a draft can be changed\\."
+- assertVisible:
+    id: "campaign-edit-budget"
+    text: "500\\.00"
+- assertVisible:
+    id: "campaign-edit-bid"
+    text: "5\\.00"
+
+# Three decimals is not an amount of money: refused before anything is sent.
+- tapOn:
+    id: "campaign-edit-budget"
+- eraseText: 12
+- inputText: "12.345"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-save"
+- scrollUntilVisible:
+    element: "Enter an amount in rupees, e\\.g\\. 1000\\.00"
+    direction: UP
+    timeout: 60000
+- assertNotVisible:
+    id: "campaign-edit-error"
+- takeScreenshot: ads-05-edit-not-an-amount
+
+# A cost per click above the budget: the server refuses, in its own words.
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-budget"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-budget"
+- eraseText: 12
+- inputText: "1000"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-bid"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-bid"
+- eraseText: 12
+- inputText: "2000"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-save"
+- scrollUntilVisible:
+    element: "The bid cannot be larger than the whole budget\\."
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-05-edit-bid-over-budget
+
+# A valid change.
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-bid"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-bid"
+- eraseText: 12
+- inputText: "25"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-edit-save"
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-saved"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Draft updated\\."
+- assertNotVisible:
+    id: "campaign-edit-error"
+- takeScreenshot: ads-05-draft-updated
+
+# The Budget card shows the server's new figures.
+- scrollUntilVisible:
+    element:
+      id: "campaign-spent"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    id: "campaign-spent"
+    text: ".*0\\.00 of .*1,000\\.00"
+- scrollUntilVisible:
+    element:
+      id: "campaign-remaining"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-remaining"
+    text: ".*1,000\\.00"
+- scrollUntilVisible:
+    element: ".*25\\.00 per click\\. The campaign ends automatically.*"
+    direction: DOWN
+    timeout: 60000
+
+# ------------------------------------------------------------ submit for review
+- scrollUntilVisible:
+    element:
+      id: "campaign-submit"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-submit"
+- extendedWaitUntil:
+    visible:
+      text: "In review"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible: "Waiting for our team to review it\\."
+- assertNotVisible:
+    id: "campaign-submit"
+- assertNotVisible:
+    id: "campaign-action-error"
+# "End" is still offered while it waits.
+- assertVisible:
+    id: "campaign-end"
+- takeScreenshot: ads-05-campaign-in-review
+- scrollUntilVisible:
+    element: "Submitted for review"
+    direction: DOWN
+    timeout: 60000

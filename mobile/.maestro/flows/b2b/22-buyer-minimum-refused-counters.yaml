@@ -1,0 +1,114 @@
+# ==========================================================================
+#  WHOLESALE 22 — the minimum is enforced at the order; the buyer counters
+# ==========================================================================
+#
+# PROVES: accepting a quotation for 3 units of a product whose minimum is 5 is
+# REFUSED by the server, in its own words, on the acceptance form — and
+# nothing is created: the quotation is still on the table and still the
+# buyer's move. The buyer then counters with the quantity raised to 5 and a
+# lower price (5,700.00).
+#
+# PRECONDITIONS: 21. LEAVES BEHIND: counter-offer v2 — 5 x 5,700.00.
+appId: host.exp.exponent
+name: Wholesale 22 - below-minimum acceptance refused, buyer counters with 5
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Quote received"
+      PRODUCT: "CutMaster 1200W Heavy Grinder"
+      TAG: "Maestro moq ${RUN_ID}"
+
+# ---------------------------------------------------------------- refused
+- scrollUntilVisible:
+    element:
+      id: "accept-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "accept-quotation"
+- extendedWaitUntil:
+    visible: "Deliver to"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "accept-quotation-confirm"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "accept-quotation-confirm"
+- scrollUntilVisible:
+    element: "CutMaster 1200W Heavy Grinder has a minimum order quantity of 5; the agreed quantity is 3."
+    direction: UP
+    timeout: 90000
+- takeScreenshot: b2b-22-minimum-refused
+- scrollUntilVisible:
+    element:
+      id: "accept-cancel"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "accept-cancel"
+
+# Nothing was created: same stage, same offer, same choices.
+- extendedWaitUntil:
+    visible: "Quote received"
+    timeout: 60000
+- assertNotVisible:
+    id: "rfq-continue-to-payment"
+- scrollUntilVisible:
+    element:
+      id: "counter-quotation"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "accept-quotation"
+
+# ---------------------------------------------------------------- counter with five
+- tapOn:
+    id: "counter-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "counter-quantity-.*"
+    timeout: 30000
+- tapOn:
+    id: "counter-quantity-.*"
+- eraseText: 8
+- inputText: "5"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "counter-price-.*"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "counter-price-.*"
+- eraseText: 12
+- inputText: "5700"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "counter-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "counter-message"
+- inputText: "Five units at a better price ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "counter-submit"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-22-counter-form
+- tapOn:
+    id: "counter-submit"
+- extendedWaitUntil:
+    visible: "Counter-offer sent"
+    timeout: 60000
+- assertVisible: "Your counter-offer.*v2"
+- takeScreenshot: b2b-22-counter-sent

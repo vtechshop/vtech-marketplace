@@ -1,0 +1,17 @@
+# CUSTOMER (part) — type VALUE into the field whose testID is FIELD.
+#
+#   - runFlow: {file: parts-b/type.yaml, env: {FIELD: address-city, VALUE: Chennai}}
+#
+# Scrolls DOWN to the field first, so call it for fields in top-to-bottom order.
+# The field is expected to be empty; use retype.yaml to replace what is there.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: ${FIELD}
+- inputText: ${VALUE}
+- hideKeyboard

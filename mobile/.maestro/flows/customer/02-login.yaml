@@ -1,0 +1,198 @@
+# ==========================================================================
+#  CUSTOMER SIGN-IN — refused with the wrong password, let in with the right one
+# ==========================================================================
+#
+# The real app, on a real phone, against the real backend:
+#
+#   sign out -> wrong password is refused -> right password signs in
+#            -> it is a CUSTOMER -> the session survives going to Home
+#
+# Everything is done through the screens. No token is set, no storage is
+# touched, no API is called and no app data is cleared.
+#
+# RUN IT
+#   maestro test -e TEST_EMAIL=... -e TEST_PASSWORD=... \
+#     mobile/.maestro/flows/customer/02-login.yaml
+#
+#   TEST_EMAIL / TEST_PASSWORD must be a CUSTOMER account that exists on the
+#   backend the app is pointed at. They are required, and are never written
+#   here. Metro and the backend must be running; pass -e EXPO_URL=... if this
+#   machine's address has changed.
+#
+# IT SIGNS OUT WHOEVER IS SIGNED IN. That is the point — the phone may be
+# holding an administrator's session, and a sign-in test that starts signed in
+# proves nothing. It leaves the phone signed in as the test customer.
+#
+# ONE WRONG PASSWORD, ONCE. The server counts failed sign-ins and locks the
+# address out after too many; this flow makes exactly one, and never retries it.
+#
+# THE ROLE IS READ OFF THE PROFILE SCREEN, which lists the account's roles by
+# the same names the website uses ("Customer", "Administrator"). An account
+# that also shows Administrator fails this flow: an administrator's session is
+# not a customer sign-in, whatever else works.
+#
+# SELECTORS are the app's own test ids (login-email, login-password,
+# login-submit, sign-out, product-card-*) and visible text where it has none.
+# The tabs are tapped by their accessibility label (", Profile"), never the
+# bare word — Android's navigation bar has a "Home" of its own.
+
+appId: host.exp.exponent
+name: Customer sign-in - wrong password refused, right password accepted
+env:
+  EXPO_URL: exp://192.168.1.34:8081
+  # Deliberately not a password anybody has.
+  # Short on purpose: a tap lands mid-field, and text longer than half the field
+  # would leave the cursor inside it, so erasing would only clear the left part.
+  WRONG_PASSWORD: Wr0ngE2E
+---
+# ----------------------------------------------------------------- open it
+# At Home, by its route. The project may have been left anywhere — on a screen
+# with no tab bar, or on one opened by a link with nothing behind it — so the
+# flow goes to the tabs by address rather than by stepping back.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- extendedWaitUntil:
+    visible: "Orders"
+    timeout: 90000
+
+# ----------------------------------------------------------------- sign out
+- tapOn: ".*, Profile"
+- extendedWaitUntil:
+    visible: "You are not signed in|Saved items(, [0-9]+)?"
+    timeout: 30000
+# Whoever it is. Through the button, as a person would: it is at the foot of
+# the account screen, under the account's own panel.
+- runFlow:
+    when:
+      visible:
+        id: "profile-account"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "sign-out"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "sign-out"
+
+# ----------------------------------------------------------------- 1. signed out
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000
+- assertVisible: "Sign in"
+- assertNotVisible:
+    id: "sign-out"
+- takeScreenshot: 01-signed-out-profile
+
+# ----------------------------------------------------------------- 2. wrong password
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- tapOn:
+    id: "login-email"
+- inputText: ${TEST_EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${WRONG_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+# The server's own words, which the screen repeats. It does not say WHICH of
+# the two was wrong — that would tell a stranger the address exists.
+- extendedWaitUntil:
+    visible: "Invalid email or password"
+    timeout: 30000
+# Still on the form, and still nobody.
+- assertVisible:
+    id: "login-submit"
+- assertVisible:
+    id: "login-email"
+- takeScreenshot: 02-wrong-password
+
+# ----------------------------------------------------------------- 3. right password
+# The address is still in its field; only the password is replaced.
+- tapOn:
+    id: "login-password"
+- eraseText: 60
+- inputText: ${TEST_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- extendedWaitUntil:
+    notVisible:
+      id: "login-submit"
+    timeout: 30000
+# Not taken on trust from the screen having changed: the app's own signed-in
+# control has to be there.
+- extendedWaitUntil:
+    visible: "Orders"
+    timeout: 30000
+- tapOn: ".*, Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- assertNotVisible: "You are not signed in"
+- assertNotVisible: "Invalid email or password"
+
+# ----------------------------------------------------------------- 4. a customer
+# The profile lists the account's roles. This one is a customer's, and is not
+# an administrator's.
+- assertVisible:
+    text: "Customer"
+    childOf:
+      id: "profile-account"
+- assertNotVisible: "Administrator|Admin"
+- takeScreenshot: 03-customer-signed-in
+# And the sign-out control is there for it.
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 30000
+
+# ----------------------------------------------------------------- 5. the session holds
+- tapOn: ".*, Home"
+# The tab keeps its scroll position from last time. Back to the top of it —
+# the storefront's opening panel and its "Browse all N products" button.
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    id: "home-browse-all"
+    text: "Browse all [0-9]+ products.*"
+# Down to the newest products. Cards are taken from BELOW this heading, so a
+# paid placement further up the page is never the one that gets tapped.
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "New arrivals"
+- assertVisible:
+    id: "product-card-.*"
+    below: "New arrivals"
+    index: 0
+# And it is still signed in after going there.
+- tapOn: ".*, Profile"
+- scrollUntilVisible:
+    element:
+      id: "profile-account"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    text: "Customer"
+    childOf:
+      id: "profile-account"
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 30000

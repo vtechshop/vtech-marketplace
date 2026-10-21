@@ -1,0 +1,80 @@
+# ==========================================================================
+#  CUSTOMER 16 — signing in takes the visitor on to where they were going
+# ==========================================================================
+#
+# PROVES
+#   - Signed out, the header's heart leads to sign-in; after signing in the
+#     visitor is on Saved items (where the heart was taking them), not Home.
+#   - Signed out, "Save for later" on a product leads to sign-in; after signing
+#     in the visitor is back on THAT product.
+#
+# PRECONDITIONS  seeded ${CUSTOMER_EMAIL}. Only signs in as it; changes nothing
+#   on the account (nothing is saved: the second half stops at the product).
+# LEAVES BEHIND  nothing. Signed in as ${CUSTOMER_EMAIL} at the end.
+appId: host.exp.exponent
+name: Customer 16 - Sign-in returns to the destination
+---
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- extendedWaitUntil:
+    visible:
+      id: "header-saved"
+    timeout: 90000
+
+# ----------------------------------------------------------------- the heart
+- tapOn:
+    id: "header-saved"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- tapOn:
+    id: "login-email"
+- inputText: ${CUSTOMER_EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- extendedWaitUntil:
+    visible: "Nothing saved yet|[0-9]+ saved items?( of [0-9]+)?"
+    timeout: 45000
+- assertNotVisible:
+    id: "login-submit"
+- takeScreenshot: customer-16-after-sign-in-saved-items
+
+# ----------------------------------------------------------------- Save for later on a product
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-DRILL-01
+      NAME: "ProDrill 18V Cordless Drill"
+- tapOn:
+    id: "save-for-later"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- tapOn:
+    id: "login-email"
+- inputText: ${CUSTOMER_EMAIL}
+- tapOn:
+    id: "login-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+# Back on the product they were looking at.
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+    timeout: 45000
+- assertVisible: "ProDrill 18V Cordless Drill"
+- assertNotVisible:
+    id: "login-submit"
+- takeScreenshot: customer-16-after-sign-in-product

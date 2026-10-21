@@ -1,0 +1,129 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the buyer sends one request for quotation
+# ==========================================================================
+#
+# Not a flow to run on its own: the numbered flows in the folder above call it.
+#
+#   - runFlow:
+#       file: sub/create-rfq.yaml
+#       env:
+#         SEARCH: "CutMaster 1200W"                  what is typed into the product finder
+#         PRODUCT: "CutMaster 1200W Heavy Grinder"   the listing's full name, as the app shows it
+#         HINT: "Minimum order 5 "                   a fragment of the selected product's own line
+#         QTY: "3"
+#         TARGET: "5500"                             rupees; optional in the app, always given here
+#         TAG: "Maestro moq ${RUN_ID}"               goes in Requirements; later flows prove the thread by it
+#
+# PRECONDITION: a business buyer is signed in.
+# LEAVES BEHIND: one new request, sent to that product's supplier, and the app
+# on that request's page at "Quote requested".
+#
+# The supplier is never chosen here — the server derives it from the product.
+# The product is chosen from the catalogue finder, never by an id.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /b2b/rfq/new
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-search"
+    timeout: 60000
+
+# Find the product, and select THAT row (the button beside its name).
+- tapOn:
+    id: "rfq-line-0-product-search"
+- inputText: ${SEARCH}
+- hideKeyboard
+- tapOn:
+    id: "rfq-line-0-product-search-submit"
+- extendedWaitUntil:
+    visible: ${PRODUCT}
+    timeout: 30000
+- tapOn:
+    id: "rfq-line-0-product-select-.*"
+    rightOf: ${PRODUCT}
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-change"
+    timeout: 30000
+- assertVisible: ${PRODUCT}
+- assertVisible: ${'.*' + HINT + '.*'}
+
+# Quantity and the price hoped for.
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-quantity"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-quantity"
+- inputText: ${QTY}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-target"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-target"
+- inputText: ${TARGET}
+- hideKeyboard
+
+# Requirements carry the tag the other roles look for.
+- scrollUntilVisible:
+    element:
+      id: "rfq-requirements"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-requirements"
+- inputText: ${TAG}
+- hideKeyboard
+
+# Where it is to be delivered.
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-city"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-city"
+- inputText: "Chennai"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-state"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-state"
+- inputText: "Tamil Nadu"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-pincode"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-pincode"
+- inputText: "600002"
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "rfq-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-submit"
+
+# The app goes to the new request. Nothing has been quoted yet.
+- extendedWaitUntil:
+    visible: "Quote requested"
+    timeout: 60000
+- assertVisible:
+    id: "rfq-attention"
+- assertVisible: ${PRODUCT}
+- assertVisible: "Waiting for the supplier"

@@ -1,4 +1,4 @@
-import { test, expect, settled } from '../fixtures.mjs';
+import { test, expect, settled, stockedRetailProduct, productCard } from '../fixtures.mjs';
 import { formatMoney } from '../../../src/lib/money.js';
 
 /**
@@ -95,12 +95,15 @@ test.describe('the cart on a phone', () => {
   test('is filled from a product, changed, reloaded, followed back to its product, and emptied — by tapping', async ({
     page,
     signIn,
+    request,
     browserName,
     viewport,
     deviceScaleFactor,
     userAgent,
     hasTouch,
   }) => {
+    // A product that can be bought, whatever earlier specs bought before this one.
+    const retail = await stockedRetailProduct(request, { quantity: 10 });
     await signIn('customer');
 
     // A clean start, the way a shopper would make one: the cart's own control.
@@ -121,7 +124,7 @@ test.describe('the cart on a phone', () => {
     await browse.tap();
     await expect(page).toHaveURL(/\/products$/);
     await settled(page);
-    const product = main(page).locator('a[href^="/products/"]').filter({ hasText: /\S/ }).first();
+    const product = productCard(page, retail);
     await product.tap();
     await expect(page).toHaveURL(/\/products\/[0-9a-f]{24}$/);
     await settled(page);

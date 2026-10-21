@@ -1,0 +1,261 @@
+# ==========================================================================
+#  WHOLESALE 16 — the request form's checks, the list's counts, and WITHDRAW
+# ==========================================================================
+#
+# BRANCH (self-contained): RivalTech Welding Gloves, supplier B.
+#
+# PROVES: the request form refuses to send nothing, a quantity of zero and a
+# malformed price, each where it is wrong; a second item is offered only from
+# the SAME supplier, and can be removed; sending a request raises the
+# "Waiting" count on the request list by exactly one; an unanswered request
+# can be withdrawn from its page with a reason, which closes it ("Withdrawn",
+# no further action) and takes the count back down.
+#
+# PRECONDITIONS: seed only (independent of the main chain).
+# LEAVES BEHIND: one withdrawn request "Maestro withdraw <RUN_ID>".
+appId: host.exp.exponent
+name: Wholesale 16 - request form validation, list counts, withdraw a request
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- the count, before
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs?view=waiting
+- extendedWaitUntil:
+    visible:
+      id: "rfq-view-waiting"
+      text: "Waiting, [0-9]+"
+    timeout: 60000
+- copyTextFrom:
+    id: "rfq-view-waiting"
+- evalScript: ${output.waitingBefore = parseInt(maestro.copiedText.split(', ')[1], 10)}
+- assertVisible:
+    id: "rfq-view-all"
+    text: "All, [0-9]+"
+- takeScreenshot: b2b-16-list-before
+
+# ---------------------------------------------------------------- the form says no
+- tapOn:
+    id: "rfqs-new"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-search"
+    timeout: 60000
+# Nothing chosen.
+- scrollUntilVisible:
+    element:
+      id: "rfq-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-submit"
+- scrollUntilVisible:
+    element: "Choose at least one product and enter a quantity"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: b2b-16-nothing-chosen
+
+# Choose the product from the finder.
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-product-search"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-product-search"
+- inputText: "RivalTech Welding"
+- hideKeyboard
+- tapOn:
+    id: "rfq-line-0-product-search-submit"
+- extendedWaitUntil:
+    visible: "RivalTech Welding Gloves"
+    timeout: 30000
+- tapOn:
+    id: "rfq-line-0-product-select-.*"
+    rightOf: "RivalTech Welding Gloves"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-change"
+    timeout: 30000
+- assertVisible: "RivalTech Welding Gloves"
+- assertVisible: ".*Minimum order 60 .*"
+
+# A quantity of zero, and a price with three decimals.
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-quantity"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-quantity"
+- inputText: "0"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Enter a whole number of units."
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-target"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-target"
+- inputText: "12.345"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Enter an amount in rupees, such as 90.00."
+    timeout: 30000
+- takeScreenshot: b2b-16-field-errors
+
+# Put right.
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-quantity"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-quantity"
+- eraseText: 5
+- inputText: "60"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-target"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-target"
+- eraseText: 10
+- inputText: "300"
+- hideKeyboard
+- assertNotVisible: "Enter a whole number of units."
+- assertNotVisible: "Enter an amount in rupees, such as 90.00."
+
+# ---------------------------------------------------------------- one supplier per request
+- scrollUntilVisible:
+    element:
+      id: "rfq-add-line"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-add-line"
+- scrollUntilVisible:
+    element: "Showing products from the same supplier.*"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "RivalTech Hammer Drill"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: "ProDrill 18V Cordless Drill"
+- assertNotVisible: "CutMaster 1200W Heavy Grinder"
+- takeScreenshot: b2b-16-same-supplier-only
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-1-remove"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-1-remove"
+- extendedWaitUntil:
+    notVisible:
+      id: "rfq-line-1-remove"
+    timeout: 30000
+
+# ---------------------------------------------------------------- send
+- scrollUntilVisible:
+    element:
+      id: "rfq-requirements"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-requirements"
+- inputText: "Maestro withdraw ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-submit"
+- extendedWaitUntil:
+    visible: "Quote requested"
+    timeout: 60000
+- assertVisible: "RivalTech Welding Gloves"
+- assertVisible: ".*Supplier: Audit Vendor B Traders.*"
+- copyTextFrom:
+    text: "RFQ-[0-9A-Za-z-]+"
+- evalScript: ${output.rfqNumber = maestro.copiedText}
+- takeScreenshot: b2b-16-request-sent
+
+# ---------------------------------------------------------------- the count, after
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs?view=waiting
+- extendedWaitUntil:
+    visible: ${'Open RFQ ' + output.rfqNumber + ', Quote requested'}
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "rfq-view-waiting"
+      text: ${'Waiting, ' + (output.waitingBefore + 1)}
+    timeout: 30000
+- takeScreenshot: b2b-16-list-after
+
+# ---------------------------------------------------------------- withdraw
+- tapOn: ${'Open RFQ ' + output.rfqNumber + ', Quote requested'}
+- extendedWaitUntil:
+    visible:
+      id: "rfq-attention"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "withdraw-rfq"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "withdraw-rfq"
+- extendedWaitUntil:
+    visible:
+      id: "withdraw-rfq-form-reason"
+    timeout: 30000
+- assertVisible: "The supplier will no longer be able to quote. This cannot be undone."
+- tapOn:
+    id: "withdraw-rfq-form-reason"
+- inputText: "No longer needed ${RUN_ID}"
+- hideKeyboard
+- takeScreenshot: b2b-16-withdraw-form
+- tapOn:
+    id: "withdraw-rfq-form-confirm"
+
+# Closed, and it says who closed it.
+- extendedWaitUntil:
+    visible: "Withdrawn"
+    timeout: 60000
+- assertVisible: "You withdrew this request."
+- assertVisible: "This request is closed"
+- assertNotVisible:
+    id: "withdraw-rfq"
+- takeScreenshot: b2b-16-withdrawn
+
+# Out of "Waiting" again, and under "Completed".
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs?view=completed
+- extendedWaitUntil:
+    visible: ${'Open RFQ ' + output.rfqNumber + ', Withdrawn'}
+    timeout: 60000
+- extendedWaitUntil:
+    visible:
+      id: "rfq-view-waiting"
+      text: ${'Waiting, ' + output.waitingBefore}
+    timeout: 30000
+- takeScreenshot: b2b-16-completed-list

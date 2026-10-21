@@ -1,0 +1,70 @@
+# ==========================================================================
+#  ACCESS — a customer cannot open another customer's order by its route
+# ==========================================================================
+#
+# PROVES  signed in as ${CUSTOMER_EMAIL}, opening by route an order that
+#   belongs to SOMEBODY ELSE:
+#     /order/${OTHER_ORDER_ID}
+#   shows "Order not found — This order does not exist, or it is not yours."
+#   and nothing of the order: no number, no items, no address, no actions.
+#   The server answers 404 rather than 403, so the answer is the same one a
+#   made-up id gets — which the flow also opens.
+#
+# REQUIRES  -e OTHER_ORDER_ID=<24-hex id of an order NOT placed by
+#   the customer> — e.g. one placed by the second customer or the business
+#   buyer. Read-only way to get it (the isolated API):
+#     1. POST /api/v1/auth/login {email: audit.customer2@example.com, password}
+#     2. GET  /api/v1/customer/orders  with that bearer token -> data[0].id
+#   (or, as the administrator, GET /api/v1/admin/orders and take one whose
+#   buyer is not the customer). The seed places NO orders: one must have been
+#   placed by a customer flow for a different account first.
+#
+# PRECONDITIONS  as above.
+# LEAVES BEHIND  nothing.
+appId: host.exp.exponent
+name: Access - customer cannot open another customer's order
+---
+- assertTrue: ${OTHER_ORDER_ID.length == 24}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+
+# ------------------------------------------------ somebody else's order
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: ${'/order/' + OTHER_ORDER_ID}
+- extendedWaitUntil:
+    visible:
+      id: "order-error"
+    timeout: 45000
+- assertVisible: "Order not found"
+- assertVisible: "This order does not exist, or it is not yours\\."
+- assertNotVisible: ".*ORD-[0-9A-Za-z]+.*"
+- assertNotVisible: "Cancel order|Cancel this order.*|Pay now|Confirm delivery"
+- assertVisible:
+    id: "order-back-to-orders"
+- takeScreenshot: rbac-06-customer-other-order-not-found
+
+# ------------------------------------------------ an id that belongs to nobody
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /order/64b7f0c2a1d3e4f5a6b7c8d9
+- extendedWaitUntil:
+    visible:
+      id: "order-error"
+    timeout: 45000
+- assertVisible: "Order not found"
+- assertVisible: "This order does not exist, or it is not yours\\."
+- takeScreenshot: rbac-06-customer-nobody-order-not-found
+
+# The way out leads to the customer's own orders.
+- tapOn:
+    id: "order-back-to-orders"
+- extendedWaitUntil:
+    notVisible:
+      id: "order-error"
+    timeout: 30000

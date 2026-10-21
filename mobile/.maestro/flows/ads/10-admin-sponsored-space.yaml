@@ -1,0 +1,309 @@
+# ==========================================================================
+#  ADS 10 — an administrator creates, retires, activates and edits a space
+# ==========================================================================
+#
+# PROVES   "Create space" is unavailable without a key and a name, and for a
+#          category placement without a category; a key that already exists
+#          (HOME_HERO) and a key with illegal characters are each refused in the
+#          server's words; a valid space is created and listed Active; Retire
+#          asks first ("Keep it active" keeps it), then shows Retired/Activate;
+#          Activate puts it back; the edit sheet shows the key as fixed and saves
+#          a new reserve price and description.
+# NEEDS    Seed state (the HOME_HERO space). FIRST use of this RUN_ID: the key
+#          MAESTRO_<RUN_ID> must not exist yet.
+# LEAVES   An ACTIVE home-page space "Maestro Space ${RUN_ID}", reserve 500.00,
+#          for flow 11 to generate auctions for.
+appId: host.exp.exponent
+name: Ads 10 - admin creates, retires, activates and edits a sponsored space
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/sponsored-spaces
+- extendedWaitUntil:
+    visible:
+      id: "space-key"
+    timeout: 60000
+
+# ------------------------------------------------------------ nothing typed: no create
+- scrollUntilVisible:
+    element:
+      id: "space-create-submit"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "space-create-submit"
+    enabled: false
+
+# ------------------------------------------------------------ a key that is taken
+- scrollUntilVisible:
+    element:
+      id: "space-key"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "space-key"
+- inputText: "HOME_HERO"
+- hideKeyboard
+- tapOn:
+    id: "space-name"
+- inputText: ${output.spaceName}
+- hideKeyboard
+
+# A category placement needs its category before it can be created.
+- scrollUntilVisible:
+    element:
+      id: "space-placement"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-placement"
+- extendedWaitUntil:
+    visible:
+      id: "space-placement-option-CATEGORY"
+    timeout: 30000
+- tapOn:
+    id: "space-placement-option-CATEGORY"
+- scrollUntilVisible:
+    element:
+      id: "space-category"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "space-create-submit"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "space-create-submit"
+    enabled: false
+- takeScreenshot: ads-10-category-placement-needs-category
+- scrollUntilVisible:
+    element:
+      id: "space-placement"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "space-placement"
+- tapOn:
+    id: "space-placement-option-HOME"
+- extendedWaitUntil:
+    notVisible:
+      id: "space-category"
+    timeout: 30000
+
+- scrollUntilVisible:
+    element:
+      id: "space-reserve"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-reserve"
+- inputText: "400"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "space-create-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-create-submit"
+- scrollUntilVisible:
+    element:
+      id: "space-create-error"
+    direction: UP
+    timeout: 60000
+- assertVisible: "A sponsored space with that key already exists\\."
+- takeScreenshot: ads-10-key-already-exists
+
+# ------------------------------------------------------------ a key with illegal characters
+- scrollUntilVisible:
+    element:
+      id: "space-key"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-key"
+- eraseText: 20
+- inputText: "BAD KEY!"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "space-create-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-create-submit"
+- scrollUntilVisible:
+    element: "Use capital letters, numbers and underscores only"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-10-key-illegal
+
+# ------------------------------------------------------------ created
+- scrollUntilVisible:
+    element:
+      id: "space-key"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "space-key"
+- eraseText: 20
+- inputText: ${output.spaceKey}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "space-create-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "space-create-submit"
+- scrollUntilVisible:
+    element:
+      id: "space-create-done"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    text: ${output.spaceName + ' was created.'}
+- takeScreenshot: ads-10-space-created
+
+- scrollUntilVisible:
+    element:
+      id: "space-toggle-[0-9a-f]{24}"
+      childOf:
+        id: "space-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "space-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: ${output.spaceKey}
+      - text: "Active"
+      - text: "Home page"
+      - text: ".*400\\.00"
+- takeScreenshot: ads-10-space-listed
+
+# ------------------------------------------------------------ retire: asked first
+- tapOn:
+    id: "space-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    visible:
+      id: "space-retire-confirm"
+    timeout: 30000
+- assertVisible: "Retire this space\\?"
+- assertVisible:
+    text: ${output.spaceName + ' will be taken off sale. It can be activated again later, and its history is kept.'}
+- takeScreenshot: ads-10-retire-confirm
+- tapOn:
+    id: "space-retire-confirm-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "space-retire-confirm"
+    timeout: 30000
+- assertVisible:
+    id: "space-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: "Active"
+
+- tapOn:
+    id: "space-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    visible:
+      id: "space-retire-confirm-confirm"
+    timeout: 30000
+- tapOn:
+    id: "space-retire-confirm-confirm"
+- extendedWaitUntil:
+    visible:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: "Retired"
+    timeout: 30000
+- assertVisible:
+    id: "space-toggle-[0-9a-f]{24}"
+    text: "Activate"
+    childOf:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- assertNotVisible:
+    id: "space-active-error"
+- takeScreenshot: ads-10-space-retired
+
+# ------------------------------------------------------------ activate
+- tapOn:
+    id: "space-toggle-[0-9a-f]{24}"
+    childOf:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    visible:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: "Active"
+    timeout: 30000
+
+# ------------------------------------------------------------ the edit sheet
+- tapOn:
+    id: "space-edit-[0-9a-f]{24}"
+    childOf:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    visible:
+      id: "space-edit-save"
+    timeout: 30000
+- assertVisible: "Edit space"
+- assertVisible: "The key is the space.s permanent address and cannot be changed\\."
+- assertVisible:
+    id: "space-edit-name"
+    text: ${output.spaceName}
+- assertVisible:
+    id: "space-edit-reserve"
+    text: "400"
+- takeScreenshot: ads-10-edit-sheet
+- tapOn:
+    id: "space-edit-reserve"
+- eraseText: 10
+- inputText: "500"
+- tapOn:
+    id: "space-edit-description"
+- inputText: "Maestro edited placement"
+- hideKeyboard
+- tapOn:
+    id: "space-edit-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "space-edit-save"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "space-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+        - text: ".*500\\.00"
+        - text: "Maestro edited placement"
+        - text: "Active"
+    timeout: 30000
+- takeScreenshot: ads-10-space-edited

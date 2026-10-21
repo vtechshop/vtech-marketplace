@@ -1,0 +1,116 @@
+# ==========================================================================
+#  CUSTOMER 17 — Home and the tab bar, signed in
+# ==========================================================================
+#
+# PROVES
+#   - Signed in, Home is the same storefront (search bar, opening panel,
+#     Browse all, deals, new arrivals) - and, as signed out, no category row.
+#   - The header's heart now opens Saved items and the bell opens
+#     Notifications - neither asks for a sign-in.
+#   - Each tab of the bar opens its screen (Search, Cart, Profile, Home).
+#   - Profile greets the account and lists its shopping rows.
+#
+# PRECONDITIONS  none (the run's shopper is registered on demand).
+# LEAVES BEHIND  the shopper account. Signed in as it.
+appId: host.exp.exponent
+name: Customer 17 - Home signed in, header actions, tabs
+---
+- runFlow: parts-a/shopper.yaml
+
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "home-browse-all"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Find it, add it to your cart, and it.s on its way"
+- assertVisible:
+    id: "home-browse-all"
+    text: "Browse all [0-9]+ products.*"
+- assertVisible:
+    id: "home-search"
+- assertNotVisible: "Shop by category"
+- assertNotVisible:
+    id: "home-category-.*"
+- takeScreenshot: customer-17-home-signed-in
+- scrollUntilVisible:
+    element: "Today.s deals"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- the heart
+- tapOn:
+    id: "header-saved"
+- extendedWaitUntil:
+    visible: "Nothing saved yet|[0-9]+ saved items?( of [0-9]+)?"
+    timeout: 30000
+- assertNotVisible:
+    id: "login-submit"
+- takeScreenshot: customer-17-heart-opens-saved
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the bell
+- tapOn:
+    id: "header-notifications"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-all"
+    timeout: 30000
+- assertNotVisible:
+    id: "login-submit"
+- takeScreenshot: customer-17-bell-opens-notifications
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the tabs
+- tapOn: ".*, Search"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- tapOn: ".*, Cart"
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 30000
+- assertNotVisible: "Sign in to see your cart"
+- tapOn: ".*, Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
+    direction: UP
+    timeout: 30000
+# A shopper's own shortcuts sit with who they are.
+- assertVisible:
+    id: "profile-shortcuts"
+- assertVisible:
+    id: "profile-orders"
+- assertVisible:
+    id: "profile-saved"
+- assertVisible:
+    id: "profile-cart"
+- takeScreenshot: customer-17-profile-signed-in
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000

@@ -1,0 +1,249 @@
+# ==========================================================================
+#  CUSTOMER 20 — filtering the catalogue: category, brand, in stock, chips
+# ==========================================================================
+#
+# PROVES
+#   - The Filters sheet offers Category, Brand, "In stock only" and a price
+#     range, and says what prices the results run between.
+#   - Choosing a category and pressing "Show results" filters the list, shows
+#     the category as a chip, and the button reads "Filters (1)".
+#   - Adding a brand narrows it further ("Filters (2)"); the other brand's
+#     product is gone.
+#   - A chip's own tap removes just that filter.
+#   - "In stock only" is applied as a chip.
+#   - The "Clear all" chip removes every filter.
+#   - "Clear all" INSIDE the sheet empties the sheet's choices.
+#
+# PRECONDITIONS  the demo seed (Cordless Drills holds two ProLine drills and
+#   one RivalTech drill). Signed in or out; does not change who is.
+# LEAVES BEHIND  nothing. The Search tab is left clean.
+#
+# LIMIT  every published seeded product is in stock, so "In stock only" cannot
+#   be SEEN to remove anything here; what is proved is that it is applied, shown
+#   and removable, and the list still loads.
+appId: host.exp.exponent
+name: Customer 20 - Filters - category, brand, in stock, chips, clear all
+---
+- runFlow: parts-a/reset-search.yaml
+
+# ----------------------------------------------------------------- the sheet
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filters-apply"
+    timeout: 30000
+- assertVisible:
+    id: "filter-category"
+    text: "Category: All categories"
+- assertVisible:
+    id: "filter-brand"
+    text: "Brand: All brands"
+- assertVisible:
+    id: "filter-in-stock"
+    text: "In stock only"
+- assertVisible: "Hide products that cannot be bought right now."
+- assertVisible: "These results run from ₹.* to ₹.*"
+- assertVisible:
+    id: "filter-min-price"
+- assertVisible:
+    id: "filter-max-price"
+- assertVisible:
+    id: "filters-apply"
+    text: "Show results"
+- assertVisible:
+    id: "filters-clear"
+    text: "Clear all"
+- takeScreenshot: customer-20-filters-sheet
+
+# ----------------------------------------------------------------- category
+- tapOn:
+    id: "filter-category"
+- extendedWaitUntil:
+    visible:
+      id: "filter-category-option-.*"
+      text: "Cordless Drills"
+    timeout: 15000
+- assertVisible:
+    id: "filter-category-option-none"
+    text: "All categories"
+- assertVisible:
+    id: "filter-category-option-.*"
+    text: "Head Protection"
+- takeScreenshot: customer-20-category-options
+- tapOn:
+    id: "filter-category-option-.*"
+    text: "Cordless Drills"
+- extendedWaitUntil:
+    visible:
+      id: "filter-category"
+      text: "Category: Cordless Drills"
+    timeout: 15000
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Cordless Drills"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products? in Cordless Drills"
+    timeout: 45000
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(1\)'
+- assertNotVisible:
+    id: "product-card-.*"
+    text: ".*(Helmet|Gloves|Grinder).*"
+- takeScreenshot: customer-20-category-applied
+
+# ----------------------------------------------------------------- and a brand
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand"
+    timeout: 30000
+# The sheet opens holding what is applied.
+- assertVisible:
+    id: "filter-category"
+    text: "Category: Cordless Drills"
+- tapOn:
+    id: "filter-brand"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand-option-ProLine"
+    timeout: 15000
+- tapOn:
+    id: "filter-brand-option-ProLine"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand"
+      text: "Brand: ProLine"
+    timeout: 15000
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-brand"
+      text: "Remove filter: ProLine"
+    timeout: 30000
+- assertVisible:
+    id: "filter-chip-category"
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(2\)'
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "ProDrill .*"
+    timeout: 45000
+- assertNotVisible:
+    id: "product-card-.*"
+    text: "RivalTech .*"
+- takeScreenshot: customer-20-category-and-brand
+
+# ----------------------------------------------------------------- one chip off
+- tapOn:
+    id: "filter-chip-brand"
+- extendedWaitUntil:
+    notVisible:
+      id: "filter-chip-brand"
+    timeout: 15000
+- assertVisible:
+    id: "filter-chip-category"
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(1\)'
+# The other brand's drill is back.
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "RivalTech Hammer Drill, .*"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- in stock only
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-in-stock"
+    timeout: 30000
+- tapOn:
+    id: "filter-in-stock"
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-stock"
+      text: "Remove filter: In stock only"
+    timeout: 30000
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(2\)'
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products? in Cordless Drills"
+    timeout: 45000
+- takeScreenshot: customer-20-in-stock-chip
+
+# ----------------------------------------------------------------- Clear all (the chip)
+- tapOn:
+    id: "filter-clear-all"
+- extendedWaitUntil:
+    notVisible:
+      id: "filter-clear-all"
+    timeout: 15000
+- assertNotVisible:
+    id: "filter-chip-category"
+- assertNotVisible:
+    id: "filter-chip-stock"
+- assertVisible:
+    id: "search-filters"
+    text: "Filters"
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- takeScreenshot: customer-20-cleared
+
+# ----------------------------------------------------------------- Clear all (inside the sheet)
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand"
+    timeout: 30000
+- tapOn:
+    id: "filter-brand"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand-option-GuardPro"
+    timeout: 15000
+- tapOn:
+    id: "filter-brand-option-GuardPro"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand"
+      text: "Brand: GuardPro"
+    timeout: 15000
+- tapOn:
+    id: "filters-clear"
+- extendedWaitUntil:
+    visible:
+      id: "filter-brand"
+      text: "Brand: All brands"
+    timeout: 15000
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    notVisible:
+      id: "filters-apply"
+    timeout: 15000
+- assertNotVisible:
+    id: "filter-clear-all"

@@ -1,0 +1,91 @@
+# ==========================================================================
+#  ADMIN — revoke the granted roles, and the account loses the console
+# ==========================================================================
+#
+# PROVES
+#   - the role editor opens with the account's current roles; REMOVING ADMIN
+#     shows no "grants full platform access" warning (that is for granting)
+#   - saving CUSTOMER alone updates the row's role list
+#   - THE EFFECT, after that account signs in again: its Profile shows only the
+#     Customer badge and no Administration or Wholesale workspace row, and the
+#     console opened BY ITS ROUTE answers "Access denied"
+#
+# PRECONDITIONS  07-user-roles-grant.yaml ran in this run: the throwaway
+#   maestro.${RUN_ID}.adm@example.test holds CUSTOMER, B2B_BUYER, ADMIN.
+# LEAVES BEHIND  the throwaway ACTIVE with the single role CUSTOMER; an audit
+#   entry "Roles changed to CUSTOMER". The phone is signed in as the throwaway.
+appId: host.exp.exponent
+name: Admin - revoke roles from the throwaway account, console is denied
+---
+- evalScript: ${output.tEmail = 'maestro.' + RUN_ID + '.adm@example.test'}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: helpers/find-user.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "CUSTOMER, B2B_BUYER, ADMIN . joined .*"
+
+- tapOn:
+    id: "admin-user-.*-roles"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-roles-save"
+    timeout: 15000
+- tapOn:
+    id: "admin-user-role-ADMIN"
+- tapOn:
+    id: "admin-user-role-B2B_BUYER"
+- assertNotVisible: "This grants full platform access"
+- assertNotVisible: "Every account keeps at least one role\\."
+- takeScreenshot: admin-08-role-editor-revoking
+- tapOn:
+    id: "admin-user-roles-save"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-user-roles-save"
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "CUSTOMER . joined .*"
+    timeout: 30000
+- assertNotVisible: "CUSTOMER, B2B_BUYER, ADMIN . joined .*"
+- takeScreenshot: admin-08-roles-revoked-on-row
+
+# ------------------------------------------------ the effect, in its Profile
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "Customer"
+- assertNotVisible: "Administrator"
+- assertNotVisible: "Business buyer"
+- scrollUntilVisible:
+    element:
+      id: "profile-sell"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "profile-workspace-ADMIN"
+- assertNotVisible:
+    id: "profile-workspace-B2B_BUYER"
+- assertNotVisible:
+    id: "profile-admin-card"
+- takeScreenshot: admin-08-profile-no-workspaces
+
+# The console by its route: refused, and nothing of it is drawn.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "admin-dashboard"
+- assertNotVisible: "Platform console"
+- takeScreenshot: admin-08-revoked-account-denied

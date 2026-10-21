@@ -1,0 +1,41 @@
+# ==========================================================================
+#  WHOLESALE 27 — the buyer accepts the first quotation as it stands, and pays
+# ==========================================================================
+#
+# *** COORDINATOR: THIS FLOW NEEDS THE GATEWAY, exactly as 09 does. Start
+#     `node <scratch>/t-b2b/gateway.mjs` just before it (or leave one running
+#     with `--watch`). See sub/pay-online.yaml. ***
+#
+# PROVES: a quotation can be accepted without any negotiation, straight from
+# "Quote received"; and "Pay now" on the wholesale order leads to the same
+# payment as "Continue to payment" did in 09.
+#
+# PRECONDITIONS: 26.
+# LEAVES BEHIND: the buyer's newest wholesale order — 20 x ProDrill 12V at
+# 4,900.00 — paid and Confirmed.
+appId: host.exp.exponent
+name: Wholesale 27 - buyer accepts a first quotation and pays from the order
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Quote received"
+      PRODUCT: "ProDrill 12V Compact Drill"
+      TAG: "Maestro second ${RUN_ID}"
+- runFlow: sub/buyer-accept.yaml
+
+# This time by way of the order and its own "Pay now".
+- tapOn:
+    id: "rfq-view-order"
+- extendedWaitUntil:
+    visible:
+      id: "pay-now"
+    timeout: 60000
+- assertVisible: "Payment Pending"
+- tapOn:
+    id: "pay-now"
+- runFlow: sub/pay-online.yaml

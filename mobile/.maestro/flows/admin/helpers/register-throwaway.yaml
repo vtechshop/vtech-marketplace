@@ -1,0 +1,80 @@
+# ==========================================================================
+#  HELPER — be signed in as a THROWAWAY customer account, registering it first
+# ==========================================================================
+#
+#   - runFlow:
+#       file: helpers/register-throwaway.yaml
+#       env:
+#         EMAIL: ${'maestro.' + RUN_ID + '.adm@example.test'}
+#         LAST: Drill
+#
+# Registers "Maestro <LAST>" <EMAIL> through the app's own sign-up form, as an
+# ordinary CUSTOMER (the form's default account type), with the run's
+# ${PASSWORD}. If the address already has an account — the flow is being run a
+# second time with the same RUN_ID — the form's own "Sign in instead" answer is
+# what is waited for, and the account is signed in instead.
+#
+# Leaves the phone signed in as EMAIL, on Profile.
+#
+# Not a flow to run on its own: it lives in helpers/ so a directory run of
+# admin/ does not pick it up.
+appId: host.exp.exponent
+---
+- runFlow: ../../common/sign-out.yaml
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /register
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 30000
+
+# The keyboard is put away after each field so the next one is on screen.
+- tapOn:
+    id: "register-firstName"
+- inputText: "Maestro"
+- hideKeyboard
+- tapOn:
+    id: "register-lastName"
+- inputText: ${LAST}
+- hideKeyboard
+- tapOn:
+    id: "register-email"
+- inputText: ${EMAIL}
+- hideKeyboard
+- tapOn:
+    id: "register-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-submit"
+
+# Either the account was made (Home, with its tab bar) or the server said the
+# address is taken (the form offers "Sign in instead").
+- extendedWaitUntil:
+    visible: "Sign in instead|.*, Profile"
+    timeout: 45000
+- runFlow:
+    when:
+      visible: "Sign in instead"
+    commands:
+      - runFlow:
+          file: ../../common/sign-in.yaml
+          env:
+            EMAIL: ${EMAIL}
+
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- assertVisible: ${EMAIL}

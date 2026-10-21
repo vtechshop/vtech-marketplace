@@ -1,0 +1,93 @@
+# ==========================================================================
+#  SELLER 40 — a retail order, fulfilled by its seller, cash collected by them
+# ==========================================================================
+#
+# PROVES   a shopper's cash-on-delivery order reaches the seller's RETAIL
+#          queue and is taken all the way by the seller on the phone:
+#            Confirmed → Start processing → Mark ready to ship →
+#            Create a shipment (package-count validation; no carrier yet) →
+#            dispatch refused until carrier AND tracking are given →
+#            Mark dispatched (Shipped) → Cash collected (asked twice) →
+#            Record delivery (asked twice) → Delivered, with its history.
+#          Each button appears only when the server opens that step, and is
+#          gone once it is done.
+#          Then, on Earnings: because the SELLER kept the cash there is no
+#          "Sale" credit for this order — only the platform's fee, as a debit.
+# NEEDS    00 (cash on delivery on). Seed: audit.customer2 with its default
+#          address; "ProDrill 12V Compact Drill" published and in stock.
+#          ONE seller in the cart — the buyer's cart is emptied first, because
+#          an order with two sellers' goods cannot be processed by either.
+# LEAVES   one DELIVERED, cash-collected retail order for vendor A, and a
+#          "Platform fee" debit on vendor A's statement. One unit of stock gone.
+#
+# The buyer's half is the short step in parts/place-cod-order.yaml; the
+# shopper-side checks of that journey belong to the customer flows.
+appId: host.exp.exponent
+name: Seller 40 - retail COD order fulfilled, seller records the cash
+---
+- runFlow:
+    file: parts/place-cod-order.yaml
+    env:
+      BUYER_EMAIL: ${CUSTOMER2_EMAIL}
+      SEARCH: Compact
+      PRODUCT: ProDrill 12V Compact Drill
+- runFlow:
+    file: parts/seller-fulfil.yaml
+    env:
+      SELLER_EMAIL: ${VENDOR_EMAIL}
+      COLLECT_CASH: 'yes'
+
+# ----------------------------------------------------------------- what it did to the money
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "statement-type"
+- extendedWaitUntil:
+    visible:
+      id: "statement-type-option-PLATFORM_FEE"
+    timeout: 15000
+- tapOn:
+    id: "statement-type-option-PLATFORM_FEE"
+# The fee for THIS order, taken (−), not earned.
+- scrollUntilVisible:
+    element: ${output.orderNumber + ' · .*'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "−₹.*"
+    childOf:
+      id: "statement-entry-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.orderNumber + ' · .*'}
+- takeScreenshot: 40-statement-fee-debit
+# And no sale was credited for it: the seller already holds the proceeds.
+- scrollUntilVisible:
+    element:
+      id: "statement-type"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "statement-type"
+- tapOn:
+    id: "statement-type-option-SELLER_EARNING"
+- extendedWaitUntil:
+    visible:
+      id: "statement-type"
+      text: "Kind: Sale"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: "Nothing matches|.* · .*[0-9]{4}"
+    timeout: 30000
+- assertNotVisible: ${output.orderNumber + ' · .*'}
+- takeScreenshot: 40-statement-no-sale-for-seller-held-cash

@@ -1,0 +1,64 @@
+# ==========================================================================
+#  AFFILIATE 19 — the administrator makes sure cash on delivery is offered
+# ==========================================================================
+#
+# WHY IT IS IN THIS AREA
+#   The referral journey's order (flow 22) is paid in cash on delivery, and
+#   cash on delivery is OFF on a freshly seeded stack (PlatformSetting
+#   cod.enabled defaults to false; the seed does not turn it on). Without this
+#   step the payment screen says "Cash on delivery is not available right now."
+#
+# PROVES
+#   - Console → Settings → "Cash on delivery": the switch is found, and after
+#     this flow it is ON. If it was already on, nothing is pressed.
+#
+# PRECONDITIONS
+#   None.
+#
+# LEAVES BEHIND
+#   Cash on delivery available, no maximum changed. It is left ON (other
+#   areas' COD flows need the same). Maintenance mode and the registration
+#   switches on the same screen are not touched. Signed in as the administrator.
+#
+# HOW "ON" IS READ: the switch is one accessible checkbox, so its tick is not a
+# separate piece of text; its checked state is read from the control itself.
+appId: host.exp.exponent
+name: Affiliate 19 - admin turns cash on delivery on (if it is off)
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cod-enabled"
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "admin-settings-cod-enabled"
+    text: "Cash on delivery available"
+- takeScreenshot: affiliate-19-cod-before
+
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-cod-enabled"
+        checked: false
+    commands:
+      - tapOn:
+          id: "admin-settings-cod-enabled"
+
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-cod-enabled"
+      checked: true
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-cod-error"
+- assertNotVisible:
+    id: "admin-settings-maintenance-on"
+- takeScreenshot: affiliate-19-cod-on

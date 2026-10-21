@@ -1,14 +1,24 @@
 import React, { useEffect } from 'react';
-import { Stack, useRouter, useSegments } from 'expo-router';
+import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
+import { decideGate } from '../src/auth/navigationGate';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import { fontFiles } from '../src/ui/fonts';
+import { ToastProvider } from '../src/ui/Toast';
+import { buyerScreenOptions } from '../src/components/AppHeader';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { ApiError } from '../src/api/client';
 import { useNotificationRouting } from '../src/features/notifications/usePush';
+import { ReferralCapture } from '../src/features/affiliate/ReferralCapture';
 import { Loading } from '../src/ui';
-import { colors } from '../src/ui/theme';
+import { useAppFocusForQueries } from '../src/lib/appFocus';
+
+// A screen that throws while it is being drawn is replaced by this, not by a
+// blank app. expo-router picks it up by name from the layout that exports it.
+export { AppErrorBoundary as ErrorBoundary } from '../src/components/AppErrorBoundary';
 
 /**
  * ==========================================================================
@@ -69,6 +79,11 @@ const queryClient = new QueryClient({
 function NavigationGate({ children }: { children: React.ReactNode }) {
   const { isAuthenticated, isRestoring } = useAuth();
   const segments = useSegments();
+  // WHERE the visitor actually is — `/order/66f…`, `/checkout/payment?orderId=…`.
+  // The segments above are the FILES (`order`, `[id]`): right for deciding which
+  // group a screen belongs to, and useless as an address to come back to.
+  const pathname = usePathname();
+  const params = useGlobalSearchParams();
   const router = useRouter();
 
   /**
@@ -81,22 +96,24 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
   useNotificationRouting();
 
   useEffect(() => {
-    if (isRestoring) return;
+    // The decision is `decideGate`'s (src/auth/navigationGate.ts) — the
+    // website's ProtectedRoute and GuestRoute in one place, and testable.
+    const decision = decideGate({ isRestoring, isAuthenticated, segments, pathname, params });
 
-    const inAuthGroup = segments[0] === '(auth)';
-    const inProtectedGroup = segments[0] === 'account' || segments[0] === 'checkout';
-
-    if (!isAuthenticated && inProtectedGroup) {
-      // The destination is preserved so the user lands where they were going
-      // after signing in — see the `next` handling in (auth)/login.
-      router.replace({ pathname: '/(auth)/login', params: { next: `/${segments.join('/')}` } });
+    if (decision.kind === 'sign-in') {
+      // The destination is preserved — the real address, query and all — so the
+      // visitor lands where they were going after signing in.
+      router.replace({ pathname: '/(auth)/login', params: { next: decision.next } });
       return;
     }
 
-    if (isAuthenticated && inAuthGroup) {
-      router.replace('/(tabs)');
+    if (decision.kind === 'leave-sign-in') {
+      // Signed in, and still on a sign-in screen: on to where they were going.
+      // The sign-in screen itself navigates to this SAME address after a
+      // successful sign-in, so whichever of the two acts second changes nothing.
+      router.replace(decision.to as never);
     }
-  }, [isAuthenticated, isRestoring, segments, router]);
+  }, [isAuthenticated, isRestoring, segments, pathname, params, router]);
 
   if (isRestoring) return <Loading label="Restoring your session…" />;
 
@@ -104,26 +121,37 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  // The website's typefaces, before the first screen is drawn — so no screen
+  // is ever seen in one typeface and then redrawn in another. If the files
+  // cannot be loaded the app goes ahead in the platform's typeface.
+  // The app coming back to the foreground is this app's "the tab regained
+  // focus". Only queries that ask to be read again then are affected.
+  useAppFocusForQueries();
+
+  const [fontsLoaded, fontsError] = useFonts(fontFiles);
+  if (!fontsLoaded && !fontsError) return null;
+
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
         <QueryClientProvider client={queryClient}>
           <AuthProvider>
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
+            {/* A referral link that opened the app is claimed once somebody is signed in. */}
+            <ReferralCapture />
+            {/* Short confirmations ("Added to cart"), drawn over whichever screen is showing. */}
+            <ToastProvider>
             <NavigationGate>
-              <Stack
-                screenOptions={{
-                  headerStyle: { backgroundColor: colors.background },
-                  headerTintColor: colors.ink,
-                  headerTitleStyle: { fontWeight: '600' },
-                  // Android's hardware back button is handled by expo-router
-                  // through the native stack; nothing custom is needed.
-                  headerBackButtonDisplayMode: 'minimal',
-                  contentStyle: { backgroundColor: colors.background },
-                }}
-              >
+              {/* The bar of every screen above the tabs, with the Retail / Wholesale switch in it. */}
+              <Stack screenOptions={buyerScreenOptions}>
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+                {/* Each workspace is a stack with a bar of its own; this one must not draw a second above it. */}
+                <Stack.Screen name="vendor" options={{ headerShown: false }} />
+                <Stack.Screen name="b2b" options={{ headerShown: false }} />
+                <Stack.Screen name="affiliate" options={{ headerShown: false }} />
+                <Stack.Screen name="admin" options={{ headerShown: false }} />
+                <Stack.Screen name="legal" options={{ headerShown: false }} />
                 <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
                 <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
                 <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />
@@ -131,8 +159,23 @@ export default function RootLayout() {
                   name="checkout/payment"
                   options={{ title: 'Payment', gestureEnabled: false }}
                 />
+                {/*
+                  Named HERE, not only from inside the screen: a screen that is
+                  still loading, or showing an error, has not drawn its own
+                  title yet, and the bar would read "account/saved". A screen
+                  may still set a more exact one once it knows it.
+                */}
+                <Stack.Screen name="account/profile" options={{ title: 'Personal information' }} />
+                <Stack.Screen name="account/security" options={{ title: 'Password and security' }} />
+                <Stack.Screen name="account/addresses" options={{ title: 'Addresses' }} />
+                <Stack.Screen name="account/saved" options={{ title: 'Saved items' }} />
+                <Stack.Screen name="notifications/index" options={{ title: 'Notifications' }} />
+                <Stack.Screen name="notifications/preferences" options={{ title: 'Notification settings' }} />
+                <Stack.Screen name="contact" options={{ title: 'Contact Us' }} />
+                <Stack.Screen name="+not-found" options={{ title: 'Page not found' }} />
               </Stack>
             </NavigationGate>
+            </ToastProvider>
           </AuthProvider>
         </QueryClientProvider>
       </SafeAreaProvider>

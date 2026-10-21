@@ -1,0 +1,78 @@
+# ==========================================================================
+#  ADS 21 — the seller sees the approved creative on the paid placement
+# ==========================================================================
+#
+# PROVES   The booking reads Paid and Upcoming; the editor reads "Approved" and
+#          shows the "Currently approved" snapshot (headline and supporting
+#          line) — what will actually run.
+# NEEDS    Flow 20 (creative approved).
+# LEAVES   Nothing new.
+# NOT HERE The placement on the storefront: it runs in its own month, which has
+#          not begun, so no screen can show it yet.
+appId: host.exp.exponent
+name: Ads 21 - seller sees the approved creative on the paid placement
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-bookings
+- extendedWaitUntil:
+    visible: "The placements you have won\\..*"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "booking-content-[0-9a-f]{24}"
+      childOf:
+        id: "booking-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "booking-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: "Upcoming"
+      - text: "Paid"
+      - text: ".*900\\.00"
+- runFlow:
+    when:
+      visible:
+        id: "booking-content-[0-9a-f]{24}"
+        text: "Add product / ad content"
+        childOf:
+          id: "booking-[0-9a-f]{24}"
+          containsDescendants:
+            - text: ${output.spaceName}
+    commands:
+      - tapOn:
+          id: "booking-content-[0-9a-f]{24}"
+          childOf:
+            id: "booking-[0-9a-f]{24}"
+            containsDescendants:
+              - text: ${output.spaceName}
+- scrollUntilVisible:
+    element:
+      text: "Approved"
+      childOf:
+        id: "ad-content-status-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-21-creative-approved
+- scrollUntilVisible:
+    element:
+      id: "ad-content-approved"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "ad-content-approved"
+    containsDescendants:
+      - text: "CURRENTLY APPROVED"
+      - text: ${'Maestro headline ' + RUN_ID}
+      - text: ${'Reworked ' + RUN_ID}
+- takeScreenshot: ads-21-currently-approved-snapshot

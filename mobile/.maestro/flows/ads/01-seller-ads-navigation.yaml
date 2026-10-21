@@ -1,0 +1,151 @@
+# ==========================================================================
+#  ADS 01 — a seller reaches every advertising screen from the seller hub
+# ==========================================================================
+#
+# PROVES   The Advertising links on the seller workspace (Sponsored ads,
+#          Sponsored placements, Placement auctions, My bids) each open their
+#          screen; the auctions screen's three views (Open for bidding / Recent
+#          results / My bids) switch; "Your placements" leads to the placements.
+#          This is the one seller flow that goes hub -> screen by tapping.
+# NEEDS    Seed state only: ${VENDOR_EMAIL} is an approved seller, and the seed's
+#          "Home hero banner" space has an open auction for the first upcoming month.
+# LEAVES   Nothing. Read-only.
+appId: host.exp.exponent
+name: Ads 01 - seller reaches the advertising screens from the hub
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+# ------------------------------------------------------------ Sponsored ads
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "hub-campaigns"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-01-seller-hub-advertising
+- tapOn:
+    id: "hub-campaigns"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 30000
+- assertVisible: "Pay for placement on the storefront for products you already list\\. You are charged per click, never more than your budget\\."
+- assertVisible:
+    id: "campaign-status-filter"
+- takeScreenshot: ads-01-sponsored-ads
+
+# ------------------------------------------------------------ Sponsored placements
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-bookings"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-bookings"
+- extendedWaitUntil:
+    visible: "The placements you have won\\. Each runs for one month, in the space you bid on, once it is paid for and approved\\."
+    timeout: 30000
+- takeScreenshot: ads-01-sponsored-placements
+
+# ------------------------------------------------------------ Placement auctions
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-auctions"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-auctions"
+- extendedWaitUntil:
+    visible:
+      id: "auctions-tab-open"
+    timeout: 30000
+- assertVisible: "Bid for a sponsored space for one month\\. The highest bid when bidding closes wins the month; you then pay for it under Sponsored placements\\."
+- assertVisible:
+    id: "auctions-tab-all"
+- assertVisible:
+    id: "auctions-tab-bids"
+# Open for bidding: the seeded space's first month is on sale.
+- scrollUntilVisible:
+    element:
+      text: ${'Open Home hero banner, ' + output.month1}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-01-auctions-open
+
+# Recent results: an open month is listed there too (it is everything biddable or decided).
+- scrollUntilVisible:
+    element:
+      id: "auctions-tab-all"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auctions-tab-all"
+- scrollUntilVisible:
+    element:
+      text: ${'Open Home hero banner, ' + output.month1}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-01-auctions-recent-results
+
+# My bids: the seller's own bids only — no auction cards.
+- scrollUntilVisible:
+    element:
+      id: "auctions-tab-bids"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "auctions-tab-bids"
+- extendedWaitUntil:
+    visible:
+      id: "my-bids"
+    timeout: 30000
+- assertVisible: "Your bids"
+- assertVisible: "Every bid you have placed, newest first\\."
+- assertNotVisible: "Open Home hero banner, .*"
+- takeScreenshot: ads-01-auctions-my-bids
+
+# "Your placements" leads to the placements screen.
+- tapOn:
+    id: "auctions-to-bookings"
+- extendedWaitUntil:
+    visible: "The placements you have won\\..*"
+    timeout: 30000
+
+# ------------------------------------------------------------ My bids, straight from the hub
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-bids"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-bids"
+- extendedWaitUntil:
+    visible:
+      id: "my-bids"
+    timeout: 30000
+- assertVisible:
+    id: "auctions-tab-bids"
+- assertNotVisible: "Open Home hero banner, .*"

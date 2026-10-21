@@ -1,0 +1,46 @@
+# ==========================================================================
+#  HELPER — the admin Users screen, narrowed to ONE account
+# ==========================================================================
+#
+#   - runFlow:
+#       file: helpers/find-user.yaml
+#       env:
+#         EMAIL: ${'maestro.' + RUN_ID + '.adm@example.test'}
+#
+# The signed-in administrator opens Users by its route and types EMAIL into
+# the screen's own search box. When this returns, exactly one account row is
+# listed and it is EMAIL's — so "Suspend", "Roles" and "Reactivate" on screen
+# can only be that account's.
+#
+# (The row's ids carry the account's id, which a flow cannot know; the buttons
+# are therefore addressed as admin-user-<anything>-suspend and so on, which is
+# unambiguous once one row is left.)
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /admin/users
+- extendedWaitUntil:
+    visible:
+      id: "admin-users-search"
+    timeout: 30000
+- tapOn:
+    id: "admin-users-search"
+- inputText: ${EMAIL}
+- hideKeyboard
+
+# One row, and it is this account: the address under the filters (the search
+# box above them holds the same text and is not what is being looked for).
+- extendedWaitUntil:
+    visible:
+      text: ${EMAIL}
+      below:
+        id: "admin-users-role"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-user-.*-status"
+      index: 1
+    timeout: 30000
+- assertNotVisible: "Could not load users"

@@ -1,0 +1,78 @@
+# ==========================================================================
+#  WHOLESALE 15 — the buyer sees the decision, and the refund on the order
+# ==========================================================================
+#
+# END OF THE MAIN CHAIN.
+#
+# PROVES: the buyer's case is Resolved with the outcome, the amount refunded
+# and the administrator's note, and is closed to further replies; and the
+# order behind it says the money has gone back, is Refunded, and offers no
+# further action.
+#
+# PRECONDITIONS: 14. LEAVES BEHIND: nothing new.
+appId: host.exp.exponent
+name: Wholesale 15 - buyer sees the dispute decided and the order refunded
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/disputes
+- extendedWaitUntil:
+    visible: "Open dispute .*, Resolved"
+    timeout: 60000
+- tapOn:
+    text: "Open dispute .*, Resolved"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "dispute-open-order"
+    timeout: 60000
+- assertVisible: "Resolved"
+- assertVisible: "Maestro dispute main ${RUN_ID} two cartons short"
+- scrollUntilVisible:
+    element: "Buyer Favoured . .* refunded"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Short shipment confirmed ${RUN_ID}"
+- takeScreenshot: b2b-15-dispute-resolved
+# Decided: the correspondence is kept, and nothing more can be added.
+- scrollUntilVisible:
+    element: "A replacement is too late for us ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "dispute-response-input"
+- assertNotVisible:
+    id: "dispute-withdraw"
+
+# The order.
+- scrollUntilVisible:
+    element:
+      id: "dispute-open-order"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "dispute-open-order"
+- extendedWaitUntil:
+    visible: ".* has been refunded to your original payment method."
+    timeout: 60000
+- assertVisible: "Refunded"
+- assertNotVisible:
+    id: "b2b-order-open-dispute"
+- assertNotVisible:
+    id: "confirm-delivery"
+- assertNotVisible:
+    id: "request-refund"
+- assertNotVisible:
+    id: "open-dispute"
+- assertNotVisible:
+    id: "cancel-order"
+- takeScreenshot: b2b-15-order-refunded
+- scrollUntilVisible:
+    element: "Payment status: Refunded"
+    direction: DOWN
+    timeout: 60000

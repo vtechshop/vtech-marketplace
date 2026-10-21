@@ -1,0 +1,198 @@
+# ==========================================================================
+#  ADMIN — Notification templates: list, the publish form's checks, preview
+# ==========================================================================
+#
+# PROVES
+#   - the list loads: published versions, or "Using the built-in wording" when
+#     none has been published — not an error state
+#   - "Publish a version" opens the form for the first notification type
+#     (ACCOUNT_CREATED) and shows its allowed variables, {{name}} and
+#     {{platformName}}, and the warning that publishing creates a new version
+#   - with no title or body, Preview and Publish do nothing
+#   - PREVIEW renders the template with sample values: "Hello {{name}},
+#     welcome to {{platformName}}." comes back with both placeholders filled
+#   - VALIDATION, by the server, on both buttons: a body using a variable the
+#     type does not provide ({{maestroForbidden}}) is refused with "This
+#     template references variables that ACCOUNT_CREATED does not provide:
+#     maestroForbidden. Allowed: name, platformName." — on Preview and on
+#     Publish — and nothing is published
+#   - Cancel closes the form; no "Version n published" receipt was given
+#
+# NOTHING IS PUBLISHED. A template version cannot be deleted, only superseded,
+# and it would change the wording every later notification of that type goes
+# out with — so a successful publish is deliberately not driven. Publish is
+# pressed only with the forbidden variable, which the server refuses before it
+# writes anything (notificationTemplate.service.publish -> assertVariablesAllowed).
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  nothing. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - notification templates list, form validation, preview
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/notification-templates
+- extendedWaitUntil:
+    visible:
+      id: "templates-new"
+    timeout: 45000
+- assertVisible: "The wording that goes out under the platform.s name\\. Every change is a new version; nothing already sent is rewritten\\."
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "templates-error"
+# Published versions ("v1 · live"), or the built-in wording.
+- scrollUntilVisible:
+    element: "Using the built-in wording|v[0-9]+ . (live|superseded)"
+    direction: DOWN
+    timeout: 45000
+- takeScreenshot: admin-23-templates-list
+- scrollUntilVisible:
+    element:
+      id: "templates-new"
+    direction: UP
+    timeout: 45000
+
+# ------------------------------------------------ the form
+- tapOn:
+    id: "templates-new"
+- extendedWaitUntil:
+    visible:
+      id: "template-type"
+    timeout: 15000
+- assertVisible: "Publish a template version"
+- assertVisible: "Publishing creates a new version\\. Notifications already sent keep the wording they were sent with . this only affects what goes out from now on\\."
+- assertVisible:
+    id: "template-type"
+    text: "Notification: ACCOUNT_CREATED"
+- assertVisible:
+    id: "template-channel"
+    text: "Channel: In app"
+- scrollUntilVisible:
+    element: "Available variables"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: ".*name.*platformName.*"
+- takeScreenshot: admin-23-template-form
+
+# Nothing typed: neither button does anything.
+- scrollUntilVisible:
+    element:
+      id: "template-preview-run"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "template-preview-run"
+- tapOn:
+    id: "template-publish"
+- assertNotVisible:
+    id: "template-preview"
+- assertNotVisible:
+    id: "template-failure"
+- assertVisible:
+    id: "template-publish"
+
+# ------------------------------------------------ preview
+- scrollUntilVisible:
+    element:
+      id: "template-title"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "template-title"
+- inputText: ${'Maestro preview ' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "template-body"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "template-body"
+- inputText: "Hello {{name}}, welcome to {{platformName}}."
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "template-preview-run"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "template-preview-run"
+- scrollUntilVisible:
+    element:
+      id: "template-preview"
+    direction: UP
+    timeout: 45000
+- assertVisible: "Preview"
+- assertVisible: ${'Maestro preview ' + RUN_ID}
+- assertVisible: "Hello .name., welcome to .platformName.\\."
+- assertNotVisible:
+    id: "template-failure"
+- takeScreenshot: admin-23-template-preview
+
+# ------------------------------------------------ a variable the type lacks
+- scrollUntilVisible:
+    element:
+      id: "template-body"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "template-body"
+- eraseText: 80
+- inputText: "Hello {{maestroForbidden}}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "template-preview-run"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "template-preview-run"
+- scrollUntilVisible:
+    element:
+      id: "template-failure"
+    direction: UP
+    timeout: 45000
+- assertVisible: "This template references variables that ACCOUNT_CREATED does not provide: maestroForbidden\\. Allowed: name, platformName\\."
+- assertNotVisible:
+    id: "template-preview"
+- takeScreenshot: admin-23-template-preview-refused
+
+# The same refusal on Publish, and nothing is published.
+- scrollUntilVisible:
+    element:
+      id: "template-publish"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "template-publish"
+- scrollUntilVisible:
+    element:
+      id: "template-failure"
+    direction: UP
+    timeout: 45000
+- assertVisible: "This template references variables that ACCOUNT_CREATED does not provide: maestroForbidden\\. Allowed: name, platformName\\."
+- assertNotVisible:
+    id: "template-published"
+# The form is still open: the server refused, nothing was saved.
+- scrollUntilVisible:
+    element:
+      id: "template-cancel"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: admin-23-template-publish-refused
+- tapOn:
+    id: "template-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "templates-new"
+    timeout: 15000
+- assertNotVisible:
+    id: "template-published"
+- assertNotVisible: ".*maestroForbidden.*"

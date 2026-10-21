@@ -1,0 +1,137 @@
+# ==========================================================================
+#  ADMIN — Payments: refund a paid payment (validation, then ₹1.00)
+# ==========================================================================
+#
+# PROVES
+#   - a paid payment with something left to return offers Refund; the sheet
+#     shows what was paid and what can still be refunded
+#   - VALIDATION, in the sheet, nothing sent:
+#       "0"         -> "Enter an amount above zero, or leave it blank to refund
+#                       everything left."
+#       "99999999"  -> "At most ₹… can be refunded on this payment."
+#   - a refund of ₹1.00 with a reason is issued: the sheet reports what the
+#     SERVER says happened — "Refund issued … was returned on this payment", or
+#     the pending wording "Refund sent to the payment provider … is awaiting
+#     the provider's confirmation" — with "Refunded so far" and "Still
+#     refundable"
+#   - REFUND HISTORY: after closing, the payment's row lists the refund with
+#     its reason
+#
+# PRECONDITION — REQUIRED, not produced here: AT LEAST ONE ONLINE PAYMENT IN
+#   STATUS PAID with a refundable balance (a customer flow that paid an order
+#   through the mock gateway). Without one the flow stops at the Refund button
+#   not being found — that is the precondition failing, not the screen.
+#
+# SIDE EFFECT — READ BEFORE ORDERING THE RUN: ₹1.00 is really refunded on the
+#   first paid payment in the list. That order's refunded amount and the
+#   seller's ledger change by it. Run this AFTER any flow that asserts exact
+#   amounts on that order, its seller's balance or a payout.
+# LEAVES BEHIND  one ₹1.00 refund, reason "Maestro refund ${RUN_ID}"; an audit
+#   entry on Payment. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - refund validation and a partial refund on a paid payment
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payments
+- extendedWaitUntil:
+    visible:
+      id: "payments-status"
+    timeout: 45000
+- tapOn:
+    id: "payments-status"
+- tapOn:
+    id: "payments-status-option-PAID"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payments-error"
+
+# ------------------------------------------------ a refundable payment (precondition)
+- scrollUntilVisible:
+    element:
+      id: "payment-refund-.*"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: admin-20-payment-row-before
+- tapOn:
+    id: "payment-refund-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "refund-amount"
+    timeout: 15000
+- assertVisible: "Refund this payment"
+- assertVisible: "Paid"
+- assertVisible: "Can still be refunded"
+- assertVisible: "Leave blank to refund everything left \\(.*\\)\\."
+
+# ------------------------------------------------ validation
+- tapOn:
+    id: "refund-amount"
+- inputText: "0"
+- hideKeyboard
+- tapOn:
+    id: "refund-submit"
+- assertVisible: "Enter an amount above zero, or leave it blank to refund everything left\\."
+- assertNotVisible:
+    id: "refund-result"
+- assertNotVisible:
+    id: "refund-error"
+- takeScreenshot: admin-20-refund-zero-refused
+
+- tapOn:
+    id: "refund-amount"
+- eraseText: 20
+- inputText: "99999999"
+- hideKeyboard
+- tapOn:
+    id: "refund-submit"
+- assertVisible: "At most .* can be refunded on this payment\\."
+- assertNotVisible:
+    id: "refund-result"
+- takeScreenshot: admin-20-refund-over-refundable-refused
+
+# ------------------------------------------------ ₹1.00, with a reason
+- tapOn:
+    id: "refund-amount"
+- eraseText: 20
+- inputText: "1"
+- hideKeyboard
+- tapOn:
+    id: "refund-reason"
+- inputText: ${'Maestro refund ' + RUN_ID}
+- hideKeyboard
+- tapOn:
+    id: "refund-submit"
+- extendedWaitUntil:
+    visible:
+      id: "refund-result"
+    timeout: 45000
+- assertNotVisible:
+    id: "refund-error"
+- assertVisible: "Refund recorded"
+- assertVisible: "Refund issued|Refund sent to the payment provider"
+- assertVisible: ".*1\\.00 was returned on this payment\\.|.*1\\.00 is awaiting the provider.s confirmation\\."
+- assertVisible: "Refunded so far: .*[0-9]\\.[0-9]{2} . Still refundable: .*[0-9]\\.[0-9]{2}"
+- assertNotVisible: "Already refunded"
+- takeScreenshot: admin-20-refund-result
+- tapOn:
+    id: "refund-close"
+- extendedWaitUntil:
+    notVisible:
+      id: "refund-result"
+    timeout: 15000
+
+# ------------------------------------------------ the history on the row
+- scrollUntilVisible:
+    element: ${'.*Maestro refund ' + RUN_ID}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: admin-20-payment-row-refund-history

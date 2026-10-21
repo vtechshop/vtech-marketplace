@@ -1,0 +1,49 @@
+# ==========================================================================
+#  AFFILIATE 13 — what a suspended affiliate sees
+# ==========================================================================
+#
+# PROVES
+#   - the status reads "Suspended" and the notice says so, WITH THE REASON THE
+#     ADMINISTRATOR TYPED in flow 12, and with what it means: new referrals
+#     are not tracked, commission already earned is unaffected
+#   - the link is no longer described as working
+#   - the ways to their money are still offered — a suspended affiliate can
+#     still read what they earned (the server decides each request)
+#
+# PRECONDITIONS
+#   Flow 12 in this run: B suspended with reason "Maestro suspension <RUN_ID>".
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as applicant B.
+appId: host.exp.exponent
+name: Affiliate 13 - the suspended affiliate is told why
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${'maestro.' + RUN_ID + '.affb@example.test'}
+- runFlow: lib/affiliate-home.yaml
+- assertVisible:
+    text: "Suspended"
+    childOf:
+      id: "affiliate-status"
+- assertVisible:
+    id: "affiliate-suspended"
+- assertVisible: "Your account is suspended"
+- assertVisible: ${'Maestro suspension ' + RUN_ID + ' New referrals are not being tracked. Commissions already earned are unaffected.'}
+- assertNotVisible:
+    id: "affiliate-pending"
+# Still able to reach what was earned.
+- assertVisible:
+    id: "affiliate-all-commissions"
+- assertVisible:
+    id: "affiliate-payouts"
+- takeScreenshot: affiliate-13-suspended-notice
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'This starts working once your account is approved\.'
+- assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- takeScreenshot: affiliate-13-suspended-referral-card

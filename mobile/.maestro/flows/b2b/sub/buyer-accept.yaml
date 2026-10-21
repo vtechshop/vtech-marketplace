@@ -1,0 +1,54 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the buyer accepts the quotation on the table
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow: sub/buyer-accept.yaml
+#
+# Accepting is what creates the order, so the app asks where to deliver first
+# and says plainly what the button will do. The buyer's saved address (the
+# seeded one is the default) is used as it is offered.
+#
+# PRECONDITION: the buyer is on a request whose current terms are the
+# supplier's and still valid ("Accept quote" is offered), anywhere on the page.
+# LEAVES BEHIND: a wholesale order at "Payment Pending" with its stock
+# reserved; the request closed at "Order created"; the app on the request,
+# showing "Continue to payment" and "View order".
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: "accept-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "accept-quotation"
+
+# The form: what is being accepted, what accepting does, and where to deliver.
+- extendedWaitUntil:
+    visible: "Deliver to"
+    timeout: 60000
+- assertVisible: "Accepting creates your order at these terms, reserves the stock and closes the request.*"
+- assertVisible:
+    id: "quotation-address-.*"
+- scrollUntilVisible:
+    element:
+      id: "accept-quotation-confirm"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-accept-quote-form
+- tapOn:
+    id: "accept-quotation-confirm"
+
+# The order exists. The request is over, and says what it became.
+- extendedWaitUntil:
+    visible:
+      id: "rfq-continue-to-payment"
+    timeout: 60000
+- assertVisible: "Quotation accepted .* order created"
+- assertVisible: "Your order has been created at the agreed terms and the stock is reserved."
+- assertVisible:
+    id: "rfq-view-order"
+- assertNotVisible:
+    id: "accept-quotation"

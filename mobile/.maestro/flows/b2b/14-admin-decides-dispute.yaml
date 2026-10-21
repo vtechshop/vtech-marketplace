@@ -1,0 +1,218 @@
+# ==========================================================================
+#  WHOLESALE 14 — the administrator takes the case for review and decides it
+# ==========================================================================
+#
+# PROVES: the case is in the administrator's queue (console -> Disputes) with
+# both sides' correspondence; "Take for review" moves it to Under Review; the
+# decision panel offers all three outcomes, each with its consequence spelt
+# out, and a partial allowance asks for an amount; recording a decision asks a
+# SECOND time, in words that say money will move, and "Go back" records
+# nothing; and "Yes, decide it" for the buyer resolves the case with a refund.
+#
+# PRECONDITIONS: 13 (the dispute "Maestro dispute main <RUN_ID> …" is live and
+# its order was paid through the gateway in 09).
+# LEAVES BEHIND: the dispute Resolved in the buyer's favour; the order's
+# payment refunded in full by the mock provider; the order Refunded.
+appId: host.exp.exponent
+name: Wholesale 14 - administrator reviews and decides the dispute, twice confirmed
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ---------------------------------------------------------------- console -> queue
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- scrollUntilVisible:
+    element:
+      id: "admin-queue-disputes"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: b2b-14-admin-queue
+- tapOn:
+    id: "admin-queue-disputes"
+- extendedWaitUntil:
+    visible:
+      id: "admin-disputes-status"
+    timeout: 60000
+
+# The case with this run's words on it.
+- scrollUntilVisible:
+    element: "Maestro dispute main ${RUN_ID} two cartons short"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: b2b-14-admin-disputes
+- tapOn:
+    text: "Review"
+    below: "Maestro dispute main ${RUN_ID} two cartons short"
+
+# ---------------------------------------------------------------- the case
+- extendedWaitUntil:
+    visible:
+      id: "admin-dispute-number"
+    timeout: 60000
+- assertVisible: "Seller Responded"
+- assertVisible: "Maestro dispute main ${RUN_ID} two cartons short"
+- scrollUntilVisible:
+    element: "We will send the missing cartons ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "A replacement is too late for us ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-14-case-correspondence
+
+# ---------------------------------------------------------------- take for review
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-take-review"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "admin-dispute-take-review"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-dispute-take-review"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Under Review"
+    direction: UP
+    timeout: 60000
+- takeScreenshot: b2b-14-under-review
+
+# ---------------------------------------------------------------- decide
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-decide"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "admin-dispute-decide"
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-outcome"
+    direction: DOWN
+    timeout: 60000
+
+# All three outcomes are offered.
+- tapOn:
+    id: "admin-dispute-outcome"
+- assertVisible:
+    id: "admin-dispute-outcome-option-BUYER_FAVOURED"
+- assertVisible:
+    id: "admin-dispute-outcome-option-PARTIAL"
+- assertVisible:
+    id: "admin-dispute-outcome-option-SELLER_FAVOURED"
+- takeScreenshot: b2b-14-outcomes
+
+# A partial allowance asks how much, and says what it does.
+- tapOn:
+    id: "admin-dispute-outcome-option-PARTIAL"
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-amount"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "An agreed amount is returned.*"
+
+# No refund: said just as plainly.
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-outcome"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "admin-dispute-outcome"
+- tapOn:
+    id: "admin-dispute-outcome-option-SELLER_FAVOURED"
+- scrollUntilVisible:
+    element: "No money moves. The order returns to the state it was in."
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "admin-dispute-amount"
+
+# This case goes the buyer's way.
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-outcome"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "admin-dispute-outcome"
+- tapOn:
+    id: "admin-dispute-outcome-option-BUYER_FAVOURED"
+- scrollUntilVisible:
+    element: "The full remaining refundable amount is returned to the buyer.*"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-note"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "admin-dispute-note"
+- inputText: "Short shipment confirmed ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-record"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-14-decision-form
+
+# The second confirmation. "Go back" records nothing.
+- tapOn:
+    id: "admin-dispute-record"
+- extendedWaitUntil:
+    visible: "Confirm this decision"
+    timeout: 30000
+- assertVisible: "The buyer will be refunded the full remaining amount on this order.*"
+- takeScreenshot: b2b-14-second-confirmation
+- tapOn:
+    id: "admin-dispute-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: "Confirm this decision"
+    timeout: 30000
+- assertVisible:
+    id: "admin-dispute-record"
+
+# And now for real.
+- tapOn:
+    id: "admin-dispute-record"
+- extendedWaitUntil:
+    visible: "Confirm this decision"
+    timeout: 30000
+- tapOn:
+    id: "admin-dispute-confirm-confirm"
+
+# ---------------------------------------------------------------- decided
+# From the top: the status, the notice, then the standing decision.
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-number"
+    direction: UP
+    timeout: 60000
+- extendedWaitUntil:
+    visible: "Resolved"
+    timeout: 120000
+- assertVisible: "The decision was recorded."
+- takeScreenshot: b2b-14-decided
+- scrollUntilVisible:
+    element:
+      id: "admin-dispute-resolution"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Already decided"
+- assertVisible: ".* refunded"
+- assertVisible: "Short shipment confirmed ${RUN_ID}"
+- assertNotVisible:
+    id: "admin-dispute-decide"
+- assertNotVisible:
+    id: "admin-dispute-take-review"
+- takeScreenshot: b2b-14-resolution

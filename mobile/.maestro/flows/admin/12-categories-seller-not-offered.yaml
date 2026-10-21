@@ -1,0 +1,53 @@
+# ==========================================================================
+#  ADMIN (effect) — a switched-off category is no longer offered to a seller
+# ==========================================================================
+#
+# PROVES  after an administrator switched "Maestro Cat ${RUN_ID}" off (11), the
+#   seller's "New product" Category chooser no longer lists it, while the
+#   seeded tree is still there (GET /catalog/categories returns active
+#   categories only).
+#
+# PRECONDITIONS  11-categories-switch-off.yaml ran in this run.
+# LEAVES BEHIND  nothing. The phone is signed in as the seller.
+appId: host.exp.exponent
+name: Admin effect - seller is not offered a switched-off category
+---
+- evalScript: ${output.cat = 'Maestro Cat ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/product/new
+- scrollUntilVisible:
+    element:
+      id: "product-category"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "category-error"
+- tapOn:
+    id: "product-category"
+
+# The chooser has loaded — the seeded tree is in it, top to bottom...
+- extendedWaitUntil:
+    visible: "Industrial Supplies"
+    timeout: 30000
+- assertNotVisible: ${output.cat}
+- takeScreenshot: admin-12-seller-category-chooser-top
+- scrollUntilVisible:
+    element: ".*Hand Protection"
+    direction: DOWN
+    timeout: 30000
+- scroll
+# ...and the switched-off one is nowhere in it.
+- assertNotVisible: ${output.cat}
+- takeScreenshot: admin-12-seller-category-chooser-foot
+- back
+- extendedWaitUntil:
+    visible:
+      id: "product-category"
+    timeout: 15000

@@ -1,0 +1,221 @@
+# ==========================================================================
+#  CUSTOMER 51 — notification settings: switches persist; push is shown, not switched
+# ==========================================================================
+#
+# PROVES  · Reached from the hub ("Notification settings").
+#         · PUSH IS READ-ONLY: a master "Push notifications" line with its
+#           state as a badge and the explanation, and a Push badge per category
+#           — no switch for either.
+#         · A critical category (Account and security) is "Always on": its
+#           switches are on and cannot be moved.
+#         · Orders and delivery: turning Email off and In app off saves; Push
+#           for the category follows email and reads Off.
+#         · IT PERSISTS on the server: after signing out and in again (which
+#           empties everything the app remembered) both are still off.
+#         · "Email me at all" off turns optional email off everywhere (My
+#           products) but not for a critical category (Payments and refunds),
+#           and the master push state reads Off. Everything is then put back on.
+#
+# NEEDS   customer/46 (the throwaway, shared password, default preferences).
+#         The stack's push provider is the mock, so PUSH is among the channels.
+# LEAVES  the throwaway's preferences as they started (all on).
+#
+# Switch state is read from the accessibility `checked` attribute.
+appId: host.exp.exponent
+name: Customer 51 - notification settings persist, push read-only
+---
+- evalScript: ${output.acct = ('maestro.' + RUN_ID + '.acct@example.test').toLowerCase()}
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.acct}
+- scrollUntilVisible:
+    element:
+      id: "profile-notification-settings"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-notification-settings"
+- extendedWaitUntil:
+    visible:
+      id: "master-email"
+    timeout: 60000
+- assertVisible: "What we tell you about"
+- assertVisible:
+    id: "master-email"
+    checked: true
+
+# ----------------------------------------------------------------- push: shown, not switched
+- assertVisible:
+    id: "master-push"
+- assertVisible: "Push notifications"
+- assertVisible: "Push follows your email choices for now.*Security and money alerts are always pushed\\."
+- assertVisible:
+    text: "On"
+    childOf:
+      id: "master-push-state"
+- takeScreenshot: customer-51-01-master
+
+# ----------------------------------------------------------------- a critical category cannot be moved
+- scrollUntilVisible:
+    element:
+      id: "preference-ACCOUNT-email"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Account and security"
+- assertVisible: "Always on"
+- assertVisible: "Always on . this is how you find out about account and money changes\\."
+- assertVisible:
+    id: "preference-ACCOUNT-inApp"
+    checked: true
+    enabled: false
+- assertVisible:
+    id: "preference-ACCOUNT-email"
+    checked: true
+    enabled: false
+
+# ----------------------------------------------------------------- Orders and delivery: both off
+- scrollUntilVisible:
+    element:
+      id: "preference-ORDER-push"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Orders and delivery"
+- assertVisible:
+    id: "preference-ORDER-email"
+    checked: true
+    enabled: true
+- assertVisible:
+    text: "On"
+    childOf:
+      id: "preference-ORDER-push"
+- tapOn:
+    id: "preference-ORDER-email"
+- extendedWaitUntil:
+    visible:
+      id: "preference-ORDER-email"
+      checked: false
+      enabled: true
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: "Off"
+      childOf:
+        id: "preference-ORDER-push"
+    timeout: 30000
+- tapOn:
+    id: "preference-ORDER-inApp"
+- extendedWaitUntil:
+    visible:
+      id: "preference-ORDER-inApp"
+      checked: false
+      enabled: true
+    timeout: 30000
+- assertNotVisible:
+    id: "preferences-save-error"
+- takeScreenshot: customer-51-02-order-off
+
+# ----------------------------------------------------------------- still off after out and in
+- runFlow: ../common/sign-out.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.acct}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications/preferences
+- scrollUntilVisible:
+    element:
+      id: "preference-ORDER-push"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "preference-ORDER-email"
+    checked: false
+- assertVisible:
+    id: "preference-ORDER-inApp"
+    checked: false
+- assertVisible:
+    text: "Off"
+    childOf:
+      id: "preference-ORDER-push"
+- takeScreenshot: customer-51-03-persisted
+# Back on.
+- tapOn:
+    id: "preference-ORDER-email"
+- extendedWaitUntil:
+    visible:
+      id: "preference-ORDER-email"
+      checked: true
+      enabled: true
+    timeout: 30000
+- tapOn:
+    id: "preference-ORDER-inApp"
+- extendedWaitUntil:
+    visible:
+      id: "preference-ORDER-inApp"
+      checked: true
+      enabled: true
+    timeout: 30000
+- assertVisible:
+    text: "On"
+    childOf:
+      id: "preference-ORDER-push"
+
+# ----------------------------------------------------------------- "Email me at all"
+- scrollUntilVisible:
+    element:
+      id: "master-email"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "master-email"
+- extendedWaitUntil:
+    visible:
+      id: "master-email"
+      checked: false
+      enabled: true
+    timeout: 30000
+- assertVisible:
+    text: "Off"
+    childOf:
+      id: "master-push-state"
+- scrollUntilVisible:
+    element:
+      id: "preference-PAYMENT-email"
+    direction: DOWN
+    timeout: 30000
+# Money alerts still arrive.
+- assertVisible:
+    id: "preference-PAYMENT-email"
+    checked: true
+- scrollUntilVisible:
+    element:
+      id: "preference-CATALOG-email"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "preference-CATALOG-email"
+    checked: false
+- assertVisible:
+    id: "preference-CATALOG-inApp"
+    checked: true
+- takeScreenshot: customer-51-04-master-email-off
+- scrollUntilVisible:
+    element:
+      id: "master-email"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "master-email"
+- extendedWaitUntil:
+    visible:
+      id: "master-email"
+      checked: true
+      enabled: true
+    timeout: 30000
+- assertVisible:
+    text: "On"
+    childOf:
+      id: "master-push-state"
