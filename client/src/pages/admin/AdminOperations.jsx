@@ -14,6 +14,9 @@ import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
+import { useAdminInvoices } from '@/features/orders/useInvoices';
+import { InvoiceList } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 import {
   useAdminOrders,
   useAdminCollectCash,
@@ -128,6 +131,39 @@ const ORDER_STATUS_FILTERS = [
  */
 const COD_COLLECTIBLE = ['SHIPPED', 'IN_TRANSIT', 'DELIVERED', 'BUYER_CONFIRMED', 'COMPLETED'];
 
+/**
+ * An order's invoices, asked for only when an administrator opens them, so
+ * listing orders issues nothing. Under the permission that already reads the
+ * order (ORDER_READ_ANY); no new one is needed.
+ */
+function AdminOrderInvoices({ orderId, orderNumber }) {
+  const [open, setOpen] = useState(false);
+  const query = useAdminInvoices(orderId, { enabled: open });
+
+  return (
+    <div className="w-full">
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => setOpen((was) => !was)}
+        aria-expanded={open}
+        aria-label={`${open ? 'Hide' : 'Show'} invoices for ${orderNumber}`}
+      >
+        {open ? 'Hide invoices' : 'Invoices'}
+      </Button>
+      {open && (
+        <div className="mt-2 rounded-lg border border-border p-3">
+          <InvoiceList
+            query={query}
+            linkPathFor={(invoice) => ENDPOINTS.admin.orderInvoiceLink(orderId, invoice.id)}
+            testIdPrefix="admin-invoice"
+          />
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AdminOrders() {
   useDocumentTitle('Orders');
   const { hasPermission } = useAuth();
@@ -237,6 +273,7 @@ export function AdminOrders() {
                   </Button>
                 )}
               </div>
+              <AdminOrderInvoices orderId={order.id} orderNumber={order.orderNumber} />
             </Card.Body>
           </Card>
         );

@@ -18,6 +18,9 @@ import {
   FulfilTimeline,
 } from '../../../src/components/vendor/FulfilShipment';
 import { formatMoney } from '../../../src/lib/money';
+import { OrderInvoices } from '../../../src/components/OrderInvoices';
+import { useSellerInvoice } from '../../../src/features/invoices/useInvoices';
+import { ENDPOINTS } from '../../../src/api/endpoints';
 import {
   Alert,
   AppText,
@@ -91,9 +94,14 @@ export default function VendorOrderDetail() {
 
   // Only a pull shows the spinner: a background re-read must not flash it.
   const [refreshing, setRefreshing] = useState(false);
+  // This seller's own invoice on the order, once it has shipped — never another seller's.
+  const invoice = useSellerInvoice(ENDPOINTS.vendor.orderInvoice(id ?? ''), id ?? '', {
+    enabled: Boolean(query.data?.order),
+    status: query.data?.order?.status,
+  });
   const refresh = () => {
     setRefreshing(true);
-    void query.refetch().finally(() => setRefreshing(false));
+    void Promise.all([query.refetch(), invoice.refetch()]).finally(() => setRefreshing(false));
   };
 
   if (query.isPending) {
@@ -362,6 +370,13 @@ export default function VendorOrderDetail() {
           <Divider />
           <FulfilTimeline timeline={order.timeline ?? []} />
         </Card>
+
+        <OrderInvoices
+          query={invoice}
+          invoicesOf={(data) => [data.invoice]}
+          linkPathFor={() => ENDPOINTS.vendor.orderInvoiceLink(order.id)}
+          note="Your invoice for your items on this order."
+        />
 
         {address ? (
           <Card>

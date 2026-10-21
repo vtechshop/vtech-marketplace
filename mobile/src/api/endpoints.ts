@@ -98,6 +98,11 @@ export const ENDPOINTS = {
       paymentOptions: (orderId: string) => `/customer/orders/${orderId}/payment-options`,
       /** Choose cash on delivery. No body: the method is the route. */
       cashOnDelivery: (orderId: string) => `/customer/orders/${orderId}/cod`,
+      /** One invoice per seller, issued once the order has shipped. */
+      invoices: (orderId: string) => `/customer/orders/${orderId}/invoices`,
+      /** A five-minute link to one invoice's PDF, minted after the ownership check. */
+      invoiceLink: (orderId: string, invoiceId: string) =>
+        `/customer/orders/${orderId}/invoices/${invoiceId}/link`,
     },
     payments: {
       base: '/customer/payments',
@@ -172,6 +177,9 @@ export const ENDPOINTS = {
      */
     orders: '/vendor/b2b/orders',
     orderById: (orderId: string) => `/vendor/b2b/orders/${orderId}`,
+    /** This seller's own invoice on the order — never another seller's. */
+    orderInvoice: (orderId: string) => `/vendor/b2b/orders/${orderId}/invoice`,
+    orderInvoiceLink: (orderId: string) => `/vendor/b2b/orders/${orderId}/invoice/link`,
     processOrder: (orderId: string) => `/vendor/b2b/orders/${orderId}/process`,
     readyToShip: (orderId: string) => `/vendor/b2b/orders/${orderId}/ready-to-ship`,
     shipments: (orderId: string) => `/vendor/b2b/orders/${orderId}/shipments`,

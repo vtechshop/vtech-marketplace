@@ -7,6 +7,9 @@ import {
   useOrder,
 } from '../../src/features/commerce/useCommerce';
 import { OrderDetailView } from '../../src/components/OrderDetailView';
+import { OrderInvoices } from '../../src/components/OrderInvoices';
+import { useOrderInvoices } from '../../src/features/invoices/useInvoices';
+import { ENDPOINTS } from '../../src/api/endpoints';
 import { Button, ConfirmDialog, ErrorState, Loading, colors, spacing } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -50,6 +53,12 @@ export default function OrderScreen() {
   const confirmDelivery = useConfirmDelivery();
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [pulling, setPulling] = useState(false);
+  // The order's invoices, once it is known to be a retail order of this account's;
+  // asked again whenever its status moves (it is issued once the order ships).
+  const invoices = useOrderInvoices(ENDPOINTS.customer.orders.invoices(id ?? ''), id ?? '', {
+    enabled: Boolean(order.data?.order) && order.data?.order.channel !== 'B2B',
+    status: order.data?.order.status,
+  });
 
   if (order.isPending) return <Loading label="Loading your order…" />;
 
@@ -107,9 +116,15 @@ export default function OrderScreen() {
         refreshing={pulling}
         onRefresh={() => {
           setPulling(true);
-          void order.refetch().finally(() => setPulling(false));
+          void Promise.all([order.refetch(), invoices.refetch()]).finally(() => setPulling(false));
         }}
-      />
+      >
+        <OrderInvoices
+          query={invoices}
+          invoicesOf={(data) => data.invoices}
+          linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(item.id, invoice.id)}
+        />
+      </OrderDetailView>
 
       <ConfirmDialog
         open={confirmCancel}

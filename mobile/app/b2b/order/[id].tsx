@@ -17,6 +17,9 @@ import {
 import { Field, FormScreen, fieldError } from '../../../src/components/b2b/bits';
 import { FulfillmentTimeline, ShipmentCard } from '../../../src/components/b2b/Fulfillment';
 import { formatMoney } from '../../../src/lib/money';
+import { OrderInvoices } from '../../../src/components/OrderInvoices';
+import { useOrderInvoices } from '../../../src/features/invoices/useInvoices';
+import { ENDPOINTS } from '../../../src/api/endpoints';
 import {
   Alert,
   AppText,
@@ -76,6 +79,11 @@ export default function WholesaleOrderScreen() {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [confirmReceipt, setConfirmReceipt] = useState(false);
+  // The supplier's invoice, once the order has shipped; asked again as its status moves.
+  const invoices = useOrderInvoices(ENDPOINTS.customer.orders.invoices(id ?? ''), id ?? '', {
+    enabled: Boolean(order.data?.order),
+    status: order.data?.order?.status,
+  });
 
   if (order.isPending) return <Loading label="Loading your order…" />;
 
@@ -110,7 +118,7 @@ export default function WholesaleOrderScreen() {
         refreshControl={
           <RefreshControl
             refreshing={order.isRefetching}
-            onRefresh={() => void order.refetch()}
+            onRefresh={() => void Promise.all([order.refetch(), invoices.refetch()])}
             tintColor={colors.primary}
           />
         }
@@ -305,6 +313,12 @@ export default function WholesaleOrderScreen() {
             </View>
           </Card>
         ) : null}
+
+        <OrderInvoices
+          query={invoices}
+          invoicesOf={(data) => data.invoices}
+          linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(item.id, invoice.id)}
+        />
 
         {address ? (
           <Card>
