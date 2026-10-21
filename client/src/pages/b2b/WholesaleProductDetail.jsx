@@ -1,12 +1,12 @@
 import { useId, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { useWholesaleProduct } from '@/features/b2b/useB2B';
+import { useOpenConversation, useWholesaleProduct } from '@/features/b2b/useB2B';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
 import { ProductReviews } from '@/features/reviews/ProductReviews';
@@ -93,6 +93,15 @@ export function WholesaleProductDetail() {
    * while the reading does not.
    */
   const canRequestQuote = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+
+  /**
+   * Same reasoning as the quote button above, for the same reason.
+   *
+   * The conversation endpoints answer only to `chat:send`, which a plain
+   * CUSTOMER does not hold even though they CAN read this page. Showing them a
+   * chat button would be a live control that can only ever answer 403.
+   */
+  const canMessageSupplier = hasPermission(PERMISSIONS.CHAT_SEND);
 
   const quoteHref =
     quantity != null && quantity !== moq
@@ -437,12 +446,21 @@ export function WholesaleProductDetail() {
                 opens a conversation with them — you can message the supplier from your RFQ.
               </p>
             )}
-            <Link
-              to={`/b2b/products?seller=${product.seller}`}
-              className="inline-flex items-center gap-1 self-start text-sm font-semibold"
-            >
-              More from this supplier <span aria-hidden="true">→</span>
-            </Link>
+            {/*
+              THE SUPPLIER ACTION — ONE ACTION, WHICH OPENS THE CHAT.
+
+              It reads "More from this supplier" and it opens the buyer ↔
+              supplier thread for THIS listing. It is deliberately not a link:
+              there is no destination to put in an href, because the
+              conversation id is only known once the server has answered, so
+              this asks and then goes where it is told.
+
+              It no longer navigates to `/b2b/products?seller=…`. A buyer on
+              this page is already looking at the item they want; the question
+              they have is about that item, and it goes to the supplier who
+              listed it.
+            */}
+            {canMessageSupplier && <SupplierChatAction productId={product.id} />}
           </Card.Body>
         </Card>
 
@@ -520,6 +538,65 @@ function Chip({ tone, children }) {
 }
 
 /** One published headline term; a term left blank reads "Not stated". */
+/**
+ * ==========================================================================
+ *  MESSAGE THIS SUPPLIER
+ * ==========================================================================
+ *
+ * Opens the buyer ↔ supplier thread for THIS listing and goes to it.
+ *
+ * NO SELLER ID IS SENT. Only the product id goes to the server, which reads
+ * the supplier from the listing itself — so the thread is always with the
+ * exact supplier of the product on screen, and a tampered request cannot name
+ * a different one.
+ *
+ * SAFE TO CLICK TWICE. `POST /conversations` is idempotent against a unique
+ * index on `{buyer, seller, product}`: the second click returns the same
+ * thread rather than making another. So this does not look for an existing
+ * conversation first — asking and then creating would be two round trips and a
+ * race, where the server already answers both questions in one.
+ */
+function SupplierChatAction({ productId }) {
+  const navigate = useNavigate();
+  const openConversation = useOpenConversation('customer');
+
+  const open = async () => {
+    try {
+      const { conversation } = await openConversation.mutateAsync({ productId });
+      navigate(`/b2b/messages/${conversation.id}`);
+    } catch {
+      // Rendered below from the mutation's own error; nothing to do here.
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-2 self-start">
+      {/*
+        A <button>, styled as the text action it replaces.
+
+        It performs a write and then decides where to go, so it is not a link
+        in any sense a browser would recognise: there is no URL to open in a
+        new tab and nothing to prefetch. Rendering it as an anchor would
+        promise both. `disabled` while the request is open stops a second
+        click, which the server would answer with the same thread anyway.
+      */}
+      <button
+        type="button"
+        onClick={open}
+        disabled={openConversation.isPending}
+        className="inline-flex items-center gap-1 self-start text-sm font-semibold hover:underline disabled:opacity-60"
+      >
+        {openConversation.isPending ? 'Opening chat…' : 'More from this supplier'}
+        <span aria-hidden="true">→</span>
+      </button>
+
+      {openConversation.isError && (
+        <Alert tone="danger">{openConversation.error.message}</Alert>
+      )}
+    </div>
+  );
+}
+
 function Term({ label, value }) {
   return (
     <div className="flex flex-col gap-0.5 bg-surface px-3 py-2.5">

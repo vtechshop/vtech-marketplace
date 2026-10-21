@@ -241,14 +241,27 @@ export const withdrawQuotation = asyncHandler(async (req, res) => {
  * Conversations — same service, seller audience
  * -------------------------------------------------------------------------- */
 
+/**
+ * The supplier's message inbox.
+ *
+ * `listRowsForUser` is `listForUser` plus the counterparty's display name and
+ * the product's name and SKU — the two things a list of threads has to print to
+ * be readable. Same service, same access rule (`participants.user`), same
+ * pagination; see the note on that function for why the name is disclosed here
+ * when `RFQ.toSellerJSON` withholds it.
+ *
+ * The BUYER's list deliberately still calls `listForUser`. Nothing on the buyer
+ * side renders an inbox yet, and widening a response nobody reads would be a
+ * disclosure with no feature behind it.
+ */
 export const listConversations = asyncHandler(async (req, res) => {
-  const { items, total, page, limit } = await conversationService.listForUser(
+  const { items, total, page, limit } = await conversationService.listRowsForUser(
     req.auth.userId,
     req.validated.query,
   );
 
   return sendPaginated(res, {
-    items: items.map((conversation) => conversation.toJSONFor(req.auth.userId)),
+    items,
     page,
     limit,
     total,

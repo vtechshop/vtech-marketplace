@@ -4,10 +4,13 @@ import Message from '../models/Message.js';
 import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import SellerProfile from '../models/SellerProfile.js';
+import User from '../models/User.js';
+import Product from '../models/Product.js';
+import productService from './product.service.js';
 import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
-import { MESSAGE_STATUS } from '../constants/status.js';
+import { CHANNELS, MESSAGE_STATUS } from '../constants/status.js';
 
 /**
  * ==========================================================================
@@ -85,6 +88,77 @@ export async function openForRfq(rfqId, userId, { asSeller = false, sellerId } =
     if (error?.code === 11000) {
       // Lost the race. The winner's thread is the right answer.
       return Conversation.findOne({ rfq: rfq._id });
+    }
+    throw error;
+  }
+}
+
+/**
+ * Open (or return) the conversation between this buyer and the supplier of a
+ * wholesale listing.
+ *
+ * THE SUPPLIER COMES FROM THE LISTING, NOT FROM THE REQUEST
+ * ---------------------------------------------------------
+ * The caller passes a product id and nothing else. Accepting a seller id from
+ * the client would let a buyer open a thread with any supplier while naming an
+ * unrelated product, and the thread would then stand as evidence of a
+ * conversation about something that supplier never listed.
+ *
+ * ACCESS IS THE CATALOGUE'S OWN RULE, REUSED
+ * ------------------------------------------
+ * `productService.getForBuyer(id, { channel: B2B })` is the same read the
+ * wholesale detail page performs: it applies product visibility, the channel
+ * projection and the seller-sellable check, and answers 404 — never 403 — for
+ * anything the buyer cannot see. So "may I message about this?" is exactly "may
+ * I see this?", and there is no second access rule to drift from the first.
+ *
+ * Idempotent by index, exactly as `openForRfq` is — see
+ * `one_conversation_per_buyer_seller_product`.
+ */
+export async function openForProduct(productId, userId) {
+  // 404 for a missing, unpublished, B2C-only or suspended-supplier listing.
+  const product = await productService.getForBuyer(productId, { channel: CHANNELS.B2B });
+
+  const existing = await Conversation.findOne({
+    buyer: userId,
+    seller: product.seller,
+    product: product.id,
+  });
+  if (existing) return existing;
+
+  const sellerUserId = await resolveSellerUser(product.seller);
+
+  /**
+   * Nobody opens a thread with themselves.
+   *
+   * Reachable in practice: a VENDOR holds both CHAT_SEND and B2B_CATALOG_READ,
+   * so a supplier browsing the wholesale catalogue can land on their own
+   * listing. `participants` requires two parties for the membership rule to
+   * mean anything, and a one-sided thread would satisfy neither.
+   */
+  if (sellerUserId.toString() === userId.toString()) {
+    throw ApiError.badRequest('This is your own listing');
+  }
+
+  try {
+    return await Conversation.create({
+      product: product.id,
+      buyer: userId,
+      seller: product.seller,
+      subject: product.name ?? 'Product enquiry',
+      participants: [
+        { user: userId, role: 'BUYER' },
+        { user: sellerUserId, role: 'SELLER', seller: product.seller },
+      ],
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      // Lost the race. The winner's thread is the right answer.
+      return Conversation.findOne({
+        buyer: userId,
+        seller: product.seller,
+        product: product.id,
+      });
     }
     throw error;
   }
@@ -338,6 +412,96 @@ export async function listForUser(userId, { page = 1, limit = 20, unreadOnly = f
   return { items, total, page, limit };
 }
 
+/**
+ * ==========================================================================
+ *  INBOX ROWS — the same threads, with the two labels a list cannot do without
+ * ==========================================================================
+ *
+ * `listForUser` answers conversations, and `toJSONFor` renders one for a
+ * viewer. Neither carries a NAME: the thread knows a counterparty's user id and
+ * a product id, which is all the thread itself needs. An inbox has to print
+ * something a human recognises, so this adds exactly two things and nothing
+ * else — who the thread is with, and which listing it is about.
+ *
+ * BATCHED, NOT PER ROW. Two queries for the whole page, by id set. Reading the
+ * counterparty inside a `.map` would be one round trip per row — twenty for a
+ * page of twenty, on the surface that opens every time the icon is clicked.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * THIS DISCLOSES THE COUNTERPARTY'S NAME, WHICH IS NEW.
+ * ────────────────────────────────────────────────────────────────────────────
+ * `RFQ.toSellerJSON` states the rule it departs from: a supplier gets the
+ * buyer's id and "NOT the buyer's identity beyond the id". That rule is about
+ * an RFQ LISTING, where a supplier should learn nothing about who else is in
+ * the market. A message thread is different in kind — it has exactly two
+ * parties, both of whom chose to be in it, and an inbox that labelled its rows
+ * with an ObjectId would be unusable.
+ *
+ * So the disclosure is deliberate and is kept as narrow as it can be:
+ *
+ *   - only the OTHER participant of a thread the caller is already in, found
+ *     through `participants.user` and never by a query the caller controls;
+ *   - only a display name. No email, no phone, no address, no account id
+ *     beyond the id the thread already carried;
+ *   - nothing about the counterparty's other threads, orders or requests.
+ *
+ * It is worth stating plainly because it cannot be undone once shipped: a
+ * supplier who has seen a name has seen it.
+ */
+export async function listRowsForUser(userId, params = {}) {
+  const { items, total, page, limit } = await listForUser(userId, params);
+
+  const otherOf = (conversation) =>
+    conversation.participants.find(
+      (participant) => participant.user.toString() !== userId.toString(),
+    ) ?? null;
+
+  const counterpartyIds = [
+    ...new Set(items.map((c) => otherOf(c)?.user?.toString()).filter(Boolean)),
+  ];
+  const productIds = [...new Set(items.map((c) => c.product?.toString()).filter(Boolean))];
+
+  const [people, products] = await Promise.all([
+    counterpartyIds.length
+      ? User.find({ _id: { $in: counterpartyIds } }).select('firstName lastName')
+      : [],
+    productIds.length
+      ? Product.find({ _id: { $in: productIds } }).select('name sku')
+      : [],
+  ]);
+
+  const nameById = new Map(people.map((user) => [user._id.toString(), user.fullName]));
+  const productById = new Map(
+    products.map((product) => [
+      product._id.toString(),
+      { id: product._id.toString(), name: product.name, sku: product.sku ?? null },
+    ]),
+  );
+
+  const rows = items.map((conversation) => {
+    const other = otherOf(conversation);
+    const otherId = other?.user?.toString() ?? null;
+
+    return {
+      ...conversation.toJSONFor(userId),
+      counterparty: {
+        id: otherId,
+        role: other?.role ?? null,
+        /**
+         * Null rather than a placeholder when the account is gone. The client
+         * decides what to print for an unknown party; inventing "Unknown" here
+         * would put a label in the API that no record supports.
+         */
+        name: otherId ? (nameById.get(otherId) ?? null) : null,
+      },
+      // Null for an RFQ or quotation thread, and for a product since deleted.
+      product: conversation.product ? (productById.get(conversation.product.toString()) ?? null) : null,
+    };
+  });
+
+  return { items: rows, total, page, limit };
+}
+
 /** Total unread across every thread, for a header badge. */
 export async function unreadCount(userId) {
   const conversations = await Conversation.find({ 'participants.user': userId }).select('participants');
@@ -363,6 +527,7 @@ export async function findForQuotation(quotationId, userId) {
 
 export const conversationService = Object.freeze({
   openForRfq,
+  openForProduct,
   linkQuotation,
   loadForParticipant,
   sendMessage,
@@ -371,6 +536,7 @@ export const conversationService = Object.freeze({
   markRead,
   signAttachment,
   listForUser,
+  listRowsForUser,
   unreadCount,
   findForRfq,
   findForQuotation,

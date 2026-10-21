@@ -50,6 +50,7 @@ const WholesaleCatalogue = lazy(() => import('@/pages/b2b/WholesaleCatalogue'));
 const WholesaleProductDetail = lazy(() => import('@/pages/b2b/WholesaleProductDetail'));
 const CreateRfq = lazy(() => import('@/pages/b2b/CreateRfq'));
 const RfqDetail = lazy(() => import('@/pages/b2b/RfqDetail'));
+const SupplierConversation = lazy(() => import('@/pages/b2b/SupplierConversation'));
 const CompareQuotations = lazy(() => import('@/pages/b2b/CompareQuotations'));
 const QuotationDetail = lazy(() => import('@/pages/b2b/QuotationDetail'));
 const B2BOrders = lazy(() => import('@/pages/b2b/B2BOrders'));
@@ -284,6 +285,22 @@ export const router = createBrowserRouter([
            * screens still demands it.
            */
           {
+            /**
+             * Gated on CHAT_READ, which is what the conversation endpoints
+             * themselves require — not on B2B_QUOTE_REQUEST like the block
+             * below. A buyer may message a supplier about a listing without
+             * ever raising a quote request, so borrowing the RFQ gate here
+             * would lock out accounts the server would have served.
+             */
+            element: <RoleRoute permissions={[PERMISSIONS.CHAT_READ]} />,
+            children: [
+              {
+                path: 'b2b/messages/:conversationId',
+                element: withSuspense(SupplierConversation),
+              },
+            ],
+          },
+          {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
             children: [
               { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
@@ -367,6 +384,32 @@ export const router = createBrowserRouter([
             ],
           },
 
+          {
+            /**
+             * The supplier's own message thread, opened from the header inbox.
+             *
+             * Gated on CHAT_READ — what the conversation endpoints require —
+             * not on B2B_RFQ_READ like the block below: a buyer may message a
+             * supplier about a listing with no RFQ anywhere in sight, and that
+             * thread has to be readable.
+             *
+             * It is NOT in any nav or sidebar, by request. The only way here is
+             * a row in the inbox.
+             */
+            element: <RoleRoute permissions={[PERMISSIONS.CHAT_READ]} />,
+            children: [
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  {
+                    path: 'vendor/messages/:conversationId',
+                    element: withSuspense(SupplierConversation),
+                  },
+                ],
+              },
+            ],
+          },
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_RFQ_READ]} />,
             children: [

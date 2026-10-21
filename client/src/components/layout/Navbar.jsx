@@ -4,6 +4,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
 import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
+import { MessagesMenu } from '@/features/b2b/MessagesMenu';
 import { Button } from '@/components/ui/Button';
 import { useCartCount } from '@/features/cart/useCart';
 import { useRfqSummary } from '@/features/b2b/useB2B';
@@ -666,6 +667,12 @@ export function Navbar() {
               have notifications on the current surface.
             */}
             <NotificationBell />
+            {/*
+              Immediately beside the bell, and like it, picks its audience from
+              the route and renders nothing for an account without `chat:read`.
+              The bell is untouched — this sits next to it, not instead of it.
+            */}
+            <MessagesMenu />
             {/*
               The count is a pill, but the button's accessible name is still
               "Cart (3)" — the sr-only brackets keep it reading as it always has.
