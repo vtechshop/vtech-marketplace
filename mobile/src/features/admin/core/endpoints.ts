@@ -21,6 +21,12 @@ export const ADMIN_ENDPOINTS = {
   reviewProduct: (id: string) => `/admin/products/${id}/review`,
 
   categories: '/admin/categories',
+
+  banners: '/admin/banners',
+  bannerById: (id: string) => `/admin/banners/${id}`,
+  bannerImage: (id: string) => `/admin/banners/${id}/image`,
+  bannerActive: (id: string) => `/admin/banners/${id}/active`,
+  bannerOrder: '/admin/banners/order',
   categoryById: (id: string) => `/admin/categories/${id}`,
 
   inventory: '/admin/inventory',

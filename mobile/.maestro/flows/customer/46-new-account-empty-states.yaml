@@ -145,7 +145,7 @@ name: Customer 46 - new account and its empty states
     id: "profile-start-shopping"
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 

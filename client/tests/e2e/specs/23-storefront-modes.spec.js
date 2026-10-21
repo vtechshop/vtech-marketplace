@@ -72,11 +72,11 @@ test.describe('retail: a customer storefront', () => {
 
   test('the home page is a storefront: search, categories, products', async ({ page }) => {
     await open(page, '/');
-    await expect(page.getByRole('heading', { level: 1 })).toContainText(/add it to your cart/i);
+    await expect(page.getByRole('heading', { level: 1, name: 'Marketplace home' })).toBeAttached();
     await expect(page.getByRole('heading', { name: 'Shop by category' })).toBeVisible();
     await expect(page.locator('#main-content a[href^="/products/"]').first()).toBeVisible();
 
-    // The hero carries no search of its own: the header's is the one search.
+    // Home carries no search of its own: the header's is the one search.
     await expect(page.locator('#main-content').getByRole('search')).toHaveCount(0);
     await page.locator('header #header-search').fill('Drill');
     await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();

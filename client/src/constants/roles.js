@@ -135,6 +135,8 @@ export const PERMISSIONS = Object.freeze({
   PRODUCT_READ_ANY: 'product:read:any',
   PRODUCT_APPROVE: 'product:approve',
   CATEGORY_MANAGE: 'category:manage',
+  // The Home banners — the storefront's own promotional artwork.
+  CONTENT_MANAGE: 'content:manage',
   ORDER_READ_ANY: 'order:read:any',
   PAYMENT_READ_ANY: 'payment:read:any',
   PAYMENT_REFUND: 'payment:refund',

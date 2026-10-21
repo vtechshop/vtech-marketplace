@@ -1,15 +1,14 @@
 import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
-import { buttonClassName } from '@/components/ui/buttonStyles';
 import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
 import { Alert } from '@/components/ui/Alert';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { useHome, useCategoryTree, useSearchFacets } from '@/features/catalog/useCatalog';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import env from '@/config/env';
 import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
+import { HomeBanners } from '@/features/banners/HomeBanners';
 
 /**
  * Storefront homepage.
@@ -21,10 +20,10 @@ import { SponsoredSpaceArea } from '@/features/spaces/SponsoredSpaceArea';
  *
  * The category row is the catalogue's own category tree — the same query the
  * product listing makes, with the same visible-product counts — and each tile
- * opens the listing already filtered to it. The hero's showcase is two of the
- * products this page already loaded, drawn with the storefront's own product
- * card — real listings with their real names, pictures and prices, and nothing
- * made up to fill the space.
+ * opens the listing already filtered to it.
+ *
+ * The top of the page is the administrator's Home banners (HomeBanners) — the
+ * marketplace's own promotional artwork, the same list the app shows.
  *
  * An empty storefront says so plainly rather than rendering a hollow grid.
  */
@@ -45,81 +44,20 @@ export function Home() {
     (category) => category.productCount == null || category.productCount > 0,
   );
 
-  // Two distinct products for the hero's showcase: a deal before a new arrival,
-  // and one with a photograph before one without. A product with no photograph
-  // is still shown — as the card every listing without one gets — rather than
-  // dressed with a picture it does not have.
-  const hasPicture = (product) => product.media?.some((asset) => asset.kind === 'IMAGE' && asset.url);
-  const candidates = [...deals, ...newArrivals].filter(
-    (product, index, all) => all.findIndex((other) => other.id === product.id) === index,
-  );
-  const showcase = [...candidates.filter(hasPicture), ...candidates.filter((product) => !hasPicture(product))].slice(0, 2);
-  const showShowcase = showcase.length > 0;
-
   return (
     <div className="flex flex-col gap-14 pb-6 sm:gap-16">
-      {/* `-mt-8` cancels the shell's top padding, so the hero meets the header
-          instead of leaving a strip above it.
+      {/* The page's heading, for screen readers and the document outline. The
+          banners below are images, so nothing visible says "this is Home". */}
+      <h1 className="sr-only">Marketplace home</h1>
 
-          The header above is the brand's colour; the hero is the first of the
-          white shopping area. So the brand appears here only as an accent — a
-          rule, a label, the one button — and the photographs carry the rest. */}
-      <section className="relative -mt-8 -mb-4 border-b border-border-subtle bg-surface sm:-mb-6">
-        <Container
-          className={`grid items-center gap-6 py-5 sm:py-6 ${showShowcase ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,21rem)] md:gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] lg:gap-12' : ''}`}
-        >
-          <div
-            className={`flex flex-col gap-3 ${showShowcase ? 'items-start text-left' : 'mx-auto max-w-2xl items-center text-center'}`}
-          >
-            <p className="inline-flex items-center gap-2.5 text-xs font-bold uppercase tracking-[0.1em] text-brand-700">
-              <span aria-hidden="true" className="h-0.5 w-5 bg-brand-600" />
-              Shop the storefront
-            </p>
-            <h1 className="max-w-xl text-[1.75rem] font-semibold leading-[1.14] tracking-tight text-ink sm:text-[2.25rem] sm:leading-[1.12] xl:max-w-2xl xl:text-[2.625rem] xl:leading-[1.1]">
-              Find it, add it to your cart, and it&apos;s on its way
-            </h1>
-            <p className="max-w-xl text-[0.9375rem] leading-relaxed text-ink-soft sm:text-base">
-              Approved listings from sellers on {env.APP_NAME}, with today&apos;s deals, the newest
-              arrivals and every category — and tax and delivery shown before you pay.
-            </p>
-
-            {/* Searching lives in the header alone; the hero points at the catalogue. */}
-            {data?.totalPublished > 0 && (
-              <Link
-                to="/products"
-                className={buttonClassName({ className: 'mt-1 gap-2 no-underline hover:text-white hover:no-underline max-sm:w-full' })}
-              >
-                Browse all {data.totalPublished} products
-                <span aria-hidden="true">→</span>
-              </Link>
-            )}
-          </div>
-
-          {/* The showcase: the storefront's own product card, so a listing looks
-              here exactly as it does everywhere else and links to its page. */}
-          {showShowcase && (
-            <section aria-labelledby="home-showcase" className="flex min-w-0 flex-col gap-2.5 max-md:max-w-md">
-              <h2
-                id="home-showcase"
-                className="font-sans text-xs font-bold uppercase tracking-[0.1em] text-muted"
-              >
-                On the storefront now
-              </h2>
-              <ul className={`grid gap-3 ${showcase.length > 1 ? 'grid-cols-2' : 'max-w-[13rem] grid-cols-1'}`}>
-                {showcase.map((product) => (
-                  <li key={product.id} className="min-w-0">
-                    <ProductCard product={product} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </Container>
-      </section>
+      {/* The administrator's Home banners — the first thing a shopper sees. */}
+      <Container className="-mt-2 -mb-6 sm:-mb-8">
+        <HomeBanners />
+      </Container>
 
       <Container className="flex flex-col gap-14 sm:gap-16">
         {/*
-          THE RESERVED SPONSORED AREA: hero above, catalogue below.
+          THE RESERVED SPONSORED AREA: banners above, catalogue below.
 
           A vendor won this exact space for this exact month at auction. It
           renders nothing at all when the month did not sell, and it never

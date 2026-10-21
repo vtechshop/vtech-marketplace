@@ -393,14 +393,65 @@ export function useVendorQuotation(quotationId) {
 const conversationRoutes = (scope) =>
   scope === 'vendor' ? ENDPOINTS.vendor.b2b : ENDPOINTS.customer.b2b;
 
-export function useConversations(scope = 'customer', params = { page: 1, limit: 20 }) {
+/**
+ * The caller's threads. `enabled: false` keeps the request unsent — the header
+ * inbox is closed most of the time and should not poll on every page.
+ *
+ * Returns `{ items, pagination }` through `usePaginated`, NOT a bare array.
+ */
+export function useConversations(
+  scope = 'customer',
+  params = { page: 1, limit: 20 },
+  { enabled = true } = {},
+) {
   const { isAuthenticated } = useAuth();
   return usePaginated(
     b2bKeys.conversations(scope, params),
     conversationRoutes(scope).conversations,
     params,
-    isAuthenticated,
+    isAuthenticated && enabled,
   );
+}
+
+/**
+ * Open — or re-open — the thread for a context, then hand back its id.
+ *
+ * `POST /conversations` is idempotent on the server against a unique index, so
+ * calling this twice returns the SAME conversation rather than making a second.
+ * That is what lets the product page treat the button as "take me to the
+ * thread": there is no need to look first and create only if absent, and no
+ * window in which two clicks produce two threads.
+ */
+export function useOpenConversation(scope = 'customer') {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: (context) => api.post(conversationRoutes(scope).conversations, context),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['b2b', 'conversations', scope] }),
+  });
+}
+
+/**
+ * One thread's own record — subject, status, and which context it belongs to.
+ *
+ * UNWRAPS `.conversation`, like `useWholesaleProduct` unwraps `.product`.
+ *
+ * `api.get` strips the `{ success, message, data }` envelope down to `data`,
+ * and `data` here is `{ conversation }` — so without this the hook returned the
+ * WRAPPER. Every field read off it was `undefined`, which is not an error in
+ * JavaScript: the page rendered, the thread worked, and the product context was
+ * simply gated behind `undefined &&` and never drawn. Nothing threw, so nothing
+ * said so.
+ */
+export function useConversation(scope, conversationId) {
+  const { isAuthenticated } = useAuth();
+  return useQuery({
+    queryKey: b2bKeys.conversation(scope, conversationId),
+    queryFn: async () =>
+      (await api.get(conversationRoutes(scope).conversationById(conversationId))).conversation,
+    enabled: isAuthenticated && Boolean(conversationId),
+  });
 }
 
 export function useMessages(scope, conversationId) {

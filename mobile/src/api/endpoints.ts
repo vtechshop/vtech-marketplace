@@ -37,6 +37,8 @@ export const ENDPOINTS = {
 
   /** Public storefront. `optionalAuthenticate` — no token required. */
   catalog: {
+    /** The Home banners a shopper sees, in order — the website's list too. */
+    banners: '/catalog/banners',
     products: '/catalog/products',
     productById: (productId: string) => `/catalog/products/${productId}`,
     related: (productId: string) => `/catalog/products/${productId}/related`,

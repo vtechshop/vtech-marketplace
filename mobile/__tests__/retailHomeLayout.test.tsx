@@ -1,21 +1,21 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { render, screen } from '@testing-library/react-native';
 import type { ReactTestRendererJSON } from 'react-test-renderer';
 
 /**
  * ==========================================================================
- *  RETAIL HOME — products first
+ *  RETAIL HOME — the banners, then the products
  * ==========================================================================
  *
- * Top to bottom: the search bar, a compact opening (a small label, a heading,
- * two lines, and "Browse all N products"), then "On the storefront now" and its
- * products, then the rest of the page. The opening's words and its button are
- * the ones the device flows read; only their size and place changed.
+ * Top to bottom: the search bar, the administrator's Home banners, then the
+ * storefront's sections. The old opening — its heading, its two lines and
+ * "Browse all N products" — and the "On the storefront now" pair are gone; the
+ * banners take their place. With no banners the page goes straight from the
+ * search to the products.
  *
- * The catalogue hooks are stand-ins handing the screen its data: what it draws,
- * and in which order, is under test.
+ * The catalogue and banner hooks are stand-ins handing the screen its data:
+ * what it draws, and in which order, is under test.
  */
 const mockPush = jest.fn();
 
@@ -37,7 +37,14 @@ const product = (id: string, price: number) => ({
   availability: { inStock: true, availabilityBand: null },
 });
 
-const query = (data: unknown) => ({ data, isPending: false, isError: false, isRefetching: false, refetch: jest.fn() });
+const query = (data: unknown) => ({
+  data,
+  isPending: false,
+  isError: false,
+  isSuccess: true,
+  isRefetching: false,
+  refetch: jest.fn(),
+});
 jest.mock('../src/features/catalog/useCatalog', () => ({
   useHome: () =>
     query({ totalPublished: 10, deals: [product('d1', 10000), product('d2', 20000)], newArrivals: [product('n1', 30000)] }),
@@ -45,6 +52,12 @@ jest.mock('../src/features/catalog/useCatalog', () => ({
   useFacets: () => query({ brands: [{ name: 'ProLine', count: 3 }] }),
   useReportAdEvent: () => ({ mutate: jest.fn() }),
   useSponsoredImpressions: () => undefined,
+}));
+
+const mockBanners: { list: unknown[] } = { list: [] };
+jest.mock('../src/features/banners/useBanners', () => ({
+  bannerKeys: { live: ['catalog', 'banners'] },
+  useStorefrontBanners: () => query(mockBanners.list),
 }));
 
 /* eslint-disable import/first */
@@ -68,6 +81,9 @@ function drawnInOrder(): string[] {
 let client: QueryClient;
 beforeEach(() => {
   mockPush.mockClear();
+  mockBanners.list = [
+    { id: 'b1', imageUrl: 'https://cdn.example/b1.png', width: 1500, height: 500, altText: 'Monsoon sale', productId: 'd1' },
+  ];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 afterEach(() => client.clear());
@@ -80,7 +96,7 @@ const mount = () =>
   );
 
 describe('Retail Home, top to bottom', () => {
-  it('search, the compact opening, then "On the storefront now" and its products — before the rest', async () => {
+  it('search, then the banners, then the storefront sections and their products', async () => {
     await mount();
     const order = drawnInOrder();
     const at = (marker: string) => {
@@ -88,33 +104,27 @@ describe('Retail Home, top to bottom', () => {
       if (index < 0) throw new Error(`not on the screen: ${marker}`);
       return index;
     };
-    const sequence = [
-      at('home-search'),
-      at('Shop the storefront'),
-      at('home-browse-all'),
-      at('home-showcase'),
-      at('On the storefront now'),
-      at('product-card-'),
-      at('home-deals-all'),
-    ];
+    const sequence = [at('home-search'), at('home-banners'), at('home-banner-b1'), at('home-deals-all'), at('product-card-')];
     expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
   });
 
-  it('the opening keeps its words, two lines of description at most, and a heading — not a banner', async () => {
+  it('the old opening and its showcase are gone — words, button and products alike', async () => {
     await mount();
-    expect(screen.getByText('Find it, add it to your cart, and it’s on its way')).toBeTruthy();
-    const description = screen.getByText(/^Approved listings from sellers on Marketplace/);
-    expect(description.props.numberOfLines).toBe(2);
+    expect(screen.queryByText(/add it to your cart, and it.s on its way/)).toBeNull();
+    expect(screen.queryByText(/^Approved listings from sellers on Marketplace/)).toBeNull();
+    expect(screen.queryByText('Shop the storefront')).toBeNull();
+    expect(screen.queryByText('On the storefront now')).toBeNull();
+    expect(screen.queryByText(/^Browse all \d+ products/)).toBeNull();
+    expect(screen.queryByTestId('home-browse-all')).toBeNull();
+    expect(screen.queryByTestId('home-showcase')).toBeNull();
   });
 
-  it('"Browse all N products" is still there, says the total, sizes to its words, and opens the catalogue', async () => {
+  it('with no banners, the page goes from the search straight to the products', async () => {
+    mockBanners.list = [];
     await mount();
-    const button = screen.getByTestId('home-browse-all');
-    expect(screen.getByText(/^Browse all 10 products/)).toBeTruthy();
-    expect(StyleSheet.flatten(button.props.style).alignSelf).toBe('flex-start');
-
-    await fireEvent.press(button);
-    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: '/(tabs)/search' }));
+    expect(screen.queryByTestId('home-banners')).toBeNull();
+    expect(screen.getByTestId('home-search')).toBeTruthy();
+    expect(screen.getByTestId('home-deals-all')).toBeTruthy();
   });
 
   it('the products on it keep their actions: Add to cart on each card', async () => {

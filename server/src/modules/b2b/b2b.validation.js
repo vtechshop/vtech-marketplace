@@ -189,9 +189,26 @@ export const listQuotationSchema = z.object({
  * Conversation
  * -------------------------------------------------------------------------- */
 
-export const openConversationSchema = z.object({
-  rfqId: objectId,
-});
+/**
+ * Open a thread from an RFQ, or from a wholesale product page.
+ *
+ * EXACTLY ONE CONTEXT. The `refine` is what keeps `openConversation` a
+ * dispatch rather than a decision: with both sent it would have to pick, and
+ * with neither it would have to invent one. Either answer would be the schema's
+ * job left undone, and the second is how a thread with no context gets created.
+ *
+ * No `sellerId` is accepted from the client for either shape — the supplier is
+ * read from the RFQ or the listing. See `conversation.service.js`.
+ */
+export const openConversationSchema = z
+  .object({
+    rfqId: objectId.optional(),
+    productId: objectId.optional(),
+  })
+  .refine((data) => (data.rfqId === undefined) !== (data.productId === undefined), {
+    message: 'Send either an rfqId or a productId, not both',
+    path: ['rfqId'],
+  });
 
 export const sendMessageSchema = z
   .object({

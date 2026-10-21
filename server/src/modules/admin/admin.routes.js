@@ -2,6 +2,15 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
+import * as banners from '../banners/banners.controller.js';
+import {
+  createBannerSchema,
+  updateBannerSchema,
+  bannerIdSchema,
+  bannerActiveSchema,
+  bannerOrderSchema,
+} from '../banners/banners.validation.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
@@ -329,6 +338,44 @@ categories.patch(
 );
 
 router.use('/categories', categories);
+
+/* ========================================================================== *
+ * Home banners — CONTENT_MANAGE
+ *
+ * The storefront's own promotional artwork. Images go through the platform's
+ * upload checks (type by content, size) into its own storage; a banner can link
+ * only a product the storefront shows (storefrontBanner.service.js).
+ * ========================================================================== */
+
+const bannerRoutes = Router();
+bannerRoutes.use(authorize(PERMISSIONS.CONTENT_MANAGE));
+
+bannerRoutes.get('/', banners.listBanners);
+bannerRoutes.post(
+  '/',
+  uploadImage.single('file'),
+  verifyImageContent,
+  validate({ body: createBannerSchema }),
+  banners.createBanner,
+);
+// Before /:bannerId, so "order" is never read as a banner id.
+bannerRoutes.put('/order', validate({ body: bannerOrderSchema }), banners.reorderBanners);
+bannerRoutes.patch('/:bannerId', validate({ params: bannerIdSchema, body: updateBannerSchema }), banners.updateBanner);
+bannerRoutes.put(
+  '/:bannerId/image',
+  validate({ params: bannerIdSchema }),
+  uploadImage.single('file'),
+  verifyImageContent,
+  banners.replaceBannerImage,
+);
+bannerRoutes.patch(
+  '/:bannerId/active',
+  validate({ params: bannerIdSchema, body: bannerActiveSchema }),
+  banners.setBannerActive,
+);
+bannerRoutes.delete('/:bannerId', validate({ params: bannerIdSchema }), banners.deleteBanner);
+
+router.use('/banners', bannerRoutes);
 
 /* ========================================================================== *
  * Inventory — cross-seller stock oversight and correction

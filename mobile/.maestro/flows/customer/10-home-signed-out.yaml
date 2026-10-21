@@ -3,7 +3,9 @@
 # ==========================================================================
 #
 # PROVES
-#   - Home shows its opening panel and "Browse all N products".
+#   - Home opens with the search bar and the administrator's banners: the old
+#     opening panel and "Browse all N products" are gone. (The demo seed has no
+#     banners, so none is drawn; the banners have their own tests.)
 #   - Home has no "Shop by category" row (left out of the app's Home by the
 #     owner's choice). The categories are offered on the Search tab instead,
 #     and its category row follows the same rule: every category that holds
@@ -36,18 +38,15 @@ name: Customer 10 - Home, signed out
 # The tab keeps its scroll position from last time.
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 
-# ----------------------------------------------------------------- the opening
+# ----------------------------------------------------------------- the top
 - assertVisible: "Marketplace"
-- assertVisible: "Shop the storefront"
-- assertVisible: "Find it, add it to your cart, and it.s on its way"
-- assertVisible: "Approved listings from sellers on Marketplace, .*shown before you pay."
-- assertVisible:
+- assertNotVisible: "Find it, add it to your cart, and it.s on its way"
+- assertNotVisible:
     id: "home-browse-all"
-    text: "Browse all [0-9]+ products.*"
 - assertVisible:
     id: "header-saved"
 - assertVisible:
@@ -55,7 +54,7 @@ name: Customer 10 - Home, signed out
 - takeScreenshot: customer-10-home-signed-out-top
 
 # ----------------------------------------------------------------- categories
-# Home goes from the search bar straight to the opening: no category row.
+# Home goes from the search bar straight to the banners: no category row.
 - assertVisible:
     id: "home-search"
 - assertNotVisible: "Shop by category"
@@ -96,7 +95,7 @@ name: Customer 10 - Home, signed out
     timeout: 30000
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 

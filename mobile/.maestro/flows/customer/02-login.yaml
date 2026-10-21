@@ -161,12 +161,11 @@ env:
 # the storefront's opening panel and its "Browse all N products" button.
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
 - assertVisible:
-    id: "home-browse-all"
-    text: "Browse all [0-9]+ products.*"
+    id: "home-search"
 # Down to the newest products. Cards are taken from BELOW this heading, so a
 # paid placement further up the page is never the one that gets tapped.
 - scrollUntilVisible:

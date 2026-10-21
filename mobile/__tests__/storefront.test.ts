@@ -1,8 +1,7 @@
-import type { CategoryNode, ProductDTO } from '../src/api/types';
+import type { CategoryNode } from '../src/api/types';
 import {
   carriesCatalogueState,
   categoryTrail,
-  pickShowcase,
   productCountLabel,
   shoppableCategories,
 } from '../src/features/catalog/storefront';
@@ -12,60 +11,13 @@ import {
  *  THE STOREFRONT'S RULES, AS THE WEBSITE HAS THEM
  * ==========================================================================
  *
- * `pages/Home.jsx` decides which two products open the page and which
- * categories are offered; `pages/ProductList.jsx` decides how a category's
+ * `pages/Home.jsx` decides which categories are offered; `pages/ProductList.jsx` decides how a category's
  * ancestors and children are offered. The app makes the same choices from the
  * same data. These pin the choices down — none of them invents anything.
  */
 
-const product = (id: string, withPicture = true): ProductDTO =>
-  ({
-    id,
-    name: `Product ${id}`,
-    media: withPicture ? [{ url: `/p/${id}.png`, kind: 'IMAGE' }] : [],
-  }) as unknown as ProductDTO;
-
 const category = (id: string, productCount?: number | null): CategoryNode =>
   ({ id, name: `Category ${id}`, slug: id, productCount }) as CategoryNode;
-
-describe('"On the storefront now" — Home.jsx `showcase`', () => {
-  it('takes deals first, then new arrivals, two in all', () => {
-    const picked = pickShowcase([product('d1'), product('d2'), product('d3')], [product('a1')]);
-    expect(picked.map((item) => item.id)).toEqual(['d1', 'd2']);
-  });
-
-  it('fills from new arrivals when there are not enough deals', () => {
-    expect(pickShowcase([product('d1')], [product('a1'), product('a2')]).map((item) => item.id)).toEqual([
-      'd1',
-      'a1',
-    ]);
-    expect(pickShowcase([], [product('a1'), product('a2'), product('a3')]).map((item) => item.id)).toEqual([
-      'a1',
-      'a2',
-    ]);
-  });
-
-  it('shows a product once even when it is both a deal and a new arrival', () => {
-    expect(pickShowcase([product('x')], [product('x'), product('a1')]).map((item) => item.id)).toEqual([
-      'x',
-      'a1',
-    ]);
-  });
-
-  it('puts products that have a picture ahead of those that do not', () => {
-    const picked = pickShowcase([product('bare', false), product('d2')], [product('a1')]);
-    expect(picked.map((item) => item.id)).toEqual(['d2', 'a1']);
-  });
-
-  it('still shows a product without a picture when that is all there is', () => {
-    expect(pickShowcase([product('bare', false)], []).map((item) => item.id)).toEqual(['bare']);
-  });
-
-  it('is empty when the storefront is — nothing is invented', () => {
-    expect(pickShowcase([], [])).toEqual([]);
-    expect(pickShowcase(undefined, undefined)).toEqual([]);
-  });
-});
 
 describe('the categories Home offers — Home.jsx `categories`', () => {
   it('keeps every category with something in it, in the server’s order', () => {
