@@ -32,6 +32,8 @@ export const PERMISSIONS = {
   SELLER_SUSPEND: 'seller:suspend',
   PRODUCT_APPROVE: 'product:approve',
   CATEGORY_MANAGE: 'category:manage',
+  /** The Home banners — the storefront's own promotional artwork. */
+  CONTENT_MANAGE: 'content:manage',
   INVENTORY_MANAGE: 'inventory:manage',
   ORDER_READ_ANY: 'order:read:any',
   PAYMENT_READ_ANY: 'payment:read:any',
@@ -109,6 +111,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/sellers', label: 'Sellers', group: 'marketplace', permission: PERMISSIONS.SELLER_APPROVE },
   { to: '/admin/products', label: 'Products', group: 'marketplace', permission: PERMISSIONS.PRODUCT_APPROVE },
   { to: '/admin/categories', label: 'Categories', group: 'marketplace', permission: PERMISSIONS.CATEGORY_MANAGE },
+  { to: '/admin/banners', label: 'Banners', group: 'marketplace', permission: PERMISSIONS.CONTENT_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },

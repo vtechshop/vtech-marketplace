@@ -256,7 +256,7 @@ name: Ads 08 - seller reads performance, pauses, resumes and ends a campaign
       ROUTE: /
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 90000
 - swipe:
@@ -267,7 +267,7 @@ name: Ads 08 - seller reads performance, pauses, resumes and ends a campaign
     end: "50%, 85%"
 - extendedWaitUntil:
     visible:
-      id: "home-browse-all"
+      id: "home-search"
     timeout: 60000
 - extendedWaitUntil:
     notVisible:

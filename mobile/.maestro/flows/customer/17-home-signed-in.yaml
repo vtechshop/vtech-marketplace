@@ -3,8 +3,9 @@
 # ==========================================================================
 #
 # PROVES
-#   - Signed in, Home is the same storefront (search bar, opening panel,
-#     Browse all, deals, new arrivals) - and, as signed out, no category row.
+#   - Signed in, Home is the same storefront (search bar, banners, deals, new
+#     arrivals; no opening panel, no Browse all) - and, as signed out, no
+#     category row.
 #   - The header's heart now opens Saved items and the bell opens
 #     Notifications - neither asks for a sign-in.
 #   - Each tab of the bar opens its screen (Search, Cart, Profile, Home).
@@ -24,13 +25,12 @@ name: Customer 17 - Home signed in, header actions, tabs
     timeout: 90000
 - scrollUntilVisible:
     element:
-      id: "home-browse-all"
+      id: "home-search"
     direction: UP
     timeout: 60000
-- assertVisible: "Find it, add it to your cart, and it.s on its way"
-- assertVisible:
+- assertNotVisible: "Find it, add it to your cart, and it.s on its way"
+- assertNotVisible:
     id: "home-browse-all"
-    text: "Browse all [0-9]+ products.*"
 - assertVisible:
     id: "home-search"
 - assertNotVisible: "Shop by category"

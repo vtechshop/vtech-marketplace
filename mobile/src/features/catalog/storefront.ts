@@ -1,4 +1,4 @@
-import type { CategoryNode, ProductDTO } from '../../api/types';
+import type { CategoryNode } from '../../api/types';
 import type { SearchCategoryScope } from './useCatalog';
 
 /**
@@ -6,41 +6,12 @@ import type { SearchCategoryScope } from './useCatalog';
  *  THE STOREFRONT'S OWN RULES — `pages/Home.jsx`, `pages/ProductList.jsx`
  * ==========================================================================
  *
- * What Home shows first and which categories it offers are the website's
+ * Which categories Home offers are the website's
  * decisions, written once there. They are repeated here as plain functions so
  * the app makes the same choices from the same data — and so the choices can
  * be tested without drawing a screen. Nothing here invents a product, an offer
  * or a category: each function only selects from what the server sent.
  */
-
-/** How many products the opening shows — the website's `slice(0, 2)`. */
-export const SHOWCASE_SIZE = 2;
-
-const hasPicture = (product: ProductDTO) =>
-  Boolean(product.media?.some((asset) => asset.kind === 'IMAGE' && asset.url));
-
-/**
- * "On the storefront now" — `Home.jsx` `showcase`.
- *
- * Today's deals first, then the newest arrivals, each product once; those with
- * a picture ahead of those without; the first two. They are products the page
- * shows again further down, exactly as on the website — this is the storefront
- * putting two of its own shelves' items where a visitor sees them first, not a
- * separate selection.
- */
-export function pickShowcase(deals: ProductDTO[] = [], arrivals: ProductDTO[] = []): ProductDTO[] {
-  const seen = new Set<string>();
-  const candidates: ProductDTO[] = [];
-  for (const product of [...deals, ...arrivals]) {
-    if (seen.has(product.id)) continue;
-    seen.add(product.id);
-    candidates.push(product);
-  }
-  return [...candidates.filter(hasPicture), ...candidates.filter((product) => !hasPicture(product))].slice(
-    0,
-    SHOWCASE_SIZE,
-  );
-}
 
 /**
  * The categories Home offers — `Home.jsx` `categories`.

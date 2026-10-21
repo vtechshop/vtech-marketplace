@@ -67,6 +67,8 @@ export const FOLDERS = Object.freeze({
   CHAT_ATTACHMENTS: 'b2b/chat',
   /** Phase G. Damaged-goods photos and commercial documents. Always private. */
   DISPUTE_EVIDENCE: 'b2b/disputes',
+  /** Home banner artwork an administrator uploads. Public: it is shown to every shopper. */
+  STOREFRONT_BANNERS: 'storefront/banners',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */
