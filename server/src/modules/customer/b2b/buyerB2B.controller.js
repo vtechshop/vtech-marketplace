@@ -240,11 +240,22 @@ export const listConversations = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * Open or return a thread, by whichever context the body carries.
+ *
+ * The schema has already established that exactly one of the two is present,
+ * so this is a dispatch and not a judgement. Both services are idempotent
+ * against their own unique index, so this endpoint answers the same
+ * conversation however many times it is called — which is what lets the client
+ * treat the button as "take me to the thread" rather than "create a thread".
+ */
 export const openConversation = asyncHandler(async (req, res) => {
-  const conversation = await conversationService.openForRfq(
-    req.validated.body.rfqId,
-    req.auth.userId,
-  );
+  const { rfqId, productId } = req.validated.body;
+
+  const conversation = productId
+    ? await conversationService.openForProduct(productId, req.auth.userId)
+    : await conversationService.openForRfq(rfqId, req.auth.userId);
+
   return sendSuccess(res, {
     message: 'Conversation opened',
     data: { conversation: conversation.toJSONFor(req.auth.userId) },
