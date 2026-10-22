@@ -34,6 +34,8 @@ export const ADMIN_ENDPOINTS = {
 
   orders: '/admin/orders',
   collectCash: (id: string) => `/admin/orders/${id}/cod/collect`,
+  orderInvoices: (id: string) => `/admin/orders/${id}/invoices`,
+  orderInvoiceLink: (orderId: string, invoiceId: string) => `/admin/orders/${orderId}/invoices/${invoiceId}/link`,
 
   rfqs: '/admin/b2b/rfqs',
   quotations: '/admin/b2b/quotations',

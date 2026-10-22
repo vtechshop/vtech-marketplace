@@ -29,6 +29,8 @@ import * as adminDashboard from './dashboard/adminDashboard.controller.js';
 import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
 import * as adminSettings from './settings/adminSettings.controller.js';
+import * as invoices from '../invoices/invoices.controller.js';
+import { orderInvoiceParamsSchema, pdfQuerySchema } from '../invoices/invoices.validation.js';
 import * as adminSettlements from './settlements/adminSettlements.controller.js';
 import * as adminNotifications from './notifications/adminNotifications.controller.js';
 
@@ -426,6 +428,26 @@ orders.get(
   authorize(PERMISSIONS.ORDER_READ_ANY),
   validate({ params: orderIdSchema }),
   adminOps.getOrder,
+);
+
+// Every seller's invoice on an order, under the same permission that reads the order.
+orders.get(
+  '/:orderId/invoices',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderIdSchema }),
+  invoices.listAdminInvoices,
+);
+orders.get(
+  '/:orderId/invoices/:invoiceId/pdf',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderInvoiceParamsSchema, query: pdfQuerySchema }),
+  invoices.adminInvoicePdf,
+);
+orders.get(
+  '/:orderId/invoices/:invoiceId/link',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderInvoiceParamsSchema }),
+  invoices.adminInvoiceLink,
 );
 
 orders.post(

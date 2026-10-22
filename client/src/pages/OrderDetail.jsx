@@ -14,6 +14,9 @@ import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { OrderTracking } from '@/features/orders/OrderTracking';
 import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
+import { useOrderInvoices } from '@/features/orders/useInvoices';
+import { InvoicesCard } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 
 /**
  * Order detail and tracking.
@@ -34,6 +37,11 @@ export function OrderDetail() {
   const cancelOrder = useCancelOrder();
   const confirmDelivery = useConfirmDelivery();
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // The invoices are asked for once the order is known to be this page's (retail) kind.
+  const invoices = useOrderInvoices(orderId, {
+    enabled: Boolean(data?.order) && data.order.channel !== 'B2B',
+    status: data?.order?.status,
+  });
 
   useDocumentTitle(data?.order ? `Order ${data.order.orderNumber}` : 'Order');
 
@@ -281,6 +289,11 @@ export function OrderDetail() {
               </address>
             </Card.Body>
           </Card>
+
+          <InvoicesCard
+            query={invoices}
+            linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(order.id, invoice.id)}
+          />
 
           {order.customerNote && (
             <Card>

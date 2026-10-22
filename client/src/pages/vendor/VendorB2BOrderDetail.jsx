@@ -12,6 +12,9 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { FulfillmentTimeline, ShipmentCard } from '@/features/b2b/FulfillmentTimeline';
+import { useSellerInvoice } from '@/features/orders/useInvoices';
+import { InvoicesCard } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 import {
   useB2BOrder,
   useStartProcessing,
@@ -44,6 +47,8 @@ export function VendorB2BOrderDetail() {
   const { orderId } = useParams();
   const { data, isPending, isError, error } = useB2BOrder('vendor', orderId, { poll: true });
 
+  // This seller's own invoice on the order, once it has shipped — never another seller's.
+  const invoice = useSellerInvoice(orderId, { enabled: Boolean(data?.order), status: data?.order?.status });
   const startProcessing = useStartProcessing();
   const markReady = useMarkReadyToShip();
   const markShipped = useMarkShipped();
@@ -263,6 +268,13 @@ export function VendorB2BOrderDetail() {
         </div>
 
         <aside className="flex flex-col gap-6">
+          <InvoicesCard
+            query={invoice}
+            invoicesOf={(result) => [result.invoice]}
+            linkPathFor={() => ENDPOINTS.vendor.b2b.orderInvoiceLink(order.id)}
+            description="Your invoice for your items on this order."
+          />
+
           <Card>
             <Card.Header title="Deliver to" />
             <Card.Body className="text-sm text-ink">

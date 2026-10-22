@@ -13,6 +13,9 @@ import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { FulfillmentTimeline, ShipmentCard } from '@/features/b2b/FulfillmentTimeline';
 import { DISPUTE_REASON_OPTIONS } from '@/features/b2b/disputeDisplay';
+import { useOrderInvoices } from '@/features/orders/useInvoices';
+import { InvoicesCard } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 import {
   useB2BOrder,
   useCancelB2BOrder,
@@ -41,6 +44,8 @@ export function B2BOrderDetail() {
 
   const cancelOrder = useCancelB2BOrder('customer');
   const confirmDelivery = useConfirmDelivery('customer');
+  // The supplier's invoice, once the order has shipped; asked again as the status moves.
+  const invoices = useOrderInvoices(orderId, { enabled: Boolean(data?.order), status: data?.order?.status });
 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [showRefund, setShowRefund] = useState(false);
@@ -237,6 +242,11 @@ export function B2BOrderDetail() {
               </Card.Body>
             </Card>
           )}
+
+          <InvoicesCard
+            query={invoices}
+            linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(order.id, invoice.id)}
+          />
 
           <Card>
             <Card.Header title="Delivering to" />

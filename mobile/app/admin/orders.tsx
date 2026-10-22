@@ -15,6 +15,9 @@ import type { AdminOrder } from '../../src/features/admin/core/types';
 import { PERMISSIONS, useCan } from '../../src/features/admin/permissions';
 import { formatMoney } from '../../src/lib/money';
 import { useDebouncedValue } from '../../src/lib/useDebouncedValue';
+import { InvoiceList } from '../../src/components/OrderInvoices';
+import { useAdminInvoices } from '../../src/features/invoices/useInvoices';
+import { ADMIN_ENDPOINTS } from '../../src/features/admin/core/endpoints';
 import {
   Alert,
   AppText,
@@ -78,6 +81,38 @@ function statusTone(status: string): 'danger' | 'success' | 'warning' | 'brand' 
   if (['COMPLETED', 'DELIVERED', 'BUYER_CONFIRMED'].includes(status)) return 'success';
   if (['PENDING', 'PAYMENT_PENDING', 'REFUND_REQUESTED', 'RETURNED'].includes(status)) return 'warning';
   return 'brand';
+}
+
+/**
+ * An order's invoices, asked for only when an administrator opens them, so
+ * listing orders issues nothing. Under the permission that already reads the
+ * order (ORDER_READ_ANY); no new one is needed.
+ */
+function OrderInvoicesToggle({ orderId, orderNumber }: { orderId: string; orderNumber: string }) {
+  const [open, setOpen] = useState(false);
+  const query = useAdminInvoices(ADMIN_ENDPOINTS.orderInvoices(orderId), orderId, { enabled: open });
+
+  return (
+    <View style={{ gap: spacing.sm }}>
+      <Button
+        title={open ? 'Hide invoices' : 'Invoices'}
+        variant="ghost"
+        size="sm"
+        fullWidth={false}
+        onPress={() => setOpen((was) => !was)}
+        accessibilityHint={`${open ? 'Hides' : 'Shows'} the invoices for order ${orderNumber}`}
+        testID={`admin-order-${orderId}-invoices`}
+      />
+      {open ? (
+        <InvoiceList
+          query={query}
+          invoicesOf={(data) => data.invoices}
+          linkPathFor={(invoice) => ADMIN_ENDPOINTS.orderInvoiceLink(orderId, invoice.id)}
+          testID="admin-invoice"
+        />
+      ) : null}
+    </View>
+  );
 }
 
 function Orders() {
@@ -201,6 +236,8 @@ function Orders() {
                 testID={`admin-order-${order.id}-collect`}
               />
             ) : null}
+
+            <OrderInvoicesToggle orderId={order.id} orderNumber={order.orderNumber} />
           </Card>
         );
       })}
