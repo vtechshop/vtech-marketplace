@@ -1008,8 +1008,25 @@ function SellerHeader({ seller, access }) {
                   >
                     Go to dashboard
                   </Link>
+                  <Link
+                    to="/vendor/billing"
+                    className={cn(HERO_LINK, 'border border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white')}
+                  >
+                    Billing &amp; invoice details
+                  </Link>
                 </div>
               </>
+            )}
+            {/* Invoice details can be filled in while the application is still being reviewed. */}
+            {!seller.canSell && (
+              <div className="mt-4">
+                <Link
+                  to="/vendor/billing"
+                  className={cn(HERO_LINK, 'border border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white')}
+                >
+                  Billing &amp; invoice details
+                </Link>
+              </div>
             )}
           </div>
         </div>

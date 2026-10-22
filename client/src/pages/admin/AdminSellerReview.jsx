@@ -13,6 +13,9 @@ import {
   useVerification,
   useReviewVerification,
 } from '@/features/vendor/useVendor';
+import { useAdminSellerBilling } from '@/features/vendor/useSellerBilling';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 
 /**
  * Admin seller verification review.
@@ -183,6 +186,8 @@ function ReviewPanel({ verificationId, onDecided }) {
         </Card.Body>
       </Card>
 
+      <SellerBillingPanel sellerId={seller.id} />
+
       <Card>
         <Card.Header title="Documents" description="Links expire in a few minutes." />
         <Card.Body>
@@ -245,6 +250,72 @@ function ReviewPanel({ verificationId, onDecided }) {
         </Card.Footer>
       </Card>
     </div>
+  );
+}
+
+/**
+ * The seller's Billing & Invoice Details, READ-ONLY. Shown only to an account
+ * holding the permission the server checks for it; nothing here can change
+ * them. PAN arrives masked, and the signature only as a link that expires.
+ */
+function SellerBillingPanel({ sellerId }) {
+  const { hasPermission } = useAuth();
+  const allowed = hasPermission(PERMISSIONS.SELLER_READ_ANY);
+  const { data, isPending, isError, error } = useAdminSellerBilling(sellerId, { enabled: allowed });
+  if (!allowed) return null;
+
+  const details = data?.billingDetails;
+  const address = details?.address;
+  return (
+    <Card data-testid="admin-seller-billing">
+      <Card.Header title="Billing & invoice details" description="Read-only. What this seller's invoices print." />
+      <Card.Body>
+        {isPending && (
+          <div className="flex items-center gap-2 text-sm text-muted">
+            <Spinner size="sm" /> Loading billing details…
+          </div>
+        )}
+        {isError && <Alert tone="danger">{error.message}</Alert>}
+        {data && !details && <p className="text-sm text-muted">Not set up yet — invoices use the registration details.</p>}
+        {data && (
+          <dl className="grid gap-3 text-sm sm:grid-cols-2">
+            {details && (
+              <>
+                <Field label="Legal name" value={details.legalBusinessName || '—'} />
+                <Field
+                  label="Billing address"
+                  value={
+                    [address?.line1, address?.line2, [address?.city, address?.state].filter(Boolean).join(', '), address?.pincode]
+                      .filter(Boolean)
+                      .join(', ') || '—'
+                  }
+                />
+                <Field label="Invoice email" value={details.invoiceEmail || '—'} />
+                <Field label="Invoice phone" value={details.invoicePhone || '—'} />
+                <Field label="Authorised signatory" value={details.authorizedSignatoryName || '—'} />
+                <Field label="Logo" value={details.logo ? 'Added' : 'None'} />
+                <div>
+                  <dt className="text-xs font-semibold uppercase tracking-[0.08em] text-muted">Signature</dt>
+                  <dd className="mt-0.5 text-ink">
+                    {details.signature?.previewUrl ? (
+                      <a href={details.signature.previewUrl} target="_blank" rel="noreferrer" className="font-semibold">
+                        View (link expires in a few minutes)
+                      </a>
+                    ) : details.signature ? (
+                      'Added'
+                    ) : (
+                      'None'
+                    )}
+                  </dd>
+                </div>
+              </>
+            )}
+            <Field label="GSTIN (registration)" value={data.registration.gstNumber || '—'} />
+            <Field label="PAN (registration, masked)" value={data.registration.panNumber || '—'} />
+          </dl>
+        )}
+      </Card.Body>
+    </Card>
   );
 }
 

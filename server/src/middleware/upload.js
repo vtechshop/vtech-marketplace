@@ -2,6 +2,7 @@ import multer from 'multer';
 import env from '../config/env.js';
 import ApiError from '../utils/ApiError.js';
 import { ERROR_CODES } from '../constants/httpStatus.js';
+import { inspectEmbeddableImage } from '../utils/embeddableImage.js';
 
 /**
  * Multer configured for MEMORY storage.
@@ -221,6 +222,54 @@ export const verifyImageContent = verifyContent(detectImageType, {
   unsupported: 'That file is not a supported image. Upload a JPEG, PNG, WebP, AVIF or GIF.',
   mismatch: 'That file’s contents do not match its declared image type.',
 });
+
+/**
+ * Invoice artwork — a seller's billing logo and signature.
+ *
+ * PNG and JPEG only, because those are the two formats the invoice PDF can
+ * embed; anything else would be accepted here and then silently missing from
+ * every invoice. Each kind has its own size limit, said in the refusal, rather
+ * than the general upload limit's message.
+ */
+const BILLING_IMAGE_TYPES = new Set(['image/jpeg', 'image/png']);
+
+export function billingImageUpload(field, { maxBytes, label }) {
+  const handler = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: maxBytes, files: 1 },
+    fileFilter(_req, file, cb) {
+      if (!BILLING_IMAGE_TYPES.has(file.mimetype)) {
+        cb(ApiError.badRequest(`${label} must be a PNG or JPEG image.`, { code: ERROR_CODES.VALIDATION_ERROR }));
+        return;
+      }
+      cb(null, true);
+    },
+  }).single(field);
+
+  return function upload(req, res, next) {
+    handler(req, res, (error) => {
+      if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+        const megabytes = maxBytes / (1024 * 1024);
+        next(ApiError.badRequest(`${label} must be ${megabytes} MB or smaller.`, { code: ERROR_CODES.VALIDATION_ERROR }));
+        return;
+      }
+      next(error);
+    });
+  };
+}
+
+/**
+ * The bytes must be a WHOLE, well-formed PNG or JPEG of sensible size — not
+ * only start like one. See `utils/embeddableImage.js` for why: the invoice PDF
+ * trusts the structure it is handed.
+ */
+export const verifyBillingImageContent = verifyContent(
+  (buffer) => inspectEmbeddableImage(buffer)?.type ?? null,
+  {
+    unsupported: 'That file is not a complete PNG or JPEG image (at most 4000 pixels on a side).',
+    mismatch: 'That file’s contents do not match its declared image type.',
+  },
+);
 
 export const verifyDocumentContent = verifyContent(detectDocumentType, {
   unsupported:

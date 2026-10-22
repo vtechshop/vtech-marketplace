@@ -8,9 +8,16 @@ import {
   requireSellerIdentity,
   refuseSuspendedSeller,
 } from '../../middleware/sellerContext.js';
-import { uploadDocument, verifyDocumentContent } from '../../middleware/upload.js';
+import {
+  uploadDocument,
+  verifyDocumentContent,
+  billingImageUpload,
+  verifyBillingImageContent,
+} from '../../middleware/upload.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as vendorController from './vendor.controller.js';
+import * as billingController from './billing.controller.js';
+import { BILLING_IMAGES } from '../../services/sellerBilling.service.js';
 import productRoutes from './products/vendorProducts.routes.js';
 import inventoryRoutes from './inventory/vendorInventory.routes.js';
 import b2bRoutes from './b2b/vendorB2B.routes.js';
@@ -26,6 +33,7 @@ import {
   submitVerificationSchema,
   documentIdSchema,
   createVendorCategorySchema,
+  billingDetailsSchema,
 } from './vendor.validation.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
@@ -118,6 +126,43 @@ router
     validate({ body: uploadDocumentSchema }),
     vendorController.uploadDocument,
   );
+
+/**
+ * --- Billing & Invoice Details: reachable in every status, like the profile ---
+ *
+ * The same gates as `PATCH /profile`: the signed-in seller's own profile,
+ * the profile permission, and no writing while suspended. GSTIN and PAN are
+ * read-only here (`billingDetailsSchema` refuses them). Logo and signature
+ * are PNG/JPEG only, checked by their bytes, each with its own size limit.
+ */
+const billingWrite = [attachSellerContext, refuseSuspendedSeller, authorize(PERMISSIONS.SELLER_PROFILE_MANAGE)];
+
+router.get(
+  '/billing',
+  attachSellerContext,
+  authorize(PERMISSIONS.SELLER_PROFILE_MANAGE),
+  billingController.getBilling,
+);
+
+router.put('/billing', ...billingWrite, validate({ body: billingDetailsSchema }), billingController.updateBilling);
+
+router.put(
+  '/billing/logo',
+  ...billingWrite,
+  billingImageUpload('file', BILLING_IMAGES.logo),
+  verifyBillingImageContent,
+  billingController.replaceLogo,
+);
+router.delete('/billing/logo', ...billingWrite, billingController.removeLogo);
+
+router.put(
+  '/billing/signature',
+  ...billingWrite,
+  billingImageUpload('file', BILLING_IMAGES.signature),
+  verifyBillingImageContent,
+  billingController.replaceSignature,
+);
+router.delete('/billing/signature', ...billingWrite, billingController.removeSignature);
 
 router.get(
   '/documents/:documentId/link',

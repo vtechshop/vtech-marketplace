@@ -267,6 +267,16 @@ export function VendorDashboard() {
             <Button variant="secondary">Earnings and payouts</Button>
           </Link>
         </HubCard>
+
+        <HubCard
+          title="Billing & invoice details"
+          description="Your legal name, billing address, logo and signature — what your invoices print."
+          icon={<path d="M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4" />}
+        >
+          <Link to="/vendor/billing">
+            <Button variant="secondary">Billing details</Button>
+          </Link>
+        </HubCard>
       </div>
     </Container>
   );

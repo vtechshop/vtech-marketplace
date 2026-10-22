@@ -13,6 +13,8 @@ export const ADMIN_ENDPOINTS = {
   userRoles: (id: string) => `/admin/users/${id}/roles`,
 
   verificationQueue: '/admin/sellers/verifications',
+  /** Read-only. PAN masked; the signature only as a short-lived preview. */
+  sellerBilling: (sellerId: string) => `/admin/sellers/${sellerId}/billing`,
   verificationById: (id: string) => `/admin/sellers/verifications/${id}`,
   reviewVerification: (id: string) => `/admin/sellers/verifications/${id}/review`,
 

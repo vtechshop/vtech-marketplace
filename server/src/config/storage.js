@@ -69,11 +69,14 @@ export const FOLDERS = Object.freeze({
   DISPUTE_EVIDENCE: 'b2b/disputes',
   /** Home banner artwork an administrator uploads. Public: it is shown to every shopper. */
   STOREFRONT_BANNERS: 'storefront/banners',
+  /** A seller's invoice signature. Private: it is read only to draw an invoice. */
+  SELLER_SIGNATURES: 'sellers/signatures',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */
 const ALWAYS_PRIVATE = new Set([
   FOLDERS.SELLER_DOCUMENTS,
+  FOLDERS.SELLER_SIGNATURES,
   FOLDERS.VERIFICATION,
   FOLDERS.CONTRACTS,
   FOLDERS.QUOTES,

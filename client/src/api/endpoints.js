@@ -266,6 +266,10 @@ export const ENDPOINTS = Object.freeze({
     register: '/vendor/register',
     me: '/vendor/me',
     profile: '/vendor/profile',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     channels: '/vendor/channels',
     dashboard: '/vendor/dashboard',
     documents: '/vendor/documents',
@@ -306,6 +310,8 @@ export const ENDPOINTS = Object.freeze({
   admin: {
     sellers: '/admin/sellers',
     verificationQueue: '/admin/sellers/verifications',
+    /** Read-only. PAN masked; the signature only as a short-lived preview. */
+    sellerBilling: (sellerId) => `/admin/sellers/${sellerId}/billing`,
     verificationById: (id) => `/admin/sellers/verifications/${id}`,
     reviewVerification: (id) => `/admin/sellers/verifications/${id}/review`,
     sellerSuspension: (sellerId) => `/admin/sellers/${sellerId}/suspension`,

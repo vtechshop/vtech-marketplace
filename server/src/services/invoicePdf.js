@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { inspectEmbeddableImage } from '../utils/embeddableImage.js';
 
 /**
  * ==========================================================================
@@ -14,6 +15,10 @@ import PDFDocument from 'pdfkit';
  * place of supply or reverse-charge column because none of those exists in the
  * data, and the title is "INVOICE" rather than "TAX INVOICE" for that reason.
  * An absent seller detail (no GSTIN, no address) is left out, never filled in.
+ *
+ * The seller's logo and signature, when the invoice has them, are handed in as
+ * bytes (`invoiceImages.js` fetches them); one that is missing or cannot be
+ * drawn is simply left out. PAN is never printed.
  *
  * The standard PDF fonts have no rupee glyph, so amounts read "Rs." — the same
  * figures, in a form every PDF viewer can show.
@@ -87,8 +92,30 @@ function addressLines(address) {
   ].filter(Boolean);
 }
 
-/** The PDF bytes for one stored invoice. */
-export function renderInvoicePdf(invoice) {
+/**
+ * Draw an image, or leave it out if it cannot be drawn. Never fails the invoice.
+ * A buffer that is not a whole, well-formed PNG or JPEG is not handed to the
+ * PDF library at all: a malformed one can hold it for seconds before failing.
+ */
+function embed(doc, buffer, x, y, options) {
+  if (!buffer || !inspectEmbeddableImage(buffer)) return false;
+  try {
+    doc.image(buffer, x, y, options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const LOGO_BOX = [150, 48];
+const SIGNATURE_BOX = { width: 200, image: [160, 48] };
+
+/**
+ * The PDF bytes for one stored invoice.
+ *
+ * `images` are the logo and signature bytes, either of which may be absent.
+ */
+export function renderInvoicePdf(invoice, { images = {} } = {}) {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
       size: PAGE.size,
@@ -108,7 +135,7 @@ export function renderInvoicePdf(invoice) {
     doc.on('error', reject);
 
     try {
-      draw(doc, invoice);
+      draw(doc, invoice, images);
       doc.end();
     } catch (error) {
       reject(error);
@@ -116,7 +143,7 @@ export function renderInvoicePdf(invoice) {
   });
 }
 
-function draw(doc, invoice) {
+function draw(doc, invoice, images = {}) {
   const left = PAGE.margin;
   const right = doc.page.width - PAGE.margin;
   const width = right - left;
@@ -124,8 +151,19 @@ function draw(doc, invoice) {
   const sellerWidth = width * 0.52;
 
   /* ---------------- header: the seller, and the invoice's own facts */
-  doc.fillColor(COLOR.ink).font('Helvetica-Bold').fontSize(16).text(seller.businessName, left, PAGE.margin, { width: sellerWidth });
+  let sellerTop = PAGE.margin;
+  if (embed(doc, images.logo, left, sellerTop, { fit: LOGO_BOX })) sellerTop += LOGO_BOX[1] + 8;
+  // The legal name from the seller's billing details, when they gave one.
+  const sellerName = seller.legalBusinessName || seller.businessName;
+  doc.fillColor(COLOR.ink).font('Helvetica-Bold').fontSize(16).text(sellerName, left, sellerTop, { width: sellerWidth });
   doc.font('Helvetica').fontSize(9).fillColor(COLOR.soft);
+  if (
+    seller.legalBusinessName &&
+    seller.businessName &&
+    seller.legalBusinessName.trim().toLowerCase() !== seller.businessName.trim().toLowerCase()
+  ) {
+    doc.text(`Trading as ${seller.businessName}`, { width: sellerWidth });
+  }
   for (const line of addressLines(seller.address)) doc.text(line, { width: sellerWidth });
   if (seller.gstNumber) doc.font('Helvetica-Bold').text(`GSTIN: ${seller.gstNumber}`, { width: sellerWidth }).font('Helvetica');
   if (seller.businessPhone) doc.text(`Phone: ${seller.businessPhone}`, { width: sellerWidth });
@@ -275,6 +313,9 @@ function draw(doc, invoice) {
     );
   }
 
+  /* ---------------- the seller's authorised signatory */
+  drawSignatory(doc, invoice, images.signature, { right });
+
   /* ---------------- footer on every page */
   const range = doc.bufferedPageRange();
   for (let page = range.start; page < range.start + range.count; page += 1) {
@@ -290,6 +331,40 @@ function draw(doc, invoice) {
       { width, align: 'center', lineBreak: false },
     );
     doc.page.margins.bottom = bottomMargin;
+  }
+}
+
+/**
+ * "For <seller> / signature / Authorised signatory: <name>", bottom right —
+ * only when the invoice has a signatory name or a signature that could be
+ * drawn. Nothing is printed for a seller who set neither.
+ */
+function drawSignatory(doc, invoice, signature, { right }) {
+  const seller = invoice.sellerSnapshot;
+  if (!signature && !seller.signatoryName) return;
+
+  const boxLeft = right - SIGNATURE_BOX.width;
+  let y = doc.y + 24;
+  if (y + 110 > doc.page.height - PAGE.margin) {
+    doc.addPage();
+    y = PAGE.margin;
+  }
+
+  doc.font('Helvetica-Bold').fontSize(9).fillColor(COLOR.ink)
+    .text(`For ${seller.legalBusinessName || seller.businessName}`, boxLeft, y, { width: SIGNATURE_BOX.width, align: 'right' });
+  y = doc.y + 6;
+
+  const imageLeft = right - SIGNATURE_BOX.image[0];
+  y += embed(doc, signature, imageLeft, y, { fit: SIGNATURE_BOX.image, align: 'right', valign: 'bottom' })
+    ? SIGNATURE_BOX.image[1] + 4
+    : 30;
+
+  doc.moveTo(boxLeft + 40, y).lineTo(right, y).lineWidth(0.6).strokeColor(COLOR.line).stroke();
+  doc.font('Helvetica').fontSize(8.5).fillColor(COLOR.soft)
+    .text('Authorised signatory', boxLeft, y + 4, { width: SIGNATURE_BOX.width, align: 'right' });
+  if (seller.signatoryName) {
+    doc.font('Helvetica-Bold').fontSize(9).fillColor(COLOR.ink)
+      .text(seller.signatoryName, boxLeft, doc.y + 1, { width: SIGNATURE_BOX.width, align: 'right' });
   }
 }
 

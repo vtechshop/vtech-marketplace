@@ -103,6 +103,55 @@ export const setChannelsSchema = z.object({
     .max(2),
 });
 
+/**
+ * Billing & invoice details.
+ *
+ * Every field an invoice needs is required when they are saved. GSTIN and PAN
+ * are NOT accepted: an invoice carries the registered GSTIN, which changes
+ * only through the profile and its verification. They are refused by name,
+ * with that reason, rather than ignored — a client that sent one would
+ * otherwise believe it had changed. Any other unknown field is refused too.
+ */
+const REGISTRATION_ONLY =
+  'GSTIN and PAN come from your seller registration. Change them in your business details, not here.';
+const INDIA = /^india$/i;
+
+/** Required text that says WHICH field is missing, even when it was not sent at all. */
+const requiredText = (label, max) =>
+  z.string({ error: `${label} is required` }).trim().max(max).min(1, `${label} is required`);
+
+const billingAddressSchema = z
+  .object(
+    {
+      line1: requiredText('Address line 1', 200),
+      line2: optional(200),
+      city: requiredText('City', 100),
+      state: requiredText('State', 100),
+      country: trimmed(100).default('India'),
+      pincode: requiredText('Pincode', 20),
+    },
+    { error: 'Billing address is required' },
+  )
+  .strict()
+  .superRefine((address, ctx) => {
+    if (INDIA.test(address.country || 'India') && !/^[1-9][0-9]{5}$/.test(address.pincode)) {
+      ctx.addIssue({ code: 'custom', path: ['pincode'], message: 'Enter a valid 6-digit pincode' });
+    }
+  });
+
+export const billingDetailsSchema = z
+  .object({
+    legalBusinessName: requiredText('Legal business name', 200),
+    address: billingAddressSchema,
+    invoiceEmail: requiredText('Invoice email', 254).pipe(z.email('Enter a valid invoice email')),
+    invoicePhone: requiredText('Invoice phone', 20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
+    authorizedSignatoryName: optional(120),
+    gstNumber: z.never({ message: REGISTRATION_ONLY }).optional(),
+    panNumber: z.never({ message: REGISTRATION_ONLY }).optional(),
+    gstin: z.never({ message: REGISTRATION_ONLY }).optional(),
+  })
+  .strict();
+
 export const uploadDocumentSchema = z.object({
   type: z.enum(DOCUMENT_TYPES),
   label: optional(120),

@@ -39,7 +39,23 @@ const BY_EXTENSION: Record<string, string> = {
 const extensionOf = (value: string) => value.split('?')[0].split('.').pop()?.toLowerCase() ?? '';
 
 /** Turn what the picker returned into a file the API client can send, or say why not. */
-function toPickedFile(asset: ImagePicker.ImagePickerAsset): { file?: PickedFile; problem?: string } {
+/**
+ * Optional narrowing for one use: invoice artwork is PNG/JPEG only, within a
+ * size limit. Without it, every type the server accepts for photos is allowed,
+ * exactly as before.
+ */
+export interface PickerRules {
+  accept?: readonly string[];
+  maxBytes?: number;
+  /** How the refusal names the accepted types and limit, e.g. "PNG or JPEG", "2 MB". */
+  acceptLabel?: string;
+  limitLabel?: string;
+}
+
+function toPickedFile(
+  asset: ImagePicker.ImagePickerAsset,
+  rules: PickerRules = {},
+): { file?: PickedFile; problem?: string } {
   const type = (asset.mimeType ?? BY_EXTENSION[extensionOf(asset.fileName ?? asset.uri)] ?? '').toLowerCase();
   const name =
     asset.fileName ?? `photo-${Date.now()}.${type === 'image/png' ? 'png' : extensionOf(asset.uri) || 'jpg'}`;
@@ -54,6 +70,14 @@ function toPickedFile(asset: ImagePicker.ImagePickerAsset): { file?: PickedFile;
 
   if (!ACCEPTED.includes(type)) {
     return { problem: 'That file is not a supported image. Upload a JPEG, PNG, WebP, AVIF or GIF.' };
+  }
+
+  if (rules.accept && !rules.accept.includes(type)) {
+    return { problem: `That file is not a ${rules.acceptLabel ?? 'supported'} image.` };
+  }
+
+  if (rules.maxBytes && asset.fileSize && asset.fileSize > rules.maxBytes) {
+    return { problem: `That image is too large. Choose one of ${rules.limitLabel ?? 'a smaller size'} or less.` };
   }
 
   return { file: { uri: asset.uri, name, type, size: asset.fileSize } };
@@ -100,10 +124,13 @@ export function SellerImagePicker({
   libraryLabel = 'Choose a photo',
   cameraLabel = 'Take a photo',
   pdfLabel,
+  rules,
   testID,
 }: {
   /** Called with a file that passed the checks above. Not called when the person backs out. */
   onPicked: (file: PickedFile) => void;
+  /** Narrower types and a size limit for this use. See `PickerRules`. */
+  rules?: PickerRules;
   disabled?: boolean;
   /** An upload of the last choice is still going. */
   loading?: boolean;
@@ -122,7 +149,7 @@ export function SellerImagePicker({
 
   const handle = (result: ImagePicker.ImagePickerResult) => {
     if (result.canceled || !result.assets?.length) return;
-    const { file, problem: refusal } = toPickedFile(result.assets[0]);
+    const { file, problem: refusal } = toPickedFile(result.assets[0], rules);
     if (refusal) setProblem(refusal);
     else if (file) onPicked(file);
   };

@@ -403,6 +403,15 @@ function OnboardingStatus({
               />
             </View>
           ) : null}
+          {/* Invoice details can be filled in in any status, as the business details can. */}
+          <View style={{ marginTop: spacing.sm }}>
+            <Button
+              title="Billing & invoice details"
+              variant="ghost"
+              onPress={() => router.push('/vendor/billing' as never)}
+              testID="seller-go-billing"
+            />
+          </View>
         </Card>
 
         {actionError ? (

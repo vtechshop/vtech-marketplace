@@ -270,6 +270,14 @@ sellers.post(
   adminSellers.reviewVerification,
 );
 
+/** Read-only: a seller's Billing & Invoice Details, PAN masked. No admin route edits them. */
+sellers.get(
+  '/:sellerId/billing',
+  authorize(PERMISSIONS.SELLER_READ_ANY),
+  validate({ params: sellerIdSchema }),
+  adminSellers.getSellerBilling,
+);
+
 sellers.post(
   '/:sellerId/suspension',
   authorize(PERMISSIONS.SELLER_SUSPEND),

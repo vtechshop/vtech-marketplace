@@ -162,6 +162,10 @@ export const ENDPOINTS = {
 
   vendor: {
     me: '/vendor/me',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     dashboard: '/vendor/dashboard',
     products: '/vendor/products',
     productById: (id: string) => `/vendor/products/${id}`,

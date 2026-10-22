@@ -56,6 +56,55 @@ const addressSchema = new Schema(
   { _id: false },
 );
 
+/** A stored invoice image: a storage handle. A private one keeps no URL at all. */
+const billingImageSchema = new Schema(
+  {
+    publicId: { type: String, required: true },
+    url: { type: String, default: null },
+    width: { type: Number, default: null },
+    height: { type: Number, default: null },
+    format: { type: String, default: null },
+    bytes: { type: Number, default: null },
+  },
+  { _id: false },
+);
+
+/**
+ * What the seller wants on their invoices — kept apart from the registration
+ * above, which serves onboarding and verification and is not changed by it.
+ *
+ * There is deliberately no GSTIN or PAN here. An invoice carries the GSTIN the
+ * seller registered (`gstNumber`), so a tax number can only change through the
+ * profile and its verification, never by editing invoice details.
+ *
+ * The signature is PRIVATE storage (`sellers/signatures`) and has no URL here;
+ * the logo is public. Each invoice takes its own copy of these at issue, so a
+ * later edit never changes an invoice already issued.
+ */
+const billingDetailsSchema = new Schema(
+  {
+    legalBusinessName: { type: String, trim: true, maxlength: 200 },
+    address: { type: addressSchema, default: undefined },
+    invoiceEmail: { type: String, trim: true, lowercase: true, maxlength: 254 },
+    invoicePhone: { type: String, trim: true, maxlength: 20 },
+    authorizedSignatoryName: { type: String, trim: true, maxlength: 120, default: null },
+    logo: { type: billingImageSchema, default: null },
+    signature: { type: billingImageSchema, default: null },
+    updatedAt: { type: Date, default: null },
+    /**
+     * Written by the invoice-issuing transaction whenever an invoice takes a
+     * copy of the logo or signature — the value means nothing; the WRITE is the
+     * point. It makes that transaction collide with a concurrent image change,
+     * so the change either waits for the invoice to commit (and then sees it
+     * refers to the old file, and keeps it) or forces the transaction to retry
+     * and copy the new image. See `invoice.service.js` `issueForSeller`. Never
+     * shown to anyone.
+     */
+    invoiceImageUses: { type: Number, default: 0 },
+  },
+  { _id: false },
+);
+
 const sellerProfileSchema = new Schema(
   {
     /**
@@ -107,6 +156,9 @@ const sellerProfileSchema = new Schema(
     businessRegistrationNumber: { type: String, trim: true, maxlength: 60 },
 
     address: { type: addressSchema, default: () => ({}) },
+
+    /** Invoice details — see `billingDetailsSchema`. Absent until the seller saves them. */
+    billingDetails: { type: billingDetailsSchema, default: null },
 
     productCategories: [{ type: Schema.Types.ObjectId, ref: 'Category' }],
     yearsInBusiness: { type: Number, min: 0, max: 200 },

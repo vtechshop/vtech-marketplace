@@ -76,6 +76,7 @@ const Security = lazy(() => import('@/pages/account/Security'));
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
 const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
+const VendorBilling = lazy(() => import('@/pages/vendor/VendorBilling'));
 const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
 const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
 const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
@@ -231,6 +232,9 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SELLER_PROFILE_MANAGE]} />,
             children: [
+              // Billing & invoice details: in every seller status, like the business
+              // details on /vendor — so outside SellerRoute, which wants APPROVED.
+              { path: 'vendor/billing', element: withSuspense(VendorBilling) },
               {
                 // Permission says the token MAY; SellerRoute says the account IS.
                 element: <SellerRoute />,
