@@ -342,6 +342,29 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['rfqNumber', 'lineCount', 'productName'],
     link: (data) => `/vendor/b2b/rfqs/${data.rfqId}`,
   },
+  /**
+   * A buyer opened a thread about one of this supplier's listings.
+   *
+   * IN_APP and EMAIL, the two channels this platform has. There is no WhatsApp
+   * channel and this type does not pretend otherwise — see
+   * `docs/NOTIFICATIONS.md` §15 on why none was built.
+   *
+   * THE ALLOWLIST CARRIES NO BUYER IDENTITY. A supplier learns that somebody
+   * wants wholesale details and which listing they were reading. Who they are
+   * is in the thread, behind the link, where the supplier is a participant —
+   * not in a notification row and not in an email that may be forwarded.
+   *
+   * `conversationId` is absent from `variables` on purpose: it is needed to
+   * BUILD the link and is not substituted into any text, so it travels in
+   * `data` and is dropped before storage. Same arrangement as `rfqId` above.
+   */
+  B2B_PRODUCT_ENQUIRY: {
+    category: C.B2B,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['productName', 'sku', 'productLabel'],
+    link: (data) => `/vendor/messages/${data.conversationId}`,
+  },
   B2B_RFQ_CLARIFICATION: {
     category: C.B2B,
     audience: R.CUSTOMER,

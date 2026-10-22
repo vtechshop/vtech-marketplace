@@ -11,6 +11,7 @@ import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
 import { CHANNELS, MESSAGE_STATUS } from '../constants/status.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 
 /**
  * ==========================================================================
@@ -141,7 +142,7 @@ export async function openForProduct(productId, userId) {
   }
 
   try {
-    return await Conversation.create({
+    const created = await Conversation.create({
       product: product.id,
       buyer: userId,
       seller: product.seller,
@@ -151,6 +152,29 @@ export async function openForProduct(productId, userId) {
         { user: sellerUserId, role: 'SELLER', seller: product.seller },
       ],
     });
+
+    /**
+     * TELL THE SUPPLIER — ONLY FOR A THREAD THAT WAS ACTUALLY CREATED.
+     *
+     * Emitted here rather than in the controller so every caller of this
+     * function gets it, and placed after the write so nothing is announced that
+     * did not happen. The early return above and the duplicate-key branch below
+     * both skip it: re-opening an existing conversation is the same buyer
+     * arriving at the same thread, not a new enquiry.
+     *
+     * `emit` cannot break this flow. The bus catches and logs a failing
+     * handler — "a subscriber never breaks the emitter" — and the subscriber
+     * wraps `notificationService.create` in its own catch on top of that. A
+     * supplier who is not told still has the thread, and the buyer's click
+     * still worked.
+     *
+     * No transaction is open here, so this is already "after commit".
+     */
+    await emit(DOMAIN_EVENTS.PRODUCT_ENQUIRY_OPENED, {
+      conversationId: created._id.toString(),
+    });
+
+    return created;
   } catch (error) {
     if (error?.code === 11000) {
       // Lost the race. The winner's thread is the right answer.

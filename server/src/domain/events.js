@@ -110,6 +110,15 @@ export const DOMAIN_EVENTS = Object.freeze({
 
   // --- B2B procurement ------------------------------------------------------
   RFQ_SUBMITTED: 'rfq.submitted',
+  /**
+   * A buyer opened a NEW conversation about a wholesale listing.
+   *
+   * Emitted once, by `conversation.service.js::openForProduct`, on the path
+   * that actually creates the thread. Re-opening an existing conversation
+   * returns early and emits nothing, so the supplier is told a buyer got in
+   * touch rather than told again every time that buyer revisits.
+   */
+  PRODUCT_ENQUIRY_OPENED: 'b2b.product_enquiry_opened',
   RFQ_CLARIFICATION_REQUESTED: 'rfq.clarification_requested',
   RFQ_RESPONDED: 'rfq.responded',
   RFQ_REJECTED: 'rfq.rejected',
