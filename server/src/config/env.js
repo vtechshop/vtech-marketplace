@@ -292,6 +292,27 @@ const envSchema = z.object({
   // How many sponsored slots a listing page may carry. A hard ceiling, so a
   // configuration mistake cannot turn a catalogue page into an ad board.
   ADS_MAX_SLOTS: z.coerce.number().int().min(1).max(10).default(3),
+
+  // --- Seller product AI review -------------------------------------------
+  // An ADVISORY review of a product a seller submits, read by administrators.
+  // It never approves, rejects or publishes anything. `off` (the default)
+  // queues nothing; `mock` is deterministic, makes no network request, and is
+  // for development and tests; `gemini` is the real reviewer.
+  AI_REVIEW_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
+  // Server-side only. Never referenced by the web or mobile app, and never
+  // logged: the redaction list matches `api_key` in a key's name.
+  GEMINI_API_KEY: z.string().min(16).optional(),
+  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  // How long one review may take before it is abandoned and retried.
+  AI_REVIEW_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
+  // How many of a product's images a review may look at.
+  AI_REVIEW_MAX_IMAGES: z.coerce.number().int().min(0).max(10).default(4),
+  // How often the background worker looks for due reviews. 0 turns it off.
+  AI_REVIEW_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
+  // Reviews that may BEGIN in one UTC day, overall and per seller. Over budget,
+  // work waits QUEUED for the next day rather than failing.
+  AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(0).max(100_000).default(500),
+  AI_REVIEW_PER_SELLER_DAILY_LIMIT: z.coerce.number().int().min(0).max(10_000).default(50),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -345,6 +366,10 @@ const env = Object.freeze({
       parsed.data.CLOUDINARY_API_KEY &&
       parsed.data.CLOUDINARY_API_SECRET,
   ),
+  /** Whether submitted products are queued for an AI review at all. */
+  aiReviewEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off',
+  /** Whether reviews go to the real reviewer (Gemini, with its key). */
+  aiReviewLive: parsed.data.AI_REVIEW_PROVIDER === 'gemini' && Boolean(parsed.data.GEMINI_API_KEY),
 });
 
 /**

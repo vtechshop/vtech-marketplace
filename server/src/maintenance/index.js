@@ -3,6 +3,7 @@ import logger from '../config/logger.js';
 import { paymentService } from '../services/payment.service.js';
 import { runB2BExpiry } from './b2bExpiry.js';
 import { runMoneyReconciliation, isInteresting as moneyReconciliationChanged } from './moneyReconciliation.js';
+import { processDueReviews } from '../services/productAiReview.service.js';
 
 /**
  * ==========================================================================
@@ -113,6 +114,17 @@ const JOBS = [
     intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS === 0 ? 0 : env.MONEY_RECONCILIATION_INTERVAL_MS,
     run: () => runMoneyReconciliation(),
     interesting: moneyReconciliationChanged,
+  },
+  /**
+   * Seller product AI reviews: advisory results for administrators. Only
+   * scheduled when a provider is configured (`AI_REVIEW_PROVIDER` is not
+   * `off`). It writes reviews and nothing else — never a product's status.
+   */
+  {
+    name: 'products.aiReview',
+    intervalMs: env.AI_REVIEW_PROVIDER && env.AI_REVIEW_PROVIDER !== 'off' ? env.AI_REVIEW_INTERVAL_MS : 0,
+    run: () => processDueReviews({ limit: 10 }),
+    interesting: (result) => result?.claimed > 0,
   },
 ];
 

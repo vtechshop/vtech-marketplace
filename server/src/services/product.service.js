@@ -9,6 +9,7 @@ import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import categoryService from './category.service.js';
+import productAiReview from './productAiReview.service.js';
 import {
   CHANNELS,
   CHANNEL_VALUES,
@@ -1366,7 +1367,13 @@ export async function submitForApproval(productId, sellerId, { req } = {}) {
     throw ApiError.validation('This product is not ready to submit', problems);
   }
 
-  return transitionStatus(productId, PRODUCT_STATUS.PENDING_REVIEW, { sellerId, req });
+  const submitted = await transitionStatus(productId, PRODUCT_STATUS.PENDING_REVIEW, { sellerId, req });
+
+  // An ADVISORY AI review for the administrator, when one is configured. It
+  // never throws and never changes the product; the response is unchanged.
+  await productAiReview.enqueueReview(productId, { req });
+
+  return submitted;
 }
 
 /** Business-readiness checks (§13). Returns a field-keyed problem list. */
