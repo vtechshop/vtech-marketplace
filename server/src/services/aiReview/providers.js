@@ -1,4 +1,5 @@
-import { AI_RECOMMENDATION, AI_REVIEW_ERROR_CODES } from '../../constants/aiReview.js';
+import { AI_RECOMMENDATION } from '../../constants/aiReview.js';
+import { geminiProvider } from './gemini.provider.js';
 
 /**
  * ==========================================================================
@@ -20,9 +21,9 @@ import { AI_RECOMMENDATION, AI_REVIEW_ERROR_CODES } from '../../constants/aiRevi
  * `input` is built by the worker from the product's own content only — never a
  * seller's name, contact details, tax numbers or documents.
  *
- * PHASE 1 makes no network request of any kind. `gemini` is a placeholder that
- * reports itself unavailable; the real adapter replaces it in Phase 2 without
- * any change to the worker.
+ * `gemini` (Phase 2, `gemini.provider.js`) reviews the listing's text over
+ * REST — one request per attempt; the worker owns retries. `mock` never
+ * touches the network.
  */
 
 /**
@@ -68,19 +69,9 @@ export const mockProvider = Object.freeze({
   },
 });
 
-/**
- * Phase 1's Gemini slot: no request is made. A review routed here fails at once
- * with PROVIDER_NOT_AVAILABLE and is not retried, so nothing waits on a
- * reviewer that does not exist yet.
- */
-export const geminiPlaceholder = Object.freeze({
-  name: 'gemini',
-  async review() {
-    return { ok: false, code: AI_REVIEW_ERROR_CODES.PROVIDER_NOT_AVAILABLE, retryable: false };
-  },
-});
+export { geminiProvider };
 
-const PROVIDERS = Object.freeze({ mock: mockProvider, gemini: geminiPlaceholder });
+const PROVIDERS = Object.freeze({ mock: mockProvider, gemini: geminiProvider });
 
 /** The provider for a configured name, or null when reviews are off. */
 export function providerFor(name) {

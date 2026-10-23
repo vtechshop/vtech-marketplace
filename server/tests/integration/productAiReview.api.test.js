@@ -68,7 +68,8 @@ const { ROLES } = await import('../../src/constants/roles.js');
 const { SELLER_STATUS, PRODUCT_STATUS } = await import('../../src/constants/status.js');
 const { toMinor } = await import('../../src/utils/money.js');
 const reviews = await import('../../src/services/productAiReview.service.js');
-const { mockProvider, geminiPlaceholder } = await import('../../src/services/aiReview/providers.js');
+const { mockProvider } = await import('../../src/services/aiReview/providers.js');
+const { AI_REVIEW_PROMPT_VERSION } = await import('../../src/constants/aiReview.js');
 
 const VP = '/api/v1/vendor/products';
 const ADMIN = '/api/v1/admin/products';
@@ -76,16 +77,22 @@ const DESCRIPTION = 'A durable kettle for daily use, with a secret phrase: zebra
 
 let category;
 let fetchSpy;
+let unstubbedRequests;
 
 beforeEach(async () => {
   Object.assign(ai, { provider: 'mock', key: undefined, daily: 500, perSeller: 50, maxImages: 4, timeoutMs: 20_000 });
   category = await categoryService.createCategory({ name: `AI Category ${Math.random()}` });
-  fetchSpy = vi.spyOn(globalThis, 'fetch');
+  // No test may reach a real network. `fetch` refuses unless a test installs a stub.
+  unstubbedRequests = 0;
+  fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    unstubbedRequests += 1;
+    throw new Error('network access is disabled in tests');
+  });
 });
 
 afterEach(() => {
-  // No reviewer may ever reach the network in Phase 1.
-  expect(fetchSpy).not.toHaveBeenCalled();
+  vi.useRealTimers();
+  expect(unstubbedRequests).toBe(0);
   fetchSpy.mockRestore();
 });
 
@@ -152,6 +159,7 @@ const productState = async (id) => {
 };
 
 const reviewer = (outcome) => ({ name: 'test', review: vi.fn(async () => outcome) });
+const unavailable = () => reviewer({ ok: false, code: 'PROVIDER_NOT_AVAILABLE', retryable: false });
 const result = (overrides = {}) => ({
   ok: true,
   model: 'test-model',
@@ -179,7 +187,7 @@ describe('queueing on a seller’s submission', () => {
       status: 'QUEUED',
       seller: vendor.seller._id,
       provider: 'mock',
-      promptVersion: 'product-review-v1',
+      promptVersion: AI_REVIEW_PROMPT_VERSION,
       attempts: 0,
       recommendation: null,
     });
@@ -343,6 +351,8 @@ describe('the worker', () => {
     const vendor = await approvedSeller();
     const id = await submittedProduct(vendor);
     const down = reviewer({ ok: false, code: 'PROVIDER_UNAVAILABLE', retryable: true });
+    // Only Date is faked: time moves when the test moves it, and an attempt takes no simulated time.
+    vi.useFakeTimers({ toFake: ['Date'] });
     const t0 = new Date();
 
     expect(await reviews.processDueReviews({ provider: down, now: t0 })).toMatchObject({ claimed: 1, retried: 1 });
@@ -370,11 +380,85 @@ describe('the worker', () => {
     expect(await productState(id)).toEqual({ status: PRODUCT_STATUS.PENDING_REVIEW, publishedAt: null });
   });
 
-  it('a failure that cannot be retried fails at once — Phase 1’s Gemini slot, with no request made', async () => {
+  it('a slow attempt waits its full backoff from when it ENDED — never already due when it finishes', async () => {
     const vendor = await approvedSeller();
     const id = await submittedProduct(vendor);
 
-    expect(await reviews.processDueReviews({ provider: geminiPlaceholder })).toMatchObject({ claimed: 1, failed: 1 });
+    // A provider that takes 60 seconds and then fails. Time is simulated: only Date is
+    // faked, and the provider moves it on itself — nothing actually waits a minute.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const T0 = Date.now();
+    const slow = {
+      name: 'slow',
+      review: vi.fn(async () => {
+        vi.setSystemTime(Date.now() + 60_000);
+        return { ok: false, code: 'TIMEOUT', retryable: true };
+      }),
+    };
+
+    // Attempt 1: starts at T0, ends at T0 + 60s.
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 1, retried: 1 });
+    let review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'QUEUED', attempts: 1, lastErrorCode: 'TIMEOUT' });
+    expect(review.lastAttemptAt.getTime()).toBe(T0);
+    expect(review.latencyMs).toBe(60_000);
+    // 1 minute from when it ENDED (T0 + 60s) — not from when it began, which would be due right now.
+    expect(review.nextAttemptAt.getTime()).toBe(T0 + 60_000 + 60_000);
+    expect(review.nextAttemptAt.getTime()).toBeGreaterThan(Date.now());
+
+    // The moment it finished, and 59 seconds after: not due. Before the fix it was due at once.
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 0 });
+    vi.setSystemTime(T0 + 60_000 + 59_000);
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 0 });
+    expect(slow.review).toHaveBeenCalledTimes(1);
+
+    // Attempt 2: due at T0 + 120s, ends at T0 + 180s; then 5 minutes from that end.
+    vi.setSystemTime(T0 + 120_000);
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 1, retried: 1 });
+    review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'QUEUED', attempts: 2 });
+    expect(review.lastAttemptAt.getTime()).toBe(T0 + 120_000);
+    expect(review.nextAttemptAt.getTime()).toBe(T0 + 180_000 + 5 * 60_000);
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 0 });
+
+    // Attempt 3: the last allowed. It fails for good, at its own end time.
+    vi.setSystemTime(T0 + 180_000 + 5 * 60_000);
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 1, failed: 1 });
+    review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'FAILED', attempts: 3, lastErrorCode: 'TIMEOUT' });
+    expect(review.completedAt.getTime()).toBe(T0 + 180_000 + 5 * 60_000 + 60_000);
+    expect(slow.review).toHaveBeenCalledTimes(3);
+
+    // Nothing more, however long it waits; and the product is exactly where the seller put it.
+    vi.setSystemTime(T0 + 24 * 60 * 60_000);
+    expect(await reviews.processDueReviews({ provider: slow })).toMatchObject({ claimed: 0 });
+    expect(await productState(id)).toEqual({ status: PRODUCT_STATUS.PENDING_REVIEW, publishedAt: null });
+  });
+
+  it('a slow 429 waits for its Retry-After from when the answer came, too', async () => {
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const T0 = Date.now();
+    const limited = {
+      name: 'limited',
+      review: vi.fn(async () => {
+        vi.setSystemTime(Date.now() + 30_000);
+        return { ok: false, code: 'PROVIDER_RATE_LIMITED', retryable: true, retryAfterMs: 600_000 };
+      }),
+    };
+
+    await reviews.processDueReviews({ provider: limited });
+
+    const review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review.nextAttemptAt.getTime()).toBe(T0 + 30_000 + 600_000);
+  });
+
+  it('a failure that cannot be retried fails at once', async () => {
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+
+    expect(await reviews.processDueReviews({ provider: unavailable() })).toMatchObject({ claimed: 1, failed: 1 });
     expect(await ProductAiReview.findOne({ product: id }).lean()).toMatchObject({
       status: 'FAILED',
       attempts: 1,
@@ -487,7 +571,8 @@ describe('the worker', () => {
     await reviews.processDueReviews({ provider });
 
     const [input] = provider.review.mock.calls[0];
-    expect(Object.keys(input).sort()).toEqual(['brand', 'description', 'features', 'imageIds', 'maxImages', 'name', 'shortDescription', 'specifications']);
+    expect(Object.keys(input).sort()).toEqual(['brand', 'categoryName', 'description', 'features', 'imageIds', 'maxImages', 'name', 'shortDescription', 'specifications']);
+    expect(input.categoryName).toBe(category.name);
     expect(input.maxImages).toBe(4);
     const sent = JSON.stringify(input);
     for (const secret of ['owner-private@seller.example', '27AAPFU0939F1ZV', 'AAPFU0939F', vendor.seller.businessName, String(vendor.seller._id)]) {
@@ -517,7 +602,7 @@ describe('the admin view', () => {
       imagesReviewed: 1,
       provider: 'mock',
       model: 'test-model',
-      promptVersion: 'product-review-v1',
+      promptVersion: AI_REVIEW_PROMPT_VERSION,
     });
     expect(Object.keys(done.body.data.aiReview)).not.toContain('submissionKey');
     expect(Object.keys(done.body.data.aiReview)).not.toContain('leaseOwner');
@@ -579,7 +664,7 @@ describe('the audit trail', () => {
     const good = await submittedProduct(vendor);
     await reviews.processDueReviews({ provider: mockProvider });
     const bad = await submittedProduct(vendor);
-    await reviews.processDueReviews({ provider: geminiPlaceholder });
+    await reviews.processDueReviews({ provider: unavailable() });
 
     const entries = await AuditLog.find({
       action: { $in: [AUDIT_ACTIONS.PRODUCT_AI_REVIEW_QUEUED, AUDIT_ACTIONS.PRODUCT_AI_REVIEW_COMPLETED, AUDIT_ACTIONS.PRODUCT_AI_REVIEW_FAILED] },
@@ -612,5 +697,199 @@ describe('the audit trail', () => {
       await api().get('/api/v1/health'),
     ];
     for (const res of responses) expect(JSON.stringify(res.body)).not.toContain(ai.key);
+  });
+});
+
+describe('Gemini through the worker (Phase 2, fetch stubbed)', () => {
+  const KEY = 'a-test-gemini-key-that-must-never-appear';
+  const geminiAnswer = (overrides = {}) => ({
+    candidates: [
+      {
+        finishReason: 'STOP',
+        content: {
+          parts: [
+            {
+              text: JSON.stringify({
+                recommendation: 'REVIEW',
+                confidence: 0.65,
+                reasons: [{ code: 'VERIFY_CLAIMS', message: 'Check the durability claim.', field: 'description' }],
+                flags: [],
+                ...overrides,
+              }),
+            },
+          ],
+        },
+      },
+    ],
+  });
+  const reply = (status, body, headers = {}) => ({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name) => headers[name.toLowerCase()] ?? null },
+    json: async () => body,
+    text: async () => JSON.stringify(body),
+  });
+  const geminiCalls = () =>
+    fetchSpy.mock.calls.filter(([url]) => String(url).startsWith('https://generativelanguage.googleapis.com/'));
+
+  beforeEach(() => {
+    ai.provider = 'gemini';
+    ai.key = KEY;
+  });
+
+  it('a submitted product is reviewed by gemini-3.6-flash and the advice stored — the product untouched', async () => {
+    fetchSpy.mockImplementation(async () => reply(200, geminiAnswer()));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor, { images: 2 });
+
+    expect(await reviews.processDueReviews()).toMatchObject({ claimed: 1, completed: 1 });
+
+    expect(geminiCalls()).toHaveLength(1);
+    const [url, init] = geminiCalls()[0];
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent');
+    expect(init.headers['x-goog-api-key']).toBe(KEY);
+
+    const sent = init.body;
+    expect(sent).toContain('Stainless Steel Kettle');
+    expect(sent).toContain(category.name);
+    for (const secret of [
+      vendor.seller.businessName,
+      'owner-private@seller.example',
+      '99999 00000',
+      '27AAPFU0939F1ZV',
+      'AAPFU0939F',
+      vendor.email,
+      String(vendor.seller._id),
+      id,
+      'https://cdn.test/',
+      `products/${id}-0`,
+      KEY,
+    ]) {
+      expect(sent).not.toContain(secret);
+    }
+
+    const stored = await ProductAiReview.findOne({ product: id }).lean();
+    expect(stored).toMatchObject({
+      status: 'COMPLETED',
+      provider: 'gemini',
+      model: 'gemini-3.6-flash',
+      promptVersion: AI_REVIEW_PROMPT_VERSION,
+      recommendation: 'REVIEW',
+      confidence: 0.65,
+      imagesReviewed: 0,
+      imagesSkipped: 2,
+    });
+    expect(JSON.stringify(stored)).not.toContain(KEY);
+    expect(await productState(id)).toEqual({ status: PRODUCT_STATUS.PENDING_REVIEW, publishedAt: null });
+
+    const admin = await authed(await adminToken()).get(`${ADMIN}/${id}`);
+    expect(admin.body.data.aiReview).toMatchObject({ status: 'COMPLETED', recommendation: 'REVIEW', provider: 'gemini' });
+    expect(JSON.stringify(admin.body)).not.toContain(KEY);
+  });
+
+  it('whatever Gemini recommends, only the administrator’s decision moves the product', async () => {
+    for (const recommendation of ['APPROVE', 'REJECT']) {
+      fetchSpy.mockImplementation(async () => reply(200, geminiAnswer({ recommendation, confidence: 1 })));
+      const vendor = await approvedSeller();
+      const id = await submittedProduct(vendor);
+
+      await reviews.processDueReviews();
+
+      expect((await ProductAiReview.findOne({ product: id })).recommendation).toBe(recommendation);
+      expect(await productState(id)).toEqual({ status: PRODUCT_STATUS.PENDING_REVIEW, publishedAt: null });
+      for (const action of [AUDIT_ACTIONS.PRODUCT_APPROVED, AUDIT_ACTIONS.PRODUCT_PUBLISHED, AUDIT_ACTIONS.PRODUCT_REJECTED]) {
+        expect(await AuditLog.countDocuments({ action, resourceId: id })).toBe(0);
+      }
+    }
+
+    // The existing review endpoint is still the way — and still works.
+    fetchSpy.mockImplementation(async () => reply(200, geminiAnswer({ recommendation: 'REJECT', confidence: 1 })));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+    await reviews.processDueReviews();
+    const decided = await authed(await adminToken()).post(`${ADMIN}/${id}/review`).send({ decision: 'APPROVED' });
+    expect(decided.status).toBe(200);
+    expect((await Product.findById(id)).status).toBe(PRODUCT_STATUS.PUBLISHED);
+  });
+
+  it('a 5xx: one request per attempt, and the worker’s own backoff decides when to try again', async () => {
+    fetchSpy.mockImplementation(async () => reply(503, { error: { message: 'overloaded' } }));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+    // Only Date is faked: time moves when the test moves it, and an attempt takes no simulated time.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = new Date();
+
+    await reviews.processDueReviews({ now: t0 });
+    expect(geminiCalls()).toHaveLength(1);
+    let review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'QUEUED', attempts: 1, lastErrorCode: 'PROVIDER_UNAVAILABLE' });
+    expect(review.nextAttemptAt.getTime()).toBe(t0.getTime() + 60_000);
+
+    await reviews.processDueReviews({ now: new Date(t0.getTime() + 60_000) });
+    await reviews.processDueReviews({ now: new Date(t0.getTime() + 6 * 60_000) });
+    expect(geminiCalls()).toHaveLength(3);
+    review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'FAILED', attempts: 3, lastErrorCode: 'PROVIDER_UNAVAILABLE', recommendation: null });
+    expect(JSON.stringify(review)).not.toContain('overloaded');
+    expect(await productState(id)).toEqual({ status: PRODUCT_STATUS.PENDING_REVIEW, publishedAt: null });
+  });
+
+  it('a 429 waits at least as long as its Retry-After', async () => {
+    fetchSpy.mockImplementation(async () => reply(429, {}, { 'retry-after': '600' }));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+    // Only Date is faked: time moves when the test moves it, and an attempt takes no simulated time.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = new Date();
+
+    await reviews.processDueReviews({ now: t0 });
+
+    const review = await ProductAiReview.findOne({ product: id }).lean();
+    expect(review).toMatchObject({ status: 'QUEUED', lastErrorCode: 'PROVIDER_RATE_LIMITED' });
+    expect(review.nextAttemptAt.getTime()).toBe(t0.getTime() + 600_000);
+  });
+
+  it('an auth failure is not retried', async () => {
+    fetchSpy.mockImplementation(async () => reply(403, { error: { message: 'API key not valid' } }));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+
+    await reviews.processDueReviews();
+    await reviews.processDueReviews({ now: new Date(Date.now() + 60 * 60_000) });
+
+    expect(geminiCalls()).toHaveLength(1);
+    expect(await ProductAiReview.findOne({ product: id }).lean()).toMatchObject({
+      status: 'FAILED',
+      lastErrorCode: 'PROVIDER_AUTH_FAILED',
+    });
+  });
+
+  it('a malformed answer is never stored as a recommendation', async () => {
+    fetchSpy.mockImplementation(async () => reply(200, geminiAnswer({ recommendation: 'PUBLISH' })));
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+
+    await reviews.processDueReviews();
+
+    expect(await ProductAiReview.findOne({ product: id }).lean()).toMatchObject({
+      status: 'QUEUED',
+      lastErrorCode: 'MALFORMED_RESPONSE',
+      recommendation: null,
+    });
+  });
+
+  it('with reviews off — even with a key — and with the mock, Gemini is never called', async () => {
+    fetchSpy.mockImplementation(async () => reply(200, geminiAnswer()));
+    ai.provider = 'off';
+    const vendor = await approvedSeller();
+    await submittedProduct(vendor);
+    await reviews.processDueReviews();
+    expect(geminiCalls()).toHaveLength(0);
+
+    ai.provider = 'mock';
+    await submittedProduct(vendor);
+    expect(await reviews.processDueReviews()).toMatchObject({ completed: 1 });
+    expect(geminiCalls()).toHaveLength(0);
   });
 });

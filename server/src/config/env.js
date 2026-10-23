@@ -302,7 +302,7 @@ const envSchema = z.object({
   // Server-side only. Never referenced by the web or mobile app, and never
   // logged: the redaction list matches `api_key` in a key's name.
   GEMINI_API_KEY: z.string().min(16).optional(),
-  GEMINI_MODEL: z.string().min(1).default('gemini-2.5-flash'),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.6-flash'),
   // How long one review may take before it is abandoned and retried.
   AI_REVIEW_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
   // How many of a product's images a review may look at.

@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import env from '../../src/config/env.js';
 import { inspectConfiguration } from '../../src/config/productionSafety.js';
 import { isSecretKey } from '../../src/observability/redact.js';
-import { mockProvider, geminiPlaceholder, providerFor } from '../../src/services/aiReview/providers.js';
+import { mockProvider, geminiProvider, providerFor } from '../../src/services/aiReview/providers.js';
 
 /**
  * ==========================================================================
@@ -33,6 +33,22 @@ describe('AI review configuration', () => {
     expect(env.GEMINI_API_KEY).toBeUndefined();
   });
 
+  it('the default model is gemini-3.6-flash', () => {
+    expect(env.GEMINI_MODEL).toBe('gemini-3.6-flash');
+  });
+
+  it('an explicit GEMINI_MODEL still overrides the default', async () => {
+    vi.stubEnv('GEMINI_MODEL', 'gemini-3.5-flash-lite');
+    vi.resetModules();
+    try {
+      const { default: configured } = await import('../../src/config/env.js');
+      expect(configured.GEMINI_MODEL).toBe('gemini-3.5-flash-lite');
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it('refuses Gemini without its key — in development as well as production', () => {
     for (const NODE_ENV of ['development', 'test', 'production']) {
       const config = { ...production, NODE_ENV, AI_REVIEW_PROVIDER: 'gemini' };
@@ -56,7 +72,7 @@ describe('AI review configuration', () => {
   });
 });
 
-describe('AI review providers in Phase 1', () => {
+describe('AI review providers', () => {
   const input = { name: 'Kettle', description: 'A kettle', features: [], specifications: [], imageIds: ['a', 'b', 'c'], maxImages: 2 };
 
   it('the mock is deterministic, structured and offline', async () => {
@@ -70,9 +86,9 @@ describe('AI review providers in Phase 1', () => {
     fetch.mockRestore();
   });
 
-  it('Gemini is a placeholder that makes no request and reports itself unavailable', async () => {
+  it('Gemini without a key makes no request and reports itself unavailable', async () => {
     const fetch = vi.spyOn(globalThis, 'fetch');
-    expect(await geminiPlaceholder.review(input)).toEqual({ ok: false, code: 'PROVIDER_NOT_AVAILABLE', retryable: false });
+    expect(await geminiProvider.review(input)).toEqual({ ok: false, code: 'PROVIDER_NOT_AVAILABLE', retryable: false });
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
   });
@@ -80,6 +96,6 @@ describe('AI review providers in Phase 1', () => {
   it('off has no provider at all', () => {
     expect(providerFor('off')).toBeNull();
     expect(providerFor('mock')).toBe(mockProvider);
-    expect(providerFor('gemini')).toBe(geminiPlaceholder);
+    expect(providerFor('gemini')).toBe(geminiProvider);
   });
 });

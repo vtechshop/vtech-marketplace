@@ -56,11 +56,23 @@ export const AI_REVIEW_FLAGS = Object.freeze([
  * echo the request (and so product content or a key) back.
  */
 export const AI_REVIEW_ERROR_CODES = Object.freeze({
+  /** No answer within AI_REVIEW_TIMEOUT_MS. Retried. */
   TIMEOUT: 'TIMEOUT',
+  /** 5xx or a network failure. Retried. */
   PROVIDER_UNAVAILABLE: 'PROVIDER_UNAVAILABLE',
+  /** HTTP 429. Retried, no sooner than the provider's Retry-After. */
   PROVIDER_RATE_LIMITED: 'PROVIDER_RATE_LIMITED',
+  /** HTTP 401/403: the key is wrong or not allowed. Not retried. */
+  PROVIDER_AUTH_FAILED: 'PROVIDER_AUTH_FAILED',
+  /** Any other 4xx: the request itself was refused. Not retried. */
+  PROVIDER_BAD_REQUEST: 'PROVIDER_BAD_REQUEST',
+  /** The provider's own safety filter declined to answer. Not retried. */
+  PROVIDER_BLOCKED: 'PROVIDER_BLOCKED',
+  /** Kept for compatibility; nothing in this release produces it. */
   PROVIDER_REJECTED: 'PROVIDER_REJECTED',
+  /** No usable provider (for example, Gemini with no key). Not retried. */
   PROVIDER_NOT_AVAILABLE: 'PROVIDER_NOT_AVAILABLE',
+  /** An answer that is not a valid review. Retried; never stored. */
   MALFORMED_RESPONSE: 'MALFORMED_RESPONSE',
   PRODUCT_NOT_FOUND: 'PRODUCT_NOT_FOUND',
   PRODUCT_NOT_PENDING: 'PRODUCT_NOT_PENDING',
@@ -69,8 +81,15 @@ export const AI_REVIEW_ERROR_CODES = Object.freeze({
 });
 export const AI_REVIEW_ERROR_CODE_VALUES = Object.freeze(Object.values(AI_REVIEW_ERROR_CODES));
 
-/** Bumped whenever what is asked of a provider changes, so old results stay attributable. */
-export const AI_REVIEW_PROMPT_VERSION = 'product-review-v1';
+/**
+ * Bumped whenever what is asked of a provider changes, so old results stay
+ * attributable. v1 was Phase 1 (the offline mock, no prompt); v2 is the first
+ * real moderation prompt (Gemini, product text only).
+ */
+export const AI_REVIEW_PROMPT_VERSION = 'product-review-v2';
+
+/** The longest a provider's Retry-After may push a retry out. */
+export const AI_REVIEW_MAX_RETRY_AFTER_MS = 60 * 60_000;
 
 /** Attempts before a review is given up on, and the wait before each retry (minutes). */
 export const AI_REVIEW_MAX_ATTEMPTS = 3;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import Product from '../models/Product.js';
+import Category from '../models/Category.js';
 import ProductAiReview from '../models/ProductAiReview.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { recordAudit } from './auditLog.service.js';
@@ -14,6 +15,7 @@ import {
   AI_REVIEW_LEASE_MINUTES,
   AI_REVIEW_LIMITS,
   AI_REVIEW_MAX_ATTEMPTS,
+  AI_REVIEW_MAX_RETRY_AFTER_MS,
   AI_REVIEW_OPEN_STATUSES,
   AI_REVIEW_PROMPT_VERSION,
   AI_REVIEW_RETRY_MINUTES,
@@ -97,13 +99,16 @@ export function submissionKeyFor(product) {
 
 /**
  * What a provider is shown: the listing's content, and nothing about the
- * seller — no name, contact detail, tax number, address or document.
+ * seller — no name, contact detail, tax number, address or document. The
+ * category is given by NAME, not id. Image ids are here for a provider to
+ * count; the Gemini provider sends none of them (images are Phase 3).
  */
-export function reviewInputFor(product) {
+export function reviewInputFor(product, { categoryName = null } = {}) {
   const doc = typeof product?.toObject === 'function' ? product.toObject() : product;
   return {
     name: doc.name ?? '',
     brand: doc.brand ?? null,
+    categoryName,
     description: doc.description ?? '',
     shortDescription: doc.shortDescription ?? null,
     features: [...(doc.features ?? [])],
@@ -279,34 +284,47 @@ async function auditOutcome(review, action, after) {
   });
 }
 
-/** One claimed review, start to finish. Returns what became of it. */
-async function processOne(review, reviewer, now) {
+/**
+ * One claimed review, start to finish. Returns what became of it.
+ *
+ * `clock()` is read whenever a time is needed, so every time written is when
+ * that thing actually happened — above all the retry, which is scheduled from
+ * when the attempt FINISHED. A provider that takes its full timeout must not
+ * leave its own retry already due.
+ */
+async function processOne(review, reviewer, clock) {
   const product = await Product.findById(review.product);
 
   if (!product) {
-    await settle(review, { status: AI_REVIEW_STATUS.SKIPPED, lastErrorCode: AI_REVIEW_ERROR_CODES.PRODUCT_NOT_FOUND, completedAt: now });
+    await settle(review, { status: AI_REVIEW_STATUS.SKIPPED, lastErrorCode: AI_REVIEW_ERROR_CODES.PRODUCT_NOT_FOUND, completedAt: clock() });
     return 'skipped';
   }
   if (product.status !== PRODUCT_STATUS.PENDING_REVIEW) {
-    await settle(review, { status: AI_REVIEW_STATUS.SKIPPED, lastErrorCode: AI_REVIEW_ERROR_CODES.PRODUCT_NOT_PENDING, completedAt: now });
+    await settle(review, { status: AI_REVIEW_STATUS.SKIPPED, lastErrorCode: AI_REVIEW_ERROR_CODES.PRODUCT_NOT_PENDING, completedAt: clock() });
     return 'skipped';
   }
   if (submissionKeyFor(product) !== review.submissionKey) {
-    await settle(review, { status: AI_REVIEW_STATUS.SUPERSEDED, lastErrorCode: AI_REVIEW_ERROR_CODES.CONTENT_CHANGED, completedAt: now });
+    await settle(review, { status: AI_REVIEW_STATUS.SUPERSEDED, lastErrorCode: AI_REVIEW_ERROR_CODES.CONTENT_CHANGED, completedAt: clock() });
     return 'superseded';
   }
+
+  const category = product.category ? await Category.findById(product.category).select('name').lean() : null;
 
   const started = Date.now();
   let outcome;
   try {
     outcome = await withTimeout(
-      reviewer.review(reviewInputFor(product), { timeoutMs: env.AI_REVIEW_TIMEOUT_MS }),
+      reviewer.review(reviewInputFor(product, { categoryName: category?.name ?? null }), {
+        timeoutMs: env.AI_REVIEW_TIMEOUT_MS,
+      }),
       env.AI_REVIEW_TIMEOUT_MS,
     );
   } catch {
     outcome = { ok: false, code: AI_REVIEW_ERROR_CODES.UNEXPECTED, retryable: true };
   }
   const latencyMs = Date.now() - started;
+  // When the attempt ended — the start of any retry's wait.
+  const finishedAt = clock();
 
   if (outcome?.ok) {
     const parsed = resultSchema.safeParse(outcome.result);
@@ -321,7 +339,7 @@ async function processOne(review, reviewer, now) {
         imagesSkipped: Math.max(0, Number(outcome.imagesSkipped) || 0),
         model: typeof outcome.model === 'string' ? outcome.model.slice(0, 120) : null,
         lastErrorCode: null,
-        completedAt: new Date(),
+        completedAt: finishedAt,
         latencyMs,
       });
       if (done) {
@@ -348,16 +366,18 @@ async function processOne(review, reviewer, now) {
   if (outcome?.retryable && review.attempts < AI_REVIEW_MAX_ATTEMPTS) {
     const waitMinutes =
       AI_REVIEW_RETRY_MINUTES[Math.min(review.attempts - 1, AI_REVIEW_RETRY_MINUTES.length - 1)];
+    // The worker's own backoff, unless the provider asked for longer (a 429's Retry-After).
+    const askedMs = Math.min(Math.max(Number(outcome.retryAfterMs) || 0, 0), AI_REVIEW_MAX_RETRY_AFTER_MS);
     await settle(review, {
       status: AI_REVIEW_STATUS.QUEUED,
       lastErrorCode: code,
       latencyMs,
-      nextAttemptAt: new Date(now.getTime() + waitMinutes * MINUTE_MS),
+      nextAttemptAt: new Date(finishedAt.getTime() + Math.max(waitMinutes * MINUTE_MS, askedMs)),
     });
     return 'retried';
   }
 
-  const failed = await settle(review, { status: AI_REVIEW_STATUS.FAILED, lastErrorCode: code, latencyMs, completedAt: new Date() });
+  const failed = await settle(review, { status: AI_REVIEW_STATUS.FAILED, lastErrorCode: code, latencyMs, completedAt: finishedAt });
   if (failed) {
     await auditOutcome(failed, AUDIT_ACTIONS.PRODUCT_AI_REVIEW_FAILED, {
       status: failed.status,
@@ -372,10 +392,18 @@ async function processOne(review, reviewer, now) {
 /**
  * The background job: work through due reviews, up to `limit`.
  *
+ * The time is read afresh for each step of each review: a sweep can take
+ * minutes (a slow provider, up to `limit` reviews), and a claim, a lease, a
+ * budget check or a retry computed from when the sweep BEGAN would be wrong by
+ * that much. `now` (tests) sets where the clock starts; it then moves on with
+ * real time, exactly as the service clock does.
+ *
  * `now` and `provider` are for tests; in service the provider comes from
  * `AI_REVIEW_PROVIDER`. Returns counts only.
  */
-export async function processDueReviews({ limit = 10, now = new Date(), provider } = {}) {
+export async function processDueReviews({ limit = 10, now, provider } = {}) {
+  const startedAt = Date.now();
+  const clock = now ? () => new Date(now.getTime() + (Date.now() - startedAt)) : () => new Date();
   const counts = { claimed: 0, completed: 0, retried: 0, failed: 0, skipped: 0, superseded: 0, budgetExhausted: false };
   if (env.AI_REVIEW_PROVIDER === 'off') return { ...counts, disabled: true };
 
@@ -383,17 +411,18 @@ export async function processDueReviews({ limit = 10, now = new Date(), provider
   if (!reviewer) return { ...counts, disabled: true };
 
   for (let index = 0; index < limit; index += 1) {
-    const budget = await budgetState(now);
+    const at = clock();
+    const budget = await budgetState(at);
     if (budget.exhausted) {
       counts.budgetExhausted = true;
       break;
     }
 
-    const review = await claimNext(now, budget.blockedSellers);
+    const review = await claimNext(at, budget.blockedSellers);
     if (!review) break;
 
     counts.claimed += 1;
-    const outcome = await processOne(review, reviewer, now);
+    const outcome = await processOne(review, reviewer, clock);
     counts[outcome] += 1;
   }
 
