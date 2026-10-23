@@ -3,6 +3,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiRespo
 import Product from '../../../models/Product.js';
 import productService from '../../../services/product.service.js';
 import categoryService from '../../../services/category.service.js';
+import productAiReview from '../../../services/productAiReview.service.js';
 
 /**
  * Admin product review and category curation. Person 2 (platform).
@@ -18,10 +19,13 @@ export const listPendingProducts = asyncHandler(async (req, res) => {
   const { items, total, page, limit } = await productService.listPendingReview(
     req.validated.query,
   );
+  // The advisory AI review's state, per product: one query for the page.
+  const aiReviews = await productAiReview.summariesFor(items.map((doc) => doc._id));
 
   return sendPaginated(res, {
     items: items.map((doc) => ({
       ...productService.toContractShape(doc),
+      aiReview: aiReviews.get(String(doc._id)) ?? null,
       seller: doc.seller?.businessName
         ? {
             id: doc.seller._id.toString(),
@@ -61,6 +65,8 @@ export const getProductForReview = asyncHandler(async (req, res) => {
     data: {
       product: productService.toContractShape(doc),
       readiness: productService.validateForSubmission(doc),
+      // Advisory only: the administrator decides, through POST /review.
+      aiReview: productAiReview.toAdminView(await productAiReview.latestForProduct(doc._id)),
       seller: doc.seller?.businessName
         ? {
             id: doc.seller._id.toString(),

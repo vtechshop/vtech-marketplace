@@ -115,7 +115,32 @@ export function inspectConfiguration(config) {
     );
   }
 
+  /**
+   * The AI reviewer, chosen without its key.
+   *
+   * Every environment: `gemini` with no key cannot review anything, and every
+   * submitted product would sit in the queue failing. Refused at boot instead.
+   */
+  if (config.AI_REVIEW_PROVIDER === 'gemini' && !config.GEMINI_API_KEY) {
+    fatal.push(
+      'AI_REVIEW_PROVIDER=gemini requires GEMINI_API_KEY. ' +
+        'Without it every queued product review would fail; set the key or use AI_REVIEW_PROVIDER=off.',
+    );
+  }
+
   if (!production) return { fatal, warnings };
+
+  /**
+   * The mock reviewer is a development and test stand-in: its recommendations
+   * describe nothing about a real listing. Administrators would be shown advice
+   * that means nothing.
+   */
+  if (config.AI_REVIEW_PROVIDER === 'mock') {
+    fatal.push(
+      'AI_REVIEW_PROVIDER=mock is not allowed in production. ' +
+        'Its recommendations are placeholders; use AI_REVIEW_PROVIDER=off or a real reviewer.',
+    );
+  }
 
   // --- Production-only rules ------------------------------------------------
 
