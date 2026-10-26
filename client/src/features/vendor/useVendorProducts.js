@@ -122,11 +122,15 @@ export function usePendingProducts(params = { page: 1, limit: 20 }) {
   });
 }
 
+/** An AI review still waiting or running: the panel refreshes until it settles. */
+const AI_REVIEW_OPEN = ['QUEUED', 'PROCESSING'];
+
 export function useAdminProduct(productId) {
   return useQuery({
     queryKey: productKeys.adminDetail(productId),
     queryFn: () => api.get(ENDPOINTS.admin.productById(productId)),
     enabled: Boolean(productId),
+    refetchInterval: (query) => (AI_REVIEW_OPEN.includes(query.state.data?.aiReview?.status) ? 3_000 : false),
   });
 }
 

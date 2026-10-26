@@ -69,6 +69,15 @@ export const AUDIT_ACTIONS = Object.freeze({
   PRODUCT_REJECTED: 'PRODUCT_REJECTED',
   PRODUCT_PUBLISHED: 'PRODUCT_PUBLISHED',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',
+  // Seller product AI review — advisory; none of these changes a product.
+  PRODUCT_AI_REVIEW_QUEUED: 'PRODUCT_AI_REVIEW_QUEUED',
+  PRODUCT_AI_REVIEW_COMPLETED: 'PRODUCT_AI_REVIEW_COMPLETED',
+  PRODUCT_AI_REVIEW_FAILED: 'PRODUCT_AI_REVIEW_FAILED',
+  // Phase 3.5: the server approved and published a product whose AI review
+  // passed every gate. Written once, inside the approving transaction.
+  PRODUCT_AI_AUTO_APPROVED: 'PRODUCT_AI_AUTO_APPROVED',
+  // The admin switch for AI auto-approval was turned on or off.
+  AI_AUTO_APPROVE_SETTING_CHANGED: 'AI_AUTO_APPROVE_SETTING_CHANGED',
 
   // Inventory
   STOCK_UPDATED: 'STOCK_UPDATED',

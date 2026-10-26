@@ -292,6 +292,50 @@ const envSchema = z.object({
   // How many sponsored slots a listing page may carry. A hard ceiling, so a
   // configuration mistake cannot turn a catalogue page into an ad board.
   ADS_MAX_SLOTS: z.coerce.number().int().min(1).max(10).default(3),
+
+  // --- Seller product AI review -------------------------------------------
+  // An ADVISORY review of a product a seller submits, read by administrators.
+  // It never approves, rejects or publishes anything. `off` (the default)
+  // queues nothing; `mock` is deterministic, makes no network request, and is
+  // for development and tests; `gemini` is the real reviewer.
+  AI_REVIEW_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
+  // Server-side only. Never referenced by the web or mobile app, and never
+  // logged: the redaction list matches `api_key` in a key's name.
+  GEMINI_API_KEY: z.string().min(16).optional(),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.6-flash'),
+  // How long one review may take before it is abandoned and retried.
+  AI_REVIEW_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
+  // How many of a product's images a review may look at. Never more than 4.
+  AI_REVIEW_MAX_IMAGES: z.coerce.number().int().min(0).max(4).default(4),
+  // Phase 3. Whether product images are fetched from Cloudinary and sent with
+  // the text. `off` (the default) is exactly the text-only Phase 2 review.
+  AI_REVIEW_IMAGES: z.enum(['off', 'on']).default('off'),
+  // How long one review may take when images are sent with it.
+  AI_REVIEW_IMAGE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
+  // Sign image delivery URLs, for a Cloudinary account with Strict
+  // Transformations on. Uses CLOUDINARY_API_SECRET, server-side only.
+  AI_REVIEW_IMAGE_SIGNED_URLS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Real provider REQUESTS that may be made in one UTC day, across every
+  // worker. A slot is reserved before each request; with none left, work waits
+  // QUEUED for the next day. Separate from the review limits below, which
+  // count reviews (a review can make up to three requests).
+  AI_REVIEW_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).max(100_000).default(1_000),
+  // Phase 3.5. The deployment's master switch for AI auto-approval. While
+  // false (the default) nothing is ever approved automatically, whatever the
+  // admin setting says; true only ALLOWS an administrator to turn it on.
+  AI_AUTO_APPROVE_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // How often the background worker looks for due reviews. 0 turns it off.
+  AI_REVIEW_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
+  // Reviews that may BEGIN in one UTC day, overall and per seller. Over budget,
+  // work waits QUEUED for the next day rather than failing.
+  AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(0).max(100_000).default(500),
+  AI_REVIEW_PER_SELLER_DAILY_LIMIT: z.coerce.number().int().min(0).max(10_000).default(50),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -345,6 +389,12 @@ const env = Object.freeze({
       parsed.data.CLOUDINARY_API_KEY &&
       parsed.data.CLOUDINARY_API_SECRET,
   ),
+  /** Whether submitted products are queued for an AI review at all. */
+  aiReviewEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off',
+  /** Whether reviews go to the real reviewer (Gemini, with its key). */
+  aiReviewLive: parsed.data.AI_REVIEW_PROVIDER === 'gemini' && Boolean(parsed.data.GEMINI_API_KEY),
+  /** Whether reviews fetch and send product images (Phase 3). */
+  aiReviewImagesEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off' && parsed.data.AI_REVIEW_IMAGES === 'on',
 });
 
 /**

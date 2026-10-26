@@ -89,6 +89,10 @@ export function apiEnvironment(mongoUri) {
      */
     PUSH_PROVIDER: 'mock',
     ADS_PLACEMENT_SECRET: 'e2e-ads-placement-secret-value-32chars!!',
+    // Lets the admin AI auto-approval switch be turned on in the browser suite.
+    // It approves nothing here: auto-approval needs a Gemini review, and this
+    // stack never runs Gemini. A value already set in the shell wins.
+    AI_AUTO_APPROVE_ALLOWED: process.env.AI_AUTO_APPROVE_ALLOWED ?? 'true',
   };
 }
 
