@@ -286,8 +286,12 @@ describe('the worker', () => {
       status: 'COMPLETED',
       recommendation: 'APPROVE',
       confidence: 0.9,
-      imagesReviewed: 2,
-      imagesSkipped: 0,
+      // Image review is off: the server sent no image, so none counts as reviewed —
+      // whatever a provider says — and the review says so.
+      imagesReviewed: 0,
+      imagesSkipped: 2,
+      imageReview: { status: 'NOT_CHECKED', notCheckedCode: 'IMAGE_REVIEW_DISABLED', eligible: 2, checked: 0 },
+      flags: ['IMAGES_NOT_CHECKED'],
       model: 'mock-reviewer',
       attempts: 1,
       lastErrorCode: null,
@@ -515,7 +519,10 @@ describe('the worker', () => {
     const vendor = await approvedSeller();
     const id = await submittedProduct(vendor);
     await reviews.processDueReviews({ provider: reviewer(result({ flags: ['PRICE_ANOMALY', 'MADE_UP', 'PRICE_ANOMALY'] })) });
-    expect((await ProductAiReview.findOne({ product: id })).flags).toEqual(['PRICE_ANOMALY']);
+    const stored = await ProductAiReview.findOne({ product: id });
+    expect(stored.textFlags).toEqual(['PRICE_ANOMALY']);
+    // Images were not checked (image review is off), and the flags say so.
+    expect(stored.flags).toEqual(['PRICE_ANOMALY', 'IMAGES_NOT_CHECKED']);
   });
 
   it('the daily budget: over it, work waits QUEUED rather than failing', async () => {
@@ -598,8 +605,10 @@ describe('the admin view', () => {
       recommendation: 'REJECT',
       confidence: 0.8,
       reasons: [{ code: 'CHECK', message: 'Check the photos.', field: 'media' }],
-      flags: [],
-      imagesReviewed: 1,
+      flags: ['IMAGES_NOT_CHECKED'],
+      textFlags: [],
+      imagesReviewed: 0,
+      imageReview: { status: 'NOT_CHECKED', notCheckedCode: 'IMAGE_REVIEW_DISABLED', eligible: 1, checked: 0, images: [] },
       provider: 'mock',
       model: 'test-model',
       promptVersion: AI_REVIEW_PROMPT_VERSION,
@@ -630,8 +639,8 @@ describe('the admin view', () => {
     const res = await authed(await adminToken()).get(`${ADMIN}/pending`).query({ limit: 100 });
     expect(res.status).toBe(200);
     const byId = Object.fromEntries(res.body.data.map((item) => [item.id, item.aiReview]));
-    expect(byId[reviewed]).toEqual({ status: 'COMPLETED', recommendation: 'APPROVE' });
-    expect(byId[waiting]).toEqual({ status: 'QUEUED', recommendation: null });
+    expect(byId[reviewed]).toEqual({ status: 'COMPLETED', recommendation: 'APPROVE', imageStatus: 'NOT_CHECKED' });
+    expect(byId[waiting]).toEqual({ status: 'QUEUED', recommendation: null, imageStatus: 'NOT_CHECKED' });
     expect(byId[none]).toBeNull();
   });
 

@@ -3,7 +3,7 @@ import logger from '../config/logger.js';
 import { paymentService } from '../services/payment.service.js';
 import { runB2BExpiry } from './b2bExpiry.js';
 import { runMoneyReconciliation, isInteresting as moneyReconciliationChanged } from './moneyReconciliation.js';
-import { processDueReviews } from '../services/productAiReview.service.js';
+import { processDueReviews, reconcilePendingReviews } from '../services/productAiReview.service.js';
 
 /**
  * ==========================================================================
@@ -125,6 +125,19 @@ const JOBS = [
     intervalMs: env.AI_REVIEW_PROVIDER && env.AI_REVIEW_PROVIDER !== 'off' ? env.AI_REVIEW_INTERVAL_MS : 0,
     run: () => processDueReviews({ limit: 10 }),
     interesting: (result) => result?.claimed > 0,
+  },
+  /**
+   * Every product awaiting review gets a review of its CURRENT content — one
+   * submitted while reviews were off, or reviewed only in an older version.
+   * At most 25 products looked at per run, carrying on where the last run
+   * stopped; a product already reviewed for its current content is left
+   * alone. It queues reviews and nothing else.
+   */
+  {
+    name: 'products.aiReviewReconcile',
+    intervalMs: env.AI_REVIEW_PROVIDER && env.AI_REVIEW_PROVIDER !== 'off' ? env.AI_REVIEW_INTERVAL_MS : 0,
+    run: () => reconcilePendingReviews({ limit: 25 }),
+    interesting: (result) => result?.queued > 0,
   },
 ];
 

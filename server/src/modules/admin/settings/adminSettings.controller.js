@@ -1,6 +1,17 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess } from '../../../utils/ApiResponse.js';
 import platformSettingsService from '../../../services/platformSettings.service.js';
+import env from '../../../config/env.js';
+
+/**
+ * The settings as an administrator sees them, plus one fact the database does
+ * not hold: whether this deployment allows AI auto-approval at all
+ * (AI_AUTO_APPROVE_ALLOWED). The switch cannot be turned on without it.
+ */
+function adminView(settings) {
+  const json = settings.toAdminJSON();
+  return { ...json, aiAutoApprove: { ...json.aiAutoApprove, allowedByDeployment: env.AI_AUTO_APPROVE_ALLOWED } };
+}
 
 /**
  * Platform settings. Person 2.
@@ -30,7 +41,7 @@ export const getSettings = asyncHandler(async (_req, res) => {
 
   return sendSuccess(res, {
     message: 'Settings fetched',
-    data: { settings: settings.toAdminJSON() },
+    data: { settings: adminView(settings) },
   });
 });
 
@@ -50,6 +61,6 @@ export const updateSettings = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Settings updated',
-    data: { settings: settings.toAdminJSON() },
+    data: { settings: adminView(settings) },
   });
 });

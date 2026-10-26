@@ -10,6 +10,11 @@ import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import categoryService from './category.service.js';
 import productAiReview from './productAiReview.service.js';
+import { PERMISSIONS } from '../constants/permissions.js';
+import { systemActorCan, systemActorRole } from '../constants/systemActors.js';
+
+/** What Mongoose reports when a guarded save (`doc.$where`) finds the document has moved on. */
+const STALE_PRODUCT_WRITE = Object.freeze(['DocumentNotFoundError', 'VersionError']);
 import {
   CHANNELS,
   CHANNEL_VALUES,
@@ -1280,12 +1285,21 @@ export async function setB2BConfig(productId, config, sellerId, options = {}) {
 export async function transitionStatus(
   productId,
   nextStatus,
-  { sellerId, adminUserId, note, req } = {},
+  { sellerId, adminUserId, systemActor, note, req, session, afterCommit } = {},
 ) {
-  const isAdmin = Boolean(adminUserId);
+  /**
+   * Phase 3.5. A SYSTEM actor (`constants/systemActors.js`) may act with the
+   * permissions it carries — recognised by identity, so nothing from a request
+   * can pose as one. Only one holding PRODUCT_APPROVE is treated as the
+   * platform team here; anything else passed as a system actor is refused.
+   */
+  if (systemActor !== undefined && !systemActorCan(systemActor, PERMISSIONS.PRODUCT_APPROVE)) {
+    throw ApiError.forbidden('This actor may not change a product’s status');
+  }
+  const isAdmin = Boolean(adminUserId) || systemActor !== undefined;
 
   const product = isAdmin
-    ? await Product.findById(productId)
+    ? await Product.findById(productId).session(session ?? null)
     : await getDocumentForSeller(productId, sellerId);
 
   if (!product) throw ApiError.notFound('Product not found');
@@ -1311,7 +1325,23 @@ export async function transitionStatus(
   if (nextStatus === PRODUCT_STATUS.ARCHIVED) product.archivedAt = new Date();
   if (nextStatus === PRODUCT_STATUS.DRAFT) product.publishedAt = null;
 
-  await product.save();
+  /**
+   * The write applies only if the product is STILL in the status this
+   * transition was checked from. Without it, two decisions racing — an
+   * administrator and the auto-approver, two administrators, a seller
+   * withdrawing — could each read the same status and the later save would
+   * silently overwrite the earlier one. The loser gets a conflict instead.
+   * (The same guard quotations and RFQs use.)
+   */
+  product.$where = { status: previous };
+  try {
+    await product.save({ session: session ?? undefined });
+  } catch (error) {
+    if (STALE_PRODUCT_WRITE.includes(error?.name)) {
+      throw ApiError.conflict('This product changed while the request was being handled. Reload it and try again.');
+    }
+    throw error;
+  }
 
   const ACTION_BY_STATUS = {
     [PRODUCT_STATUS.PENDING_REVIEW]: AUDIT_ACTIONS.PRODUCT_SUBMITTED,
@@ -1323,7 +1353,9 @@ export async function transitionStatus(
 
   await recordAudit({
     req,
-    actor: adminUserId ?? req?.auth?.userId,
+    // A system actor is recorded the system way: no user, and its name as the role.
+    actor: systemActor ? null : (adminUserId ?? req?.auth?.userId),
+    ...(systemActor ? { actorRoles: [systemActorRole(systemActor)] } : {}),
     seller: product.seller,
     action: ACTION_BY_STATUS[nextStatus] ?? AUDIT_ACTIONS.PRODUCT_UPDATED,
     resourceType: 'Product',
@@ -1331,6 +1363,7 @@ export async function transitionStatus(
     before: { status: previous },
     after: { status: nextStatus },
     message: note ?? undefined,
+    session,
   });
 
   /**
@@ -1344,7 +1377,11 @@ export async function transitionStatus(
   };
 
   if (NOTIFIABLE[nextStatus]) {
-    await emit(NOTIFIABLE[nextStatus], { productId: product._id, reason: note });
+    const send = () => emit(NOTIFIABLE[nextStatus], { productId: product._id, reason: note });
+    // Inside a transaction the seller is told only once it has committed: an
+    // "approved" message for a decision that was rolled back would be false.
+    if (Array.isArray(afterCommit)) afterCommit.push(send);
+    else await send();
   }
 
   return toContractShape(product);
@@ -1421,6 +1458,25 @@ export function validateForSubmission(product) {
  * Requires PRODUCT_APPROVE, which the permission matrix grants only to ADMIN —
  * VENDOR does not hold it, and a test asserts that.
  */
+/**
+ * THE approval: PENDING_REVIEW → APPROVED → PUBLISHED, through the state
+ * machine and its audit rows, inside the caller's transaction (`session`).
+ * Both ways a product is approved come through here — an administrator's
+ * decision (`reviewProduct`) and Phase 3.5's AI auto-approval (with the
+ * AI_AUTO_APPROVE system actor) — so there is one publishing path, not two.
+ *
+ * Notifications are pushed to `afterCommit`; the caller sends them once the
+ * transaction has committed.
+ */
+export async function approveAndPublish(productId, { adminUserId, systemActor, note, req, session, afterCommit } = {}) {
+  if (!adminUserId && !systemActorCan(systemActor, PERMISSIONS.PRODUCT_APPROVE)) {
+    throw ApiError.forbidden('Only the platform team can approve or publish a product');
+  }
+  const actor = { adminUserId, systemActor, note, req, session, afterCommit };
+  await transitionStatus(productId, PRODUCT_STATUS.APPROVED, actor);
+  return transitionStatus(productId, PRODUCT_STATUS.PUBLISHED, actor);
+}
+
 export async function reviewProduct(
   productId,
   { decision, reviewNote },
@@ -1439,18 +1495,13 @@ export async function reviewProduct(
   }
 
   if (decision === 'APPROVED') {
-    return withTransaction(async () => {
-      await transitionStatus(productId, PRODUCT_STATUS.APPROVED, {
-        adminUserId,
-        note: reviewNote,
-        req,
-      });
-      return transitionStatus(productId, PRODUCT_STATUS.PUBLISHED, {
-        adminUserId,
-        note: reviewNote,
-        req,
-      });
+    const { published, afterCommit } = await withTransaction(async (session) => {
+      const pending = [];
+      const result = await approveAndPublish(productId, { adminUserId, note: reviewNote, req, session, afterCommit: pending });
+      return { published: result, afterCommit: pending };
     }, { label: 'approveProduct' });
+    for (const send of afterCommit) await send();
+    return published;
   }
 
   if (decision === 'REJECTED') {
@@ -1548,6 +1599,7 @@ export const productService = Object.freeze({
   transitionStatus,
   submitForApproval,
   reviewProduct,
+  approveAndPublish,
   validateForSubmission,
   listPendingReview,
 });

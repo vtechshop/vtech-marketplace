@@ -48,8 +48,12 @@ import { useAdminSettings, useUpdateSettings } from '@/features/admin/useAdmin';
  * The parent gives this component a `key` derived from the saved record, so a
  * successful save remounts it with the stored values and nothing else does.
  */
-function SettingsForm({ settings, canEdit }) {
+function SettingsForm({ settings, canEdit, canApproveProducts }) {
   const update = useUpdateSettings();
+  // AI auto-approval delegates a product decision, so changing it needs both
+  // permissions — the server checks the same, this only mirrors it.
+  const autoApprove = settings.aiAutoApprove ?? { enabled: false, enabledAt: null, allowedByDeployment: false };
+  const canEditAutoApprove = canEdit && canApproveProducts && (autoApprove.allowedByDeployment || autoApprove.enabled);
 
   const [platformName, setPlatformName] = useState(settings.platformName ?? '');
   const [supportEmail, setSupportEmail] = useState(settings.supportEmail ?? '');
@@ -220,6 +224,42 @@ function SettingsForm({ settings, canEdit }) {
       </Card>
 
       {/*
+        Product AI auto-approval (Phase 3.5). The server decides, by fixed
+        checks on Gemini's review; this switch only allows it. Saves as it
+        changes, like the switches above.
+      */}
+      <Card>
+        <Card.Header
+          title="AI auto-approval"
+          description="Let the server approve and publish a submitted product by itself when its AI review passes every check. Off by default."
+        />
+        <Card.Body className="flex flex-col gap-3">
+          <div className="divide-y divide-border-subtle">
+            <ToggleRow
+              label="Approve products automatically when the AI review passes every check"
+              description="Applies only to reviews completed after you turn it on — it never approves listings already waiting. Anything that misses a check stays in the review queue for a person to decide."
+              checked={autoApprove.enabled}
+              disabled={!canEditAutoApprove || update.isPending}
+              onChange={(event) => update.mutate({ aiAutoApprove: { enabled: event.target.checked } })}
+            />
+          </div>
+          {autoApprove.enabled && autoApprove.enabledAt && (
+            <p className="text-sm text-muted">
+              On since {new Date(autoApprove.enabledAt).toLocaleString()}. Reviews completed before then are not approved automatically.
+            </p>
+          )}
+          {!autoApprove.allowedByDeployment && (
+            <Alert tone="info" title="Not available in this deployment">
+              The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so this cannot be turned on here.
+            </Alert>
+          )}
+          {canEdit && !canApproveProducts && (
+            <p className="text-sm text-muted">Changing this also needs permission to approve products.</p>
+          )}
+        </Card.Body>
+      </Card>
+
+      {/*
         Laid out like the two cards above it: the explanation in the header,
         fields capped at the same width, the action at the right of the footer.
         This card had kept its explanation in the body, a full-width input and a
@@ -295,6 +335,7 @@ export function AdminSettings() {
   const { hasPermission } = useAuth();
   const { data: settings, isPending, isError, error } = useAdminSettings();
   const canManage = hasPermission(PERMISSIONS.PLATFORM_SETTINGS_MANAGE);
+  const canApproveProducts = hasPermission(PERMISSIONS.PRODUCT_APPROVE);
 
   /**
    * "Saved" comes from the record changing, not from a mutation's own state.
@@ -374,6 +415,7 @@ export function AdminSettings() {
         key={settings.updatedAt ?? 'settings'}
         settings={settings}
         canEdit={canManage}
+        canApproveProducts={canApproveProducts}
       />
     </Container>
   );

@@ -3,6 +3,9 @@ import { CHANNELS } from '../constants/status.js';
 import logger from '../config/logger.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import env from '../config/env.js';
+import ApiError from '../utils/ApiError.js';
+import { PERMISSIONS, hasPermission } from '../constants/permissions.js';
 
 /**
  * ==========================================================================
@@ -114,7 +117,27 @@ export async function update(patch = {}, { actorId, req } = {}) {
     suspendedSellerPayoutsAllowed: settings.settlement?.suspendedSellerPayoutsAllowed ?? false,
     codEnabled: settings.cod?.enabled ?? false,
     codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
+    aiAutoApproveEnabled: settings.aiAutoApprove?.enabled ?? false,
   };
+
+  /**
+   * Phase 3.5 — AI auto-approval. Checked BEFORE anything is changed, so a
+   * refused request changes nothing at all.
+   *
+   * The route already requires `platform:settings:manage`. This switch decides
+   * whether the server approves and publishes products by itself, so it also
+   * requires `product:approve` — the permission of the decision it delegates.
+   * And it cannot be turned ON where the deployment does not allow it: a switch
+   * that shows ON and does nothing would be a lie to the administrator.
+   */
+  if (patch.aiAutoApprove?.enabled !== undefined) {
+    if (!hasPermission(req?.auth?.roles ?? [], PERMISSIONS.PRODUCT_APPROVE)) {
+      throw ApiError.forbidden('Changing AI auto-approval requires permission to approve products');
+    }
+    if (patch.aiAutoApprove.enabled === true && !env.AI_AUTO_APPROVE_ALLOWED) {
+      throw ApiError.conflict('AI auto-approval is not allowed in this deployment (AI_AUTO_APPROVE_ALLOWED is off)');
+    }
+  }
 
   if (patch.platformName !== undefined) settings.platformName = patch.platformName;
   if (patch.supportEmail !== undefined) settings.supportEmail = patch.supportEmail;
@@ -192,6 +215,21 @@ export async function update(patch = {}, { actorId, req } = {}) {
   if (patch.cod?.enabled !== undefined) settings.cod.enabled = patch.cod.enabled;
   if (patch.cod?.maxOrderAmount !== undefined) settings.cod.maxOrderAmount = patch.cod.maxOrderAmount;
 
+  if (patch.aiAutoApprove?.enabled !== undefined) {
+    const turningOn = patch.aiAutoApprove.enabled && !settings.aiAutoApprove.enabled;
+    const turningOff = !patch.aiAutoApprove.enabled && settings.aiAutoApprove.enabled;
+    settings.aiAutoApprove.enabled = patch.aiAutoApprove.enabled;
+    // Only reviews completed after THIS moment qualify. Off clears it, so the
+    // next "on" opens a new window rather than reaching back over the gap.
+    if (turningOn) {
+      settings.aiAutoApprove.enabledAt = new Date();
+      settings.aiAutoApprove.enabledBy = actorId ?? null;
+    } else if (turningOff) {
+      settings.aiAutoApprove.enabledAt = null;
+      settings.aiAutoApprove.enabledBy = null;
+    }
+  }
+
   settings.updatedBy = actorId ?? null;
   await settings.save();
 
@@ -211,6 +249,7 @@ export async function update(patch = {}, { actorId, req } = {}) {
     suspendedSellerPayoutsAllowed: settings.settlement.suspendedSellerPayoutsAllowed,
     codEnabled: settings.cod?.enabled ?? false,
     codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
+    aiAutoApproveEnabled: settings.aiAutoApprove?.enabled ?? false,
   };
 
   await recordAudit({
@@ -236,6 +275,23 @@ export async function update(patch = {}, { actorId, req } = {}) {
    * Only on a genuine transition — repeating a PATCH that leaves the flag where
    * it already was is not an incident and does not deserve a row.
    */
+  // Like maintenance: who let the server approve products by itself, and when,
+  // is one filtered query — and only a genuine flip writes a row.
+  if (before.aiAutoApproveEnabled !== after.aiAutoApproveEnabled) {
+    await recordAudit({
+      req,
+      actor: actorId,
+      action: AUDIT_ACTIONS.AI_AUTO_APPROVE_SETTING_CHANGED,
+      resourceType: 'PlatformSetting',
+      resourceId: settings._id,
+      message: after.aiAutoApproveEnabled
+        ? 'AI auto-approval ENABLED (applies only to reviews completed from now on)'
+        : 'AI auto-approval disabled',
+      before: { enabled: before.aiAutoApproveEnabled },
+      after: { enabled: after.aiAutoApproveEnabled, enabledAt: settings.aiAutoApprove.enabledAt },
+    }).catch(() => {});
+  }
+
   if (before.maintenanceEnabled !== after.maintenanceEnabled) {
     await recordAudit({
       req,

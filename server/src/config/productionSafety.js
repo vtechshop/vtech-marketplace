@@ -128,7 +128,51 @@ export function inspectConfiguration(config) {
     );
   }
 
+  /**
+   * Image review (Phase 3), switched on without what it needs.
+   *
+   * Every environment: images are fetched from Cloudinary by delivery URL,
+   * which needs the cloud name — without it every image would be "not
+   * checked" and nobody would know why. Signed delivery URLs need the API
+   * secret to sign with.
+   */
+  if (config.AI_REVIEW_IMAGES === 'on' && config.AI_REVIEW_PROVIDER !== 'off') {
+    if (!config.CLOUDINARY_CLOUD_NAME) {
+      fatal.push(
+        'AI_REVIEW_IMAGES=on requires CLOUDINARY_CLOUD_NAME. ' +
+          'Product images are fetched from Cloudinary; set it or use AI_REVIEW_IMAGES=off.',
+      );
+    }
+    if (config.AI_REVIEW_IMAGE_SIGNED_URLS === true && !(config.CLOUDINARY_API_KEY && config.CLOUDINARY_API_SECRET)) {
+      fatal.push(
+        'AI_REVIEW_IMAGE_SIGNED_URLS=true requires CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET to sign with.',
+      );
+    }
+  }
+
+  /**
+   * Auto-approval allowed where it can never apply. Not unsafe — nothing is
+   * approved — but it looks switched on and is not, so it is said at boot.
+   */
+  if (config.AI_AUTO_APPROVE_ALLOWED === true && !(config.AI_REVIEW_PROVIDER === 'gemini' && config.AI_REVIEW_IMAGES === 'on')) {
+    warnings.push(
+      'AI_AUTO_APPROVE_ALLOWED=true has no effect unless AI_REVIEW_PROVIDER=gemini and AI_REVIEW_IMAGES=on: ' +
+        'only a Gemini review with every image checked can auto-approve.',
+    );
+  }
+
   if (!production) return { fatal, warnings };
+
+  /**
+   * In production, images go only to the real reviewer. `AI_REVIEW_IMAGES=on`
+   * with reviews off would look switched on and do nothing.
+   */
+  if (config.AI_REVIEW_IMAGES === 'on' && config.AI_REVIEW_PROVIDER !== 'gemini') {
+    fatal.push(
+      'AI_REVIEW_IMAGES=on requires AI_REVIEW_PROVIDER=gemini in production. ' +
+        'Set the provider, or use AI_REVIEW_IMAGES=off.',
+    );
+  }
 
   /**
    * The mock reviewer is a development and test stand-in: its recommendations
