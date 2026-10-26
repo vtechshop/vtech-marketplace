@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/Input';
 import { ToggleRow } from '@/components/ui/Checkbox';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
 import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -234,6 +235,23 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
           description="Let the server approve and publish a submitted product by itself when its AI review passes every check. Off by default."
         />
         <Card.Body className="flex flex-col gap-3">
+          {/*
+            The state in words, not just the switch's position. "Not operating"
+            is the one case a switch alone would hide: on here, but the
+            deployment does not allow it, so the server approves nothing.
+          */}
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="font-semibold text-ink">Status:</span>
+            <span data-testid="ai-auto-approve-status">
+              {!autoApprove.enabled ? (
+                <Badge tone="neutral">OFF · Disabled</Badge>
+              ) : autoApprove.allowedByDeployment ? (
+                <Badge tone="success">ON · Enabled</Badge>
+              ) : (
+                <Badge tone="warning">ON · Not operating</Badge>
+              )}
+            </span>
+          </div>
           <div className="divide-y divide-border-subtle">
             <ToggleRow
               label="Approve products automatically when the AI review passes every check"
@@ -248,11 +266,17 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
               On since {new Date(autoApprove.enabledAt).toLocaleString()}. Reviews completed before then are not approved automatically.
             </p>
           )}
-          {!autoApprove.allowedByDeployment && (
-            <Alert tone="info" title="Not available in this deployment">
-              The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so this cannot be turned on here.
-            </Alert>
-          )}
+          {!autoApprove.allowedByDeployment &&
+            (autoApprove.enabled ? (
+              <Alert tone="warning" title="Turned on, but not operating">
+                The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so no product is approved automatically
+                even though this setting is on. Every product waits for a person. You can still turn this off here.
+              </Alert>
+            ) : (
+              <Alert tone="info" title="Not available in this deployment">
+                The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so this cannot be turned on here.
+              </Alert>
+            ))}
           {canEdit && !canApproveProducts && (
             <p className="text-sm text-muted">Changing this also needs permission to approve products.</p>
           )}

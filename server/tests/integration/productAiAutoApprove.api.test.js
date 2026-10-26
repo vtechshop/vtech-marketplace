@@ -606,6 +606,29 @@ describe('who may change the switch, and who may approve', () => {
     expect(view).toMatchObject({ enabled: false, allowedByDeployment: false });
   });
 
+  it('on, then the deployment switch goes off: still reported on (and not allowed), and it can still be turned off', async () => {
+    const admin = await adminSession();
+    const on = await enableAutoApprove(admin.token);
+    expect(on).toMatchObject({ enabled: true, allowedByDeployment: true });
+    expect(on.enabledAt).toBeTruthy();
+
+    ai.autoAllowed = false;
+    try {
+      // What the admin page reads to show "ON · Not operating".
+      const view = (await authed(admin.token).get(SETTINGS)).body.data.settings.aiAutoApprove;
+      expect(view).toMatchObject({ enabled: true, allowedByDeployment: false });
+      expect(view.enabledAt).toBe(on.enabledAt);
+
+      const off = await authed(admin.token).patch(SETTINGS).send({ aiAutoApprove: { enabled: false } });
+      expect(off.status).toBe(200);
+      expect(off.body.data.settings.aiAutoApprove).toMatchObject({ enabled: false, enabledAt: null, allowedByDeployment: false });
+      // Persisted, not just echoed.
+      expect((await authed(admin.token).get(SETTINGS)).body.data.settings.aiAutoApprove).toMatchObject({ enabled: false, enabledAt: null });
+    } finally {
+      ai.autoAllowed = true;
+    }
+  });
+
   it('only the switch may be sent: enabledAt is the server’s', async () => {
     const admin = await adminSession();
     const res = await authed(admin.token).patch(SETTINGS).send({ aiAutoApprove: { enabled: true, enabledAt: '2000-01-01T00:00:00Z' } });
