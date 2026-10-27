@@ -129,12 +129,12 @@ export default function B2BHome() {
       {/* ----------------------------------------------------------------- banners */}
       {/*
         The administrator's Wholesale Home banners first — the website's
-        Wholesale Home opens with them too. Edge to edge of the page's padding,
-        like the retail Home's; nothing at all (no gap) when there are none.
+        Wholesale Home opens with them too. Edge to edge of the screen, like
+        the retail Home's; nothing at all (no gap) when there are none.
       */}
       {banners.isPending || (banners.data?.length ?? 0) > 0 ? (
         <View style={{ marginHorizontal: -PAGE_PADDING }} testID="b2b-banners">
-          <HomeBanners query={banners} inset={PAGE_PADDING} channel="B2B" />
+          <HomeBanners query={banners} inset={0} channel="B2B" />
         </View>
       ) : null}
 

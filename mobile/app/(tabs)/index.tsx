@@ -176,9 +176,9 @@ export default function HomeScreen() {
       <HomeSearchBar />
 
       {/* ------------------------------------------------------------ the banners */}
-      {/* The administrator's Home banners, as on the website: the artwork first. */}
+      {/* The administrator's Home banners, as on the website: the artwork first, edge to edge. */}
       <View style={styles.banners}>
-        <HomeBanners query={banners} inset={PAGE_PADDING} />
+        <HomeBanners query={banners} inset={0} />
       </View>
 
       <View style={styles.sections}>

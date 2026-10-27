@@ -1,5 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Dimensions } from 'react-native';
 import { render, screen } from '@testing-library/react-native';
 import type { ReactTestRendererJSON } from 'react-test-renderer';
 
@@ -95,7 +96,22 @@ const mount = () =>
     </QueryClientProvider>,
   );
 
+
+/** The banner list, edge to edge: each page is the full screen width, with no side margin. */
+const expectEdgeToEdge = () => {
+  const list = screen.getByTestId('home-banners-list');
+  const style = Object.assign({}, ...[list.props.style].flat(Infinity).filter(Boolean));
+  expect(list.props.getItemLayout(null, 1).offset).toBe(Dimensions.get('window').width);
+  expect(style.marginHorizontal ?? 0).toBe(0);
+};
+
 describe('Retail Home, top to bottom', () => {
+  it('the banners run edge to edge: the full screen width, no side margin', async () => {
+    await mount();
+    await screen.findByTestId('home-banners-list');
+    expectEdgeToEdge();
+  });
+
   it('search, then the banners, then the storefront sections and their products', async () => {
     await mount();
     const order = drawnInOrder();

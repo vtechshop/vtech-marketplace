@@ -112,6 +112,11 @@ describe('the Wholesale Home banners', () => {
     // A wholesale banner's product opens the wholesale product page.
     await fireEvent.press(within(banners).getByTestId('home-banner-w1-link'));
     expect(mockPush).toHaveBeenCalledWith('/b2b/product/p7');
+    // Edge to edge: each banner is the full screen width, with no side margin.
+    const list = within(banners).getByTestId('home-banners-list');
+    const style = Object.assign({}, ...[list.props.style].flat(Infinity).filter(Boolean));
+    expect(list.props.getItemLayout(null, 1).offset).toBe(Dimensions.get('window').width);
+    expect(style.marginHorizontal ?? 0).toBe(0);
     // First on the screen: the banners come before the ways in.
     const order = drawnInOrder();
     expect(position(order, 'b2b-banners')).toBeLessThan(position(order, 'b2b-browse-catalogue'));

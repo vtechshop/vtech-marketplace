@@ -9,7 +9,8 @@ import { useStorefrontBanners } from './useBanners';
  * ==========================================================================
  *
  * The image IS the banner: shown whole at its own proportions (never stretched,
- * never cropped to a frame), at the full width of the page's content. A banner
+ * never cropped to a frame), edge to edge across the page — the Home places it
+ * outside the page's content column, so no page margin sits beside it. A banner
  * that links a product opens that product's page; one that does not is a
  * picture, not a link.
  *
@@ -27,13 +28,19 @@ import { useStorefrontBanners } from './useBanners';
  * its own sections report their own errors.
  */
 
-const MAX_HEIGHT = '28rem';
+/**
+ * No banner is drawn taller than it is wide, however the artwork is shaped
+ * (the app's rule too): a portrait image is shown whole inside a square frame.
+ * Wide artwork — what banners are — always fills the full width at its own
+ * proportions; there is no height cap to pillarbox it on a wide screen.
+ */
+const TALLEST = 1;
 
 /** How long each banner stays before the carousel moves on by itself. */
 export const AUTO_ADVANCE_MS = 5000;
 
 function Slide({ banner, index, total, frameRef, productPath }) {
-  const ratio = banner.width && banner.height ? `${banner.width} / ${banner.height}` : '3 / 1';
+  const ratio = banner.width && banner.height ? Math.max(banner.width / banner.height, 1 / TALLEST) : 3;
   const image = (
     <img
       src={banner.imageUrl}
@@ -57,8 +64,8 @@ function Slide({ banner, index, total, frameRef, productPath }) {
     >
       <div
         ref={frameRef}
-        className="mx-auto flex w-full items-center justify-center overflow-hidden rounded-2xl bg-surface-muted"
-        style={{ aspectRatio: ratio, maxHeight: MAX_HEIGHT }}
+        className="flex w-full items-center justify-center overflow-hidden bg-surface-muted"
+        style={{ aspectRatio: ratio }}
         data-testid="home-banner-frame"
       >
         {banner.productId ? (
@@ -98,7 +105,7 @@ export function HomeBanners({ channel = 'B2C' }) {
    * Banners keep their own shapes (3:1 next to 2:1), and a row of slides is as
    * tall as its tallest — which left empty space under a shorter banner, before
    * the dots. Each slide's frame already has its banner's shape (the stored
-   * width/height, capped by MAX_HEIGHT), so its height is known before the
+   * width/height, never taller than wide), so its height is known before the
    * image loads; the track takes the height of the frame on screen.
    *
    * Measured before paint (no jump on first render) and again whenever a frame
@@ -225,7 +232,7 @@ export function HomeBanners({ channel = 'B2C' }) {
   };
 
   if (isPending) {
-    return <Skeleton className="aspect-[3/1] max-h-[28rem] w-full rounded-2xl" />;
+    return <Skeleton className="aspect-[3/1] w-full" />;
   }
   if (isError || count === 0) return null;
 
@@ -275,7 +282,7 @@ export function HomeBanners({ channel = 'B2C' }) {
           onKeyDown={several ? onKeyDown : undefined}
           tabIndex={several ? 0 : undefined}
           aria-label={several ? 'Use the left and right arrow keys to move between banners' : undefined}
-          className="flex items-start snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain rounded-2xl transition-[height] duration-300 ease-out motion-reduce:transition-none [scrollbar-width:none] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-600 [&::-webkit-scrollbar]:hidden"
+          className="flex items-start snap-x snap-mandatory overflow-x-auto overflow-y-hidden overscroll-x-contain transition-[height] duration-300 ease-out motion-reduce:transition-none [scrollbar-width:none] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-600 [&::-webkit-scrollbar]:hidden"
           style={activeHeight ? { height: `${activeHeight}px` } : undefined}
           data-testid="home-banners-track"
         >

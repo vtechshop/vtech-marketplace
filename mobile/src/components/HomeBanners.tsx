@@ -22,7 +22,7 @@ import type { BannerChannel, StorefrontBanner } from '../features/banners/useBan
  *
  * The website's `HomeBanners`, for a phone, from the same lists: the retail
  * Home's (B2C) or the Wholesale Home's (B2B), never both. The image is the
- * banner: full width, whole, at its own proportions — `contain`, never
+ * banner: edge to edge (the Homes pass no inset), whole, at its own proportions — `contain`, never
  * stretched or cut to a frame — and the carousel is as tall as the banner on
  * screen, so a shorter banner leaves no empty space under it.
  *
@@ -206,8 +206,8 @@ export function HomeBanners({
 const styles = StyleSheet.create({
   // Each slide keeps its own height; the list is as tall as the one on screen.
   track: { alignItems: 'flex-start' },
+  // Square edges: the banner runs edge to edge, as on the website.
   slide: {
-    borderRadius: radius.lg,
     overflow: 'hidden',
     backgroundColor: colors.surfaceSunken,
     alignItems: 'center',

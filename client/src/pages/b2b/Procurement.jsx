@@ -163,7 +163,8 @@ function B2BHome() {
         behaviour as the retail Home, in the same frame (Home.jsx), showing the
         wholesale (B2B) list rather than the retail one.
       */}
-      <Container className="-mt-2 -mb-6 flex flex-col gap-4 sm:-mb-8">
+      {/* Edge to edge, as on the retail Home: outside the content column, no page margin beside it. */}
+      <div className="-mt-2 -mb-6 flex flex-col gap-4 sm:-mb-8">
         <HomeBanners channel="B2B" />
 
         {/*
@@ -171,19 +172,22 @@ function B2BHome() {
           told why there is no "Request a quote" here, and offered the way to
           get it on this same account — the product page's wording and button.
         */}
+        {/* The prompt below it keeps the page's content column. */}
         {!canTransact && (
-          <div
-            className="flex flex-col gap-3 rounded-2xl border border-trade-200 bg-trade-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
-            data-testid="b2b-business-buyer-prompt"
-          >
-            <p className="text-sm leading-relaxed text-ink-soft">
-              You can browse wholesale listings with this account. Requesting a quote needs a business
-              buyer account.
-            </p>
-            <BecomeBusinessBuyer className="shrink-0 sm:max-w-xs" />
-          </div>
+          <Container>
+            <div
+              className="flex flex-col gap-3 rounded-2xl border border-trade-200 bg-trade-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+              data-testid="b2b-business-buyer-prompt"
+            >
+              <p className="text-sm leading-relaxed text-ink-soft">
+                You can browse wholesale listings with this account. Requesting a quote needs a business
+                buyer account.
+              </p>
+              <BecomeBusinessBuyer className="shrink-0 sm:max-w-xs" />
+            </div>
+          </Container>
         )}
-      </Container>
+      </div>
 
       <Container className="flex flex-col gap-12">
         <section aria-labelledby="b2b-flow">

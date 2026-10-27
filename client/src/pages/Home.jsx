@@ -50,10 +50,14 @@ export function Home() {
           banners below are images, so nothing visible says "this is Home". */}
       <h1 className="sr-only">Marketplace home</h1>
 
-      {/* The administrator's Home banners — the first thing a shopper sees. */}
-      <Container className="-mt-2 -mb-6 sm:-mb-8">
+      {/*
+        The administrator's Home banners — the first thing a shopper sees, edge
+        to edge: outside the page's content column, so no page margin sits
+        beside the artwork. Everything below keeps its column.
+      */}
+      <div className="-mt-2 -mb-6 sm:-mb-8">
         <HomeBanners />
-      </Container>
+      </div>
 
       <Container className="flex flex-col gap-14 sm:gap-16">
         {/*

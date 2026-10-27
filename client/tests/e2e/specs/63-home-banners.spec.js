@@ -202,6 +202,9 @@ test.describe('the retail Home opens with the banners', () => {
 
     await dot(page, 1, 3).click();
     await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    // Edge to edge, the 2:1 banner is 640px tall at this width, so reaching its dots scrolled the
+    // page down. Back to the top of the page (the page only, never the carousel) to see banner 1.
+    await page.evaluate(() => window.scrollTo(0, 0));
     await expect(slides(page).nth(0)).toBeInViewport({ ratio: 0.9 });
     page.expectClean();
   });
@@ -275,9 +278,13 @@ test.describe('the Wholesale Home opens with its own (B2B) banners', () => {
     const banners = await box(section(page));
     const flow = await box(main(page).locator('[aria-labelledby="b2b-flow"]'));
     expect(banners.bottom).toBeLessThanOrEqual(flow.top);
-    // The full width of the page's content — the same width as the sections below it.
+    // Edge to edge: the whole window's width, while the sections below keep the page's column.
+    const windowWidth = await page.evaluate(() => document.documentElement.clientWidth);
+    expect(Math.abs(banners.left)).toBeLessThanOrEqual(1);
+    expect(Math.abs(banners.width - windowWidth)).toBeLessThanOrEqual(1);
     const listings = await box(main(page).locator('[aria-labelledby="b2b-listings"]'));
-    expect(Math.abs(banners.width - listings.width)).toBeLessThanOrEqual(1);
+    expect(listings.left).toBeGreaterThan(banners.left + 8);
+    expect(listings.width).toBeLessThan(banners.width);
     // No extra gap under the B2B bar: no more than the retail Home leaves under its header.
     const bar = await box(page.getByRole('navigation', { name: 'B2B sections' }));
     const gapHere = banners.top - bar.bottom;
@@ -411,6 +418,69 @@ test.describe('the Wholesale Home opens with its own (B2B) banners', () => {
  * sits under a shorter banner, the dots follow the image, and the arrows stay
  * centred on it. The same component on both Homes.
  */
+/**
+ * EDGE TO EDGE on both Homes: the banner spans the whole window — no page
+ * margin beside it — drawn whole at its own shape (no side bars, no crop, no
+ * stretch), with nothing scrolling sideways; the content below keeps the page's
+ * column. Checked on each Home on its own: their layouts differ.
+ */
+test.describe('edge to edge on the retail and the Wholesale Home', () => {
+  const box = (locator) =>
+    locator.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, right: r.right, width: r.width, height: r.height };
+    });
+
+  for (const [where, path, role] of [
+    ['retail Home', '/', null],
+    ['Wholesale Home', '/b2b', 'b2bBuyer'],
+  ]) {
+    for (const [name, width, height] of [
+      ['desktop', 1440, 900],
+      ['tablet', 820, 1180],
+      ['phone', 390, 844],
+    ]) {
+      test(`${where}, ${name} ${width}px: the full window width, whole, no side margin, nothing sideways`, async ({ page, request, signIn }) => {
+        if (role) await placeWholesaleBanners(request);
+        else await placeBanners(await linkableProduct(request));
+        if (role) await signIn(role);
+        await page.setViewportSize({ width, height });
+        await page.clock.install();
+        await page.goto(path);
+        await settled(page);
+        await expect(slides(page)).toHaveCount(3);
+        await holdAtFirst(page);
+
+        const windowWidth = await page.evaluate(() => document.documentElement.clientWidth);
+        const frame = await box(slides(page).nth(0).getByTestId('home-banner-frame'));
+        // No margin beside it: from the window's left edge to its right edge.
+        expect(Math.abs(frame.left), `${where} ${name}: left edge`).toBeLessThanOrEqual(1);
+        expect(Math.abs(frame.right - windowWidth), `${where} ${name}: right edge`).toBeLessThanOrEqual(1);
+
+        // The artwork fills it at its own shape (3:1 here): no side bars, no crop, no stretch.
+        const image = slides(page).nth(0).locator('img');
+        await expect(image).toHaveCSS('object-fit', 'contain');
+        await expect.poll(() => image.evaluate((img) => img.complete && img.naturalWidth)).toBe(1500);
+        const drawn = await image.evaluate((img) => {
+          const r = img.getBoundingClientRect();
+          const scale = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+          return { width: img.naturalWidth * scale, height: img.naturalHeight * scale };
+        });
+        expect(Math.abs(drawn.width - frame.width), `${where} ${name}: side bars`).toBeLessThanOrEqual(1);
+        expect(Math.abs(drawn.height - frame.height)).toBeLessThanOrEqual(1);
+        expect(frame.width / frame.height).toBeCloseTo(3, 1);
+
+        // The content below keeps the page's column.
+        const content = await box(page.locator('#main-content section').filter({ hasNot: page.getByTestId('home-banners') }).last());
+        expect(content.left).toBeGreaterThan(8);
+        expect(content.width).toBeLessThan(frame.width);
+
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      });
+    }
+  }
+});
+
 test.describe('mixed banner shapes: the carousel follows the banner on screen', () => {
   const rect = (locator) => locator.evaluate((el) => {
     const r = el.getBoundingClientRect();
@@ -461,8 +531,8 @@ test.describe('mixed banner shapes: the carousel follows the banner on screen', 
     const image = slides(page).nth(at).locator('img');
     await expect(image).toHaveCSS('object-fit', 'contain');
     const natural = await image.evaluate((img) => img.naturalWidth / img.naturalHeight);
-    // The frame has the banner's shape unless MAX_HEIGHT caps it (then the image is letterboxed, still whole).
-    if (f.height < 28 * 16 - 1) expect(f.width / f.height).toBeCloseTo(natural, 1);
+    // No height cap: the frame always has the banner's own shape, so the image fills it whole.
+    expect(f.width / f.height).toBeCloseTo(natural, 1);
     expect(await sideways(page), `${label}: scrolls sideways`).toBeLessThanOrEqual(1);
   }
 
