@@ -23,7 +23,8 @@ test.describe('B2B buyer product discovery', () => {
 
     await page.goto('/b2b');
     await settled(page);
-    await page.getByRole('link', { name: /wholesale catalogue/i }).click();
+    // The Wholesale Home opens with the banners; the listings section leads into the catalogue.
+    await page.locator('#main-content').getByRole('link', { name: /view all listings/i }).click();
     await expect(page.getByRole('heading', { name: /wholesale catalogue/i })).toBeVisible({
       timeout: 20_000,
     });

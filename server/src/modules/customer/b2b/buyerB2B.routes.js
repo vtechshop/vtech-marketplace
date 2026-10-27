@@ -7,6 +7,7 @@ import { searchLimiter } from '../../../middleware/rateLimiter.js';
 import * as controller from './buyerB2B.controller.js';
 import * as orders from './buyerOrders.controller.js';
 import * as catalog from './buyerCatalog.controller.js';
+import * as banners from '../../banners/banners.controller.js';
 import {
   listWholesaleProductsSchema,
   wholesaleProductIdSchema,
@@ -115,6 +116,13 @@ router.get(
   validate({ params: wholesaleProductIdSchema }),
   catalog.getProduct,
 );
+
+/**
+ * The Wholesale Home's banners — under the same sign-in and right as the
+ * catalogue they advertise. The retail Home's list stays public at
+ * /catalog/banners.
+ */
+router.get('/banners', authorize(PERMISSIONS.B2B_CATALOG_READ), banners.listLiveWholesaleBanners);
 
 /* --- RFQ ------------------------------------------------------------------ */
 

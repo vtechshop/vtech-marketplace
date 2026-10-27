@@ -5,7 +5,8 @@
  *   -> DONE <result json>
  *
  *   { "action": "replace", "banners": [ { name, altText, width, height,
- *       productId? | productSku?, isActive?, position?, startAt?, endAt? } ] }
+ *       productId? | productSku?, channel? (B2C | B2B, default B2C), isActive?,
+ *       position?, startAt?, endAt? } ] }
  *     Removes every banner this script made before, then saves these, through
  *     the StorefrontBanner model. Returns `{ banners: [{ id, name, productId }] }`.
  *   { "action": "clear" }
@@ -75,12 +76,13 @@ async function replace(banners = []) {
         bytes: 1,
       },
       product,
+      channel: banner.channel ?? 'B2C',
       isActive: banner.isActive ?? true,
       position: banner.position ?? index,
       startAt: banner.startAt ?? null,
       endAt: banner.endAt ?? null,
     });
-    saved.push({ id: String(doc._id), name: doc.name, productId: product ? String(product) : null });
+    saved.push({ id: String(doc._id), name: doc.name, channel: doc.channel, productId: product ? String(product) : null });
   }
   return { banners: saved };
 }

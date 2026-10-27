@@ -12,9 +12,20 @@ import bannerService from '../../services/storefrontBanner.service.js';
 
 /* ------------------------------------------------------------ storefront */
 
-/** GET /catalog/banners — the live banners, in order, for the website and the app. */
+/** GET /catalog/banners — the retail Home's live banners, in order, for the website and the app. */
 export const listLiveBanners = asyncHandler(async (_req, res) => {
   return sendSuccess(res, { message: 'Banners fetched', data: { banners: await bannerService.liveBanners() } });
+});
+
+/**
+ * GET /customer/b2b/banners — the Wholesale Home's live banners, in order.
+ * Behind the same sign-in and B2B_CATALOG_READ as the wholesale catalogue.
+ */
+export const listLiveWholesaleBanners = asyncHandler(async (_req, res) => {
+  return sendSuccess(res, {
+    message: 'Banners fetched',
+    data: { banners: await bannerService.liveBanners({ channel: 'B2B' }) },
+  });
 });
 
 /* ----------------------------------------------------------------- admin */
@@ -34,9 +45,10 @@ async function storeImage(req) {
 
 const actor = (req) => ({ actorId: req.auth.userId, req });
 
-/** GET /admin/banners */
-export const listBanners = asyncHandler(async (_req, res) => {
-  return sendSuccess(res, { message: 'Banners fetched', data: { banners: await bannerService.listForAdmin() } });
+/** GET /admin/banners?channel= — one channel's banners, or every banner. */
+export const listBanners = asyncHandler(async (req, res) => {
+  const channel = req.validated?.query?.channel;
+  return sendSuccess(res, { message: 'Banners fetched', data: { banners: await bannerService.listForAdmin({ channel }) } });
 });
 
 /** POST /admin/banners — multipart: the image and the banner's fields. */
@@ -78,9 +90,12 @@ export const setBannerActive = asyncHandler(async (req, res) => {
   return sendSuccess(res, { message: banner.isActive ? 'Banner switched on' : 'Banner switched off', data: { banner } });
 });
 
-/** PUT /admin/banners/order — every banner, in the new order. */
+/** PUT /admin/banners/order — every banner of one channel, in the new order. */
 export const reorderBanners = asyncHandler(async (req, res) => {
-  const banners = await bannerService.reorder(req.validated.body.bannerIds, actor(req));
+  const banners = await bannerService.reorder(req.validated.body.bannerIds, {
+    ...actor(req),
+    channel: req.validated.body.channel,
+  });
   return sendSuccess(res, { message: 'Banners reordered', data: { banners } });
 });
 

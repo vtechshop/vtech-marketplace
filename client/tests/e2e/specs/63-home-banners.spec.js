@@ -55,7 +55,7 @@ const tomorrow = () => new Date(Date.now() + 86_400_000).toISOString();
  * one linking a product that is not on the storefront, one switched off, one
  * not started yet.
  */
-async function placeBanners(product) {
+async function placeBanners(product, { channel = 'B2C' } = {}) {
   const { banners: saved } = await banners({
     action: 'replace',
     banners: [
@@ -65,13 +65,26 @@ async function placeBanners(product) {
       { name: 'E2E Draft', altText: 'An unreleased wrench', width: 1500, height: 500, productSku: 'AUD-A-DRAFT-01' },
       { name: 'E2E Off', altText: 'Switched off', width: 1500, height: 500, isActive: false },
       { name: 'E2E Later', altText: 'Not yet', width: 1500, height: 500, startAt: tomorrow() },
-    ],
+    ].map((banner) => ({ ...banner, channel })),
   });
   return Object.fromEntries(saved.map((banner) => [banner.name.replace('E2E ', '').toLowerCase(), banner]));
 }
 
 /** A seeded retail product on the storefront, for a banner to lead to. */
 const linkableProduct = (request) => stockedRetailProduct(request, { quantity: 1 });
+
+/** A seeded product in the wholesale catalogue, for a wholesale banner to lead to. */
+async function wholesaleProduct(request) {
+  const token = await tokenFor(request, 'b2bBuyer');
+  const response = await request.get(`${API}/customer/b2b/products?limit=1`, { headers: { Authorization: `Bearer ${token}` } });
+  expect(response.ok()).toBe(true);
+  const [product] = (await response.json()).data;
+  expect(product, 'the seed should list at least one wholesale product').toBeTruthy();
+  return product;
+}
+
+/** The Wholesale Home's banners: the same set, in the wholesale list. */
+const placeWholesaleBanners = async (request) => placeBanners(await wholesaleProduct(request), { channel: 'B2B' });
 
 const section = (page) => page.getByTestId('home-banners');
 const slides = (page) => section(page).getByTestId('home-banner');
@@ -205,13 +218,372 @@ test.describe('the retail Home opens with the banners', () => {
     expect(page.consoleErrors.filter((line) => !/503/.test(line))).toEqual([]);
   });
 
-  test('the Wholesale Home is left as it was: no banners there', async ({ page, request, signIn }) => {
-    await placeBanners(await linkableProduct(request));
+});
+
+/**
+ * The Wholesale Home opens with the SAME banners, in place of its old hero:
+ * one banner list for the storefront, the same component, frame and behaviour
+ * as the retail Home.
+ */
+test.describe('the Wholesale Home opens with its own (B2B) banners', () => {
+  const main = (page) => page.locator('#main-content');
+  const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const box = (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+  });
+
+  test('in place of the old hero: the banners, in the server’s order, first in the page', async ({ page, request, signIn }) => {
+    await placeWholesaleBanners(request);
+    await signIn('b2bBuyer');
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto('/b2b');
+    await settled(page);
+
+    // The old hero and every word of it are gone.
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Wholesale home' })).toBeAttached();
+    for (const gone of [/source in bulk/i, /B2B wholesale · procurement/i, /your procurement/i, /browse the wholesale catalogue/i, /compare suppliers.+published wholesale terms/i]) {
+      await expect(main(page).getByText(gone)).toHaveCount(0);
+    }
+
+    // The same carousel and the same three banners as the retail Home, in order.
+    await expect(section(page)).toHaveAttribute('aria-roledescription', 'carousel');
+    await expect(slides(page)).toHaveCount(3);
+    expect(await slides(page).locator('img').evaluateAll((images) => images.map((image) => image.alt))).toEqual([
+      'Monsoon sale on power tools',
+      'Free delivery this week',
+      'New motors are in',
+    ]);
+
+    // First in the page: above "how wholesale buying works" and everything after it.
+    const banners = await box(section(page));
+    const flow = await box(main(page).locator('[aria-labelledby="b2b-flow"]'));
+    expect(banners.bottom).toBeLessThanOrEqual(flow.top);
+    // The full width of the page's content — the same width as the sections below it.
+    const listings = await box(main(page).locator('[aria-labelledby="b2b-listings"]'));
+    expect(Math.abs(banners.width - listings.width)).toBeLessThanOrEqual(1);
+    // No extra gap under the B2B bar: no more than the retail Home leaves under its header.
+    const bar = await box(page.getByRole('navigation', { name: 'B2B sections' }));
+    const gapHere = banners.top - bar.bottom;
+    expect(gapHere).toBeGreaterThanOrEqual(0);
+    expect(gapHere).toBeLessThanOrEqual(40);
+
+    // A business buyer is not shown the browse-only prompt, and still starts a request from here.
+    await expect(page.getByTestId('b2b-business-buyer-prompt')).toHaveCount(0);
+    await expect(main(page).getByRole('link', { name: 'Start an RFQ' })).toHaveAttribute('href', '/b2b/rfqs/new');
+    page.expectClean();
+  });
+
+  for (const [name, width, height] of [
+    ['desktop', 1366, 900],
+    ['tablet', 820, 1180],
+    ['phone', 390, 844],
+  ]) {
+    test(`${name} (${width}px): drawn whole at its own shape, arrows inside the image, nothing sideways`, async ({ page, request, signIn }) => {
+      await placeWholesaleBanners(request);
+      await signIn('b2bBuyer');
+      await page.setViewportSize({ width, height });
+      await page.goto('/b2b');
+      await settled(page);
+      await expect(slides(page)).toHaveCount(3);
+
+      const first = slides(page).nth(0).locator('img');
+      await expect(first).toHaveCSS('object-fit', 'contain');
+      await expect.poll(() => first.evaluate((image) => image.complete && image.naturalWidth)).toBe(1500);
+      const image = await box(first);
+      expect(image.width / image.height).toBeCloseTo(3, 1);
+      expect(image.left).toBeGreaterThanOrEqual(0);
+      expect(image.right).toBeLessThanOrEqual(width);
+
+      const frame = await box(slides(page).nth(0));
+      for (const label of ['Previous banner', 'Next banner']) {
+        const arrow = section(page).getByRole('button', { name: label });
+        const at = await box(arrow);
+        const middle = at.top + at.height / 2;
+        expect(middle, `${label} sits inside the image`).toBeGreaterThan(frame.top);
+        expect(middle, `${label} sits inside the image`).toBeLessThan(frame.bottom);
+      }
+      await expect(section(page).getByTestId('home-banners-dots')).toBeVisible();
+      expect(await sideways(page), 'the Wholesale Home scrolls sideways').toBeLessThanOrEqual(1);
+    });
+  }
+
+  test('the carousel works as on the retail Home, and a banner’s product opens its wholesale page', async ({ page, request, signIn }) => {
+    const product = await wholesaleProduct(request);
+    await placeBanners(product, { channel: 'B2B' });
     await signIn('b2bBuyer');
     await page.goto('/b2b');
     await settled(page);
-    await expect(page.getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
+
+    await section(page).getByRole('button', { name: 'Next banner' }).click();
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await dot(page, 1, 3).click();
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+
+    await expect(slides(page).nth(1).getByRole('link')).toHaveCount(0);
+    const link = slides(page).nth(0).getByRole('link', { name: 'Monsoon sale on power tools' });
+    await expect(link).toHaveAttribute('href', `/b2b/products/${product.id}`);
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`/b2b/products/${product.id}$`));
+    page.expectClean();
+  });
+
+  test('a browse-only account sees the banners, is told why there is no quote request, and is offered the way to get one', async ({ page, request, signIn }) => {
+    await placeWholesaleBanners(request);
+    await signIn('customer');
+    await page.goto('/b2b');
+    await settled(page);
+
+    await expect(slides(page)).toHaveCount(3);
+    const prompt = page.getByTestId('b2b-business-buyer-prompt');
+    await expect(prompt).toBeVisible();
+    await expect(prompt).toContainText(/requesting a quote needs a business buyer account/i);
+    await expect(prompt.getByRole('button', { name: 'Become a business buyer', exact: true })).toBeVisible();
+    await expect(main(page).getByRole('link', { name: /request a quote/i })).toHaveCount(0);
+    // Under the banners, not in place of them.
+    expect((await box(prompt)).top).toBeGreaterThanOrEqual((await box(section(page))).bottom);
+    page.expectClean();
+  });
+
+  test('each Home shows only its own list: retail banners never on the Wholesale Home, nor the other way round', async ({ page, request, signIn }) => {
+    const retailProduct = await linkableProduct(request);
+    await banners({
+      action: 'replace',
+      banners: [
+        { name: 'E2E Retail one', altText: 'Retail one', width: 1500, height: 500, channel: 'B2C', productId: retailProduct.id },
+        { name: 'E2E Retail two', altText: 'Retail two', width: 1500, height: 500, channel: 'B2C' },
+        { name: 'E2E Wholesale one', altText: 'Wholesale one', width: 1500, height: 500, channel: 'B2B' },
+      ],
+    });
+
+    // The retail list (public) and the wholesale list (signed in), from the server.
+    expect((await (await request.get(`${API}/catalog/banners`)).json()).data.banners.map((b) => b.altText)).toEqual(['Retail one', 'Retail two']);
+    expect((await request.get(`${API}/customer/b2b/banners`)).status()).toBe(401);
+    const token = await tokenFor(request, 'b2bBuyer');
+    const wholesale = await request.get(`${API}/customer/b2b/banners`, { headers: { Authorization: `Bearer ${token}` } });
+    expect((await wholesale.json()).data.banners.map((b) => b.altText)).toEqual(['Wholesale one']);
+
+    // And on the pages.
+    await page.goto('/');
+    await settled(page);
+    expect(await slides(page).locator('img').evaluateAll((images) => images.map((image) => image.alt))).toEqual(['Retail one', 'Retail two']);
+    await signIn('b2bBuyer');
+    await page.goto('/b2b');
+    await settled(page);
+    expect(await slides(page).locator('img').evaluateAll((images) => images.map((image) => image.alt))).toEqual(['Wholesale one']);
+    // One banner: no arrows or dots.
+    await expect(section(page).getByRole('button', { name: 'Next banner' })).toHaveCount(0);
+    page.expectClean();
+  });
+
+  test('with no banners the Wholesale Home goes straight to its content', async ({ page, signIn }) => {
+    await banners({ action: 'clear' });
+    await signIn('b2bBuyer');
+    await page.goto('/b2b');
+    await settled(page);
     await expect(section(page)).toHaveCount(0);
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Wholesale home' })).toBeAttached();
+    await expect(main(page).getByRole('heading', { name: 'Wholesale listings' })).toBeVisible();
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    page.expectClean();
+  });
+});
+
+/**
+ * Banners of different shapes (the fixture's 3:1, 2:1, 3:1): the carousel is
+ * as tall as the banner on screen — never the tallest one — so nothing empty
+ * sits under a shorter banner, the dots follow the image, and the arrows stay
+ * centred on it. The same component on both Homes.
+ */
+test.describe('mixed banner shapes: the carousel follows the banner on screen', () => {
+  const rect = (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, width: r.width, height: r.height };
+  });
+  const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+  /** Everything measured at one instant, for the banner at `at` (0-based). */
+  const snapshot = (page, at) =>
+    section(page).evaluate((root, at) => {
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, width: r.width, height: r.height };
+      };
+      const track = root.querySelector('[data-testid="home-banners-track"]');
+      return {
+        scrollOff: Math.abs(track.scrollLeft - at * track.clientWidth),
+        track: box(track),
+        frame: box(root.querySelectorAll('[data-testid="home-banner-frame"]')[at]),
+        dots: box(root.querySelector('[data-testid="home-banners-dots"]')),
+        previous: box(root.querySelector('[data-testid="home-banners-previous"]')),
+        next: box(root.querySelector('[data-testid="home-banners-next"]')),
+      };
+    }, at);
+
+  /** Track, frame, dots and arrows measured against the banner at `at` (0-based), once the carousel has settled. */
+  async function expectFitted(page, at, label) {
+    // The scroll is smooth and the height eases: wait until the banner is in place and the height has followed it.
+    await expect
+      .poll(
+        async () => {
+          const s = await snapshot(page, at);
+          return s.scrollOff < 2 && Math.abs(s.track.height - s.frame.height) < 0.5;
+        },
+        { message: `${label}: settles on banner ${at + 1} with its height`, timeout: 10_000 },
+      )
+      .toBe(true);
+    const { track: t, frame: f, dots, previous, next } = await snapshot(page, at);
+    expect(Math.abs(t.height - f.height), `${label}: track height is banner ${at + 1}'s`).toBeLessThan(0.5);
+    // No empty space: the dots follow the image with the section's usual 0.75rem gap.
+    expect(dots.top - t.bottom, `${label}: gap between banner ${at + 1} and the dots`).toBeGreaterThanOrEqual(10);
+    expect(dots.top - t.bottom, `${label}: gap between banner ${at + 1} and the dots`).toBeLessThanOrEqual(14);
+    // The arrows are centred on the banner on screen.
+    for (const [name, arrow] of [['Previous banner', previous], ['Next banner', next]]) {
+      expect(Math.abs(arrow.top + arrow.height / 2 - (f.top + f.height / 2)), `${label}: ${name} centred on banner ${at + 1}`).toBeLessThanOrEqual(2);
+    }
+    // Not cropped or stretched: the image keeps its own shape inside the frame.
+    const image = slides(page).nth(at).locator('img');
+    await expect(image).toHaveCSS('object-fit', 'contain');
+    const natural = await image.evaluate((img) => img.naturalWidth / img.naturalHeight);
+    // The frame has the banner's shape unless MAX_HEIGHT caps it (then the image is letterboxed, still whole).
+    if (f.height < 28 * 16 - 1) expect(f.width / f.height).toBeCloseTo(natural, 1);
+    expect(await sideways(page), `${label}: scrolls sideways`).toBeLessThanOrEqual(1);
+  }
+
+  for (const [where, path, role] of [
+    ['retail Home', '/', null],
+    ['Wholesale Home', '/b2b', 'b2bBuyer'],
+  ]) {
+    for (const [name, width, height] of [
+      ['desktop', 1440, 900],
+      ['tablet', 820, 1180],
+      ['phone', 390, 844],
+    ]) {
+      test(`${where}, ${name} ${width}px: shorter → taller → shorter, no empty space`, async ({ page, request, signIn }) => {
+        if (role) await placeWholesaleBanners(request);
+        else await placeBanners(await linkableProduct(request));
+        if (role) await signIn(role);
+        await page.setViewportSize({ width, height });
+        await page.goto(path);
+        await settled(page);
+        await expect(slides(page)).toHaveCount(3);
+        await expect.poll(() => slides(page).nth(1).locator('img').evaluate((img) => img.naturalWidth), { timeout: 15_000 }).toBe(1200);
+
+        const label = `${where} ${name}`;
+        // 1 of 3 is 3:1, 2 of 3 is 2:1 (taller), 3 of 3 is 3:1 again.
+        await expectFitted(page, 0, label);
+        const shortHeight = (await rect(section(page).getByTestId('home-banners-track'))).height;
+
+        await section(page).getByRole('button', { name: 'Next banner' }).click();
+        await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+        await expectFitted(page, 1, label);
+        const tallHeight = (await rect(section(page).getByTestId('home-banners-track'))).height;
+        expect(tallHeight, `${label}: grows for the taller banner`).toBeGreaterThan(shortHeight + 10);
+
+        await dot(page, 3, 3).click();
+        await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+        await expectFitted(page, 2, label);
+        expect((await rect(section(page).getByTestId('home-banners-track'))).height, `${label}: shrinks back`).toBeLessThan(tallHeight - 10);
+
+        await dot(page, 1, 3).click();
+        await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+        await expectFitted(page, 0, label);
+        page.expectClean();
+      });
+    }
+  }
+});
+
+/**
+ * The arrow keys step from the banner last asked for, even while the smooth
+ * scroll to it is still on its way — a key pressed mid-scroll must not count
+ * from the banner being left.
+ */
+test.describe('keyboard navigation while a smooth scroll is still travelling', () => {
+  const track = (page) => section(page).getByTestId('home-banners-track');
+  const scrollIndex = (page) => track(page).evaluate((el) => Math.round(el.scrollLeft / el.clientWidth));
+  const sideways = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+
+  test('rapid ArrowRight presses reach banner 3 of 3, rapid ArrowLeft presses come back to 1 of 3', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await page.goto('/');
+    await settled(page);
+    await expect(slides(page)).toHaveCount(3);
+
+    await track(page).focus();
+    // Pressed back to back: the second press lands while the first scroll is still moving.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await expect.poll(() => scrollIndex(page)).toBe(2);
+    await expect(slides(page).nth(2)).toBeInViewport({ ratio: 0.9 });
+    await expect(section(page).getByRole('button', { name: 'Next banner' })).toBeDisabled();
+    // Past the last banner nothing happens (no wrap-around).
+    await page.keyboard.press('ArrowRight');
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('ArrowLeft');
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await expect.poll(() => scrollIndex(page)).toBe(0);
+    await expect(slides(page).nth(0)).toBeInViewport({ ratio: 0.9 });
+    await expect(section(page).getByRole('button', { name: 'Previous banner' })).toBeDisabled();
+    await page.keyboard.press('ArrowLeft');
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+
+    // Mixed in quick succession: right, right, left → 2 of 3, and it stays there.
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await expect.poll(() => scrollIndex(page)).toBe(1);
+    await page.waitForTimeout(600);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    page.expectClean();
+  });
+
+  test('the Wholesale Home steps with the arrow keys the same way', async ({ page, request, signIn }) => {
+    await placeWholesaleBanners(request);
+    await signIn('b2bBuyer');
+    await page.goto('/b2b');
+    await settled(page);
+    await expect(slides(page)).toHaveCount(3);
+
+    await track(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await page.keyboard.press('ArrowRight');
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await expect.poll(() => scrollIndex(page)).toBe(2);
+    await page.keyboard.press('ArrowLeft');
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await expect.poll(() => scrollIndex(page)).toBe(1);
+    expect(await sideways(page)).toBeLessThanOrEqual(1);
+    page.expectClean();
+  });
+
+  test('scrolling the track by hand still moves the dots — also right after an arrow key', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await page.goto('/');
+    await settled(page);
+    await expect(slides(page)).toHaveCount(3);
+
+    // A plain scroll (as a swipe or trackpad does) moves the dots.
+    await track(page).evaluate((el) => el.scrollTo({ left: 2 * el.clientWidth, behavior: 'auto' }));
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await track(page).evaluate((el) => el.scrollTo({ left: 0, behavior: 'auto' }));
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+
+    // A key press, then the user takes over (pointer down, then their own scroll): their scroll wins.
+    await track(page).focus();
+    await page.keyboard.press('ArrowRight');
+    await track(page).dispatchEvent('pointerdown');
+    await track(page).evaluate((el) => el.scrollTo({ left: 2 * el.clientWidth, behavior: 'auto' }));
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await page.waitForTimeout(600);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    page.expectClean();
   });
 });
 
@@ -249,6 +621,45 @@ test.describe('the Banners screen in the admin console', () => {
     await expect(row(page, placed.draft.id)).toContainText('not on the storefront');
     await expect(row(page, placed.off.id)).toContainText('Off');
     await expect(row(page, placed.later.id)).toContainText('Scheduled');
+    page.expectClean();
+  });
+
+  test('one tab per Home: Retail and Wholesale each list only their own banners, and a new banner joins the tab it is added on', async ({ page, signIn }) => {
+    await banners({
+      action: 'replace',
+      banners: [
+        { name: 'E2E Retail tab', altText: 'Retail tab', width: 1500, height: 500, channel: 'B2C' },
+        { name: 'E2E Wholesale tab', altText: 'Wholesale tab', width: 1500, height: 500, channel: 'B2B' },
+      ],
+    });
+    await signIn('admin');
+    await openBanners(page);
+
+    const tabs = page.getByRole('tablist', { name: 'Which Home' });
+    await expect(tabs.getByRole('tab', { name: 'Retail (B2C)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(list(page).getByRole('listitem')).toHaveCount(1);
+    await expect(list(page)).toContainText('E2E Retail tab');
+
+    const wholesaleList = page.waitForResponse(
+      (r) => new URL(r.url()).pathname === '/api/v1/admin/banners' && new URL(r.url()).searchParams.get('channel') === 'B2B',
+    );
+    await tabs.getByRole('tab', { name: 'Wholesale (B2B)' }).click();
+    await wholesaleList;
+    await expect(page).toHaveURL(/\/admin\/banners\?channel=B2B$/);
+    await expect(tabs.getByRole('tab', { name: 'Wholesale (B2B)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(list(page).getByRole('listitem')).toHaveCount(1);
+    await expect(list(page)).toContainText('E2E Wholesale tab');
+    await expect(page.getByText(/top of the Wholesale Home/).first()).toBeVisible();
+
+    // The form for a new banner starts on the tab's Home.
+    await page.getByTestId('banner-add').click();
+    await expect(page.getByTestId('banner-channel')).toHaveValue('B2B');
+    await page.getByRole('button', { name: 'Cancel' }).click();
+
+    // A reload stays on the Wholesale tab.
+    await page.reload();
+    await expect(tabs.getByRole('tab', { name: 'Wholesale (B2B)' })).toHaveAttribute('aria-selected', 'true');
+    await expect(list(page)).toContainText('E2E Wholesale tab');
     page.expectClean();
   });
 

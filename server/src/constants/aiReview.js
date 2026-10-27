@@ -123,10 +123,15 @@ export const AI_REVIEW_ERROR_CODE_VALUES = Object.freeze(Object.values(AI_REVIEW
 export const AI_REVIEW_PROMPT_VERSION = 'product-review-v2';
 /**
  * Phase 3: the prompt and schema used when product images are sent with the
- * text. A review records v3 only when images actually went to the provider; a
- * text-only request is still exactly v2.
+ * text. A review records this version only when images actually went to the
+ * provider; a text-only request is still exactly v2.
+ *
+ * v3: the first image prompt. v4: professionally edited product images
+ * (background removed or replaced, cropped, resized, colour-corrected, cut
+ * out) are acceptable; only the product shown is judged. Auto-approval accepts
+ * the current version only, so a v3 review stays with a person.
  */
-export const AI_REVIEW_IMAGE_PROMPT_VERSION = 'product-review-v3';
+export const AI_REVIEW_IMAGE_PROMPT_VERSION = 'product-review-v4';
 
 /* -------------------------------------------------------------------------- *
  * Phase 3 — image review

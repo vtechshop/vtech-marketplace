@@ -1,6 +1,8 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import Product from '../../../models/Product.js';
+import AuditLog, { AUDIT_ACTIONS } from '../../../models/AuditLog.js';
+import { PRODUCT_STATUS } from '../../../constants/status.js';
 import productService from '../../../services/product.service.js';
 import categoryService from '../../../services/category.service.js';
 import productAiReview from '../../../services/productAiReview.service.js';
@@ -42,6 +44,35 @@ export const listPendingProducts = asyncHandler(async (req, res) => {
   });
 });
 
+/** A listing is "approved" in these states — approved, and approved then published. */
+const APPROVED_STATES = new Set([PRODUCT_STATUS.APPROVED, PRODUCT_STATUS.PUBLISHED]);
+
+/**
+ * When this listing was approved: the time of its latest PRODUCT_APPROVED
+ * audit row — the record every approval writes, by an administrator or by the
+ * server, through the one shared transition. Read only: nothing is written.
+ *
+ * Null unless the listing is approved NOW (approved or published): one that was
+ * approved and has since been edited back to a draft, resubmitted, rejected or
+ * archived is not shown as approved. Only the time is returned — not who or
+ * what approved it.
+ *
+ * Admin only: this is called from the admin product endpoint alone; the
+ * product's contract shape (what sellers and shoppers receive) is unchanged.
+ */
+async function approvedAtFor(doc) {
+  if (!APPROVED_STATES.has(doc.status)) return null;
+  const row = await AuditLog.findOne({
+    resourceType: 'Product',
+    resourceId: doc._id,
+    action: AUDIT_ACTIONS.PRODUCT_APPROVED,
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .select('createdAt')
+    .lean();
+  return row?.createdAt ?? null;
+}
+
 /**
  * One product, in full, for a reviewer.
  *
@@ -64,6 +95,8 @@ export const getProductForReview = asyncHandler(async (req, res) => {
     message: 'Product',
     data: {
       product: productService.toContractShape(doc),
+      // Admin only, and read only: see approvedAtFor.
+      approvedAt: await approvedAtFor(doc),
       readiness: productService.validateForSubmission(doc),
       // Advisory only: the administrator decides, through POST /review.
       aiReview: productAiReview.toAdminView(await productAiReview.latestForProduct(doc._id)),

@@ -258,7 +258,7 @@ describe('every gate passes: the server approves and publishes', () => {
       actor: null,
       actorRoles: ['SYSTEM:AI_AUTO_APPROVE'],
       resourceType: 'Product',
-      after: { status: 'PUBLISHED', provider: 'gemini', promptVersion: 'product-review-v3', recommendation: 'APPROVE', confidence: 0.96, imageConfidence: 0.95, imagesChecked: 2, imagesEligible: 2, flagCount: 0 },
+      after: { status: 'PUBLISHED', provider: 'gemini', promptVersion: 'product-review-v4', recommendation: 'APPROVE', confidence: 0.96, imageConfidence: 0.95, imagesChecked: 2, imagesEligible: 2, flagCount: 0 },
     });
     expect(String(dedicated[0].resourceId)).toBe(id);
     // Decision metadata only.
@@ -272,6 +272,38 @@ describe('every gate passes: the server approves and publishes', () => {
     // The administrator sees what happened.
     const view = await authed(admin.token).get(`${ADMIN}/${id}`);
     expect(view.body.data.aiReview.autoApproval).toMatchObject({ outcome: 'APPROVED', blockers: [] });
+    // The approval time is the shared PRODUCT_APPROVED row's, as for a manual approval.
+    const approvedRow = await AuditLog.findOne({ resourceType: 'Product', resourceId: id, action: 'PRODUCT_APPROVED' }).lean();
+    expect(view.body.data.approvedAt).toBe(approvedRow.createdAt.toISOString());
+  });
+
+  it('a professionally edited image (background removed, cut out on white) of the right product is approved, under the v4 instruction', async () => {
+    const admin = await adminSession();
+    await enableAutoApprove(admin.token);
+    const instructions = [];
+    net.gemini = (init) => {
+      instructions.push(JSON.parse(init.body).systemInstruction.parts[0].text);
+      return json(200, geminiAnswer(init, net.answer));
+    };
+    net.answer = {
+      perImage: [
+        { note: 'Background removed; product cut out on white.' },
+        { note: 'Cropped, resized and colour-corrected studio image.' },
+      ],
+    };
+    const id = await submittedProduct(await approvedSeller(), { images: 2 });
+    await reviews.processDueReviews();
+
+    expect(instructions).toHaveLength(1);
+    expect(instructions[0]).toMatch(/EDITED IMAGES ARE ACCEPTABLE/);
+    expect(instructions[0]).toMatch(/NOT "mostly blank"/);
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PUBLISHED);
+    expect(await reviewOf(id)).toMatchObject({
+      promptVersion: 'product-review-v4',
+      flags: [],
+      imageReview: { status: 'CHECKED', flags: [] },
+      autoApproval: { outcome: 'APPROVED', blockers: [] },
+    });
   });
 
   it('confidence just over 0.90 is enough', async () => {
@@ -323,6 +355,29 @@ describe('a gate fails: nothing moves, and the reason is kept', () => {
   it('a prompt-injection flag', async () => {
     await blockedWith(() => (net.answer = { answer: { flags: ['PROMPT_INJECTION'] } }), ['FLAG:PROMPT_INJECTION']);
   });
+  it('an edited image that shows a DIFFERENT product (wrongItem) stays with a person', async () => {
+    const { review } = await blockedWith(
+      () => (net.answer = { answer: { recommendation: 'REVIEW' }, perImage: [{ wrongItem: true, note: 'Background removed, but this is a toaster, not a kettle.' }] }),
+      ['IMAGE_FINDING', 'FLAGS_PRESENT', 'FLAG:IMAGE_WRONG_ITEM'],
+    );
+    expect(review.imageReview.flags).toContain('IMAGE_WRONG_ITEM');
+    expect(review.imageReview.images[0]).toMatchObject({ wrongItem: true });
+  });
+  it('an edited image of a clearly different colour variant (textMismatch) stays with a person', async () => {
+    const { review } = await blockedWith(
+      () => (net.answer = { perImage: [{ textMismatch: true, note: 'Listing says black; the kettle shown is red.' }] }),
+      ['IMAGE_FINDING', 'FLAGS_PRESENT', 'FLAG:IMAGE_MISMATCH'],
+    );
+    expect(review.imageReview.flags).toContain('IMAGE_MISMATCH');
+  });
+  // Option A: Gemini's own top-level image flags are kept, and still block.
+  for (const flag of ['IMAGE_MISMATCH', 'LOW_QUALITY_IMAGE', 'IMAGE_WRONG_ITEM']) {
+    it(`Gemini's own top-level ${flag} flag still blocks, even with every per-image check false`, async () => {
+      const { review } = await blockedWith(() => (net.answer = { answer: { flags: [flag] } }), ['FLAGS_PRESENT', `FLAG:${flag}`]);
+      expect(review.textFlags).toContain(flag);
+      expect(review.imageReview.images.every((image) => image.wrongItem === false && image.textMismatch === false)).toBe(true);
+    });
+  }
   it('images NOT_CHECKED (Cloudinary does not have them)', async () => {
     await blockedWith(() => (net.cloudinary = () => new Response('', { status: 404 })), ['IMAGES_NOT_CHECKED', 'FLAG:IMAGES_NOT_CHECKED']);
   });

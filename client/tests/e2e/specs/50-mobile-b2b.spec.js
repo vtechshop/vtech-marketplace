@@ -147,11 +147,11 @@ test.describe('wholesale on a phone', () => {
     await settled(page);
     await expect(mode).toHaveAccessibleName(/shopping: wholesale/i);
     await expect(mode).toHaveAttribute('aria-expanded', 'false');
-    await expect(main(page).getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Wholesale home' })).toHaveCount(1);
     expect(await sideways(page), 'the wholesale home scrolls sideways').toBeLessThanOrEqual(1);
 
     // THE CATALOGUE, and the product found by typing into its search.
-    const toCatalogue = main(page).getByRole('link', { name: /wholesale catalogue/i }).first();
+    const toCatalogue = main(page).getByRole('link', { name: /view all listings/i }).first();
     await expectInsideTheScreen(page, toCatalogue, 'the way into the catalogue');
     await toCatalogue.tap();
     await expect(main(page).getByRole('heading', { name: /wholesale catalogue/i })).toBeVisible({ timeout: 20_000 });

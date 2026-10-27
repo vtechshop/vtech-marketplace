@@ -143,11 +143,13 @@ function ReviewPanel({ productId, onDecided }) {
 
   if (isError) return <Alert tone="danger">{error.message}</Alert>;
 
-  const { product, seller, readiness, aiReview } = data;
+  const { product, seller, readiness, aiReview, approvedAt } = data;
 
   const decide = async (decision) => {
     await review.mutateAsync({ productId, decision, reviewNote: reviewNote.trim() || undefined });
-    onDecided();
+    // An approval stays on the listing, which reloads to show it approved and when.
+    // Reject and request-changes close it, as before.
+    if (decision !== 'APPROVED') onDecided();
   };
 
   return (
@@ -184,6 +186,13 @@ function ReviewPanel({ productId, onDecided }) {
             <Field label="Brand" value={product.brand || '—'} />
             <Field label="Channels" value={product.channels.join(', ')} />
             <Field label="Inventory mode" value={product.inventoryMode} />
+            {/* Sent by the server only while the listing is approved (approved or published). */}
+            {approvedAt && (
+              <>
+                <Field label="Status" value="Approved" />
+                <Field label="Approved at" value={<time dateTime={approvedAt}>{formatApprovedAt(approvedAt)}</time>} />
+              </>
+            )}
           </dl>
 
           {product.description && (
@@ -413,6 +422,17 @@ function AiReviewCard({ review }) {
       </Card.Body>
     </Card>
   );
+}
+
+/** "26 Oct 2026, 5:49 pm", in the viewer's own time zone. */
+function formatApprovedAt(value) {
+  return new Date(value).toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 function Field({ label, value }) {

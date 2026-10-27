@@ -6,8 +6,9 @@ import mongoose from 'mongoose';
  * ==========================================================================
  *
  * The artwork IS the banner: an image uploaded through the platform's own
- * storage (never a URL a client typed), shown in full on the retail Home, on
- * the website and the app alike. One record drives both; neither keeps its own.
+ * storage (never a URL a client typed), shown in full on the Home of its
+ * channel — the retail Home (website and app alike; one record drives both) or
+ * the Wholesale Home.
  *
  * `product` is optional. When set, the banner leads to that product — and is
  * shown only while the product is itself visible on the storefront, so a banner
@@ -39,6 +40,14 @@ const storefrontBannerSchema = new Schema(
     },
 
     product: { type: Schema.Types.ObjectId, ref: 'Product', default: null },
+
+    /**
+     * Which Home shows it: the retail Home (B2C — the website and the app) or
+     * the Wholesale Home (B2B). Each banner is for exactly one. A record from
+     * before this field existed has none, and is read as B2C — it was a retail
+     * Home banner — so no data had to change.
+     */
+    channel: { type: String, enum: ['B2C', 'B2B'], default: 'B2C' },
 
     isActive: { type: Boolean, default: true },
     /** Lower first. Ties fall back to the oldest first. */

@@ -119,7 +119,7 @@ test.describe('a buyer who can shop both ways', () => {
     await segment(page, 'Wholesale').click();
     await expect(page).toHaveURL(/\/b2b$/);
     await settled(page);
-    await expect(page.getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale home' })).toBeAttached();
     expect(await currentSegment(page)).toEqual(['Wholesale']);
 
     // B2B -> Retail: the storefront home.
@@ -198,7 +198,7 @@ test.describe('a buyer who can shop both ways', () => {
     // RFQs, quotations and comparison are TABS of the existing /b2b page — no
     // list route of their own is invented for them.
     for (const [name, path, heading] of [
-      ['Wholesale Home', /\/b2b$/, /source in bulk/i],
+      ['Wholesale Home', /\/b2b$/, 'Wholesale home'],
       ['RFQs & quotations', /\/b2b\?tab=rfqs$/, 'Procurement'],
       ['Compare', /\/b2b\?tab=compare$/, 'Procurement'],
       ['Catalogue', /\/b2b\/products$/, 'Wholesale catalogue'],
@@ -208,7 +208,8 @@ test.describe('a buyer who can shop both ways', () => {
       await sections.getByRole('link', { name, exact: true }).click();
       await expect(page).toHaveURL(path);
       await settled(page);
-      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      // The Wholesale Home's heading is for screen readers only (it opens with the banners): attached, not drawn.
+      await expect(page.getByRole('heading', { level: 1, name: heading })).toBeAttached();
       await expect(sections.getByRole('link', { name, exact: true })).toHaveAttribute('aria-current', 'page');
       expect(await currentSegment(page)).toEqual(['Wholesale']);
       // Exactly one section is current at a time.

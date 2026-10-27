@@ -92,6 +92,8 @@ export const ENDPOINTS = Object.freeze({
       // configuration withheld. Discovery and the RFQ product picker read it.
       products: '/customer/b2b/products',
       productById: (id) => `/customer/b2b/products/${id}`,
+      // The Wholesale Home's banners — signed in, like the catalogue.
+      banners: '/customer/b2b/banners',
       // Adds the business buyer role to the SIGNED-IN account. Takes no body.
       register: '/customer/b2b/register',
       rfqs: '/customer/b2b/rfqs',

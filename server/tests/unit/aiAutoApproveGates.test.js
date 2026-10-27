@@ -56,7 +56,7 @@ function passing() {
       status: 'COMPLETED',
       recommendation: 'APPROVE',
       confidence: 0.95,
-      promptVersion: 'product-review-v3',
+      promptVersion: 'product-review-v4',
       lastErrorCode: null,
       completedAt: COMPLETED_AT,
       submissionKey: submissionKeyFor(current),
@@ -189,6 +189,27 @@ describe('the gates', () => {
     }
     it('a text-only (v2) review blocks', () => {
       expect(blockersAfter((s) => (s.review.promptVersion = 'product-review-v2'))).toEqual(['PROMPT_VERSION']);
+    });
+    it('a review under the previous image prompt (v3) blocks: only the current (v4) rules can approve', () => {
+      expect(blockersAfter((s) => (s.review.promptVersion = 'product-review-v3'))).toEqual(['PROMPT_VERSION']);
+    });
+    it('an edited image (background removed, cut out) with every check false passes — the gates read the checks, not the editing', () => {
+      expect(
+        blockersAfter((s) => {
+          s.review.imageReview.images[0].note = 'Background removed; product cut out on white.';
+          s.review.imageReview.images[1].note = 'Cropped and colour-corrected studio image.';
+        }),
+      ).toEqual([]);
+    });
+    it('an edited image that shows a different product is still blocked', () => {
+      expect(
+        blockersAfter((s) => {
+          s.review.imageReview.images[0].note = 'Background removed; but this is a hammer, not a drill.';
+          s.review.imageReview.images[0].wrongItem = true;
+          s.review.imageReview.flags = ['IMAGE_WRONG_ITEM'];
+          s.review.flags = ['IMAGE_WRONG_ITEM'];
+        }),
+      ).toEqual(['IMAGE_FINDING', 'FLAGS_PRESENT', 'FLAG:IMAGE_WRONG_ITEM']);
     });
     it('an unresolved error code blocks', () => {
       expect(blockersAfter((s) => (s.review.lastErrorCode = 'TIMEOUT'))).toEqual(['LAST_ERROR']);

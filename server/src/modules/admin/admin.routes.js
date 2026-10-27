@@ -10,6 +10,7 @@ import {
   bannerIdSchema,
   bannerActiveSchema,
   bannerOrderSchema,
+  bannerListSchema,
 } from '../banners/banners.validation.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
@@ -358,7 +359,7 @@ router.use('/categories', categories);
 const bannerRoutes = Router();
 bannerRoutes.use(authorize(PERMISSIONS.CONTENT_MANAGE));
 
-bannerRoutes.get('/', banners.listBanners);
+bannerRoutes.get('/', validate({ query: bannerListSchema }), banners.listBanners);
 bannerRoutes.post(
   '/',
   uploadImage.single('file'),

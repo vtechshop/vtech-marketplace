@@ -64,10 +64,10 @@ test.describe('becoming a business buyer on a phone', () => {
     test.setTimeout(150_000);
     await signInAsNewCustomer(page, request, `phone-${test.info().project.name}`);
 
-    // THE WHOLESALE HOME: the browse-only panel, with the way to change that.
+    // THE WHOLESALE HOME: the browse-only prompt under the banners, with the way to change that.
     await page.goto('/b2b');
     await settled(page);
-    await expect(main(page).getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Wholesale home' })).toBeAttached();
     await expectInsideTheScreen(page, becomeBuyer(page), 'Become a business buyer, on the wholesale home');
     await expectInsideTheScreen(
       page,

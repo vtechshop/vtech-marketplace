@@ -11,7 +11,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { cn } from '@/lib/cn';
-import { useMyRfqs, useRfqSummary, useWholesaleProducts } from '@/features/b2b/useB2B';
+import { useMyRfqs, useWholesaleProducts } from '@/features/b2b/useB2B';
+import { HomeBanners } from '@/features/banners/HomeBanners';
 import { useCategories } from '@/features/catalog/useCatalog';
 import { WholesaleProductCard } from '@/features/b2b/WholesaleProductCard';
 import { BecomeBusinessBuyer } from '@/features/b2b/BecomeBusinessBuyer';
@@ -144,7 +145,6 @@ function B2BHome() {
   const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
 
   const rfqs = useMyRfqs({ page: 1, limit: 3 }, { enabled: canTransact });
-  const summary = useRfqSummary('customer', { enabled: canTransact });
 
   const products = useWholesaleProducts({ page: 1, limit: 60 });
   const { data: categories } = useCategories();
@@ -152,121 +152,38 @@ function B2BHome() {
   const complete = Boolean(products.data?.pagination) && products.data.pagination.totalPages <= 1;
   const groups = useMemo(() => groupWholesaleCategories(listings, categories), [listings, categories]);
 
-  /** Where the buyer's requests stand — each a way into the list, filtered. */
-  const counts = [
-    { view: 'action', label: 'Action required' },
-    { view: 'waiting', label: 'Waiting on suppliers' },
-    { view: 'negotiating', label: 'Negotiating' },
-    { view: 'accepted', label: 'Accepted' },
-  ];
-
   return (
     <div className="flex flex-col gap-12 pb-4">
-      {/* `-mt-8` meets the B2B bar above it. */}
-      <section className="relative -mt-8 overflow-hidden bg-trade-900 text-white">
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:linear-gradient(to_right,white_1px,transparent_1px),linear-gradient(to_bottom,white_1px,transparent_1px)] [background-size:32px_32px]"
-        />
-        <Container className="relative grid gap-10 py-10 sm:py-14 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-center">
-          <div className="flex flex-col gap-5">
-            <p className="text-xs font-semibold uppercase tracking-[0.12em] text-trade-300">
-              B2B wholesale · Procurement
-            </p>
-            <h1 className="max-w-2xl text-[2rem] leading-[1.1] font-semibold tracking-tight sm:text-[2.75rem]">
-              Source in bulk, at prices you negotiate
-            </h1>
-            <p className="max-w-xl text-[0.9375rem] leading-relaxed text-trade-100">
-              Compare suppliers&apos; published wholesale terms — MOQ, volume tiers, lead time —
-              then send a request for quotation and agree the price before you order.
-            </p>
+      {/* The page heading, for screen readers and the document outline. The
+          banners below are images, so nothing visible says where this is. */}
+      <h1 className="sr-only">Wholesale home</h1>
 
-            {/* Searching lives in the header alone, which searches wholesale in this mode. */}
-            <div className="mt-1 flex flex-wrap gap-2">
-              {/*
-                Offered only to an account that can actually raise one. A
-                browse-only visitor following this link would reach a form
-                whose submit endpoint refuses them — the catalogue button
-                beside it is the action that is genuinely theirs.
-              */}
-              {canTransact && (
-                <Link
-                  to="/b2b/rfqs/new"
-                  className="inline-flex h-12 items-center justify-center rounded-full bg-brand-600 px-6 text-[0.9375rem] font-semibold text-white no-underline shadow-soft ring-1 ring-white/20 transition-colors hover:bg-brand-700 hover:no-underline focus-visible:outline-white"
-                >
-                  Request a quote
-                </Link>
-              )}
-              <Link
-                to="/b2b/products"
-                className="inline-flex h-12 items-center justify-center rounded-full border border-white/30 px-6 text-[0.9375rem] font-semibold text-white no-underline transition-colors hover:bg-white/10 hover:no-underline focus-visible:outline-white"
-              >
-                Browse the wholesale catalogue
-              </Link>
-            </div>
-          </div>
+      {/*
+        The administrator's Wholesale Home banners — the same component and
+        behaviour as the retail Home, in the same frame (Home.jsx), showing the
+        wholesale (B2B) list rather than the retail one.
+      */}
+      <Container className="-mt-2 -mb-6 flex flex-col gap-4 sm:-mb-8">
+        <HomeBanners channel="B2B" />
 
-          {!canTransact ? (
-            /*
-              The browse-only panel.
-              
-              A retail customer, a seller or an affiliate sees the wholesale
-              marketplace and is told plainly what the missing half is, rather
-              than being shown four counters reading "—" for data they have no
-              right to. It names the difference between looking and buying, and
-              points at the catalogue, which is the thing they CAN do.
-            */
-            <div className="rounded-[1.5rem] border border-white/15 bg-white/[0.06] p-5 backdrop-blur-sm">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-trade-300">
-                Buying wholesale
-              </h2>
-              <p className="mt-3 text-[0.9375rem] leading-relaxed text-trade-100">
-                You can browse every wholesale listing here. Requesting quotes, negotiating and
-                placing wholesale orders need a business buyer account.
-              </p>
-              <BecomeBusinessBuyer tone="dark" className="mt-4" />
-              <Link
-                to="/b2b/products"
-                className="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"
-              >
-                Browse the catalogue <span aria-hidden="true">→</span>
-              </Link>
-            </div>
-          ) : (
-          <div className="rounded-[1.5rem] border border-white/15 bg-white/[0.06] p-5 backdrop-blur-sm">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.1em] text-trade-300">Your procurement</h2>
-            <ul className="mt-4 grid grid-cols-2 gap-2">
-              {counts.map(({ view, label }) => {
-                const value = summary.data?.[view];
-                const urgent = view === 'action' && value > 0;
-                return (
-                  <li key={view}>
-                    <Link
-                      to={`/b2b?tab=rfqs&view=${view}`}
-                      className={cn(
-                        'flex flex-col gap-0.5 rounded-xl px-4 py-3 text-white no-underline transition-colors hover:no-underline focus-visible:outline-white',
-                        urgent ? 'bg-brand-600 hover:bg-brand-700' : 'bg-white/[0.07] hover:bg-white/[0.14]',
-                      )}
-                    >
-                      <span className="font-display text-2xl font-semibold tabular-nums">
-                        {summary.isPending ? '…' : summary.isError ? '—' : (value ?? 0)}
-                      </span>
-                      <span className="text-xs text-trade-100">{label}</span>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-            <Link
-              to="/b2b/orders"
-              className="mt-3 inline-flex items-center gap-1 text-sm font-semibold text-white no-underline hover:underline focus-visible:outline-white"
-            >
-              Track your wholesale orders <span aria-hidden="true">→</span>
-            </Link>
+        {/*
+          A browse-only account (a retail customer, a seller, an affiliate) is
+          told why there is no "Request a quote" here, and offered the way to
+          get it on this same account — the product page's wording and button.
+        */}
+        {!canTransact && (
+          <div
+            className="flex flex-col gap-3 rounded-2xl border border-trade-200 bg-trade-50 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6"
+            data-testid="b2b-business-buyer-prompt"
+          >
+            <p className="text-sm leading-relaxed text-ink-soft">
+              You can browse wholesale listings with this account. Requesting a quote needs a business
+              buyer account.
+            </p>
+            <BecomeBusinessBuyer className="shrink-0 sm:max-w-xs" />
           </div>
-          )}
-        </Container>
-      </section>
+        )}
+      </Container>
 
       <Container className="flex flex-col gap-12">
         <section aria-labelledby="b2b-flow">

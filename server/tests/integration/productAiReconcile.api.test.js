@@ -462,7 +462,7 @@ describe('auto-approval switched on: ONE fresh automatic review for products rev
 
     expect(await statusOf(id)).toBe(PRODUCT_STATUS.PUBLISHED);
     const fresh = (await rowsFor(id))[1];
-    expect(fresh).toMatchObject({ status: 'COMPLETED', promptVersion: 'product-review-v3', imageReview: { status: 'CHECKED' }, autoApproval: { outcome: 'APPROVED' } });
+    expect(fresh).toMatchObject({ status: 'COMPLETED', promptVersion: 'product-review-v4', imageReview: { status: 'CHECKED' }, autoApproval: { outcome: 'APPROVED' } });
     const audits = await AuditLog.find({ action: AUDIT_ACTIONS.PRODUCT_AI_AUTO_APPROVED }).lean();
     expect(audits).toHaveLength(1);
     expect(audits[0].after.reviewId).toBe(String(fresh._id));

@@ -10,10 +10,11 @@ import { bannerKeys } from '@/features/banners/useBanners';
 
 export const adminBannerKeys = { all: ['admin', 'banners'] };
 
-export function useAdminBanners() {
+/** One channel's banners: B2C (retail Home) or B2B (Wholesale Home). */
+export function useAdminBanners(channel = 'B2C') {
   return useQuery({
-    queryKey: adminBannerKeys.all,
-    queryFn: async () => (await api.get(ENDPOINTS.admin.banners)).banners ?? [],
+    queryKey: [...adminBannerKeys.all, channel],
+    queryFn: async () => (await api.get(ENDPOINTS.admin.banners, { params: { channel } })).banners ?? [],
     staleTime: 0,
   });
 }
@@ -67,8 +68,9 @@ export const useReplaceBannerImage = () =>
 export const useSetBannerActive = () =>
   useBannerWrite(async ({ bannerId, isActive }) => (await api.patch(ENDPOINTS.admin.bannerActive(bannerId), { isActive })).banner);
 
+/** Every banner of one channel, in the new order. */
 export const useReorderBanners = () =>
-  useBannerWrite(async (bannerIds) => (await api.put(ENDPOINTS.admin.bannerOrder, { bannerIds })).banners);
+  useBannerWrite(async ({ channel, bannerIds }) => (await api.put(ENDPOINTS.admin.bannerOrder, { channel, bannerIds })).banners);
 
 export const useDeleteBanner = () =>
   useBannerWrite(async (bannerId) => api.delete(ENDPOINTS.admin.bannerById(bannerId)));
