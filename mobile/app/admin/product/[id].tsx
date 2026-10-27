@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import {
@@ -13,7 +13,7 @@ import {
 } from '../../../src/components/admin';
 import { formatRate } from '../../../src/features/admin/core/money';
 import { useReviewProduct, useReviewableProduct } from '../../../src/features/admin/core/useAdminCore';
-import type { ReviewDecision } from '../../../src/features/admin/core/types';
+import type { AdminAiReview, ReviewDecision } from '../../../src/features/admin/core/types';
 import { PERMISSIONS } from '../../../src/features/admin/permissions';
 import { formatMoney } from '../../../src/lib/money';
 import {
@@ -45,6 +45,13 @@ import {
  *
  * The readiness list is the server's own check of the listing
  * (`validateForSubmission`). This screen shows it; it does not re-derive it.
+ *
+ * WHEN IT WAS APPROVED — as on the website: "Approved" and "Approved at", from
+ * the admin endpoint's `approvedAt` (the latest PRODUCT_APPROVED audit row),
+ * shown only while the listing is approved or published. Never who or how.
+ * The decision buttons are for a listing awaiting review only; an approval
+ * stays on the listing to show it approved, while a rejection or a request
+ * for changes goes back to the queue — the website's panel does the same.
  */
 
 const DECISIONS: Record<
@@ -73,6 +80,180 @@ const DECISIONS: Record<
 
 const onOff = (enabled: boolean | undefined) => (enabled ? 'Enabled' : 'Off');
 
+/** What each auto-approval check that failed means, for the person deciding instead — the website's words. */
+const BLOCKER_LABELS: Record<string, string> = {
+  AUTO_APPROVE_NOT_ALLOWED: 'Auto-approval is not allowed in this deployment',
+  AUTO_APPROVE_DISABLED: 'Auto-approval is turned off',
+  COMPLETED_BEFORE_ENABLED: 'The review finished before auto-approval was turned on',
+  PROVIDER_NOT_GEMINI: 'Not reviewed by Gemini',
+  REVIEW_NOT_COMPLETED: 'The AI review did not complete',
+  NOT_RECOMMENDED: 'The AI did not recommend approval',
+  LOW_CONFIDENCE: 'Overall confidence was 90% or less',
+  PROMPT_VERSION: 'Images were not part of the review',
+  IMAGES_NOT_CHECKED: 'Not every image was checked',
+  IMAGE_COUNT_MISMATCH: 'Not every image was checked',
+  IMAGE_NOT_CHECKED_REASON: 'Some images could not be checked',
+  LOW_IMAGE_CONFIDENCE: 'Image-review confidence was 90% or less',
+  LOW_PER_IMAGE_CONFIDENCE: 'An image was checked with under 80% confidence',
+  IMAGE_FINDING: 'An image has a finding',
+  FLAGS_PRESENT: 'The review raised flags',
+  LAST_ERROR: 'The review ended with an error',
+  PRODUCT_NOT_PENDING: 'The product was no longer awaiting review',
+  NOT_CURRENT_SUBMISSION: 'The listing changed after it was reviewed',
+  NOT_NEWEST_REVIEW: 'A newer review exists',
+  SELLER_NOT_APPROVED: 'The seller is not approved',
+  SUBMISSION_INVALID: 'The listing is incomplete',
+  ALREADY_DECIDED: 'Already decided',
+  TRANSITION_REFUSED: 'The approval could not be applied',
+};
+const blockerLabel = (code: string) => (code.startsWith('FLAG:') ? `Flag: ${code.slice(5)}` : (BLOCKER_LABELS[code] ?? code));
+const percent = (value: number | null | undefined) => (typeof value === 'number' ? `${Math.round(value * 100)}%` : '—');
+const IMAGE_CHECKS = ['wrongItem', 'textMismatch', 'lowQuality', 'contactDetails'] as const;
+
+/**
+ * The AI review as evidence for the person deciding — never a decision — the
+ * website's `AiReviewCard`, from the same admin response. Everything here is
+ * the server's: nothing is worked out on the phone. Images are named by their
+ * position in the listing, never by a storage id or URL.
+ */
+function AiReviewCard({ review }: { review: AdminAiReview | null | undefined }) {
+  // Reviews run by themselves: on submission, and for any listing awaiting
+  // review without a review of its current content. Nothing to start here.
+  if (!review) {
+    return (
+      <Card style={{ gap: spacing.xs }} testID="admin-product-ai">
+        <AppText variant="heading" accessibilityRole="header">
+          AI review
+        </AppText>
+        <AppText variant="small" color={colors.muted} testID="admin-product-ai-none">
+          No AI review yet. One is queued automatically while AI review is on.
+        </AppText>
+      </Card>
+    );
+  }
+
+  const open = ['QUEUED', 'PROCESSING'].includes(review.status);
+  const images = review.imageReview;
+  const auto = review.autoApproval;
+  const blockers = [...new Set((auto?.blockers ?? []).map(blockerLabel))];
+  const flags = review.flags ?? [];
+  const reasons = review.reasons ?? [];
+  const results = images?.images ?? [];
+
+  return (
+    <Card style={{ gap: spacing.md }} testID="admin-product-ai">
+      <View>
+        <AppText variant="heading" accessibilityRole="header">
+          AI review
+        </AppText>
+        <AppText variant="small" color={colors.muted}>
+          Advice from the AI review. The decision is yours unless every auto-approval check passed.
+        </AppText>
+      </View>
+
+      {open ? (
+        <View testID="admin-product-ai-open">
+          <Row gap={spacing.sm}>
+            <ActivityIndicator size="small" color={colors.muted} />
+            <AppText variant="small" color={colors.muted}>
+              {review.status === 'QUEUED' ? 'AI review queued…' : 'AI review running…'}
+            </AppText>
+          </Row>
+        </View>
+      ) : null}
+
+      {auto?.outcome === 'APPROVED' ? (
+        <Alert tone="success" title="Approved automatically" testID="admin-product-ai-auto-approved">
+          The server approved and published this listing because its AI review passed every auto-approval check.
+        </Alert>
+      ) : null}
+      {auto?.outcome === 'BLOCKED' && blockers.length > 0 ? (
+        <Alert tone="info" title="Not approved automatically" testID="admin-product-ai-blocked">
+          <View style={{ gap: 2 }}>
+            {blockers.map((label) => (
+              <AppText key={label} variant="small" color={colors.inkSoft}>
+                • {label}
+              </AppText>
+            ))}
+          </View>
+        </Alert>
+      ) : null}
+
+      <FieldGrid>
+        <Field label="Status" value={review.status} testID="admin-product-ai-status" />
+        <Field label="Recommendation" value={review.recommendation ?? '—'} testID="admin-product-ai-recommendation" />
+        <Field label="Confidence" value={percent(review.confidence)} testID="admin-product-ai-confidence" />
+        <Field
+          label="Images"
+          value={images ? `${images.checked} of ${images.eligible ?? '—'} checked (${images.status})` : '—'}
+          testID="admin-product-ai-images"
+        />
+        <Field label="Image confidence" value={percent(images?.confidence)} testID="admin-product-ai-image-confidence" />
+        <Field label="Model" value={review.model ?? '—'} testID="admin-product-ai-model" />
+      </FieldGrid>
+
+      {flags.length > 0 ? (
+        <AppText variant="small" testID="admin-product-ai-flags">
+          <AppText variant="smallStrong">Flags: </AppText>
+          <AppText variant="small" color={colors.muted}>
+            {flags.join(', ')}
+          </AppText>
+        </AppText>
+      ) : null}
+
+      {reasons.length > 0 ? (
+        <View style={{ gap: 2 }} testID="admin-product-ai-reasons">
+          {reasons.map((reason) => (
+            <AppText key={`${reason.code}-${reason.message}`} variant="small" color={colors.muted}>
+              • {reason.message}
+            </AppText>
+          ))}
+        </View>
+      ) : null}
+
+      {results.length > 0 ? (
+        <View style={{ gap: spacing.xs }} testID="admin-product-ai-image-results">
+          {results.map((image) => {
+            const findings = IMAGE_CHECKS.filter((check) => image[check] === true);
+            const parts = [
+              image.outcome,
+              image.confidence !== null ? percent(image.confidence) : null,
+              findings.length > 0 ? findings.join(', ') : null,
+              image.note || null,
+            ].filter(Boolean);
+            return (
+              <AppText key={image.position} variant="small" color={colors.muted} testID={`admin-product-ai-image-${image.position}`}>
+                <AppText variant="smallStrong">Image {image.position + 1}:</AppText> {parts.join(' · ')}
+              </AppText>
+            );
+          })}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
+/** A listing is "approved" in these states — approved, and approved then published. */
+const APPROVED_STATES = ['APPROVED', 'PUBLISHED'];
+
+/**
+ * "26 Oct 2026, 5:49 pm", in the phone's own time zone — the website's
+ * `formatApprovedAt`, same locale and fields. Null for a value that is not a
+ * real time, so nothing invalid is ever shown.
+ */
+function formatApprovedAt(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const when = new Date(value);
+  if (Number.isNaN(when.getTime())) return null;
+  return when.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 function Listing({ productId }: { productId: string }) {
   const router = useRouter();
   const query = useReviewableProduct(productId);
@@ -94,7 +275,7 @@ function Listing({ productId }: { productId: string }) {
     );
   }
 
-  const { product, seller, readiness = [] } = query.data;
+  const { product, seller, readiness = [], approvedAt, aiReview } = query.data;
 
   // The server answers 200 with no product for an id that names none.
   if (!product) {
@@ -111,8 +292,16 @@ function Listing({ productId }: { productId: string }) {
   const decide = (decision: ReviewDecision) =>
     review.mutate(
       { productId, decision, reviewNote: reviewNote.trim() || undefined },
-      { onSuccess: () => router.back(), onSettled: () => setDeciding(null) },
+      {
+        // An approval stays here: the listing reloads (every admin query is refreshed) and shows when.
+        onSuccess: () => (decision === 'APPROVED' ? setReviewNote('') : router.back()),
+        onSettled: () => setDeciding(null),
+      },
     );
+
+  // Only while the listing is approved now, and only with the server's own time.
+  const approvedText = APPROVED_STATES.includes(product.status ?? '') ? formatApprovedAt(approvedAt) : null;
+  const awaitingReview = product.status === 'PENDING_REVIEW';
 
   const pending = deciding ? DECISIONS[deciding] : null;
   const media = product.media ?? [];
@@ -173,6 +362,8 @@ function Listing({ productId }: { productId: string }) {
           <Field label="Brand" value={product.brand || '—'} />
           <Field label="Channels" value={(product.channels ?? []).join(', ') || '—'} />
           <Field label="Inventory mode" value={product.inventoryMode || '—'} />
+          {approvedText ? <Field label="Status" value="Approved" testID="admin-product-approved-status" /> : null}
+          {approvedText ? <Field label="Approved at" value={approvedText} testID="admin-product-approved-at" /> : null}
         </FieldGrid>
 
         {product.description ? (
@@ -181,6 +372,8 @@ function Listing({ productId }: { productId: string }) {
           </AppText>
         ) : null}
       </Card>
+
+      <AiReviewCard review={aiReview} />
 
       {product.b2c ? (
         <Card style={{ gap: spacing.md }} testID="admin-product-retail">
@@ -252,41 +445,47 @@ function Listing({ productId }: { productId: string }) {
         </Card>
       ) : null}
 
-      <Card style={{ gap: spacing.sm }} testID="admin-product-decision">
-        <AppText variant="heading" accessibilityRole="header">
-          Decision
-        </AppText>
-        <Input
-          label="Note to the seller"
-          value={reviewNote}
-          onChangeText={setReviewNote}
-          maxLength={2000}
-          multiline
-          hint="Shown to them verbatim. Required in practice for a rejection."
-          error={fieldError(review.error, 'reviewNote')}
-          testID="admin-product-note"
-        />
-        <Button
-          title="Approve and publish"
-          onPress={() => setDeciding('APPROVED')}
-          disabled={review.isPending}
-          testID="admin-product-approve"
-        />
-        <Button
-          title="Request changes"
-          variant="secondary"
-          onPress={() => setDeciding('CHANGES_REQUIRED')}
-          disabled={review.isPending}
-          testID="admin-product-request-changes"
-        />
-        <Button
-          title="Reject"
-          variant="danger"
-          onPress={() => setDeciding('REJECTED')}
-          disabled={review.isPending}
-          testID="admin-product-reject"
-        />
-      </Card>
+      {awaitingReview ? (
+        <Card style={{ gap: spacing.sm }} testID="admin-product-decision">
+          <AppText variant="heading" accessibilityRole="header">
+            Decision
+          </AppText>
+          <Input
+            label="Note to the seller"
+            value={reviewNote}
+            onChangeText={setReviewNote}
+            maxLength={2000}
+            multiline
+            hint="Shown to them verbatim. Required in practice for a rejection."
+            error={fieldError(review.error, 'reviewNote')}
+            testID="admin-product-note"
+          />
+          <Button
+            title="Approve and publish"
+            onPress={() => setDeciding('APPROVED')}
+            disabled={review.isPending}
+            testID="admin-product-approve"
+          />
+          <Button
+            title="Request changes"
+            variant="secondary"
+            onPress={() => setDeciding('CHANGES_REQUIRED')}
+            disabled={review.isPending}
+            testID="admin-product-request-changes"
+          />
+          <Button
+            title="Reject"
+            variant="danger"
+            onPress={() => setDeciding('REJECTED')}
+            disabled={review.isPending}
+            testID="admin-product-reject"
+          />
+        </Card>
+      ) : (
+        <Alert tone="info" title="No longer awaiting review" testID="admin-product-decided">
+          {`This listing is now ${(product.status ?? '').replace('_', ' ').toLowerCase()}, so there is nothing to decide here.`}
+        </Alert>
+      )}
 
       <ConfirmDialog
         open={Boolean(pending)}

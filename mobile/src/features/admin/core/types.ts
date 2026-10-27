@@ -225,6 +225,61 @@ export interface ProductReviewDetail {
   product: ReviewProduct | null;
   readiness?: { field: string; message: string }[];
   seller?: ReviewSeller | null;
+  /**
+   * When the listing was approved — the time of its latest PRODUCT_APPROVED
+   * audit row, from the admin endpoint only. Null unless the listing is
+   * approved now (approved or published). Only the time: never who or how.
+   */
+  approvedAt?: string | null;
+  /** The listing's latest AI review, as the server reports it (`toAdminView`). Advice, never a decision. */
+  aiReview?: AdminAiReview | null;
+}
+
+/* -------------------------------------------------------------------------- *
+ * The AI review of a listing — `productAiReview.toAdminView()`, admin only
+ * -------------------------------------------------------------------------- */
+
+export interface AdminAiReviewImage {
+  /** The image's position in the listing — never a storage id or URL. */
+  position: number;
+  outcome: string;
+  wrongItem: boolean | null;
+  textMismatch: boolean | null;
+  lowQuality: boolean | null;
+  contactDetails: boolean | null;
+  confidence: number | null;
+  note: string | null;
+}
+
+export interface AdminAiReview {
+  id: string;
+  status: string;
+  recommendation: string | null;
+  confidence: number | null;
+  reasons: { code: string; message: string; field: string | null }[];
+  flags: string[];
+  textFlags?: string[];
+  imageReview: {
+    status: string;
+    notCheckedCode: string | null;
+    eligible: number | null;
+    sent: number;
+    checked: number;
+    failed: number;
+    images: AdminAiReviewImage[];
+    confidence: number | null;
+    flags: string[];
+  } | null;
+  trigger?: string;
+  /** Whether the server approved it by itself, or why not. Null: not considered. */
+  autoApproval: { outcome: string; blockers: string[]; evaluatedAt: string | null } | null;
+  attempts?: number;
+  lastErrorCode?: string | null;
+  provider?: string;
+  model: string | null;
+  promptVersion?: string;
+  requestedAt?: string | null;
+  completedAt?: string | null;
 }
 
 /* -------------------------------------------------------------------------- *
@@ -388,6 +443,12 @@ export interface PlatformSettings {
     suspendedSellerPayoutsAllowed: boolean;
   };
   cod: { enabled: boolean; maxOrderAmount: number | null };
+  /**
+   * AI auto-approval: the administrators' switch (`enabled`, since
+   * `enabledAt`) and whether this deployment allows it at all
+   * (`allowedByDeployment`, the server's AI_AUTO_APPROVE_ALLOWED).
+   */
+  aiAutoApprove?: { enabled: boolean; enabledAt: string | null; allowedByDeployment: boolean };
   updatedAt: string | null;
 }
 
@@ -398,4 +459,6 @@ export interface SettingsPatch {
   maintenance?: { enabled?: boolean; message?: string };
   limits?: { sellerRegistrationOpen?: boolean; affiliateRegistrationOpen?: boolean };
   cod?: { enabled?: boolean; maxOrderAmount?: number | null };
+  /** Only the switch: `enabledAt` is the server's. */
+  aiAutoApprove?: { enabled: boolean };
 }

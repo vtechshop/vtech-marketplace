@@ -91,6 +91,22 @@ const slides = (page) => section(page).getByTestId('home-banner');
 const dot = (page, at, of) => section(page).getByRole('button', { name: `Show banner ${at} of ${of}` });
 const current = (page) => section(page).locator('[aria-current="true"]');
 
+/**
+ * The carousel moves on by itself every 5 seconds. A test that measures it or
+ * steps through it by hand installs the page's clock before the page loads
+ * (`page.clock.install()`), and here pauses it — so the timer cannot move the
+ * carousel mid-measurement — and starts from banner 1, whatever the timer did
+ * while the page loaded. Scrolling, layout and transitions still run in real time.
+ */
+async function holdAtFirst(page) {
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+  await section(page).getByRole('button', { name: /^Show banner 1 of / }).click();
+  await expect(current(page)).toHaveAccessibleName(/^Show banner 1 of /);
+  await expect
+    .poll(() => section(page).getByTestId('home-banners-track').evaluate((el) => el.scrollLeft))
+    .toBeLessThan(1);
+}
+
 test.afterAll(async () => {
   await banners({ action: 'clear' });
 });
@@ -464,10 +480,12 @@ test.describe('mixed banner shapes: the carousel follows the banner on screen', 
         else await placeBanners(await linkableProduct(request));
         if (role) await signIn(role);
         await page.setViewportSize({ width, height });
+        await page.clock.install();
         await page.goto(path);
         await settled(page);
         await expect(slides(page)).toHaveCount(3);
         await expect.poll(() => slides(page).nth(1).locator('img').evaluate((img) => img.naturalWidth), { timeout: 15_000 }).toBe(1200);
+        await holdAtFirst(page);
 
         const label = `${where} ${name}`;
         // 1 of 3 is 3:1, 2 of 3 is 2:1 (taller), 3 of 3 is 3:1 again.
@@ -506,9 +524,11 @@ test.describe('keyboard navigation while a smooth scroll is still travelling', (
 
   test('rapid ArrowRight presses reach banner 3 of 3, rapid ArrowLeft presses come back to 1 of 3', async ({ page, request }) => {
     await placeBanners(await linkableProduct(request));
+    await page.clock.install();
     await page.goto('/');
     await settled(page);
     await expect(slides(page)).toHaveCount(3);
+    await holdAtFirst(page);
 
     await track(page).focus();
     // Pressed back to back: the second press lands while the first scroll is still moving.
@@ -546,9 +566,11 @@ test.describe('keyboard navigation while a smooth scroll is still travelling', (
   test('the Wholesale Home steps with the arrow keys the same way', async ({ page, request, signIn }) => {
     await placeWholesaleBanners(request);
     await signIn('b2bBuyer');
+    await page.clock.install();
     await page.goto('/b2b');
     await settled(page);
     await expect(slides(page)).toHaveCount(3);
+    await holdAtFirst(page);
 
     await track(page).focus();
     await page.keyboard.press('ArrowRight');
@@ -565,9 +587,11 @@ test.describe('keyboard navigation while a smooth scroll is still travelling', (
 
   test('scrolling the track by hand still moves the dots — also right after an arrow key', async ({ page, request }) => {
     await placeBanners(await linkableProduct(request));
+    await page.clock.install();
     await page.goto('/');
     await settled(page);
     await expect(slides(page)).toHaveCount(3);
+    await holdAtFirst(page);
 
     // A plain scroll (as a swipe or trackpad does) moves the dots.
     await track(page).evaluate((el) => el.scrollTo({ left: 2 * el.clientWidth, behavior: 'auto' }));
@@ -583,6 +607,213 @@ test.describe('keyboard navigation while a smooth scroll is still travelling', (
     await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
     await page.waitForTimeout(600);
     await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    page.expectClean();
+  });
+});
+
+/**
+ * AUTO-ROTATION: every AUTO_ADVANCE_MS (5 s) to the next banner, looping back
+ * to the first, on each Home with its own list. The page's clock is faked and
+ * paused once the page is ready, so every step is exact.
+ */
+test.describe('the banners move on by themselves every 5 seconds', () => {
+  const STEP = 5_000;
+  const track = (page) => section(page).getByTestId('home-banners-track');
+  const scrollIndex = (page) => track(page).evaluate((el) => Math.round(el.scrollLeft / el.clientWidth));
+  const away = (page) => page.mouse.move(2, 2);
+  /**
+   * The smooth scroll runs in real time while the page clock is faked and paused:
+   * let it reach banner `at` before the clock moves again, as it would have in
+   * the same time on a real page.
+   */
+  const scrolledTo = (page, at) =>
+    expect.poll(() => track(page).evaluate((el, i) => Math.abs(el.scrollLeft - i * el.clientWidth), at)).toBeLessThan(2);
+
+  /** Open a Home with a faked clock, then pause it, resting on banner 1 with a fresh interval and the pointer off the carousel. */
+  async function openPaused(page, path) {
+    await page.clock.install();
+    await page.goto(path);
+    await settled(page);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+    // A dot is a person's move: banner 1, and a full interval from now.
+    await section(page).getByRole('button', { name: /^Show banner 1 of / }).click();
+    await away(page);
+    await expect(current(page)).toHaveAccessibleName(/^Show banner 1 of /);
+  }
+
+  for (const [where, path, role] of [
+    ['retail Home', '/', null],
+    ['Wholesale Home', '/b2b', 'b2bBuyer'],
+  ]) {
+    test(`${where}: 1 → 2 → 3 → back to 1, one step every 5 seconds, its own list only`, async ({ page, request, signIn }) => {
+      if (role) {
+        await placeWholesaleBanners(request);
+        await signIn(role);
+      } else {
+        await placeBanners(await linkableProduct(request));
+      }
+      await openPaused(page, path);
+      await expect(slides(page)).toHaveCount(3);
+
+      await page.clock.runFor(STEP - 100);
+      await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+      await page.clock.runFor(200);
+      await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+      await scrolledTo(page, 1);
+
+      await page.clock.runFor(STEP);
+      await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+      await scrolledTo(page, 2);
+
+      // Loops back to the first.
+      await page.clock.runFor(STEP);
+      await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+      await scrolledTo(page, 0);
+      page.expectClean();
+    });
+  }
+
+  test('an arrow or a dot moves it at once, and the next automatic step waits a full 5 seconds from there', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await openPaused(page, '/');
+
+    await page.clock.runFor(STEP - 1_000);
+    await section(page).getByRole('button', { name: 'Next banner' }).click();
+    await away(page);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await scrolledTo(page, 1);
+    // Had the old timer kept running it would have fired 1 s later; the interval started again.
+    await page.clock.runFor(STEP - 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await page.clock.runFor(200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await scrolledTo(page, 2);
+
+    // A dot, the same.
+    await page.clock.runFor(STEP - 1_000);
+    await dot(page, 1, 3).click();
+    await away(page);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await scrolledTo(page, 0);
+    await page.clock.runFor(STEP - 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await page.clock.runFor(200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    page.expectClean();
+  });
+
+  test('it keeps going with the pointer resting on it; it holds still only while pressed or stepped through by keyboard', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await openPaused(page, '/');
+
+    // No pause control: a shop's home carousel just keeps going.
+    await expect(section(page).getByTestId('home-banners-rotation')).toHaveCount(0);
+    await expect(section(page).getByRole('button', { name: /pause|play/i })).toHaveCount(0);
+
+    // The pointer resting on it does not stop it.
+    await section(page).hover();
+    await page.clock.runFor(STEP + 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await scrolledTo(page, 1);
+    await away(page);
+
+    // Pressed (a finger or a mouse button held on it): held, then on again a full interval after release.
+    await track(page).dispatchEvent('pointerdown');
+    await page.clock.runFor(STEP * 3);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await track(page).dispatchEvent('pointerup');
+    await page.clock.runFor(STEP - 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await page.clock.runFor(200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await scrolledTo(page, 2);
+
+    // Keyboard focus on the track (someone stepping through it): held until focus leaves.
+    await track(page).focus();
+    await page.clock.runFor(STEP * 3);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await track(page).evaluate((el) => el.blur());
+    await page.clock.runFor(STEP + 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    page.expectClean();
+  });
+
+  test('rapid arrow clicks never stack timers: one automatic step per interval afterwards', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await openPaused(page, '/');
+
+    const next = section(page).getByRole('button', { name: 'Next banner' });
+    await next.click();
+    await next.click();
+    await away(page);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await scrolledTo(page, 2);
+    await page.clock.runFor(STEP - 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 3 of 3');
+    await page.clock.runFor(200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await scrolledTo(page, 0);
+    // Exactly one step per interval — no second timer left behind by the clicks.
+    await page.clock.runFor(STEP - 200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await page.clock.runFor(300);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    page.expectClean();
+  });
+
+  test('leaving Home stops its timer; coming back starts one timer again, from banner 1', async ({ page, request }) => {
+    await placeBanners(await linkableProduct(request));
+    await openPaused(page, '/');
+
+    // Away from Home inside the app: the carousel is gone, and so is its timer.
+    await page.locator('header').getByRole('link', { name: 'Products', exact: true }).first().click();
+    await expect(page).toHaveURL(/\/products/);
+    await expect(section(page)).toHaveCount(0);
+    await page.clock.runFor(STEP * 3);
+
+    // Back: a fresh carousel, on banner 1, stepping exactly once per interval.
+    await page.goBack();
+    await expect(slides(page)).toHaveCount(3);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await away(page);
+    await page.clock.runFor(STEP - 100);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await page.clock.runFor(200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    await scrolledTo(page, 1);
+    await page.clock.runFor(STEP - 200);
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
+    page.expectClean();
+  });
+
+  test('one banner never moves: no timer, no dots', async ({ page }) => {
+    await banners({ action: 'replace', banners: [{ name: 'E2E Only', altText: 'The only banner', width: 1500, height: 500 }] });
+    await page.clock.install();
+    await page.goto('/');
+    await settled(page);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+    await expect(slides(page)).toHaveCount(1);
+    await expect(section(page).getByTestId('home-banners-dots')).toHaveCount(0);
+    await expect(section(page).getByTestId('home-banners-rotation')).toHaveCount(0);
+    await page.clock.runFor(STEP * 4);
+    expect(await scrollIndex(page)).toBe(0);
+    await expect(slides(page).nth(0)).toBeInViewport({ ratio: 0.9 });
+    page.expectClean();
+  });
+
+  test('someone who prefers reduced motion gets no automatic movement, and the arrows still work', async ({ page, request }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await placeBanners(await linkableProduct(request));
+    await page.clock.install();
+    await page.goto('/');
+    await settled(page);
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 50));
+    await expect(slides(page)).toHaveCount(3);
+    await expect(section(page).getByTestId('home-banners-rotation')).toHaveCount(0);
+    await page.clock.runFor(STEP * 4);
+    await expect(current(page)).toHaveAccessibleName('Show banner 1 of 3');
+    await section(page).getByRole('button', { name: 'Next banner' }).click();
+    await expect(current(page)).toHaveAccessibleName('Show banner 2 of 3');
     page.expectClean();
   });
 });

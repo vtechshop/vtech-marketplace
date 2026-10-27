@@ -208,12 +208,16 @@ export function usePendingProducts(params: Params, enabled = true) {
   );
 }
 
+/** An AI review still in hand: the listing is read again every few seconds until it settles — the website's rule. */
+const AI_REVIEW_OPEN = ['QUEUED', 'PROCESSING'];
+
 export function useReviewableProduct(productId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: adminKeys.product(productId ?? ''),
     queryFn: ({ signal }) =>
       api.get<ProductReviewDetail>(ADMIN_ENDPOINTS.productById(productId!), { signal }),
     enabled: enabled && Boolean(productId),
+    refetchInterval: (query) => (AI_REVIEW_OPEN.includes(query.state.data?.aiReview?.status ?? '') ? 3_000 : false),
   });
 }
 

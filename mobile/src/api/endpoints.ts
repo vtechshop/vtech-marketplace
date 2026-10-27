@@ -130,6 +130,10 @@ export const ENDPOINTS = {
       device: (deviceKey: string) => `/customer/notifications/devices/${deviceKey}`,
     },
     b2b: {
+      /** The Wholesale Home's banners — signed in, like the catalogue (the website's list too). */
+      banners: '/customer/b2b/banners',
+      /** The wholesale catalogue — what a wholesale banner may link. */
+      products: '/customer/b2b/products',
       rfqs: '/customer/b2b/rfqs',
       rfqById: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}`,
       submitRfq: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}/submit`,

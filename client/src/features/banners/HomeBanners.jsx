@@ -13,8 +13,14 @@ import { useStorefrontBanners } from './useBanners';
  * that links a product opens that product's page; one that does not is a
  * picture, not a link.
  *
- * Several banners are a carousel a person drives — previous/next, the arrow
- * keys, the dots, or a swipe on a touch screen. Nothing advances on its own.
+ * Several banners are a carousel, like a shop's home carousel: it moves on by
+ * itself every AUTO_ADVANCE_MS, looping back to the first, for as long as it is
+ * on screen. A person can drive it — previous/next, the arrow keys, the dots,
+ * or a swipe on a touch screen — and any of those starts the interval again
+ * from the banner they chose. It holds still only while it is being pressed or
+ * touched, or while its track has keyboard focus (someone stepping through it
+ * with the arrow keys); never for someone who prefers reduced motion. One
+ * banner never moves. The phone's `HomeBanners` follows the same rules.
  *
  * No banners, or none could be loaded: nothing is drawn. The banners are the
  * storefront's promotion, not its content; Home is complete without them, and
@@ -22,6 +28,9 @@ import { useStorefrontBanners } from './useBanners';
  */
 
 const MAX_HEIGHT = '28rem';
+
+/** How long each banner stays before the carousel moves on by itself. */
+export const AUTO_ADVANCE_MS = 5000;
 
 function Slide({ banner, index, total, frameRef, productPath }) {
   const ratio = banner.width && banner.height ? `${banner.width} / ${banner.height}` : '3 / 1';
@@ -122,7 +131,9 @@ export function HomeBanners({ channel = 'B2C' }) {
     const el = track.current;
     if (!el) return;
     // The banner asked for is the current one from now on — before the scroll gets there.
-    target.current = index;
+    // Already there: no scroll will report arriving, so there is nothing to wait for.
+    const there = Math.abs(el.scrollLeft - index * el.clientWidth) < 1;
+    target.current = there ? null : index;
     setCurrent(index);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     el.scrollTo({ left: index * el.clientWidth, behavior: reduce ? 'auto' : 'smooth' });
@@ -147,6 +158,48 @@ export function HomeBanners({ channel = 'B2C' }) {
     clearTimeout(settle.current);
   }, []);
   useEffect(() => () => clearTimeout(settle.current), []);
+
+  /**
+   * AUTO-ROTATION.
+   *
+   * One timer at a time, for the banner on screen: when it fires the carousel
+   * moves to the next banner (the first after the last). Because the timer is
+   * keyed to the current banner and to every manual move (`restarts`), a
+   * person's arrow, dot, key or swipe always leaves a full interval before the
+   * next automatic step. Cleared whenever anything below changes, and on unmount.
+   */
+  const [pressing, setPressing] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [restarts, setRestarts] = useState(0);
+  const [reducedMotion, setReducedMotion] = useState(
+    () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+  );
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!query?.addEventListener) return undefined;
+    const change = () => setReducedMotion(query.matches);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
+  }, []);
+
+  const rotates = count > 1 && !reducedMotion;
+  useEffect(() => {
+    if (!rotates || pressing || focused) return undefined;
+    const timer = setTimeout(() => {
+      const from = target.current ?? index;
+      go(from >= count - 1 ? 0 : from + 1);
+    }, AUTO_ADVANCE_MS);
+    return () => clearTimeout(timer);
+  }, [rotates, pressing, focused, index, count, go, restarts]);
+
+  /** A person moved it: there, and the next automatic step waits a full interval. */
+  const navigate = useCallback(
+    (to) => {
+      setRestarts((n) => n + 1);
+      go(to);
+    },
+    [go],
+  );
 
   // Swiping or scrolling the track moves the dots with it.
   const onScroll = () => {
@@ -181,10 +234,10 @@ export function HomeBanners({ channel = 'B2C' }) {
     const from = target.current ?? index;
     if (event.key === 'ArrowRight' && from < count - 1) {
       event.preventDefault();
-      go(from + 1);
+      navigate(from + 1);
     } else if (event.key === 'ArrowLeft' && from > 0) {
       event.preventDefault();
-      go(from - 1);
+      navigate(from - 1);
     }
   };
 
@@ -195,6 +248,7 @@ export function HomeBanners({ channel = 'B2C' }) {
       aria-roledescription="carousel"
       aria-label="Featured on the storefront"
       className="relative flex flex-col gap-3"
+      onPointerLeave={() => setPressing(false)}
       data-testid="home-banners"
     >
       {/* The banner area: the track, and the arrows centred on the banner on screen. */}
@@ -203,9 +257,21 @@ export function HomeBanners({ channel = 'B2C' }) {
           ref={track}
           onScroll={onScroll}
           // The user takes over: their own scrolling moves the dots, as before.
-          onPointerDown={release}
-          onTouchStart={release}
+          onPointerDown={() => {
+            release();
+            setPressing(true);
+          }}
+          onPointerUp={() => setPressing(false)}
+          onPointerCancel={() => setPressing(false)}
+          onTouchStart={() => {
+            release();
+            setPressing(true);
+          }}
+          onTouchEnd={() => setPressing(false)}
+          onTouchCancel={() => setPressing(false)}
           onWheel={release}
+          onFocus={(event) => event.target === event.currentTarget && setFocused(true)}
+          onBlur={(event) => event.target === event.currentTarget && setFocused(false)}
           onKeyDown={several ? onKeyDown : undefined}
           tabIndex={several ? 0 : undefined}
           aria-label={several ? 'Use the left and right arrow keys to move between banners' : undefined}
@@ -231,7 +297,7 @@ export function HomeBanners({ channel = 'B2C' }) {
           <>
             <button
               type="button"
-              onClick={() => go(index - 1)}
+              onClick={() => navigate(index - 1)}
               disabled={index === 0}
               aria-label="Previous banner"
               className="absolute left-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-ink shadow-md ring-1 ring-black/5 transition hover:bg-white disabled:pointer-events-none disabled:opacity-0"
@@ -243,7 +309,7 @@ export function HomeBanners({ channel = 'B2C' }) {
             </button>
             <button
               type="button"
-              onClick={() => go(index + 1)}
+              onClick={() => navigate(index + 1)}
               disabled={index === count - 1}
               aria-label="Next banner"
               className="absolute right-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-full bg-white/90 text-ink shadow-md ring-1 ring-black/5 transition hover:bg-white disabled:pointer-events-none disabled:opacity-0"
@@ -263,7 +329,7 @@ export function HomeBanners({ channel = 'B2C' }) {
             <button
               key={banner.id}
               type="button"
-              onClick={() => go(dot)}
+              onClick={() => navigate(dot)}
               aria-label={`Show banner ${dot + 1} of ${count}`}
               aria-current={dot === index ? 'true' : undefined}
               className={`h-2 rounded-full transition-all ${dot === index ? 'w-6 bg-brand-600' : 'w-2 bg-border hover:bg-muted'}`}

@@ -28,6 +28,7 @@ import {
 } from '../../src/features/admin/banners/useAdminBanners';
 import { api } from '../../src/api/client';
 import { ENDPOINTS } from '../../src/api/endpoints';
+import type { BannerChannel } from '../../src/features/banners/useBanners';
 import type { ProductDTO } from '../../src/api/types';
 import {
   Alert,
@@ -50,11 +51,65 @@ import {
  *  HOME BANNERS — the website's Banners page (`AdminBanners.jsx`), on a phone
  * ==========================================================================
  *
- * The same banners, the same endpoints, the same rules: a banner shows while
- * it is switched on, inside its dates, and only while the product it links is
- * on the storefront — the server decides, and its status is shown beside each.
- * The image is the banner, shown whole; wide artwork (about 3:1) fits best.
+ * The same banners, the same endpoints, the same rules: two lists, one per
+ * Home — Retail (B2C: the retail Home on the website and the app) and Wholesale
+ * (B2B: the Wholesale Home) — each banner in exactly one, each list in its own
+ * order. A banner shows while it is switched on, inside its dates, and only
+ * while the product it links is visible in its channel — the server decides,
+ * and its status is shown beside each. The image is the banner, shown whole;
+ * wide artwork (about 3:1) fits best.
  */
+
+const CHANNELS: Record<BannerChannel, { tab: string; home: string; description: string; empty: string; deleted: string }> = {
+  B2C: {
+    tab: 'Retail (B2C)',
+    home: 'Retail Home',
+    description:
+      'The artwork at the top of the retail Home, on the website and the app. Shown while switched on, inside its dates, and only while its product is on the storefront.',
+    empty: 'Add one, and it appears at the top of the retail Home on the website and the app.',
+    deleted: 'from the retail Home on the website and the app',
+  },
+  B2B: {
+    tab: 'Wholesale (B2B)',
+    home: 'Wholesale Home',
+    description:
+      'The artwork at the top of the Wholesale Home. Shown while switched on, inside its dates, and only while its product is in the wholesale catalogue.',
+    empty: 'Add one, and it appears at the top of the Wholesale Home.',
+    deleted: 'from the Wholesale Home',
+  },
+};
+
+/** Retail or Wholesale, as a pair of buttons — the website's tabs and its "Shows on". */
+function ChannelChoice({
+  value,
+  onChange,
+  label,
+  testID,
+}: {
+  value: BannerChannel;
+  onChange: (next: BannerChannel) => void;
+  label: string;
+  testID: string;
+}) {
+  return (
+    <View style={{ gap: spacing.xs }} accessibilityRole="tablist" accessibilityLabel={label} testID={testID}>
+      <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+        {(['B2C', 'B2B'] as const).map((each) => (
+          <Button
+            key={each}
+            title={CHANNELS[each].tab}
+            variant={value === each ? 'primary' : 'secondary'}
+            size="sm"
+            fullWidth={false}
+            onPress={() => onChange(each)}
+            accessibilityHint={value === each ? 'Selected' : undefined}
+            testID={`${testID}-${each}`}
+          />
+        ))}
+      </Row>
+    </View>
+  );
+}
 
 const STATUS: Record<BannerStatus, { label: string; tone: 'success' | 'neutral' | 'brand' | 'warning' }> = {
   LIVE: { label: 'Live', tone: 'success' },
@@ -94,8 +149,18 @@ function scheduleText(banner: AdminBanner) {
 
 type Linked = { id: string; name: string | null; sku: string | null } | null;
 
-/** Only what the storefront itself shows can be linked: the catalogue's own search. */
-function ProductPicker({ value, onChange, error }: { value: Linked; onChange: (next: Linked) => void; error?: string }) {
+/** Only what a banner's own Home shows can be linked: the storefront's search, or the wholesale catalogue's. */
+function ProductPicker({
+  value,
+  onChange,
+  error,
+  channel = 'B2C',
+}: {
+  value: Linked;
+  onChange: (next: Linked) => void;
+  error?: string;
+  channel?: BannerChannel;
+}) {
   const [text, setText] = useState('');
   const [term, setTerm] = useState('');
   useEffect(() => {
@@ -104,9 +169,14 @@ function ProductPicker({ value, onChange, error }: { value: Linked; onChange: (n
   }, [text]);
 
   const results = useQuery({
-    queryKey: ['admin', 'banner-product-search', term],
+    queryKey: ['admin', 'banner-product-search', channel, term],
     queryFn: async ({ signal }) =>
-      (await api.envelope<ProductDTO[]>(ENDPOINTS.catalog.search, { params: { q: term, limit: 8 }, signal })).data ?? [],
+      (
+        await api.envelope<ProductDTO[]>(channel === 'B2B' ? ENDPOINTS.customer.b2b.products : ENDPOINTS.catalog.search, {
+          params: { q: term, limit: 8 },
+          signal,
+        })
+      ).data ?? [],
     enabled: term.length >= 2,
   });
 
@@ -130,7 +200,11 @@ function ProductPicker({ value, onChange, error }: { value: Linked; onChange: (n
     <View style={{ gap: spacing.xs }}>
       <Input
         label="Link a product (optional)"
-        hint="Search the storefront. Only products shoppers can see are offered."
+        hint={
+          channel === 'B2B'
+            ? 'Search the wholesale catalogue. Only products business buyers can see are offered.'
+            : 'Search the storefront. Only products shoppers can see are offered.'
+        }
         value={text}
         onChangeText={setText}
         error={error}
@@ -161,7 +235,15 @@ function ProductPicker({ value, onChange, error }: { value: Linked; onChange: (n
 
 /* -------------------------------------------------------------------- form */
 
-function BannerForm({ banner, onDone }: { banner: AdminBanner | null; onDone: () => void }) {
+function BannerForm({
+  banner,
+  channel: listChannel = 'B2C',
+  onDone,
+}: {
+  banner: AdminBanner | null;
+  channel?: BannerChannel;
+  onDone: () => void;
+}) {
   const editing = Boolean(banner);
   const create = useCreateBanner();
   const update = useUpdateBanner();
@@ -171,6 +253,7 @@ function BannerForm({ banner, onDone }: { banner: AdminBanner | null; onDone: ()
   const [name, setName] = useState(banner?.name ?? '');
   const [altText, setAltText] = useState(banner?.altText ?? '');
   const [product, setProduct] = useState<Linked>(banner?.product ?? null);
+  const [channel, setChannel] = useState<BannerChannel>(banner?.channel ?? listChannel);
   const [isActive, setIsActive] = useState(banner?.isActive ?? true);
   const [startText, setStartText] = useState(toLocalText(banner?.startAt ?? null));
   const [endText, setEndText] = useState(toLocalText(banner?.endAt ?? null));
@@ -185,7 +268,7 @@ function BannerForm({ banner, onDone }: { banner: AdminBanner | null; onDone: ()
     const startAt = fromLocalText(startText);
     const endAt = fromLocalText(endText);
     if (startAt === 'invalid' || endAt === 'invalid') return setLocalError('Write dates as 2026-11-01 09:00.');
-    const fields = { name: name.trim(), altText: altText.trim(), productId: product?.id ?? null, isActive, startAt, endAt };
+    const fields = { name: name.trim(), altText: altText.trim(), channel, productId: product?.id ?? null, isActive, startAt, endAt };
     try {
       if (banner) {
         await update.mutateAsync({ bannerId: banner.id, patch: fields });
@@ -240,7 +323,14 @@ function BannerForm({ banner, onDone }: { banner: AdminBanner | null; onDone: ()
         error={fieldError(failure, 'altText')}
         testID="banner-alt"
       />
-      <ProductPicker value={product} onChange={setProduct} error={fieldError(failure, 'productId')} />
+      <View style={{ gap: spacing.xs }}>
+        <AppText variant="smallStrong">Shows on</AppText>
+        <ChannelChoice value={channel} onChange={setChannel} label="Shows on" testID="banner-channel" />
+        {fieldError(failure, 'channel') ? (
+          <AppText variant="caption" color={colors.danger}>{fieldError(failure, 'channel')}</AppText>
+        ) : null}
+      </View>
+      <ProductPicker value={product} onChange={setProduct} error={fieldError(failure, 'productId')} channel={channel} />
       <Input
         label="Starts (optional)"
         hint="Like 2026-11-01 09:00, in this phone's time"
@@ -273,7 +363,9 @@ function BannerForm({ banner, onDone }: { banner: AdminBanner | null; onDone: ()
 /* -------------------------------------------------------------------- list */
 
 function Banners() {
-  const query = useAdminBanners();
+  const [channel, setChannel] = useState<BannerChannel>('B2C');
+  const copy = CHANNELS[channel];
+  const query = useAdminBanners(channel);
   const setActive = useSetBannerActive();
   const reorder = useReorderBanners();
   const remove = useDeleteBanner();
@@ -288,21 +380,25 @@ function Banners() {
     const ids = banners.map((banner) => banner.id);
     const [moved] = ids.splice(index, 1);
     ids.splice(index + step, 0, moved);
-    reorder.mutate(ids);
+    reorder.mutate({ channel, bannerIds: ids });
+  };
+
+  const showChannel = (next: BannerChannel) => {
+    setEditing(null);
+    setChannel(next);
   };
 
   return (
     <AdminScroll refreshing={query.isRefetching} onRefresh={() => query.refetch()} testID="admin-banners">
-      <AdminIntro
-        title="Home banners"
-        description="The artwork at the top of the retail Home, on the website and the app. Shown while switched on, inside its dates, and only while its product is on the storefront."
-      />
+      <AdminIntro title="Home banners" description={copy.description} />
+      <ChannelChoice value={channel} onChange={showChannel} label="Which Home" testID="banner-tabs" />
 
       {editing === null ? <Button title="Add banner" onPress={() => setEditing('new')} testID="banner-add" /> : null}
       {editing !== null ? (
         <BannerForm
-          key={editing === 'new' ? 'new' : editing.id}
+          key={editing === 'new' ? `new-${channel}` : editing.id}
           banner={editing === 'new' ? null : editing}
+          channel={channel}
           onDone={() => setEditing(null)}
         />
       ) : null}
@@ -314,7 +410,7 @@ function Banners() {
         <QueryError title="Could not load the banners" error={query.error} onRetry={() => query.refetch()} testID="banner-list-error" />
       ) : null}
       {query.isSuccess && banners.length === 0 ? (
-        <EmptyState title="No banners yet" description="Add one, and it appears at the top of the retail Home on the website and the app." />
+        <EmptyState title="No banners yet" description={copy.empty} />
       ) : null}
 
       {banners.map((banner, index) => {
@@ -360,7 +456,7 @@ function Banners() {
       <ConfirmDialog
         open={Boolean(deleting)}
         title="Delete this banner?"
-        message={deleting ? `“${deleting.name}” and its image are removed for good, from the website and the app.` : ''}
+        message={deleting ? `“${deleting.name}” and its image are removed for good, ${copy.deleted}.` : ''}
         confirmLabel="Delete banner"
         destructive
         loading={remove.isPending}

@@ -67,13 +67,14 @@ const banner = (id: string, name: string, extra: Record<string, unknown> = {}): 
   product: null,
   isActive: true,
   position: 0,
+  channel: 'B2C',
   startAt: null,
   endAt: null,
   status: 'LIVE',
   ...extra,
 });
 
-let server: { sent: Sent[]; banners: Banner[]; failList: boolean; rejectCreate: boolean };
+let server: { sent: Sent[]; banners: Banner[]; failList: boolean; rejectCreate: boolean; listedChannels: (string | null)[] };
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 const ok = (data: unknown) => json(200, { success: true, message: 'ok', data });
@@ -103,21 +104,29 @@ const answer = async (url: unknown, init: { method?: string; body?: unknown } = 
   if (path === '/catalog/search') {
     return json(200, { success: true, message: 'ok', data: [{ id: 'p9', name: 'Booster pump', sku: 'BP-9' }] });
   }
+  if (path === '/customer/b2b/products') {
+    return json(200, { success: true, message: 'ok', data: [{ id: 'w9', name: 'Pallet of motors', sku: 'PM-9' }] });
+  }
   if (path === '/admin/banners' && method === 'GET') {
     if (server.failList) return json(503, { success: false, message: 'The banners are busy.' });
-    return ok({ banners: server.banners });
+    // The server's own filter: one Home's banners when a channel is asked for.
+    const channel = new URL(String(url), 'http://local').searchParams.get('channel');
+    server.listedChannels.push(channel);
+    return ok({ banners: channel ? server.banners.filter((entry) => (entry.channel ?? 'B2C') === channel) : server.banners });
   }
   if (path === '/admin/banners' && method === 'POST') {
     if (server.rejectCreate) {
       return json(422, { success: false, message: 'Validation failed', errors: [{ field: 'productId', message: 'PRODUCT_NOT_VISIBLE' }] });
     }
-    const created = banner('b-new', String((body as Record<string, unknown>).name));
+    const sentFields = body as Record<string, unknown>;
+    const created = banner('b-new', String(sentFields.name), { channel: sentFields.channel ?? 'B2C' });
     server.banners = [...server.banners, created];
     return json(201, { success: true, message: 'ok', data: { banner: created } });
   }
   if (path === '/admin/banners/order' && method === 'PUT') {
-    const ids = (body as { bannerIds: string[] }).bannerIds;
-    server.banners = ids.map((id) => server.banners.find((entry) => entry.id === id)!);
+    const { bannerIds: ids, channel } = body as { bannerIds: string[]; channel?: string };
+    const others = server.banners.filter((entry) => (entry.channel ?? 'B2C') !== (channel ?? 'B2C'));
+    server.banners = [...ids.map((id) => server.banners.find((entry) => entry.id === id)!), ...others];
     return ok({ banners: server.banners });
   }
   const match = /^\/admin\/banners\/([^/]+)(\/active|\/image)?$/.exec(path);
@@ -153,6 +162,7 @@ beforeEach(() => {
     banners: [banner('b1', 'Monsoon sale'), banner('b2', 'Free delivery', { isActive: false, status: 'OFF' })],
     failList: false,
     rejectCreate: false,
+    listedChannels: [],
   };
   signIn(['admin:panel:access', 'content:manage']);
   setAccessToken('access-1');
@@ -178,6 +188,72 @@ const loaded = async () => {
   await mount();
   await screen.findByTestId('banner-row-b1');
 };
+
+describe('two lists: the retail Home (B2C) and the Wholesale Home (B2B)', () => {
+  beforeEach(() => {
+    server.banners = [
+      banner('b1', 'Monsoon sale'),
+      banner('b2', 'Free delivery', { isActive: false, status: 'OFF' }),
+      banner('w1', 'Bulk motors', { channel: 'B2B' }),
+      banner('w2', 'Steel offers', { channel: 'B2B' }),
+    ];
+  });
+  const rows = () => screen.getAllByTestId(/^banner-row-[bw]\d$/).map((row) => row.props.testID as string);
+
+  it('each tab lists only its own banners, asking the server for that one list', async () => {
+    await loaded();
+    expect(rows()).toEqual(['banner-row-b1', 'banner-row-b2']);
+    expect(server.listedChannels).toEqual(['B2C']);
+    expect(screen.getByTestId('banner-tabs-B2C').props.accessibilityHint).toBe('Selected');
+
+    await fireEvent.press(screen.getByTestId('banner-tabs-B2B'));
+    await screen.findByTestId('banner-row-w1');
+    expect(rows()).toEqual(['banner-row-w1', 'banner-row-w2']);
+    expect(server.listedChannels).toContain('B2B');
+    expect(screen.getByText(/top of the Wholesale Home/)).toBeTruthy();
+  });
+
+  it('a banner added on the Wholesale tab is a wholesale banner, linking from the wholesale catalogue', async () => {
+    await loaded();
+    await fireEvent.press(screen.getByTestId('banner-tabs-B2B'));
+    await screen.findByTestId('banner-row-w1');
+    await fireEvent.press(screen.getByTestId('banner-add'));
+    expect(screen.getByTestId('banner-channel-B2B').props.accessibilityHint).toBe('Selected');
+    await fireEvent.press(screen.getByTestId('banner-image-picker'));
+    await fireEvent.changeText(screen.getByTestId('banner-name'), 'Wholesale week');
+    await fireEvent.changeText(screen.getByTestId('banner-alt'), 'Wholesale week offers');
+    await fireEvent.changeText(screen.getByTestId('banner-product-search'), 'motor');
+    await fireEvent.press(await screen.findByTestId('banner-product-option-w9', {}, { timeout: 2000 }));
+    expect(server.sent.some((request) => request.path === '/customer/b2b/products')).toBe(true);
+    expect(server.sent.some((request) => request.path === '/catalog/search')).toBe(false);
+    await fireEvent.press(screen.getByTestId('banner-save'));
+
+    await screen.findByTestId('banner-row-b-new');
+    const [create] = writes();
+    expect(create.body).toMatchObject({ name: 'Wholesale week', channel: 'B2B', productId: 'w9' });
+  });
+
+  it('reordering on the Wholesale tab sends that list, named', async () => {
+    await loaded();
+    await fireEvent.press(screen.getByTestId('banner-tabs-B2B'));
+    await screen.findByTestId('banner-row-w1');
+    await fireEvent.press(screen.getByTestId('banner-row-w2-up'));
+    await waitFor(() => expect(rows()).toEqual(['banner-row-w2', 'banner-row-w1']));
+    expect(writes()).toEqual([{ method: 'PUT', path: '/admin/banners/order', body: { channel: 'B2B', bannerIds: ['w2', 'w1'] } }]);
+  });
+
+  it('editing can move a banner to the other Home', async () => {
+    await loaded();
+    await fireEvent.press(screen.getByTestId('banner-row-b1-edit'));
+    expect(screen.getByTestId('banner-channel-B2C').props.accessibilityHint).toBe('Selected');
+    await fireEvent.press(screen.getByTestId('banner-channel-B2B'));
+    await fireEvent.press(screen.getByTestId('banner-save'));
+    await waitFor(() => expect(screen.queryByTestId('banner-form')).toBeNull());
+    expect(writes()).toEqual([
+      expect.objectContaining({ method: 'PATCH', path: '/admin/banners/b1', body: expect.objectContaining({ channel: 'B2B' }) }),
+    ]);
+  });
+});
 
 describe('the Banners screen', () => {
   it('lists the banners in their order, with each one’s status from the server', async () => {
@@ -224,6 +300,7 @@ describe('the Banners screen', () => {
       file: { uri: 'file:///art/sale.png', name: 'sale.png', type: 'image/png' },
       name: 'Diwali',
       altText: 'Diwali offers on motors',
+      channel: 'B2C',
       productId: 'p9',
       isActive: 'true',
       startAt: new Date(2026, 10, 1, 9, 0).toISOString(),
@@ -268,7 +345,7 @@ describe('the Banners screen', () => {
       {
         method: 'PATCH',
         path: '/admin/banners/b1',
-        body: { name: 'Monsoon sale — week 2', altText: 'Monsoon sale artwork', productId: null, isActive: true, startAt: null, endAt: null },
+        body: { name: 'Monsoon sale — week 2', altText: 'Monsoon sale artwork', channel: 'B2C', productId: null, isActive: true, startAt: null, endAt: null },
       },
     ]);
   });
@@ -300,7 +377,7 @@ describe('the Banners screen', () => {
     await waitFor(() =>
       expect(screen.getAllByTestId(/^banner-row-b\d$/).map((row) => row.props.testID)).toEqual(['banner-row-b2', 'banner-row-b1']),
     );
-    expect(writes()).toEqual([{ method: 'PUT', path: '/admin/banners/order', body: { bannerIds: ['b2', 'b1'] } }]);
+    expect(writes()).toEqual([{ method: 'PUT', path: '/admin/banners/order', body: { channel: 'B2C', bannerIds: ['b2', 'b1'] } }]);
   });
 
   it('deletes a banner only after it is confirmed', async () => {
