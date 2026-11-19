@@ -71,41 +71,36 @@
 // Render cron service declared in render.yaml - daily at 02:00:
 //   0 2 * * *  cd /srv/marketplace/server && node scripts/affiliate-housekeeping.js --json
 
+// Since Phase 1 Task 1 the API also runs this itself (`affiliate.promotePayable`
+// in src/maintenance/index.js, at AFFILIATE_PROMOTE_AT_UTC — 02:00 by default —
+// and every AFFILIATE_PROMOTE_INTERVAL_MS after). The Render cron is kept
+// during the transition; the two overlapping is safe, because every promotion
+// is a conditional update and every notification is keyed per commission.
+
 import { pathToFileURL } from 'node:url';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
-import env from '../src/config/env.js';
-import commissionService from '../src/services/commission.service.js';
+import { HOUSEKEEPING_DEFAULT_LIMIT, runAffiliateHousekeeping } from '../src/maintenance/housekeeping.js';
 
 /** Per-pass bound. The same default the service itself uses. */
-export const DEFAULT_LIMIT = 200;
+export const DEFAULT_LIMIT = HOUSEKEEPING_DEFAULT_LIMIT;
 
 /**
- * One housekeeping pass.
+ * One housekeeping pass — the function the scheduler runs too.
  *
  * Opens no connection and closes none: the caller owns that lifecycle, which is
  * what lets the tests drive this against the suite's own database rather than
  * against a real one.
  *
+ * It registers the domain event subscribers before it runs. This process never
+ * loads `app.js`, and before it did this a commission reversed here told its
+ * affiliate nothing; a commission that becomes payable now tells them so too.
+ *
  * `holdDays` defaults to the CONFIGURED window rather than being hard-coded,
  * and is reported back in the result so a run's log records which window it
- * applied. "promoted 0" and "promoted 0 under a 15-day window" are very
- * different lines to be reading at 3am.
+ * applied — beside `withheld`, the due commissions left APPROVED because their
+ * order's reversal could not be confirmed first.
  */
-export async function runAffiliateHousekeeping({
-  limit = DEFAULT_LIMIT,
-  holdDays = env.AFFILIATE_HOLD_DAYS,
-} = {}) {
-  const promotion = await commissionService.promotePayable({ limit, holdDays });
-
-  return {
-    action: 'AFFILIATE_HOUSEKEEPING',
-    limit,
-    holdDays,
-    promoted: promotion.promoted,
-    examined: promotion.examined,
-    at: new Date().toISOString(),
-  };
-}
+export { runAffiliateHousekeeping };
 
 /**
  * `--limit=50`.
@@ -136,7 +131,7 @@ async function main() {
     if (!argv.includes('--json')) {
       console.log(
         `  promoted ${result.promoted}/${result.examined} due ` +
-          `under a ${result.holdDays}-day return window`,
+          `under a ${result.holdDays}-day return window · withheld ${result.withheld}`,
       );
     }
   } finally {

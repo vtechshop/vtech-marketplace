@@ -19,6 +19,7 @@
     "perf:scale": "node scripts/perf/scale-test.mjs",
     "housekeeping:auctions": "node scripts/auction-housekeeping.js --json",
     "housekeeping:affiliate": "node scripts/affiliate-housekeeping.js --json",
+    "housekeeping:ads": "node scripts/ads-housekeeping.js --json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",

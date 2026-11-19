@@ -50,6 +50,15 @@ const overrides = {
   NOTIFICATION_SWEEP_INTERVAL_MS: 120_000,
   // The tests run outside production; the defaults tests flip this.
   isProduction: false,
+  // Phase 1 Task 1 added six more jobs. This file is about the original four,
+  // so the new ones are pinned off here; `maintenanceHousekeepingJobs.test.js`
+  // covers them, alongside these.
+  SETTLEMENT_RELEASE_INTERVAL_MS: 0,
+  RESERVATION_RELEASE_INTERVAL_MS: 0,
+  ADS_HOUSEKEEPING_INTERVAL_MS: 0,
+  AUCTION_HOUSEKEEPING_INTERVAL_MS: 0,
+  AFFILIATE_PROMOTE_INTERVAL_MS: 0,
+  REFERRAL_EXPIRY_INTERVAL_MS: 0,
 };
 
 /**
@@ -103,6 +112,24 @@ vi.mock('../../src/config/env.js', async () => {
       },
       get isProduction() {
         return overrides.isProduction;
+      },
+      get SETTLEMENT_RELEASE_INTERVAL_MS() {
+        return overrides.SETTLEMENT_RELEASE_INTERVAL_MS;
+      },
+      get RESERVATION_RELEASE_INTERVAL_MS() {
+        return overrides.RESERVATION_RELEASE_INTERVAL_MS;
+      },
+      get ADS_HOUSEKEEPING_INTERVAL_MS() {
+        return overrides.ADS_HOUSEKEEPING_INTERVAL_MS;
+      },
+      get AUCTION_HOUSEKEEPING_INTERVAL_MS() {
+        return overrides.AUCTION_HOUSEKEEPING_INTERVAL_MS;
+      },
+      get AFFILIATE_PROMOTE_INTERVAL_MS() {
+        return overrides.AFFILIATE_PROMOTE_INTERVAL_MS;
+      },
+      get REFERRAL_EXPIRY_INTERVAL_MS() {
+        return overrides.REFERRAL_EXPIRY_INTERVAL_MS;
       },
     },
   };
@@ -460,7 +487,10 @@ describe('the money reconciliation job', () => {
       const partial = await import('../../src/maintenance/index.js');
       const money = await import('../../src/maintenance/moneyReconciliation.js');
 
-      expect(partial.startMaintenance()).toEqual([B2B_JOB]);
+      // Phase 1 Task 1: the RFQ/quotation expiry job now follows the master
+      // switch too (it was the one job that kept writing), so with maintenance
+      // handed off NOTHING is scheduled — see maintenanceHousekeepingJobs.test.js.
+      expect(partial.startMaintenance()).toEqual([]);
 
       await vi.advanceTimersByTimeAsync(BOOT_DELAY + MONEY_INTERVAL * 2);
       expect(money.runMoneyReconciliation.mock.calls.length, 'it ran with maintenance handed off').toBe(0);

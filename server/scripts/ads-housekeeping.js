@@ -44,36 +44,27 @@
  * nothing except a late status, and two overlapping runs cost nothing at all.
  */
 
-// Suggested crontab entry - every five minutes:
-//   */5 * * * *  cd /srv/marketplace/server && node scripts/ads-housekeeping.js --json
+// Scheduled since Phase 1 Task 1 by the API itself (`ads.housekeeping` in
+// src/maintenance/index.js, every ADS_HOUSEKEEPING_INTERVAL_MS). This script is
+// for a manual or emergency pass:   npm run housekeeping:ads
+// Overlapping the scheduler is safe — both passes are conditional and keyed.
 
 import { pathToFileURL } from 'node:url';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
-import sponsorshipService from '../src/services/sponsorship.service.js';
+import { HOUSEKEEPING_DEFAULT_LIMIT, runAdsHousekeeping } from '../src/maintenance/housekeeping.js';
 
 /** Per-pass bound. The same default the service itself uses. */
-export const DEFAULT_LIMIT = 200;
+export const DEFAULT_LIMIT = HOUSEKEEPING_DEFAULT_LIMIT;
 
 /**
- * One housekeeping pass.
+ * One housekeeping pass — the same function the scheduler runs, so a manual
+ * run and a scheduled run cannot drift apart. It registers the domain event
+ * subscribers first, so a campaign this pass ends still tells its seller.
  *
  * Opens no connection and closes none: the caller owns that lifecycle, which is
  * what lets the tests drive this against the suite's own database.
  */
-export async function runAdsHousekeeping({ limit = DEFAULT_LIMIT } = {}) {
-  const activation = await sponsorshipService.activateDue({ limit });
-  const expiry = await sponsorshipService.expireElapsed({ limit });
-
-  return {
-    action: 'SPONSORED_ADS_HOUSEKEEPING',
-    limit,
-    activated: activation.activated,
-    activationExamined: activation.examined,
-    ended: expiry.ended,
-    expiryExamined: expiry.examined,
-    at: new Date().toISOString(),
-  };
-}
+export { runAdsHousekeeping };
 
 /**
  * `--limit=50`.

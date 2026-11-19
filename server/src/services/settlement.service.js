@@ -1068,7 +1068,14 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
   const filter = { state: LEDGER_STATE.HELD, releaseAt: { $lte: now } };
   if (sellerId) filter.seller = sellerId;
 
-  const due = await SettlementLedgerEntry.find(filter).limit(limit);
+  /**
+   * OLDEST HOLD FIRST, and in the same order every run. Unsorted, which entries
+   * a bounded batch took was up to the storage engine; now the longest-waiting
+   * money is released first and a backlog drains in a predictable order. `_id`
+   * breaks ties between entries with the same release time. Ordering changes
+   * nothing about safety: each entry is still claimed on its own, conditionally.
+   */
+  const due = await SettlementLedgerEntry.find(filter).sort({ releaseAt: 1, _id: 1 }).limit(limit);
 
   let released = 0;
   let amount = 0;

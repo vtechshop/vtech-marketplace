@@ -567,8 +567,12 @@ export async function commitReservation({ reservationId, session } = {}) {
  * row. Each reservation is released in its own transaction so one bad record
  * cannot block the rest of the sweep.
  *
- * Called opportunistically at the start of every reservation, and available to
- * a scheduled job when one exists.
+ * Called on a schedule (`inventory.releaseExpired` in maintenance/index.js) and,
+ * opportunistically, when a retail order is placed. A lapsed hold is safe to
+ * release whichever channel it belongs to: paying for the order (and confirming
+ * cash on delivery) takes the stock again through the same atomic guard as
+ * placement, and a release matched on the reservation id cannot clear a newer
+ * hold's flags.
  */
 export async function releaseExpired({ limit = 50 } = {}) {
   const overdue = await InventoryReservation.find({

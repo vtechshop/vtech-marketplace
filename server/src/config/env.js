@@ -200,6 +200,44 @@ const envSchema = z.object({
   /** Orders examined per run. The next run takes the next batch. */
   MONEY_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
 
+  /*
+   * --- Scheduled housekeeping (Phase 1, Task 1) ----------------------------
+   *
+   * Sweeps that existed as idempotent service functions but ran only when
+   * somebody happened to trigger them (an admin button, a seller opening a
+   * page, another order being placed) or only from a Render cron. Each is its
+   * own job in `src/maintenance/index.js`, each has its own interval here, and
+   * every one of them is OFF wherever `PAYMENT_SWEEP_INTERVAL_MS=0` — the
+   * switch a machine pointed at a shared cluster already sets so that it does
+   * not write to somebody else's data. `0` turns one off on its own.
+   */
+
+  /** Seller earnings whose hold window has closed: HELD -> PAYABLE (ms). */
+  SETTLEMENT_RELEASE_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(900_000),
+  /** Stock holds past their expiry, returned to the shelf (ms). */
+  RESERVATION_RELEASE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(300_000),
+  /** Sponsored-ad campaigns: start what is due, end what has elapsed (ms). */
+  ADS_HOUSEKEEPING_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(600_000),
+  /** Sponsored-space auctions and bookings: the whole monthly lifecycle (ms). */
+  AUCTION_HOUSEKEEPING_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(900_000),
+  /**
+   * Affiliate commissions past their return window: APPROVED -> PAYABLE.
+   *
+   * Runs on a UTC CLOCK, not from boot: at AFFILIATE_PROMOTE_AT_UTC and then
+   * every AFFILIATE_PROMOTE_INTERVAL_MS after it. The defaults — daily at
+   * 02:00 UTC — are the Render cron's own schedule, so moving the sweep in
+   * here changes nothing an affiliate can see. A shorter cadence is a business
+   * decision, not a tuning knob.
+   */
+  AFFILIATE_PROMOTE_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(86_400_000),
+  AFFILIATE_PROMOTE_AT_UTC: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'AFFILIATE_PROMOTE_AT_UTC must be HH:MM in 24-hour UTC')
+    .default('02:00'),
+  /** Referrals whose attribution window has closed: ACTIVE -> EXPIRED (ms). */
+  REFERRAL_EXPIRY_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(86_400_000),
+
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
   // REFERRAL WINS, and each new one restarts this window.

@@ -16,9 +16,7 @@ import { globalLimiter } from './middleware/rateLimiter.js';
 import { notFound } from './middleware/notFound.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import v1Routes from './routes/v1/index.js';
-import { registerAffiliateSubscribers } from './services/affiliate.subscribers.js';
-import { registerSettlementSubscribers } from './services/settlement.subscribers.js';
-import { registerNotificationSubscribers } from './services/notification.subscribers.js';
+import { registerDomainSubscribers } from './domain/subscribers.js';
 import { safeRequestUrl } from './observability/safeUrl.js';
 
 /**
@@ -33,24 +31,14 @@ import { safeRequestUrl } from './observability/safeUrl.js';
 /**
  * Downstream effects subscribe to order events once, here, at module load.
  *
- * Registration is idempotent, and it lives beside the app rather than inside a
- * service so the wiring is visible in one place: reading this file tells you
- * what reacts to a paid order without grepping for emitters.
+ * Registration is idempotent. The list and its order — affiliate, then
+ * settlement (DELIVERED, CANCELLED, REFUNDED — not PAID: a paid order is not an
+ * earned one), then notifications LAST so the commission or ledger entry exists
+ * before anybody is told about it — live in `domain/subscribers.js`, shared with
+ * the housekeeping runners so a cron or manual run has the same subscribers as
+ * this process.
  */
-registerAffiliateSubscribers();
-/**
- * Phase K. Settlement reacts to DELIVERED, CANCELLED and REFUNDED — notably NOT
- * to PAID, because a paid order is not an earned one. See the header of
- * settlement.subscribers.js.
- */
-registerSettlementSubscribers();
-/**
- * Phase L. Notifications subscribe LAST, so an affiliate commission or a
- * settlement entry already exists by the time somebody is told about it —
- * handlers run in registration order, and a notification that arrives before
- * the thing it describes is a support ticket.
- */
-registerNotificationSubscribers();
+registerDomainSubscribers();
 
 const app = express();
 
