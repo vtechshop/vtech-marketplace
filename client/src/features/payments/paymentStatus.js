@@ -67,18 +67,30 @@ export function paymentBadge(payment) {
  * headings above it.
  */
 export function failureHeading(payment) {
+  // Closed by the server because another payment for the order went through.
+  if (payment?.failure?.code === 'SUPERSEDED') return 'This attempt was not needed';
   if (payment?.status === 'CANCELLED') return 'Payment cancelled';
   if (payment?.failure?.code === 'EXPIRED') return 'This payment attempt expired';
   return 'Payment failed';
 }
 
-/** What the reader should do next, given how the attempt ended. */
+/**
+ * What the reader should do next, given how the attempt ended.
+ *
+ * AN EXPIRED ATTEMPT DOES NOT PROMISE "NOTHING WAS CHARGED". The window can
+ * close while the customer is still paying, and the gateway may take the money
+ * a moment later. The server then matches it to the order, or refunds it in
+ * full — so that is what is said. The app says the same (checkout/payment.tsx).
+ */
 export function failureGuidance(payment) {
+  if (payment?.failure?.code === 'SUPERSEDED') {
+    return 'Another payment for this order went through, so this attempt was closed. If you are charged for this one as well, it is refunded in full automatically.';
+  }
   if (payment?.status === 'CANCELLED') {
     return 'You cancelled this attempt. Your order is still waiting and nothing has been charged.';
   }
   if (payment?.failure?.code === 'EXPIRED') {
-    return 'Payment attempts are held open for a limited time. Nothing was charged, and your order is still waiting — start a new attempt when you are ready.';
+    return 'Payment attempts are held open for a limited time, and this one closed before the payment was confirmed. Your order is still waiting — start a new attempt when you are ready. If your bank shows this payment as taken, it is matched to your order automatically, or refunded in full.';
   }
   return 'Nothing has been charged and your order is still waiting.';
 }

@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as userController from './user.controller.js';
 import { updateProfileSchema, listUsersSchema } from './user.validation.js';
+import { audit } from '../admin/adminAccessAudit.js';
 
 /**
  * /api/v1/users
@@ -32,10 +33,11 @@ router.get(
   '/',
   authorize(PERMISSIONS.USER_READ_ANY),
   validate({ query: listUsersSchema }),
+  audit.usersModuleList,
   userController.listUsers,
 );
 
 // Your own record, or anyone's if you hold USER_READ_ANY.
-router.get('/:userId', requireSelfOr(PERMISSIONS.USER_READ_ANY), userController.getUserById);
+router.get('/:userId', requireSelfOr(PERMISSIONS.USER_READ_ANY), audit.usersModuleDetail, userController.getUserById);
 
 export default router;

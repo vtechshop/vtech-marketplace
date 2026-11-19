@@ -130,6 +130,7 @@ const AdminAudit = lazy(() =>
 );
 const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
+const AdminListings = lazy(() => import('@/pages/admin/AdminListings'));
 const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
 const AdminCategories = lazy(() => import('@/pages/admin/AdminCategories'));
 const AdminBanners = lazy(() => import('@/pages/admin/AdminBanners'));
@@ -488,6 +489,12 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_APPROVE]} />,
             children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
+          },
+          {
+            // Every listing across sellers: GET /admin/products needs PRODUCT_READ_ANY.
+            // Suspending and reinstating need PRODUCT_SUSPEND, checked on the page and the server.
+            element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_READ_ANY]} />,
+            children: [{ path: 'admin/listings', element: withSuspense(AdminListings) }],
           },
           {
             // CATEGORY_MANAGE is what every /admin/categories endpoint checks.

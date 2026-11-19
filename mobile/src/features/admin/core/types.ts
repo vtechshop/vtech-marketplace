@@ -220,6 +220,27 @@ export interface PendingProduct extends ReviewProduct {
   seller: ReviewSeller | null;
 }
 
+/** Why, when and by whom a listing was taken down — its latest PRODUCT_SUSPENDED audit row. */
+export interface ListingSuspension {
+  reason: string | null;
+  at: string | null;
+  by: string | null;
+}
+
+/** Whether a suspended listing may go back on sale now, and if not, why — the server's own check. */
+export interface ListingReinstatement {
+  eligible: boolean;
+  problems: { field: string; message: string }[];
+}
+
+/** One row of `GET /admin/products` — every listing, across sellers (Task 5). */
+export interface AdminListing extends ReviewProduct {
+  seller: ReviewSeller | null;
+  /** Set only on a SUSPENDED listing. */
+  suspension: ListingSuspension | null;
+  reinstatement: ListingReinstatement | null;
+}
+
 export interface ProductReviewDetail {
   /** Null when the id names no product: the server answers 200 with nothing. */
   product: ReviewProduct | null;

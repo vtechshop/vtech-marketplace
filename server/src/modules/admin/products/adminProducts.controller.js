@@ -84,7 +84,7 @@ async function approvedAtFor(doc) {
 export const getProductForReview = asyncHandler(async (req, res) => {
   const doc = await Product.findById(req.validated.params.productId).populate(
     'seller',
-    'businessName sellerType status',
+    'businessName sellerType status sellingChannels',
   );
 
   if (!doc) {
@@ -100,6 +100,8 @@ export const getProductForReview = asyncHandler(async (req, res) => {
       readiness: productService.validateForSubmission(doc),
       // Advisory only: the administrator decides, through POST /review.
       aiReview: productAiReview.toAdminView(await productAiReview.latestForProduct(doc._id)),
+      // Why it was taken down, and whether it may go back now (Task 5).
+      ...suspensionView(doc, await suspensionsFor(doc.status === PRODUCT_STATUS.SUSPENDED ? [doc._id] : [])),
       seller: doc.seller?.businessName
         ? {
             id: doc.seller._id.toString(),
@@ -109,6 +111,93 @@ export const getProductForReview = asyncHandler(async (req, res) => {
           }
         : null,
     },
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Every listing — and taking ONE down (Task 5)
+ * -------------------------------------------------------------------------- */
+
+const sellerSummary = (seller) =>
+  seller?.businessName
+    ? {
+        id: seller._id.toString(),
+        businessName: seller.businessName,
+        sellerType: seller.sellerType,
+        status: seller.status,
+      }
+    : seller
+      ? { id: String(seller) }
+      : null;
+
+/**
+ * Why, when and by whom each suspended listing was taken down: its latest
+ * PRODUCT_SUSPENDED audit row — written by the suspension itself, in the same
+ * call. One query for the page. Read only.
+ */
+async function suspensionsFor(ids) {
+  if (ids.length === 0) return new Map();
+  const rows = await AuditLog.aggregate([
+    { $match: { resourceType: 'Product', resourceId: { $in: ids }, action: AUDIT_ACTIONS.PRODUCT_SUSPENDED } },
+    { $sort: { createdAt: -1, _id: -1 } },
+    { $group: { _id: '$resourceId', reason: { $first: '$message' }, at: { $first: '$createdAt' }, by: { $first: '$actor' } } },
+  ]);
+  return new Map(rows.map((row) => [String(row._id), { reason: row.reason ?? null, at: row.at, by: row.by ? String(row.by) : null }]));
+}
+
+/** What the console needs about a listing's suspension, beside the listing. */
+function suspensionView(doc, suspensions) {
+  if (doc.status !== PRODUCT_STATUS.SUSPENDED) return { suspension: null, reinstatement: null };
+  const problems = productService.reinstatementProblemsFor(doc, doc.seller?.status ? doc.seller : null);
+  return {
+    suspension: suspensions.get(String(doc._id)) ?? null,
+    reinstatement: { eligible: problems.length === 0, problems },
+  };
+}
+
+/** GET /admin/products — every listing, across sellers. */
+export const listProducts = asyncHandler(async (req, res) => {
+  const { items, total, page, limit } = await productService.listForAdmin(req.validated.query);
+  const suspensions = await suspensionsFor(
+    items.filter((doc) => doc.status === PRODUCT_STATUS.SUSPENDED).map((doc) => doc._id),
+  );
+
+  return sendPaginated(res, {
+    items: items.map((doc) => ({
+      ...productService.toContractShape(doc),
+      seller: sellerSummary(doc.seller),
+      ...suspensionView(doc, suspensions),
+    })),
+    page,
+    limit,
+    total,
+    message: 'Products',
+  });
+});
+
+/** POST /admin/products/:productId/suspend — take one live listing down. */
+export const suspendProduct = asyncHandler(async (req, res) => {
+  const { product, changed } = await productService.suspendByAdmin(req.validated.params.productId, {
+    adminUserId: req.auth.userId,
+    reason: req.validated.body.reason,
+    req,
+  });
+  return sendSuccess(res, {
+    message: changed ? 'Product suspended' : 'Product was already suspended',
+    data: { product, changed },
+  });
+});
+
+/** POST /admin/products/:productId/reinstate — put a suspended listing back on sale. */
+export const reinstateProduct = asyncHandler(async (req, res) => {
+  const { product, changed } = await productService.reinstateByAdmin(req.validated.params.productId, {
+    adminUserId: req.auth.userId,
+    note: req.validated.body.note,
+    req,
+  });
+  return sendSuccess(res, {
+    message: changed ? 'Product reinstated' : 'Product was already live',
+    data: { product, changed },
   });
 });
 

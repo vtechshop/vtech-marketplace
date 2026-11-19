@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import User from '../../models/User.js';
 import RefreshToken from '../../models/RefreshToken.js';
 import PasswordResetToken from '../../models/PasswordResetToken.js';
@@ -14,6 +15,7 @@ import {
   hashPasswordResetToken,
 } from '../../utils/token.js';
 import { recordAudit } from '../../services/auditLog.service.js';
+import notificationDeviceService from '../../services/notificationDevice.service.js';
 import { sendPasswordResetEmail } from './resetEmail.js';
 
 /**
@@ -24,12 +26,13 @@ import { sendPasswordResetEmail } from './resetEmail.js';
  * without starting Express.
  */
 
-function issueAccessToken(user) {
+function issueAccessToken(user, sessionId = null) {
   return signAccessToken({
     userId: user._id,
     roles: user.roles,
     permissions: resolvePermissions(user.roles),
     tokenVersion: user.tokenVersion,
+    sessionId,
   });
 }
 
@@ -49,6 +52,14 @@ export const REFRESH_RACE_GRACE_MS = 10_000;
  * tokens already issued — the client then refreshes and is handed a new one —
  * so every action that means "sign this user out" goes through here.
  *
+ * It also stops push to every handset the user registered. A phone is only
+ * ever signed in through one of these sessions, so when they all end, none of
+ * those phones is signed in any more — and a stolen or shared one must not
+ * keep showing the account's notifications. Device retirement is best effort:
+ * the sessions are already over, and a failed device write must not turn a
+ * completed sign-out into an error. (Delivery re-checks that a device's
+ * session is live before every push anyway, so nothing is sent regardless.)
+ *
  * Scoped to one user, always. Returns how many sessions were ended.
  */
 export async function revokeRefreshSessions(userId) {
@@ -56,21 +67,32 @@ export async function revokeRefreshSessions(userId) {
     { user: userId, revokedAt: null },
     { $set: { revokedAt: new Date() } },
   );
+
+  await notificationDeviceService.removeAllDevices(userId).catch((error) => {
+    logger.warn('Could not retire push devices after revoking sessions', {
+      userId: String(userId),
+      message: error.message,
+    });
+  });
+
   return result.modifiedCount ?? 0;
 }
 
 async function createSession(user, { userAgent, ipAddress } = {}) {
   const { token, tokenHash, expiresAt } = generateRefreshToken();
+  // A new sign-in is a new session. Rotation carries this id forward.
+  const sessionId = crypto.randomUUID();
 
   await RefreshToken.create({
     user: user._id,
     tokenHash,
     expiresAt,
+    sessionId,
     userAgent: userAgent ?? null,
     ipAddress: ipAddress ?? null,
   });
 
-  return { accessToken: issueAccessToken(user), refreshToken: token };
+  return { accessToken: issueAccessToken(user, sessionId), refreshToken: token };
 }
 
 export async function register({ firstName, lastName, email, password, phone, role }, context = {}) {
@@ -185,10 +207,8 @@ export async function refresh(rawToken, context = {}) {
       logger.warn('Refresh token reuse detected, revoking all sessions', {
         userId: seen.user.toString(),
       });
-      await RefreshToken.updateMany(
-        { user: seen.user, revokedAt: null },
-        { $set: { revokedAt: new Date() } },
-      );
+      // Every session, and so every handset — the thief may hold one of them.
+      await revokeRefreshSessions(seen.user);
     }
 
     throw ApiError.unauthorized('Session expired, please sign in again', {
@@ -203,33 +223,55 @@ export async function refresh(rawToken, context = {}) {
     throw ApiError.unauthorized('Session is no longer valid');
   }
 
+  // The successor is the same sign-in. A row from before session ids existed
+  // starts one here, so it is bound from its first rotation on.
+  const sessionId = stored.sessionId ?? crypto.randomUUID();
+
   await RefreshToken.create({
     user: user._id,
     tokenHash: next.tokenHash,
     expiresAt: next.expiresAt,
+    sessionId,
     userAgent: context.userAgent ?? null,
     ipAddress: context.ipAddress ?? null,
   });
 
-  return { user, accessToken: issueAccessToken(user), refreshToken: next.token };
+  return { user, accessToken: issueAccessToken(user, sessionId), refreshToken: next.token };
 }
 
-/** Ends the current session only. */
+/**
+ * Ends the current session only.
+ *
+ * And stops push to the handset that signed in with it — only that one. The
+ * user's other phones are other sessions and keep receiving. This is the
+ * server's half of a one-device sign-out, so it holds even when the app could
+ * not make its own call to remove the device first.
+ */
 export async function logout(rawToken) {
   if (!rawToken) return;
 
-  await RefreshToken.updateOne(
+  const ended = await RefreshToken.findOneAndUpdate(
     { tokenHash: hashRefreshToken(rawToken), revokedAt: null },
     { $set: { revokedAt: new Date() } },
   );
+
+  if (ended?.sessionId) {
+    await notificationDeviceService
+      .removeSessionDevices(ended.user, ended.sessionId)
+      .catch((error) => {
+        logger.warn('Could not retire the push device for an ended session', {
+          message: error.message,
+        });
+      });
+  }
 }
 
-/** Ends every session and invalidates outstanding access tokens. */
+/**
+ * Ends every session and invalidates outstanding access tokens — and with
+ * them every handset's push registration (see revokeRefreshSessions).
+ */
 export async function logoutAll(userId) {
-  await RefreshToken.updateMany(
-    { user: userId, revokedAt: null },
-    { $set: { revokedAt: new Date() } },
-  );
+  await revokeRefreshSessions(userId);
   await User.updateOne({ _id: userId }, { $inc: { tokenVersion: 1 } });
 }
 
@@ -249,10 +291,8 @@ export async function changePassword(userId, { currentPassword, newPassword }) {
   user.tokenVersion += 1;
   await user.save();
 
-  await RefreshToken.updateMany(
-    { user: user._id, revokedAt: null },
-    { $set: { revokedAt: new Date() } },
-  );
+  // Every session, and every handset's push registration with them.
+  await revokeRefreshSessions(user._id);
 
   logger.info('Password changed', { userId: user._id.toString() });
   return user;
@@ -424,10 +464,9 @@ export async function resetPassword({ token, newPassword }, context = {}) {
   user.tokenVersion += 1;
   await user.save();
 
-  await RefreshToken.updateMany(
-    { user: user._id, revokedAt: null },
-    { $set: { revokedAt: new Date() } },
-  );
+  // Every session, and every handset's push registration with them — an
+  // attacker's phone included.
+  await revokeRefreshSessions(user._id);
 
   // Any other link still outstanding for this account dies with the old
   // password — including one an attacker requested moments earlier.

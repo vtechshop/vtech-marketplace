@@ -1,15 +1,11 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import * as Device from 'expo-device';
-import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
-import { api } from '../../api/client';
-import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthProvider';
-import { resolveNotificationLink } from './push';
-import { toAppRoute } from './notificationRoutes';
 import { loadNotifications } from './notificationsModule';
-import { projectId } from './deviceRegistration';
+import { projectId, registerDevice } from './deviceRegistration';
+import { claimTap, holdTap, resolveTap, takeHeldTap, type TapPayload } from './notificationTaps';
 
 /**
  * ==========================================================================
@@ -29,12 +25,15 @@ import { projectId } from './deviceRegistration';
  * upserts on the token so that produces one row rather than one per launch.
  *
  * ---------------------------------------------------------------------------
- * AND DE-REGISTRATION HAPPENS ON SIGN-OUT
+ * AND DE-REGISTRATION OF THIS HANDSET ONLY HAPPENS ON SIGN-OUT
  * ---------------------------------------------------------------------------
  * Without it, the next person to sign in on a shared handset keeps receiving
- * the previous account's order and payout notifications. The server also
- * reassigns a token that arrives under a new account, so the two mechanisms
- * cover each other.
+ * the previous account's notifications. The server also binds each handset to
+ * the sign-in that registered it, and reassigns a token that arrives under a
+ * new account, so the mechanisms cover each other. Signing out on one phone
+ * never touches the account's other phones. The lifecycle is described in
+ * `deviceRegistration.ts`; registering on sign-in and launch is the session's
+ * job (`AuthProvider`), not a screen's.
  */
 
 export interface PushRegistration {
@@ -42,10 +41,16 @@ export interface PushRegistration {
   reason?: 'NO_DEVICE' | 'DENIED' | 'NO_PROJECT_ID' | 'FAILED' | 'UNSUPPORTED';
 }
 
+/**
+ * Turning push on, from a screen.
+ *
+ * Keeping the handset registered for whoever is signed in is the SESSION's
+ * job (`AuthProvider` registers on every sign-in, sign-up and launch, silently,
+ * when permission is already granted), so this hook no longer registers on its
+ * own when a screen mounts. What is left is the part only a screen can do:
+ * ask for permission, at a moment where the reason is obvious.
+ */
 export function usePushRegistration() {
-  const { isAuthenticated } = useAuth();
-  const registered = useRef(false);
-
   /**
    * Ask, mint, register.
    *
@@ -78,111 +83,118 @@ export function usePushRegistration() {
       await Notifications.setNotificationChannelAsync('default', {
         name: 'Order and account updates',
         importance: Notifications.AndroidImportance.DEFAULT,
-        // An order total or a payout amount on a locked screen is a disclosure
-        // to whoever is holding the phone.
+        // Hidden on a locked screen. The server sends only generic words now,
+        // but the channel stays private regardless.
         lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
       });
     }
 
-    const id = projectId();
-    if (!id) {
-      // Operator configuration, not a bug. Reported rather than thrown so the
-      // app works normally without push.
-      return { enabled: false, reason: 'NO_PROJECT_ID' };
-    }
+    // Operator configuration, not a bug. Reported rather than thrown so the
+    // app works normally without push.
+    if (!projectId()) return { enabled: false, reason: 'NO_PROJECT_ID' };
 
-    try {
-      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId: id });
-
-      await api.post(ENDPOINTS.customer.notifications.devices, {
-        token,
-        platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
-        appVersion: Constants.expoConfig?.version,
-      });
-
-      registered.current = true;
-      return { enabled: true };
-    } catch {
-      // Push is an enhancement. A failed registration must never surface as an
-      // error the user has to dismiss.
-      return { enabled: false, reason: 'FAILED' };
-    }
+    const result = await registerDevice();
+    return result.registered ? { enabled: true } : { enabled: false, reason: 'FAILED' };
   }, []);
-
-  /**
-   * Re-register whenever a session begins.
-   *
-   * Not on every render, and not before sign-in: a device row belongs to an
-   * account, so registering while signed out would have nobody to attach it to.
-   */
-  useEffect(() => {
-    if (!isAuthenticated || registered.current) return;
-
-    (async () => {
-      const Notifications = loadNotifications();
-      if (!Notifications) return;
-
-      const permission = await Notifications.getPermissionsAsync();
-      // Only re-register silently if permission was ALREADY granted. Asking
-      // here would be a prompt with no context.
-      if (permission.granted) await register();
-    })();
-  }, [isAuthenticated, register]);
 
   return { register };
 }
 
 /**
- * Route a notification tap.
+ * Route a notification tap — once, and only for the account it belongs to.
  *
- * The SERVER supplies the destination as a relative in-app path, validated
- * against an allowlist of shapes when the notification was created. This
- * re-checks it at the sink — a payload is attacker-influenceable in principle,
- * and `//evil.example` or a `javascript:` URL must never become a destination.
+ * A push carries a notification id and nothing else. `notificationTaps` claims
+ * each tap exactly once and asks the server, as whoever is signed in, where it
+ * leads; the server answers only the notification's own recipient. See that
+ * file for why.
  *
- * Authorisation is unchanged by arriving from a notification: the destination
- * screen fetches from the server, which applies the same rules it always does.
- * Somebody else's order answers 404 whether it was reached from a tap, a link
- * or a guess (C10).
+ * SUBSCRIBED ONCE. The listener and the cold-start read happen when the app
+ * starts and never again — the old version re-read "the last response" every
+ * time the signed-in state changed, which replayed the launch tap for whoever
+ * signed in next.
+ *
+ * A tap that arrives while nobody is signed in (or while the session is still
+ * being restored) WAITS. It is followed when somebody signs in, and the server
+ * decides whether it is theirs.
  */
 export function useNotificationRouting() {
   const router = useRouter();
-  const { isAuthenticated } = useAuth();
+  const { user, isRestoring } = useAuth();
 
+  /** Who a tap would be followed for right now. Null while restoring. */
+  const signedInAs = isRestoring ? null : (user?.id ?? null);
+  const signedInRef = useRef<string | null>(signedInAs);
+  const restoringRef = useRef(isRestoring);
+  const routerRef = useRef(router);
+
+  useEffect(() => {
+    routerRef.current = router;
+  }, [router]);
+
+  const follow = useCallback(async (notificationId: string) => {
+    const asUser = signedInRef.current;
+    const outcome = await resolveTap(notificationId);
+    // The account changed while the server was asked. Whatever it said was
+    // said to somebody else.
+    if (!asUser || signedInRef.current !== asUser) return;
+
+    if (outcome.kind === 'open') routerRef.current.push(outcome.route as never);
+    else if (outcome.kind === 'inbox') routerRef.current.push('/notifications' as never);
+  }, []);
+
+  const onTap = useCallback(
+    (tap: TapPayload) => {
+      const notificationId = claimTap(tap);
+      if (!notificationId) return;
+
+      if (signedInRef.current) {
+        void follow(notificationId);
+        return;
+      }
+
+      holdTap(notificationId);
+      // Still restoring: the session may yet come back. Otherwise ask them to
+      // sign in; the tap is followed after, if it is theirs. The sign-in screen
+      // is given no destination — the server will supply it.
+      if (!restoringRef.current) routerRef.current.push('/(auth)/login' as never);
+    },
+    [follow],
+  );
+
+  /* Somebody is signed in now: follow a tap that was waiting for them. */
+  useEffect(() => {
+    signedInRef.current = signedInAs;
+    restoringRef.current = isRestoring;
+    if (!signedInAs) return;
+
+    const held = takeHeldTap();
+    if (held) void follow(held);
+  }, [signedInAs, isRestoring, follow]);
+
+  /* Subscribe ONCE. */
   useEffect(() => {
     // No library, no taps to route. See `notificationsModule`.
     const Notifications = loadNotifications();
     if (!Notifications) return;
 
-    const go = (data: unknown) => {
-      // Checked as a safe in-app path, then translated from the website's path
-      // to this app's own. See `notificationRoutes`.
-      const link = toAppRoute(
-        resolveNotificationLink((data as { link?: string } | undefined)?.link ?? null),
-      );
-      if (!link) return;
-
-      if (!isAuthenticated) {
-        // Sign in first, then continue to where the notification pointed.
-        // The path carries no token and grants nothing on its own.
-        router.push({ pathname: '/(auth)/login', params: { next: link } });
-        return;
-      }
-
-      router.push(link as never);
-    };
+    const asTap = (response: {
+      notification: { request: { identifier: string; content: { data?: unknown } } };
+    }): TapPayload => ({
+      identifier: response.notification.request.identifier,
+      data: response.notification.request.content.data,
+    });
 
     // A tap while the app is running, or in the background.
     const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
-      go(response.notification.request.content.data);
+      onTap(asTap(response));
     });
 
-    // A tap that COLD-STARTED the app. Without this the notification opens the
-    // home screen and the reason for tapping is lost.
-    void Notifications.getLastNotificationResponseAsync().then((response) => {
-      if (response) go(response.notification.request.content.data);
-    });
+    // A tap that COLD-STARTED the app. Read once, then cleared, so it is not
+    // there to be read again; the claim in `notificationTaps` is the backstop.
+    const launched = Notifications.getLastNotificationResponse?.();
+    if (launched) onTap(asTap(launched));
+    Notifications.clearLastNotificationResponse?.();
 
     return () => subscription.remove();
-  }, [router, isAuthenticated]);
+  }, [onTap]);
 }

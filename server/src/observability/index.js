@@ -35,7 +35,7 @@
 
 import { SEVERITY } from '../constants/observability.js';
 import { getRequestId } from './context.js';
-import { redactContext } from './redact.js';
+import { redactContext, sanitiseError, scrubText } from './redact.js';
 import { getProvider } from './providers/index.js';
 
 /**
@@ -81,12 +81,21 @@ export function capture({ severity, message, context, error }) {
      * happened, and reconciling those during an incident is not a puzzle worth
      * setting.
      */
+    /**
+     * SECURITY FIX 5 — NOTHING RAW REACHES AN ADAPTER.
+     *
+     * The message is scrubbed, and the Error is replaced by a sanitised copy
+     * (redact.js `sanitiseError`): same name, same stack frames, but message,
+     * stack text, cause chain and extra fields scrubbed of emails, phone
+     * numbers, tokens and secret query values. Every adapter — console,
+     * memory, and any vendor SDK added later — receives only this.
+     */
     provider.capture({
       severity,
-      message,
+      message: scrubText(message ?? ''),
       failure: redacted?.failure,
       requestId: getRequestId(),
-      error: error instanceof Error ? error : undefined,
+      error: sanitiseError(error),
       context: redacted,
       timestamp: new Date().toISOString(),
     });

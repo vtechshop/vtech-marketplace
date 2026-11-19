@@ -4,7 +4,7 @@ import Product from '../models/Product.js';
 import SellerProfile from '../models/SellerProfile.js';
 import ProductAiReview from '../models/ProductAiReview.js';
 import PlatformSetting, { SETTINGS_KEY } from '../models/PlatformSetting.js';
-import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import AuditLog, { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { recordAudit } from './auditLog.service.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { PRODUCT_STATUS, SELLER_STATUS } from '../constants/status.js';
@@ -52,7 +52,7 @@ import { approveAndPublish, validateForSubmission } from './product.service.js';
  * Every reason this review may NOT be auto-approved, from the state given.
  * Empty means every gate passed. Pure: no reads, no writes, no clock.
  */
-export function autoApproveBlockers({ allowed, setting, review, newestReviewId, product, seller, submissionProblems }) {
+export function autoApproveBlockers({ allowed, setting, review, newestReviewId, product, seller, submissionProblems, previouslySuspended }) {
   const blockers = [];
 
   // The two switches, and the window they open.
@@ -116,6 +116,9 @@ export function autoApproveBlockers({ allowed, setting, review, newestReviewId, 
   }
   if (!newestReviewId || String(newestReviewId) !== String(review._id)) blockers.push(B.NOT_NEWEST_REVIEW);
   if (!seller || seller.status !== SELLER_STATUS.APPROVED) blockers.push(B.SELLER_NOT_APPROVED);
+  // A listing the platform team suspended comes back only by a person's decision:
+  // the AI must not overrule a human takedown. Anything but an explicit false blocks.
+  if (previouslySuspended !== false) blockers.push(B.PREVIOUSLY_SUSPENDED);
 
   return [...new Set(blockers)];
 }
@@ -129,6 +132,9 @@ async function loadState(reviewId, session = null) {
     ? await ProductAiReview.findOne({ product: review.product }).sort({ requestedAt: -1, _id: -1 }).select('_id').session(session)
     : null;
   const settings = await PlatformSetting.findOne({ key: SETTINGS_KEY }).select('aiAutoApprove').session(session);
+  const suspended = product
+    ? await AuditLog.exists({ resourceType: 'Product', resourceId: product._id, action: AUDIT_ACTIONS.PRODUCT_SUSPENDED }).session(session)
+    : null;
   return {
     allowed: env.AI_AUTO_APPROVE_ALLOWED === true,
     setting: settings?.aiAutoApprove ?? null,
@@ -137,6 +143,7 @@ async function loadState(reviewId, session = null) {
     product,
     seller,
     submissionProblems: product ? validateForSubmission(product) : [],
+    previouslySuspended: Boolean(suspended),
   };
 }
 

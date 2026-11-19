@@ -244,6 +244,17 @@ const envSchema = z.object({
   // enough that a slow provider is not double-sent to; short enough that a
   // crashed worker's work is recovered within one sweep.
   NOTIFICATION_LEASE_MINUTES: z.coerce.number().int().min(1).max(120).default(5),
+  // How often the in-process scheduler sends due email and push deliveries
+  // and recovers ones a crashed worker left behind, in milliseconds.
+  //
+  // DELIBERATELY NO DEFAULT HERE. Left unset, it means one minute in
+  // production and OFF everywhere else (see notificationSweepIntervalMs in
+  // maintenance/index.js): a developer's machine pointed at a shared database
+  // must not claim that database's deliveries and mark them sent through the
+  // mock provider, so real recipients never get them. Set it to turn the job
+  // on outside production; `0` (or an empty value) always turns it off. It is
+  // also off wherever PAYMENT_SWEEP_INTERVAL_MS is 0.
+  NOTIFICATION_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).optional(),
 
   // --- Push notifications (Phase P) -------------------------------------
   // Which service carries a push. `mock` is deterministic for development and
@@ -416,5 +427,8 @@ const env = Object.freeze({
  * development and nothing in the test suite.
  */
 enforceProductionSafety(env);
+
+/** The schema itself, so a test can check a field's rules without anyone's `.env`. */
+export { envSchema };
 
 export default env;

@@ -7,6 +7,7 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   useRfq,
+  useSubmitRfq,
   useWithdrawRfq,
   useAnswerClarification,
   useAcceptQuotation,
@@ -17,6 +18,7 @@ import { RfqThreadLayout, NextStepPanel } from '@/features/b2b/rfq/RfqThreadLayo
 import { QuotationCard } from '@/features/b2b/rfq/QuotationTerms';
 import { AcceptQuoteDialog, CounterOfferDialog, ReasonDialog, TextArea } from '@/features/b2b/rfq/RfqDialogs';
 import { requestTitle } from '@/features/b2b/rfq/rfqDisplay';
+import { ContactDetailsNotice, ContactDetailsErrors } from '@/features/b2b/ContactDetailsNotice';
 
 const LIVE = ['SUBMITTED', 'VIEWED', 'NEGOTIATING', 'REVISED'];
 
@@ -45,6 +47,7 @@ export function RfqDetail() {
   const reject = useRejectQuotation();
   const counter = useCounterQuotation();
   const withdraw = useWithdrawRfq();
+  const send = useSubmitRfq();
 
   const [dialog, setDialog] = useState(null);
   const [accepted, setAccepted] = useState(null);
@@ -81,6 +84,7 @@ export function RfqDetail() {
   const canCounter = live && supplierMove && !quotation.isFinal;
   const canReject = live;
   const canWithdraw = !rfq.isTerminal && !live;
+  const isDraft = rfq.status === 'DRAFT';
 
   const close = () => setDialog(null);
 
@@ -136,15 +140,29 @@ export function RfqDetail() {
             : 'Waiting for the supplier'
       }
       actions={
-        canWithdraw && (
-          <Button variant="secondary" fullWidth onClick={() => setDialog('withdraw')}>
-            Withdraw request
-          </Button>
-        )
+        <>
+          {isDraft && (
+            <Button
+              fullWidth
+              size="lg"
+              isLoading={send.isPending}
+              onClick={() => send.mutate(rfq.id)}
+              data-testid="submit-rfq"
+            >
+              Send to supplier
+            </Button>
+          )}
+          {send.isError && <Alert tone="danger">{send.error.message}</Alert>}
+          {canWithdraw && (
+            <Button variant="secondary" fullWidth onClick={() => setDialog('withdraw')}>
+              Withdraw request
+            </Button>
+          )}
+        </>
       }
     >
       <p>
-        {rfq.isTerminal
+        {rfq.isTerminal || isDraft
           ? thread.progress.message
           : thread.progress.attention === 'REQUIRED'
             ? `${thread.progress.message} Your answer goes under the question in the negotiation.`
@@ -243,6 +261,7 @@ export function RfqDetail() {
         title="Reject this quotation?"
         description={`The supplier will be told you are not going ahead with ${requestTitle(rfq.lines)}. This closes the request.`}
         confirmLabel="Reject quotation"
+        contactWarning
         isPending={reject.isPending}
         error={reject.error}
         onConfirm={async (reason) => {
@@ -295,11 +314,13 @@ function AnswerForm({ rfqId, clarificationId }) {
         setText('');
       }}
     >
+      <ContactDetailsNotice />
       <TextArea label="Your answer" value={text} onChange={setText} rows={2} required />
       {answer.isError && (
-        <p role="alert" className="text-xs text-danger">
-          {answer.error.message}
-        </p>
+        <div role="alert" className="text-xs text-danger">
+          <p>{answer.error.message}</p>
+          <ContactDetailsErrors error={answer.error} />
+        </div>
       )}
       <div>
         <Button type="submit" size="sm" isLoading={answer.isPending} disabled={!text.trim() || answer.isPending}>

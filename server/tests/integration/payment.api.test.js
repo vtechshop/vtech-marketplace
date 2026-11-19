@@ -541,19 +541,42 @@ describe('failed payment', () => {
     expect(await onHandOf(product._id)).toBe(497);
   });
 
-  it('a failed attempt is terminal — it cannot be verified back to life', async () => {
+  it('a failed attempt cannot be talked back to life — only a capture the gateway verifies reopens it', async () => {
+    /**
+     * This used to assert that a FAILED attempt stays FAILED whatever the
+     * gateway later says. A gateway can capture under the same reference after
+     * this system closed the attempt — so a capture the PROVIDER verifies is now
+     * applied as a late capture (paymentLateCapture.api.test.js). What must
+     * still be impossible is the browser's word alone reviving it.
+     */
     const { token, orderId } = await placedOrder();
     const paymentId = (await initiate(token, orderId)).body.data.payment.paymentId;
     await authed(token)
       .post(`${PAYMENTS}/${paymentId}/verify`)
       .send({ providerPayload: await gatewayResult(paymentId, PROVIDER_OUTCOME.FAILED) });
+    expect((await Payment.findById(paymentId)).status).toBe(PAYMENT_TXN_STATUS.FAILED);
 
+    // A claim of payment the provider does not vouch for changes nothing.
+    for (const forged of [{ outcome: 'PAID' }, { outcome: 'PAID', signature: 'not-a-signature' }]) {
+      // eslint-disable-next-line no-await-in-loop
+      const res = await authed(token).post(`${PAYMENTS}/${paymentId}/verify`).send({ providerPayload: forged });
+      expect(res.body.data.verified).toBe(false);
+      // eslint-disable-next-line no-await-in-loop
+      expect((await Payment.findById(paymentId)).status).toBe(PAYMENT_TXN_STATUS.FAILED);
+    }
+    expect((await Order.findById(orderId)).status).toBe(ORDER_STATUS.PAYMENT_PENDING);
+
+    // The gateway's own verified result for a capture: applied, the decline kept in the history.
     const res = await authed(token)
       .post(`${PAYMENTS}/${paymentId}/verify`)
       .send({ providerPayload: await gatewayResult(paymentId) });
-
-    expect(res.body.data.verified).toBe(false);
-    expect((await Payment.findById(paymentId)).status).toBe(PAYMENT_TXN_STATUS.FAILED);
+    expect(res.body.data.verified).toBe(true);
+    const payment = await Payment.findById(paymentId);
+    expect(payment.status).toBe(PAYMENT_TXN_STATUS.PAID);
+    expect(payment.statusHistory.map((entry) => entry.status)).toEqual(
+      expect.arrayContaining([PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.PAID]),
+    );
+    expect((await Order.findById(orderId)).status).toBe(ORDER_STATUS.CONFIRMED);
   });
 
   it('DOUBLE RELEASE is impossible: failing twice restores the stock once', async () => {
@@ -1010,12 +1033,23 @@ describe('payment service internals', () => {
   });
 
   it('the payment state machine refuses an undeclared transition', () => {
-    expect(() =>
-      paymentService.paymentStateMachine.assertTransition(
-        PAYMENT_TXN_STATUS.FAILED,
-        PAYMENT_TXN_STATUS.PAID,
-      ),
-    ).toThrow();
+    /**
+     * FAILED -> PAID used to be the example here. It is now declared, for one
+     * purpose only: a capture the gateway VERIFIABLY made after this system had
+     * closed the attempt (a "late capture", applied by applyOutcome — see
+     * paymentLateCapture.api.test.js). Everything else out of a closed attempt
+     * stays refused, and a refunded payment can never be paid again.
+     */
+    const refused = [
+      [PAYMENT_TXN_STATUS.REFUNDED, PAYMENT_TXN_STATUS.PAID],
+      [PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.PENDING],
+      [PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.CANCELLED],
+      [PAYMENT_TXN_STATUS.CANCELLED, PAYMENT_TXN_STATUS.FAILED],
+      [PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.REFUNDED],
+    ];
+    for (const [from, to] of refused) {
+      expect(() => paymentService.paymentStateMachine.assertTransition(from, to), `${from} -> ${to}`).toThrow();
+    }
   });
 
   it('the mock provider is refused in production', async () => {

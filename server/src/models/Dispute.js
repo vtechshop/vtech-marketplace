@@ -227,8 +227,12 @@ disputeSchema.methods.toBuyerJSON = function toBuyerJSON() {
   return { ...baseJSON(this), sellerId: this.seller?.toString?.() ?? String(this.seller) };
 };
 
+/**
+ * The seller's view. The case and its order, not the buyer's account id: the
+ * delivery details a seller needs are on their own order (Security Fix 3).
+ */
 disputeSchema.methods.toSellerJSON = function toSellerJSON() {
-  return { ...baseJSON(this), buyerId: this.buyer?.toString?.() ?? String(this.buyer) };
+  return baseJSON(this);
 };
 
 /**

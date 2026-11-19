@@ -327,8 +327,11 @@ const SECTIONS = [
         </P>
         <P>
           The platform can also send push notifications to a mobile device that has been
-          registered for them. This website does not register your browser for push
-          notifications.
+          registered for them. A push shows only a short, general message — never an order
+          number, an amount, a name or the details of a notification — because it can appear
+          on a locked screen. The details are in the app once you are signed in. Signing out
+          on a device stops its push notifications. This website does not register your
+          browser for push notifications.
         </P>
       </>
     ),
@@ -427,7 +430,8 @@ const SECTIONS = [
           </li>
           <li>
             <Term>A push-notification service (Expo)</Term> — receives a registered
-            device&rsquo;s push token and the notification&rsquo;s text.
+            device&rsquo;s push token and a short, general message with no personal or order
+            details.
           </li>
           <li>
             <Term>Hosting and database providers</Term> — on whose infrastructure the platform and

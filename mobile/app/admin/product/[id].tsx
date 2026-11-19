@@ -102,6 +102,7 @@ const BLOCKER_LABELS: Record<string, string> = {
   NOT_CURRENT_SUBMISSION: 'The listing changed after it was reviewed',
   NOT_NEWEST_REVIEW: 'A newer review exists',
   SELLER_NOT_APPROVED: 'The seller is not approved',
+  PREVIOUSLY_SUSPENDED: 'The listing was suspended before — a person must approve it',
   SUBMISSION_INVALID: 'The listing is incomplete',
   ALREADY_DECIDED: 'Already decided',
   TRANSITION_REFUSED: 'The approval could not be applied',

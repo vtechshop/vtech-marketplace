@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, addressInput } from '../helpers/factories.js';
+import { asLegacySharedOrder } from '../helpers/legacySharedOrder.js';
 import {
   CHANNELS,
   LEDGER_DIRECTION,
@@ -101,11 +102,22 @@ async function placedOrder(products, { customer } = {}) {
   return { ...session, orderId: placed.body.data.order.id };
 }
 
-/** A COD order, confirmed, then delivered (fixture: the collection rules are what is under test). */
-async function deliveredCodOrder(products) {
+/**
+ * A COD order, confirmed, then delivered (fixture: the collection rules are what is under test).
+ *
+ * `sharedWith`: other sellers' products, for an order carrying several sellers.
+ * Checkout and COD both refuse such an order now (one seller per order), so it
+ * is one confirmed before that rule — placed and confirmed for its first seller
+ * through the real routes, then rewritten as the old checkout wrote the combined
+ * basket (tests/helpers/legacySharedOrder.js).
+ */
+async function deliveredCodOrder(products, { sharedWith = [] } = {}) {
   const placed = await placedOrder(products);
   const confirmed = await authed(placed.token).post(`${ORDERS}/${placed.orderId}/cod`);
   expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+  if (sharedWith.length > 0) {
+    await asLegacySharedOrder(placed.orderId, sharedWith.map((product) => ({ product, quantity: 2 })));
+  }
   await Order.updateOne({ _id: placed.orderId }, { $set: { status: ORDER_STATUS.DELIVERED } });
   return placed;
 }
@@ -368,7 +380,7 @@ describe('who may record the cash', () => {
   it('refuses a seller on a multi-seller order — the platform records that cash', async () => {
     const second = await sellerAccount();
     const otherProduct = await stockedProduct(second.seller);
-    const { orderId } = await deliveredCodOrder([product, otherProduct]);
+    const { orderId } = await deliveredCodOrder([product], { sharedWith: [otherProduct] });
     expect((await Order.findById(orderId)).sellers).toHaveLength(2);
 
     const bySeller = await authed(seller.token).post(vendorCollect(orderId));

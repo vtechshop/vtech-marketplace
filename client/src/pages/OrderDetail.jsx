@@ -167,7 +167,10 @@ export function OrderDetail() {
 
       {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
         <Alert tone="danger" title="The last payment did not go through">
-          <p>Nothing was charged. You can try again from the payment page.</p>
+          <p>
+            You can try again from the payment page. If your bank shows a payment for this order,
+            it is matched to the order automatically, or refunded in full.
+          </p>
         </Alert>
       )}
 

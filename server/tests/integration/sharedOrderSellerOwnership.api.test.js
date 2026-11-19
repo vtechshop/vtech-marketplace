@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, addressInput } from '../helpers/factories.js';
+import { asLegacySharedOrder } from '../helpers/legacySharedOrder.js';
 import User from '../../src/models/User.js';
 import Order from '../../src/models/Order.js';
 import Inventory from '../../src/models/Inventory.js';
@@ -82,21 +83,25 @@ let aliceProduct;
 let bobProduct;
 let admin;
 
-/** One retail order holding a line from each seller, confirmed and in processing. */
+/**
+ * One retail order holding a line from each seller, in processing.
+ *
+ * Checkout refuses such a cart now (one seller per order), so this is an order
+ * placed before that rule: Alice's order through the real routes, rewritten as
+ * the old checkout wrote the combined basket (tests/helpers/legacySharedOrder.js).
+ */
 async function sharedOrder() {
   const customer = await registerAndLogin();
   const address = await authed(customer.token).post(ADDRESSES).send(addressInput());
 
-  for (const product of [aliceProduct, bobProduct]) {
-    // eslint-disable-next-line no-await-in-loop
-    await authed(customer.token).post(`${CART}/items`).send({ productId: product.id, quantity: 2 });
-  }
+  await authed(customer.token).post(`${CART}/items`).send({ productId: aliceProduct.id, quantity: 2 });
 
   const placed = await authed(customer.token)
     .post(ORDERS)
     .send({ shippingAddressId: address.body.data.address.id });
   expect(placed.status, JSON.stringify(placed.body)).toBe(201);
   const orderId = placed.body.data.order.id;
+  await asLegacySharedOrder(orderId, [{ product: bobProduct, quantity: 2 }]);
 
   // Straight to PROCESSING: the shipment rules are what is under test, not the
   // route to them.

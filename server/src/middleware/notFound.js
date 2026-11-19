@@ -1,4 +1,5 @@
 import ApiError from '../utils/ApiError.js';
+import { safeRequestUrl } from '../observability/safeUrl.js';
 
 /**
  * Terminal 404 handler. Mounted after every route so an unmatched request
@@ -6,7 +7,8 @@ import ApiError from '../utils/ApiError.js';
  * failure, instead of Express's default HTML error page.
  */
 export function notFound(req, _res, next) {
-  next(ApiError.notFound(`Route not found: ${req.method} ${req.originalUrl}`));
+  // The message is returned and logged, so it carries the cleaned URL.
+  next(ApiError.notFound(`Route not found: ${req.method} ${safeRequestUrl(req)}`));
 }
 
 export default notFound;

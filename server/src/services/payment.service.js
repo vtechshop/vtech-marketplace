@@ -3,10 +3,12 @@ import mongoose from 'mongoose';
 import Payment from '../models/Payment.js';
 import PaymentEvent from '../models/PaymentEvent.js';
 import Order from '../models/Order.js';
+import { RESERVATION_STATUS } from '../models/InventoryReservation.js';
 import ApiError from '../utils/ApiError.js';
 import inventoryService from './inventory.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
+import { isSharedRetailOrder, sharedOrderPaymentError } from '../domain/singleSellerOrder.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { assertMinor } from '../utils/money.js';
 import { getProvider } from './payment/providers/index.js';
@@ -88,6 +90,15 @@ import { FAILURE } from '../constants/observability.js';
  * attempt with its own gateway reference, not a resurrection of the old one.
  * Reusing a declined payment record would destroy the evidence of the decline,
  * which is the first thing anyone asks for in a chargeback.
+ *
+ * ONE EXCEPTION: A LATE CAPTURE. FAILED and CANCELLED are this system's view of
+ * an attempt — the sweep expires one nobody finished, a customer abandons one —
+ * not the gateway's. If the gateway VERIFIABLY captured the money anyway (a
+ * signed webhook, or the provider's own answer), the money moved, and the record
+ * must say so: FAILED/CANCELLED -> PAID. It is not a retry and nothing is erased
+ * — the earlier entry and its `failure` stay in the history, and the PAID entry
+ * says it was a late capture. Only `applyOutcome` makes that move, and only for
+ * a verified capture (see `LATE_CAPTURABLE`).
  */
 export const paymentStateMachine = createStateMachine('Payment', {
   [PAYMENT_TXN_STATUS.INITIATED]: [
@@ -102,8 +113,9 @@ export const paymentStateMachine = createStateMachine('Payment', {
     PAYMENT_TXN_STATUS.CANCELLED,
   ],
   [PAYMENT_TXN_STATUS.PAID]: [PAYMENT_TXN_STATUS.REFUNDED],
-  [PAYMENT_TXN_STATUS.FAILED]: [],
-  [PAYMENT_TXN_STATUS.CANCELLED]: [],
+  // A late capture only — see above.
+  [PAYMENT_TXN_STATUS.FAILED]: [PAYMENT_TXN_STATUS.PAID],
+  [PAYMENT_TXN_STATUS.CANCELLED]: [PAYMENT_TXN_STATUS.PAID],
   [PAYMENT_TXN_STATUS.REFUNDED]: [],
 });
 
@@ -115,6 +127,115 @@ const PAYABLE_ORDER_STATUSES = Object.freeze([
   ORDER_STATUS.PENDING,
   ORDER_STATUS.PAYMENT_PENDING,
 ]);
+
+/**
+ * How long a stock hold outlives the payment attempt it covers.
+ *
+ * The payment sweep fails an expired attempt and releases its stock itself; a
+ * few minutes of grace lets it do that before the reservation sweep would, so
+ * the two never race over a hold whose attempt is still being settled.
+ */
+const HOLD_GRACE_MINUTES = 5;
+
+/**
+ * Why a paid order was cancelled: its stock was sold while the payment was in
+ * progress. Shown to the customer as the order's cancellation reason.
+ */
+export const STOCK_SHORTFALL_REASON =
+  'An item in this order sold out before your payment was confirmed, so the order was cancelled. '
+  + 'Your payment is being refunded in full to the original payment method.';
+
+/**
+ * Thrown inside the paid transaction when the stock for an order whose hold
+ * lapsed can no longer be taken. Never escapes `applyOutcome`: it aborts the
+ * transaction (nothing confirmed, nothing decremented) and sends the payment
+ * down the shortfall path instead.
+ */
+class StockShortfallError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'StockShortfallError';
+  }
+}
+
+/**
+ * Closed attempts a VERIFIED capture may still settle (a late capture). This
+ * system closed them; the gateway may not have — see the state machine.
+ */
+const LATE_CAPTURABLE = Object.freeze([PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.CANCELLED]);
+
+/**
+ * How long past its expiry an attempt may stay open while the provider cannot
+ * say what became of it (a timeout, an outage). Within this, the sweep asks
+ * again on its next run rather than guessing "failed". After it, the attempt is
+ * expired as before — and a capture that still turns up later is applied as a
+ * late capture, so the money is never lost either way. Its stock is not held
+ * meanwhile: the hold lapses on its own (Task 3) and is re-taken, or the
+ * payment refunded, if the capture comes.
+ */
+const UNCONFIRMED_EXPIRY_GRACE_MINUTES = 60;
+
+/**
+ * Why a captured payment is refunded although its order is fine: the order no
+ * longer awaits it — another attempt already paid for it, it was switched to
+ * cash on delivery, or it was cancelled before the money arrived.
+ */
+export const SURPLUS_CAPTURE_REASON =
+  'This payment arrived after the order no longer needed it, so it is being refunded in full '
+  + 'to the original payment method.';
+
+/**
+ * Thrown inside the paid transaction when the order is no longer waiting for
+ * this payment. Never escapes `applyOutcome`: it aborts the transaction and the
+ * money is settled by `settleSurplusCapture` — recorded and refunded, the order
+ * left exactly as it is.
+ */
+class SurplusCaptureError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'SurplusCaptureError';
+  }
+}
+
+/**
+ * The only order state a payment can confirm. `moveOrder` walks
+ * PAYMENT_PENDING -> PAYMENT_VERIFIED -> CONFIRMED; from anywhere else the walk
+ * is refused, and an order that is not PAYMENT_PENDING, or is already paid for,
+ * has no use for more money.
+ */
+function orderAwaitsPayment(order) {
+  return (
+    order.status === ORDER_STATUS.PAYMENT_PENDING
+    && order.paymentStatus !== PAYMENT_STATUS.VERIFIED
+    && order.paymentStatus !== PAYMENT_STATUS.REFUNDED
+  );
+}
+
+/**
+ * Close every OTHER live attempt on an order that this payment is settling.
+ *
+ * A customer whose attempt had expired may have opened a new one. Once the
+ * late capture settles the order, that second attempt must not stay open: a
+ * capture on it would arrive for an order that is no longer waiting, and is
+ * refunded (`settleSurplusCapture`). CANCELLED, not FAILED: nothing was
+ * declined; the order was paid another way.
+ */
+async function closeSiblingAttempts(order, paymentId, session, note) {
+  const siblings = await Payment.find({
+    order: order._id,
+    _id: { $ne: paymentId },
+    status: { $in: LIVE_STATUSES },
+  }).session(session);
+
+  for (const sibling of siblings) {
+    transition(sibling, PAYMENT_TXN_STATUS.CANCELLED, { note, source: 'SYSTEM' });
+    sibling.cancelledAt = new Date();
+    sibling.failure = { code: 'SUPERSEDED', message: note, at: new Date() };
+    // eslint-disable-next-line no-await-in-loop
+    await sibling.save({ session });
+  }
+  return siblings.length;
+}
 
 /* ========================================================================== *
  * Helpers
@@ -267,6 +388,13 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   if (!PAYABLE_ORDER_STATUSES.includes(order.status)) {
     throw ApiError.conflict(`An order that is ${order.status} cannot be paid for.`);
   }
+  // A retail order carrying several sellers' goods can never ship or be
+  // cancelled by a seller, so it must not be paid for. Checkout no longer
+  // creates one; this refuses one placed before it stopped
+  // (domain/singleSellerOrder.js). The buyer may still cancel it.
+  if (isSharedRetailOrder(order)) {
+    throw sharedOrderPaymentError();
+  }
 
   // The amount comes from the order and nowhere else.
   const amount = order.totals.grandTotal;
@@ -299,13 +427,33 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   // A previous attempt that failed released the stock, so a retry has to take
   // it again. Doing that here means an order can only ever move toward CONFIRMED
   // with stock actually held behind it.
+  //
+  // THE HOLD MUST OUTLIVE THE ATTEMPT. The hold was stamped when the order was
+  // placed (inventory RESERVATION_TTL_MINUTES); an attempt opened late in that
+  // window could otherwise still be live when the hold lapsed and the sweep gave
+  // the units to the next buyer. So the hold is extended to the attempt's own
+  // expiry plus a short grace — never shortened, never further — and once the
+  // attempt expires the payment sweep fails it and releases the stock itself.
+  const attemptExpiresAt = new Date(Date.now() + env.PAYMENT_ATTEMPT_TTL_MINUTES * 60 * 1000);
+  const holdUntil = new Date(attemptExpiresAt.getTime() + HOLD_GRACE_MINUTES * 60 * 1000);
   let payment;
   try {
     payment = await withTransaction(async (session) => {
       const fresh = await Order.findById(order._id).session(session);
       if (!fresh) throw ApiError.notFound('Order not found');
 
-      if (!fresh.stockReserved) {
+      // A hold the order still has is kept alive for this attempt. One that is
+      // gone — released, expired, or a flag left pointing at nothing — is taken
+      // again, through the same atomic guard as placement.
+      const live =
+        fresh.stockReserved &&
+        (await inventoryService.extendReservation({
+          reservationId: fresh.reservationId,
+          until: holdUntil,
+          session,
+        }));
+
+      if (!live) {
         const { reservationId } = await inventoryService.reserveForOrder({
           orderId: fresh._id,
           lines: fresh.items.map((item) => ({
@@ -316,6 +464,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
           session,
           channel: fresh.channel,
         });
+        await inventoryService.extendReservation({ reservationId, until: holdUntil, session });
         fresh.stockReserved = true;
         fresh.reservationId = reservationId;
       }
@@ -339,7 +488,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
             ],
             idempotencyKey: key,
             attempt,
-            expiresAt: new Date(Date.now() + env.PAYMENT_ATTEMPT_TTL_MINUTES * 60 * 1000),
+            expiresAt: attemptExpiresAt,
           },
         ],
         { session },
@@ -446,7 +595,50 @@ export async function verify({ paymentId, providerPayload, customerId, req } = {
   if (payment.status === PAYMENT_TXN_STATUS.PAID) {
     return { verified: true, reference: payment.verification.reference, status: payment.status, changed: false };
   }
-  if ([PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.CANCELLED, PAYMENT_TXN_STATUS.REFUNDED].includes(payment.status)) {
+  if (payment.status === PAYMENT_TXN_STATUS.REFUNDED) {
+    return { verified: false, reference: payment.verification.reference, status: payment.status, changed: false };
+  }
+
+  /**
+   * CLOSED HERE IS NOT "NOT PAID" AT THE GATEWAY.
+   *
+   * The sweep may have expired this attempt while the customer was still on the
+   * gateway's page; they paid, and came back. Their browser brings the
+   * gateway's evidence, which the PROVIDER checks — exactly as for a live
+   * attempt. Verified as paid, with the stored amount and currency: applied as a
+   * late capture (applyOutcome). Anything else changes nothing: the attempt was
+   * already closed, so there is no failure to record twice.
+   */
+  if (LATE_CAPTURABLE.includes(payment.status)) {
+    const late = await provider.verifyPayment({ payment, providerPayload });
+    const amountOk = !Number.isInteger(late?.amount) || late.amount === payment.amount;
+    const currencyOk = !late?.currency || String(late.currency).toUpperCase() === payment.currency;
+
+    if (late?.verified && late.status === PROVIDER_OUTCOME.PAID && amountOk && currencyOk) {
+      const applied = await applyOutcome({
+        paymentId: payment._id,
+        outcome: PROVIDER_OUTCOME.PAID,
+        reference: late.reference,
+        source: 'CLIENT_VERIFY',
+        req,
+      });
+      const fresh = await Payment.findById(payment._id).select('status verification');
+      return {
+        verified: fresh.status === PAYMENT_TXN_STATUS.PAID || fresh.status === PAYMENT_TXN_STATUS.REFUNDED,
+        reference: fresh.verification?.reference ?? null,
+        status: fresh.status,
+        changed: Boolean(applied?.changed),
+      };
+    }
+
+    if (late?.verified && late.status === PROVIDER_OUTCOME.PAID) {
+      logger.error('A late capture reported a mismatched amount or currency; not applied', {
+        failure: FAILURE.PAYMENT,
+        paymentId: payment._id.toString(),
+        expected: payment.amount,
+        reported: late.amount ?? null,
+      });
+    }
     return { verified: false, reference: payment.verification.reference, status: payment.status, changed: false };
   }
 
@@ -541,12 +733,24 @@ export async function applyOutcome({ paymentId, outcome, reference, failure, sou
 
   if (!outcomeStatus) throw ApiError.internal(`Unknown payment outcome: ${outcome}`);
 
-  const applied = await withTransaction(async (session) => {
+  let applied;
+  try {
+    applied = await withTransaction(async (session) => {
     const payment = await Payment.findById(paymentId).session(session);
     if (!payment) throw ApiError.notFound('Payment not found');
 
-    // Terminal already: the second copy of a redelivered webhook lands here.
-    if (!LIVE_STATUSES.includes(payment.status)) {
+    /**
+     * Terminal already: the second copy of a redelivered webhook lands here —
+     * EXCEPT a capture of an attempt this system closed itself (expired by the
+     * sweep, abandoned). Callers only pass PAID here for a capture they have
+     * verified (a signed webhook, the provider's own answer), so the money did
+     * move, whatever this record said. Ignoring it is how a customer ended up
+     * charged for an order that stayed unpaid. A PAID or REFUNDED payment still
+     * lands here as before, so duplicates change nothing.
+     */
+    const lateCapture =
+      outcomeStatus === PAYMENT_TXN_STATUS.PAID && LATE_CAPTURABLE.includes(payment.status);
+    if (!LIVE_STATUSES.includes(payment.status) && !lateCapture) {
       return {
         changed: false,
         status: payment.status,
@@ -562,17 +766,32 @@ export async function applyOutcome({ paymentId, outcome, reference, failure, sou
     if (!order) throw ApiError.notFound('Order not found');
 
     if (outcomeStatus === PAYMENT_TXN_STATUS.PAID) {
-      transition(payment, PAYMENT_TXN_STATUS.PAID, { note: 'Verified with provider', source });
+      // Money for an order that no longer awaits it — paid by another attempt,
+      // switched to cash on delivery, or cancelled meanwhile. It cannot confirm
+      // anything; it is recorded and refunded (settleSurplusCapture).
+      if (!orderAwaitsPayment(order)) {
+        throw new SurplusCaptureError(`Order ${order._id} is ${order.status} / ${order.paymentStatus}`);
+      }
+
+      const closedAs = payment.status;
+      transition(payment, PAYMENT_TXN_STATUS.PAID, {
+        note: lateCapture
+          ? `Late capture verified with provider; this attempt had been ${closedAs}`
+          : 'Verified with provider',
+        source,
+      });
+      if (lateCapture) {
+        await closeSiblingAttempts(order, payment._id, session, 'Superseded: an earlier attempt for this order was captured');
+      }
       payment.paidAt = new Date();
       payment.verification.reference = reference ?? null;
       payment.verification.verifiedAt = payment.paidAt;
       payment.verification.verifiedVia = source;
 
-      // Turn the hold into a real decrement. No-ops if it is not HELD, so a
-      // second caller cannot decrement stock twice.
-      if (order.reservationId) {
-        await inventoryService.commitReservation({ reservationId: order.reservationId, session });
-      }
+      // Turn the hold into a real decrement — or, if the hold lapsed while the
+      // payment was in progress, take the stock again or refuse to confirm.
+      // Never confirmed on stock that is not there (secureStockForPayment).
+      await secureStockForPayment(order, session);
 
       order.paymentStatus = PAYMENT_STATUS.VERIFIED;
       order.payment.paymentId = payment._id;
@@ -618,7 +837,19 @@ export async function applyOutcome({ paymentId, outcome, reference, failure, sou
       orderId: order._id.toString(),
       orderStatus: order.status,
     };
-  }, { label: 'payment.applyOutcome' });
+    }, { label: 'payment.applyOutcome' });
+  } catch (error) {
+    // The transaction above was aborted — nothing confirmed, nothing
+    // decremented — because the money cannot settle this order as it stands.
+    // Settle it honestly instead.
+    if (error instanceof StockShortfallError) {
+      return settlePaidWithoutStock({ paymentId, reference, source, req });
+    }
+    if (error instanceof SurplusCaptureError) {
+      return settleSurplusCapture({ paymentId, reference, source, req });
+    }
+    throw error;
+  }
 
   if (applied.changed) {
     await recordAudit({
@@ -660,6 +891,300 @@ function moveOrder(order, next, note) {
   orderStateMachine.assertTransition(order.status, next);
   order.status = next;
   order.statusHistory.push({ status: next, at: new Date(), by: order.user ?? null, note });
+}
+
+/** The refusal `reserveForOrder` gives when a line does not have the units. */
+function isInsufficientStock(error) {
+  return (
+    error?.statusCode === 400 &&
+    (error.errors ?? []).some((entry) => entry?.field === 'quantity' && /insufficient stock/i.test(entry?.message ?? ''))
+  );
+}
+
+/**
+ * Make sure a paid order's stock is taken off the shelf — inside the paid
+ * transaction, before the order is confirmed.
+ *
+ *   1. The order still holds its reservation: commit it (the normal case). A
+ *      reservation already COMMITTED is left alone, so a second caller cannot
+ *      decrement twice.
+ *   2. The hold is gone — it lapsed and the sweep released it while the payment
+ *      was in progress, or a flag points at nothing: take the stock AGAIN,
+ *      through the same atomic guard placement uses, and commit it. Two buyers
+ *      still cannot both get the last unit.
+ *   3. The units have been sold to someone else meanwhile: throw
+ *      StockShortfallError. That aborts the whole transaction — no
+ *      confirmation, no decrement — and `applyOutcome` settles the payment
+ *      through `settlePaidWithoutStock` instead.
+ *
+ * Anything else that goes wrong is rethrown as it was.
+ */
+async function secureStockForPayment(order, session) {
+  if (order.reservationId) {
+    const result = await inventoryService.commitReservation({ reservationId: order.reservationId, session });
+    if (result.committed || result.status === RESERVATION_STATUS.COMMITTED) return { reacquired: false };
+  }
+
+  let reservationId;
+  try {
+    ({ reservationId } = await inventoryService.reserveForOrder({
+      orderId: order._id,
+      lines: order.items.map((item) => ({
+        product: item.product,
+        seller: item.seller,
+        quantity: item.quantity,
+      })),
+      session,
+      channel: order.channel,
+    }));
+  } catch (error) {
+    if (isInsufficientStock(error)) throw new StockShortfallError(error.message);
+    throw error;
+  }
+
+  await inventoryService.commitReservation({ reservationId, session });
+  order.stockReserved = true;
+  order.reservationId = reservationId;
+
+  logger.warn('Stock re-taken for a payment whose hold had lapsed', {
+    failure: FAILURE.INVENTORY_RESERVATION,
+    orderId: order._id.toString(),
+    reservationId: String(reservationId),
+  });
+  return { reacquired: true };
+}
+
+/**
+ * The gateway took the money, but the order's stock was sold to someone else
+ * while the payment was in progress.
+ *
+ * The order is NEVER confirmed on stock it does not have. Instead, using only
+ * states and operations that already exist:
+ *
+ *   - the payment is recorded as PAID, because it was — the money moved, and
+ *     pretending otherwise would lose track of it;
+ *   - the order walks PAYMENT_PENDING -> PAYMENT_VERIFIED -> CANCELLED (both
+ *     edges declared in the order state machine), with the reason the customer
+ *     sees; no stock moves, because none was taken;
+ *   - `order.cancelled` is raised — not `order.paid`, so no seller is told of
+ *     work and no commission is created;
+ *   - the payment is refunded in full through `refund()`, under one fixed
+ *     idempotency key, exactly as a cancelled paid order is refunded.
+ *
+ * Idempotent: the payment is re-read inside the transaction, so a duplicate
+ * callback finds it settled and changes nothing. If the refund itself fails it
+ * is not hidden: logged as a payment failure and left PAID and unrefunded on a
+ * CANCELLED order, which an administrator can refund from the console.
+ */
+async function settlePaidWithoutStock({ paymentId, reference, source, req }) {
+  const settled = await withTransaction(async (session) => {
+    const payment = await Payment.findById(paymentId).session(session);
+    if (!payment) throw ApiError.notFound('Payment not found');
+
+    // A duplicate callback, or a concurrent one that won: nothing to do. A
+    // closed attempt is still settled here — a late capture (applyOutcome).
+    const late = LATE_CAPTURABLE.includes(payment.status);
+    if (!LIVE_STATUSES.includes(payment.status) && !late) {
+      return { changed: false, status: payment.status, reference: payment.verification?.reference ?? null };
+    }
+
+    const order = await Order.findById(payment.order).session(session);
+    if (!order) throw ApiError.notFound('Order not found');
+
+    // The order moved on meanwhile (another attempt paid it, it was cancelled):
+    // nothing to cancel here — the money is surplus, and refunded as such.
+    if (!orderAwaitsPayment(order)) return { surplus: true };
+
+    const closedAs = payment.status;
+    transition(payment, PAYMENT_TXN_STATUS.PAID, {
+      note: late
+        ? `Late capture verified with provider (this attempt had been ${closedAs}); the stock had sold out, so it is refunded`
+        : 'Verified with provider; the stock had sold out, so it is refunded',
+      source,
+    });
+    // The order is being cancelled: no other attempt on it may still be paid.
+    await closeSiblingAttempts(order, payment._id, session, 'Superseded: the order was cancelled because its stock sold out');
+    payment.paidAt = new Date();
+    payment.verification.reference = reference ?? null;
+    payment.verification.verifiedAt = payment.paidAt;
+    payment.verification.verifiedVia = source;
+
+    order.paymentStatus = PAYMENT_STATUS.VERIFIED;
+    order.payment.paymentId = payment._id;
+    order.payment.provider = payment.provider;
+    order.payment.reference = reference ?? null;
+    order.payment.verifiedAt = payment.paidAt;
+    moveOrder(order, ORDER_STATUS.PAYMENT_VERIFIED, 'Payment verified');
+    moveOrder(order, ORDER_STATUS.CANCELLED, 'Cancelled: an item sold out before the payment was confirmed');
+    order.cancelledAt = new Date();
+    order.cancellationReason = STOCK_SHORTFALL_REASON;
+    order.stockReserved = false;
+    order.reservationId = null;
+
+    await payment.save({ session });
+    await order.save({ session });
+
+    return {
+      changed: true,
+      status: payment.status,
+      reference: payment.verification?.reference ?? null,
+      orderId: order._id.toString(),
+      orderStatus: order.status,
+      stockShortfall: true,
+    };
+  }, { label: 'payment.applyOutcome.stockShortfall' });
+
+  if (settled.surplus) return settleSurplusCapture({ paymentId, reference, source, req });
+  if (!settled.changed) return settled;
+
+  logger.warn('A paid order was cancelled: its stock sold out while the payment was in progress', {
+    failure: FAILURE.INVENTORY_RESERVATION,
+    orderId: settled.orderId,
+    paymentId: String(paymentId),
+  });
+
+  await recordAudit({
+    req,
+    actor: null,
+    action: AUDIT_ACTIONS.PAYMENT_VERIFIED,
+    resourceType: 'Payment',
+    resourceId: paymentId,
+    message: `Payment PAID via ${source}; the order's stock had sold out, so the order is cancelled and refunded`,
+    after: { status: settled.status, source, orderId: settled.orderId, stockShortfall: true },
+  }).catch(() => {});
+  await recordAudit({
+    req,
+    actor: null,
+    action: AUDIT_ACTIONS.ORDER_STATUS_CHANGED,
+    resourceType: 'Order',
+    resourceId: settled.orderId,
+    before: { status: ORDER_STATUS.PAYMENT_PENDING },
+    after: { status: ORDER_STATUS.CANCELLED },
+    message: STOCK_SHORTFALL_REASON,
+  }).catch(() => {});
+
+  // After the commit, as everywhere: the customer and seller are told, and any
+  // commission is reversed (there is none — `order.paid` was never raised).
+  await emit(ORDER_EVENTS.CANCELLED, { orderId: settled.orderId, reason: STOCK_SHORTFALL_REASON });
+
+  let refunded = null;
+  try {
+    refunded = await refund({
+      paymentId,
+      reason: STOCK_SHORTFALL_REASON,
+      idempotencyKey: `order:${settled.orderId}:stock-shortfall`,
+      actorId: null,
+      source: 'SYSTEM',
+      req,
+    });
+  } catch (error) {
+    // Not swallowed silently: the payment stays PAID and unrefunded on a
+    // CANCELLED order, visible in the console, and this is the alert.
+    logger.error('Automatic refund after a stock shortfall did not complete — refund it from the admin console', {
+      failure: FAILURE.PAYMENT,
+      orderId: settled.orderId,
+      paymentId: String(paymentId),
+      message: error?.message ?? String(error),
+    });
+    refunded = { error: error?.message ?? String(error) };
+  }
+
+  return { ...settled, refund: refunded };
+}
+
+/**
+ * The gateway captured money for an order that no longer awaits it.
+ *
+ * It happens when an attempt this system had closed is captured late and,
+ * meanwhile, the order was paid by another attempt, switched to cash on
+ * delivery, or cancelled. The order needs nothing, so it is LEFT EXACTLY AS IT
+ * IS — no status, no stock, no events about it. The money is:
+ *
+ *   - recorded: the attempt becomes PAID (a late capture, with the reason in
+ *     its history) — pretending it did not arrive is how money gets lost;
+ *   - refunded in full through `refund()`, under one fixed key per payment.
+ *     `refund()` touches the order only when this payment is the one that
+ *     settled it, so an order paid by another attempt keeps its status and its
+ *     sellers keep their earnings.
+ *
+ * Idempotent: a duplicate finds the payment PAID and changes nothing; a retried
+ * refund finds its key already used. A refund that fails is not hidden: logged
+ * as a payment failure, and the payment stays PAID with nothing refunded — what
+ * the console shows — so an administrator can refund it.
+ */
+async function settleSurplusCapture({ paymentId, reference, source, req }) {
+  const settled = await withTransaction(async (session) => {
+    const payment = await Payment.findById(paymentId).session(session);
+    if (!payment) throw ApiError.notFound('Payment not found');
+
+    if (!LIVE_STATUSES.includes(payment.status) && !LATE_CAPTURABLE.includes(payment.status)) {
+      return { changed: false, status: payment.status, reference: payment.verification?.reference ?? null };
+    }
+
+    const order = await Order.findById(payment.order).select('status paymentStatus').session(session);
+    const closedAs = payment.status;
+
+    transition(payment, PAYMENT_TXN_STATUS.PAID, {
+      note: `Captured by the provider after the order no longer awaited it (order ${order?.status ?? 'missing'}; `
+        + `this attempt had been ${closedAs}); refunded in full`,
+      source,
+    });
+    payment.paidAt = new Date();
+    payment.verification.reference = reference ?? null;
+    payment.verification.verifiedAt = payment.paidAt;
+    payment.verification.verifiedVia = source;
+    await payment.save({ session });
+
+    return {
+      changed: true,
+      status: payment.status,
+      reference: payment.verification?.reference ?? null,
+      orderId: String(payment.order),
+      orderStatus: order?.status ?? null,
+      surplusCapture: true,
+    };
+  }, { label: 'payment.applyOutcome.surplusCapture' });
+
+  if (!settled.changed) return settled;
+
+  logger.warn('A payment was captured for an order that no longer awaited it; refunding it', {
+    failure: FAILURE.PAYMENT,
+    orderId: settled.orderId,
+    paymentId: String(paymentId),
+    orderStatus: settled.orderStatus,
+  });
+
+  await recordAudit({
+    req,
+    actor: null,
+    action: AUDIT_ACTIONS.PAYMENT_VERIFIED,
+    resourceType: 'Payment',
+    resourceId: paymentId,
+    message: `Payment captured via ${source} after its order no longer awaited it (order ${settled.orderStatus}); refunding it in full`,
+    after: { status: settled.status, source, orderId: settled.orderId, surplusCapture: true },
+  }).catch(() => {});
+
+  let refunded = null;
+  try {
+    refunded = await refund({
+      paymentId,
+      reason: SURPLUS_CAPTURE_REASON,
+      idempotencyKey: `payment:${String(paymentId)}:surplus-capture`,
+      actorId: null,
+      source: 'SYSTEM',
+      req,
+    });
+  } catch (error) {
+    logger.error('Automatic refund of a surplus capture did not complete — refund it from the admin console', {
+      failure: FAILURE.PAYMENT,
+      orderId: settled.orderId,
+      paymentId: String(paymentId),
+      message: error?.message ?? String(error),
+    });
+    refunded = { error: error?.message ?? String(error) };
+  }
+
+  return { ...settled, refund: refunded };
 }
 
 /* ========================================================================== *
@@ -900,7 +1425,7 @@ export async function cancel({ paymentId, customerId, reason, req } = {}) {
  * The amount is validated against the STORED paid amount. There is no path by
  * which a request body decides how much money leaves the business.
  */
-export async function refund({ paymentId, amount, reason, idempotencyKey, actorId, req } = {}) {
+export async function refund({ paymentId, amount, reason, idempotencyKey, actorId, req, source = 'ADMIN' } = {}) {
   if (!idempotencyKey || String(idempotencyKey).trim().length < 8) {
     throw ApiError.badRequest('A refund requires an idempotencyKey of at least 8 characters.');
   }
@@ -987,12 +1512,30 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       providerRefundId: providerResult.providerRefundId ?? null,
       idempotencyKey: key,
       requestedBy: actorId ?? null,
-      source: 'ADMIN',
+      // Who decided it: an administrator by default; the system for an
+      // automatic refund (a paid order whose stock sold out).
+      source,
     });
 
     await fresh.save({ session });
 
-    if (fullyRefunded) {
+    /**
+     * THE ORDER IS ONLY TOUCHED BY THE PAYMENT THAT SETTLED IT.
+     *
+     * Every refund an administrator or a cancellation issues is of that payment.
+     * But a payment captured after its order was already paid by another attempt
+     * (a surplus capture) is refunded too, and refunding it must not mark the
+     * order refunded or reverse its sellers' earnings — the order is paid, by
+     * the other attempt. So the order moves, and `order.refunded` is raised,
+     * only when this payment is the order's own.
+     */
+    const owner = await Order.findById(fresh.order).select('payment.paymentId paymentStatus').session(session);
+    const settlesOrder =
+      Boolean(owner)
+      && String(owner.payment?.paymentId ?? '') === String(fresh._id)
+      && [PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(owner.paymentStatus);
+
+    if (fullyRefunded && settlesOrder) {
       await Order.updateOne(
         { _id: fresh.order },
         { $set: { paymentStatus: PAYMENT_STATUS.REFUNDED } },
@@ -1011,6 +1554,7 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       amount: requested,
       status: fresh.status,
       refundedAmount: fresh.refundedAmount,
+      settlesOrder,
     };
   }, { label: 'payment.refund' });
 
@@ -1051,8 +1595,12 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
    * seller's settlement and the affiliate's commission, and a pending refund
    * can still fail. When it completes — the gateway's callback, in
    * `recordGatewayRefund` — the event is raised there, once.
+   *
+   * And only for the payment that settled the order (`settlesOrder` above): a
+   * surplus capture's refund gives the customer back money the order never
+   * used, and must not reverse that order's earnings.
    */
-  if (refundStatus === REFUND_OUTCOME.COMPLETED) {
+  if (refundStatus === REFUND_OUTCOME.COMPLETED && result.settlesOrder) {
     // After the commit. See the note in applyOutcome.
     await emit(ORDER_EVENTS.REFUNDED, {
       orderId: payment.order,
@@ -1595,40 +2143,160 @@ export async function getForOrder(orderId, customerId) {
  * Maintenance
  * ========================================================================== */
 
+/** What the provider's own status lookup may answer, beyond PROVIDER_OUTCOME. */
+const STATUS_UNKNOWN = 'UNKNOWN';
+const STATUS_UNSUPPORTED = 'UNSUPPORTED';
+
 /**
- * Fail attempts nobody came back to.
+ * Ask the gateway what became of an attempt, using only identifiers this server
+ * stored — never anything a browser sent.
+ *
+ * `getPaymentStatus` is OPTIONAL in the provider contract: a provider offers it
+ * only where the gateway has a reliable lookup it actually implements. Without
+ * one the answer is UNSUPPORTED and the caller behaves as it always has. A
+ * throw, a timeout or an answer outside the vocabulary is UNKNOWN — never read
+ * as "failed".
+ */
+async function askProviderStatus(payment) {
+  let provider;
+  try {
+    provider = getProvider(payment.provider);
+  } catch {
+    return { status: STATUS_UNSUPPORTED };
+  }
+  if (typeof provider.getPaymentStatus !== 'function' || !payment.providerPaymentId) {
+    return { status: STATUS_UNSUPPORTED };
+  }
+
+  try {
+    const answer = await provider.getPaymentStatus({ payment });
+    const known = [
+      PROVIDER_OUTCOME.PAID,
+      PROVIDER_OUTCOME.PENDING,
+      PROVIDER_OUTCOME.FAILED,
+      PROVIDER_OUTCOME.CANCELLED,
+    ];
+    if (!answer || !known.includes(answer.status)) return { status: STATUS_UNKNOWN };
+    return answer;
+  } catch (error) {
+    logger.warn('Payment status lookup failed; the attempt is left for the next sweep', {
+      failure: FAILURE.PAYMENT,
+      paymentId: payment._id.toString(),
+      provider: payment.provider,
+      message: error?.message ?? String(error),
+    });
+    return { status: STATUS_UNKNOWN };
+  }
+}
+
+/**
+ * Close attempts nobody came back to — after asking the gateway, where it can
+ * be asked.
  *
  * Without this, an abandoned tab leaves an INITIATED payment forever and — more
  * importantly — leaves its stock reserved until the inventory sweep expires it.
  * Running it through `applyOutcome` means abandonment releases stock by exactly
  * the same code path as a decline.
+ *
+ * "EXPIRED HERE" IS NOT "NOT PAID THERE". An attempt can pass its expiry while
+ * the customer is still on the gateway's page, and be captured a moment later.
+ * So, for each expired attempt, the provider is asked first (`askProviderStatus`):
+ *
+ *   PAID          the capture is applied (applyOutcome) — confirmed, or, if its
+ *                 stock is gone or the order moved on, cancelled/refunded safely.
+ *                 Amount and currency must match what was stored.
+ *   FAILED, CANCELLED, PENDING
+ *                 definitively not captured: expired, stock released, as before.
+ *   UNKNOWN       the gateway did not answer: left open and asked again on the
+ *                 next run — for up to UNCONFIRMED_EXPIRY_GRACE_MINUTES past
+ *                 expiry; then expired as before. Nothing is assumed meanwhile.
+ *   UNSUPPORTED   no reliable lookup for this provider: expired as before.
+ *
+ * Whatever the sweep decides, a VERIFIED capture arriving later (a signed
+ * webhook, the browser's return) is still applied as a late capture.
  */
 export async function expireStaleAttempts({ limit = 50 } = {}) {
+  const now = Date.now();
   const stale = await Payment.find({
     status: { $in: LIVE_STATUSES },
-    expiresAt: { $lt: new Date() },
+    expiresAt: { $lt: new Date(now) },
     // Cash on delivery has no expiry to lapse; excluded by name, not by luck.
     method: { $ne: PAYMENT_METHOD.COD },
   })
-    .select('_id')
+    .select('_id provider providerPaymentId amount currency expiresAt')
     .limit(limit);
 
   let expired = 0;
-  for (const { _id } of stale) {
-    // Sequential on purpose: each one opens a transaction, and a burst of
-    // concurrent transactions on a sweep is how a maintenance job takes down
-    // the checkout path it is meant to protect.
+  let captured = 0;
+  let deferred = 0;
+
+  for (const payment of stale) {
+    // Sequential on purpose: each one opens a transaction (and may call the
+    // gateway), and a burst of concurrent transactions on a sweep is how a
+    // maintenance job takes down the checkout path it is meant to protect.
+    // eslint-disable-next-line no-await-in-loop
+    const answer = await askProviderStatus(payment);
+
+    if (answer.status === PROVIDER_OUTCOME.PAID) {
+      const amountOk = !Number.isInteger(answer.amount) || answer.amount === payment.amount;
+      const currencyOk = !answer.currency || String(answer.currency).toUpperCase() === payment.currency;
+      if (amountOk && currencyOk) {
+        // eslint-disable-next-line no-await-in-loop
+        const applied = await applyOutcome({
+          paymentId: payment._id,
+          outcome: PROVIDER_OUTCOME.PAID,
+          reference: answer.reference ?? null,
+          source: 'PROVIDER_STATUS',
+        }).catch((error) => {
+          logger.error('Applying a capture the provider reported failed; retried on the next sweep', {
+            failure: FAILURE.PAYMENT,
+            paymentId: payment._id.toString(),
+            message: error?.message ?? String(error),
+          });
+          return { changed: false };
+        });
+        if (applied.changed) captured += 1;
+        continue;
+      }
+      logger.error('The provider reported a capture with a mismatched amount or currency', {
+        failure: FAILURE.PAYMENT,
+        paymentId: payment._id.toString(),
+        expected: payment.amount,
+        reported: answer.amount ?? null,
+      });
+      // eslint-disable-next-line no-await-in-loop
+      await applyOutcome({
+        paymentId: payment._id,
+        outcome: PROVIDER_OUTCOME.FAILED,
+        failure: { code: 'AMOUNT_MISMATCH', message: 'The amount paid does not match the order.' },
+        source: 'PROVIDER_STATUS',
+      }).catch(() => {});
+      continue;
+    }
+
+    const overdueMinutes = (now - new Date(payment.expiresAt).getTime()) / 60_000;
+    if (answer.status === STATUS_UNKNOWN && overdueMinutes < UNCONFIRMED_EXPIRY_GRACE_MINUTES) {
+      deferred += 1;
+      continue;
+    }
+
     // eslint-disable-next-line no-await-in-loop
     const applied = await applyOutcome({
-      paymentId: _id,
+      paymentId: payment._id,
       outcome: PROVIDER_OUTCOME.FAILED,
-      failure: { code: 'EXPIRED', message: 'The payment attempt expired.' },
+      failure: {
+        code: 'EXPIRED',
+        message:
+          answer.status === STATUS_UNKNOWN
+            ? 'The payment attempt expired; the payment provider could not confirm it.'
+            : 'The payment attempt expired.',
+      },
       source: 'SYSTEM',
     }).catch(() => ({ changed: false }));
     if (applied.changed) expired += 1;
   }
 
-  return { expired, examined: stale.length };
+  return { expired, captured, deferred, examined: stale.length };
 }
 
 export const paymentService = Object.freeze({

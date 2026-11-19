@@ -19,6 +19,7 @@ import v1Routes from './routes/v1/index.js';
 import { registerAffiliateSubscribers } from './services/affiliate.subscribers.js';
 import { registerSettlementSubscribers } from './services/settlement.subscribers.js';
 import { registerNotificationSubscribers } from './services/notification.subscribers.js';
+import { safeRequestUrl } from './observability/safeUrl.js';
 
 /**
  * Builds the Express application.
@@ -142,11 +143,14 @@ app.use(sanitizeRequest);
 
 // 6. Request logging.
 morgan.token('request-id', (req) => req.id);
+// The URL with secret and personal query values removed — `?token=` on an
+// invoice link is a working credential (observability/safeUrl.js).
+morgan.token('safe-url', (req) => safeRequestUrl(req));
 app.use(
   morgan(
     env.isProduction
-      ? ':request-id :method :url :status :res[content-length] - :response-time ms'
-      : ':method :url :status - :response-time ms',
+      ? ':request-id :method :safe-url :status :res[content-length] - :response-time ms'
+      : ':method :safe-url :status - :response-time ms',
     {
       stream: { write: (message) => logger.info(message.trim()) },
       skip: (req) => req.path === '/health',

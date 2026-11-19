@@ -14,6 +14,12 @@ import { useCheckoutSummary, usePlaceOrder } from '@/features/orders/useOrders';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { StockBadge } from '@/features/catalog/StockLabel';
 import { useCart } from '@/features/cart/useCart';
+import {
+  MULTI_SELLER_CART,
+  isMultiSellerRefusal,
+  linesBySeller,
+  multiSellerMessage,
+} from '@/features/orders/singleSellerCheckout';
 
 /**
  * Checkout.
@@ -32,6 +38,13 @@ import { useCart } from '@/features/cart/useCart';
  * reason is shown as it was sent, and the cart and catalogue are refetched
  * (`usePlaceOrder`), so the item that ran out is labelled here without a
  * reload and the product page stops offering it.
+ *
+ * ONE SELLER PER ORDER. A cart spanning several sellers cannot be placed — the
+ * server refuses it before any order or stock hold exists. The summary says so
+ * (`blockedReason`), so the page explains it up front, groups the items by
+ * seller, points to the cart, and does not offer "Place order". If the cart
+ * changed in another tab, the refusal arrives on placement instead and the
+ * summary is read again so the page switches to the same explanation.
  */
 export function Checkout() {
   useDocumentTitle('Checkout');
@@ -99,6 +112,8 @@ export function Checkout() {
   }
 
   const { lines, totals, sellerCount } = data;
+  const mixedSellers = data.blockedReason === MULTI_SELLER_CART;
+  const mixedMessage = multiSellerMessage(sellerCount);
 
   const handlePlaceOrder = async () => {
     let order;
@@ -107,10 +122,13 @@ export function Checkout() {
         shippingAddressId: selectedAddressId,
         note: note.trim() || undefined,
       });
-    } catch {
+    } catch (refusal) {
       // Not swallowed: the refusal stays on the mutation and is shown above,
       // word for word. Without this catch it ALSO escaped as an unhandled
       // promise rejection on every refused order — a stock refusal included.
+      // A mixed cart (changed in another tab since this page loaded): read the
+      // summary again so the page explains it and groups the items.
+      if (isMultiSellerRefusal(refusal)) refetch();
       return;
     }
     // Straight to payment, and `replace` so the back button cannot return to a
@@ -131,10 +149,24 @@ export function Checkout() {
         </p>
       </header>
 
-      {placeOrder.isError && (
+      {mixedSellers && (
+        <div data-testid="checkout-multi-seller">
+          <Alert tone="warning" title={mixedMessage.title}>
+            <p>{mixedMessage.body}</p>
+            <div className="mt-3">
+              <Link to="/cart">
+                <Button size="sm">Go to cart</Button>
+              </Link>
+            </div>
+          </Alert>
+        </div>
+      )}
+
+      {/* The mixed-cart refusal is explained by the notice above once the summary is read again. */}
+      {placeOrder.isError && !(mixedSellers && isMultiSellerRefusal(placeOrder.error)) && (
         <Alert tone="danger">
           <p>{placeOrder.error.message}</p>
-          {placeOrder.error.fieldErrors?.quantity && (
+          {(placeOrder.error.fieldErrors?.quantity || isMultiSellerRefusal(placeOrder.error)) && (
             <p className="mt-1">
               <Link to="/cart">Review your cart</Link>
             </p>
@@ -201,30 +233,20 @@ export function Checkout() {
           <Card>
             <Card.Header title="Items" />
             <Card.Body>
-              <ul className="flex flex-col divide-y divide-border-subtle">
-                {lines.map((line) => (
-                  <li key={line.productId} className="flex gap-4 py-4 first:pt-0 last:pb-0">
-                    <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5">
-                      <ProductImage src={line.image} alt={line.name} compact />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-sm font-semibold text-ink">{line.name}</p>
-                      <p className="text-xs text-muted">
-                        {line.quantity} × {formatMoney(line.unitPrice)}
-                        {line.taxRateBasisPoints > 0 &&
-                          ` · ${formatRate(line.taxRateBasisPoints)} tax`}
-                      </p>
-                      <StockBadge
-                        availability={stockByProduct.get(line.productId)}
-                        className="mt-1"
-                      />
-                    </div>
-                    <p className="text-sm font-bold tabular-nums text-ink">
-                      {formatMoney(line.lineTotal)}
-                    </p>
-                  </li>
-                ))}
-              </ul>
+              {mixedSellers ? (
+                <div className="flex flex-col gap-5">
+                  {linesBySeller(lines).map(({ group, lines: groupLines }) => (
+                    <section key={group} aria-label={`Seller ${group}`} data-testid={`checkout-seller-group-${group}`}>
+                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+                        Seller {group} · {groupLines.length} {groupLines.length === 1 ? 'item' : 'items'}
+                      </h3>
+                      <ItemList lines={groupLines} stockByProduct={stockByProduct} />
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <ItemList lines={lines} stockByProduct={stockByProduct} />
+              )}
             </Card.Body>
           </Card>
 
@@ -269,19 +291,49 @@ export function Checkout() {
                 size="lg"
                 onClick={handlePlaceOrder}
                 isLoading={placeOrder.isPending}
-                disabled={!selectedAddressId || addresses.length === 0}
+                disabled={!selectedAddressId || addresses.length === 0 || mixedSellers}
               >
                 Place order
               </Button>
-              <p className="text-center text-xs leading-relaxed text-muted">
-                Your order is created and its stock reserved at this step; you pay on the next
-                one. Nothing is charged until the payment provider confirms it.
-              </p>
+              {mixedSellers ? (
+                <p className="text-center text-xs leading-relaxed text-muted">
+                  Each order can contain items from one seller only. Change your cart to continue.
+                </p>
+              ) : (
+                <p className="text-center text-xs leading-relaxed text-muted">
+                  Your order is created and its stock reserved at this step; you pay on the next
+                  one. Nothing is charged until the payment provider confirms it.
+                </p>
+              )}
             </Card.Footer>
           </Card>
         </aside>
       </div>
     </Container>
+  );
+}
+
+/** The priced lines, as the server sent them. */
+function ItemList({ lines, stockByProduct }) {
+  return (
+    <ul className="flex flex-col divide-y divide-border-subtle">
+      {lines.map((line) => (
+        <li key={line.productId} className="flex gap-4 py-4 first:pt-0 last:pb-0">
+          <div className="size-16 shrink-0 overflow-hidden rounded-xl bg-surface-sunken ring-1 ring-ink/5">
+            <ProductImage src={line.image} alt={line.name} compact />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-semibold text-ink">{line.name}</p>
+            <p className="text-xs text-muted">
+              {line.quantity} × {formatMoney(line.unitPrice)}
+              {line.taxRateBasisPoints > 0 && ` · ${formatRate(line.taxRateBasisPoints)} tax`}
+            </p>
+            <StockBadge availability={stockByProduct.get(line.productId)} className="mt-1" />
+          </div>
+          <p className="text-sm font-bold tabular-nums text-ink">{formatMoney(line.lineTotal)}</p>
+        </li>
+      ))}
+    </ul>
   );
 }
 

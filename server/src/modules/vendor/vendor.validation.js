@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { pageParam } from '../shared/pagination.validation.js';
 import { SELLER_TYPES } from '../../models/SellerProfile.js';
 import { DOCUMENT_TYPES } from '../../models/SellerDocument.js';
-import { CHANNEL_VALUES, SELLER_STATUS_VALUES } from '../../constants/status.js';
+import { CHANNEL_VALUES, PRODUCT_STATUS_VALUES, SELLER_STATUS_VALUES } from '../../constants/status.js';
 
 /**
  * Vendor request validation.
@@ -241,4 +241,31 @@ export const reviewProductSchema = z.object({
 export const listPendingProductsSchema = z.object({
   page: pageParam(),
   limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+/** Every listing, for the platform team: search by name, SKU, brand or seller name. */
+export const listAdminProductsSchema = z.object({
+  page: pageParam(),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  q: trimmed(100).optional(),
+  status: z.enum(PRODUCT_STATUS_VALUES).optional(),
+  channel: z.enum(CHANNEL_VALUES).optional(),
+  sellerId: objectId.optional(),
+});
+
+/**
+ * Taking ONE listing down. The reason is required and is what the seller is
+ * told, so it has to say something: at least ten characters.
+ */
+export const suspendProductSchema = z.object({
+  reason: z
+    .string({ error: 'Give the reason the seller will see' })
+    .trim()
+    .min(10, 'Give the reason the seller will see, in at least 10 characters')
+    .max(1000),
+});
+
+/** Putting it back. An optional note, kept with the audit record. */
+export const reinstateProductSchema = z.object({
+  note: trimmed(1000).optional(),
 });

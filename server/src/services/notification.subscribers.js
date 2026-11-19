@@ -605,7 +605,7 @@ export function registerNotificationSubscribers() {
      * Catalogue
      * ==================================================================== */
 
-    ...['PRODUCT_APPROVED', 'PRODUCT_REJECTED', 'PRODUCT_SUSPENDED'].map((type) =>
+    ...['PRODUCT_APPROVED', 'PRODUCT_REJECTED', 'PRODUCT_SUSPENDED', 'PRODUCT_REINSTATED'].map((type) =>
       on(DOMAIN_EVENTS[type], async ({ productId, reason }) => {
         const product = await Product.findById(productId).select('name seller').catch(() => null);
         if (!product) return;

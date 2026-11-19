@@ -4,6 +4,10 @@ import { paymentService } from '../services/payment.service.js';
 import { runB2BExpiry } from './b2bExpiry.js';
 import { runMoneyReconciliation, isInteresting as moneyReconciliationChanged } from './moneyReconciliation.js';
 import { processDueReviews, reconcilePendingReviews } from '../services/productAiReview.service.js';
+import {
+  runNotificationDeliveries,
+  isInteresting as notificationDeliveriesChanged,
+} from './notificationDeliveries.js';
 
 /**
  * ==========================================================================
@@ -53,11 +57,39 @@ import { processDueReviews, reconcilePendingReviews } from '../services/productA
  *     server decides how long this process lives.
  */
 
+/** The notification job's cadence in production when nothing is configured. */
+export const DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS = 60_000;
+
+/**
+ * How often email and push delivery runs, from configuration. In order:
+ *
+ *   1. `PAYMENT_SWEEP_INTERVAL_MS=0`             -> off (maintenance handed off)
+ *   2. `NOTIFICATION_SWEEP_INTERVAL_MS` is set   -> that value; `0` is off
+ *   3. unset, in production                      -> one minute
+ *   4. unset, anywhere else                      -> off
+ *
+ * Rule 4 is the safety: a developer's machine pointed at a shared database
+ * would otherwise claim that database's deliveries and mark them sent through
+ * the mock provider, and the real recipients would never get them. Outside
+ * production the job runs only when someone asked for it.
+ */
+export function notificationSweepIntervalMs({
+  PAYMENT_SWEEP_INTERVAL_MS,
+  NOTIFICATION_SWEEP_INTERVAL_MS,
+  isProduction,
+}) {
+  if (PAYMENT_SWEEP_INTERVAL_MS === 0) return 0;
+  if (NOTIFICATION_SWEEP_INTERVAL_MS !== undefined && NOTIFICATION_SWEEP_INTERVAL_MS !== null) {
+    return NOTIFICATION_SWEEP_INTERVAL_MS;
+  }
+  return isProduction ? DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS : 0;
+}
+
 /**
  * The jobs, in the order they are started.
  *
- * Other sweeps exist in this codebase — referrals, sponsorships, notification
- * deliveries — and they are not registered here. That is deliberate: each one
+ * Other sweeps exist in this codebase — referrals, sponsorships — and they are
+ * not registered here. That is deliberate: each one
  * changes state customers can see, and each needs its own decision about
  * cadence and ownership. Adding one is a line in this table; adding one without
  * reading what it does is how a maintenance job becomes an incident.
@@ -73,7 +105,9 @@ const JOBS = [
      */
     run: () => paymentService.expireStaleAttempts({ limit: 50 }),
     /** Only worth a log line when it actually changed something. */
-    interesting: (result) => result?.expired > 0,
+    // Captures the gateway confirmed, and attempts left open because it could
+    // not say, are as worth a line as expiries.
+    interesting: (result) => result?.expired > 0 || result?.captured > 0 || result?.deferred > 0,
   },
   {
     /**
@@ -114,6 +148,23 @@ const JOBS = [
     intervalMs: env.PAYMENT_SWEEP_INTERVAL_MS === 0 ? 0 : env.MONEY_RECONCILIATION_INTERVAL_MS,
     run: () => runMoneyReconciliation(),
     interesting: moneyReconciliationChanged,
+  },
+  {
+    /**
+     * Email and push: send what is due, and return deliveries a crashed worker
+     * left mid-send to a retryable state. Without a caller no email or push is
+     * ever sent — the rows sit PENDING and nothing errors. Safe from two
+     * instances: each delivery is claimed with one conditional update and
+     * retried under the same provider idempotency key. See
+     * notificationDeliveries.js.
+     *
+     * ON BY DEFAULT ONLY IN PRODUCTION, and off wherever the payment sweep is
+     * off, like the money job. See notificationSweepIntervalMs above.
+     */
+    name: 'notifications.deliver',
+    intervalMs: notificationSweepIntervalMs(env),
+    run: () => runNotificationDeliveries(),
+    interesting: notificationDeliveriesChanged,
   },
   /**
    * Seller product AI reviews: advisory results for administrators. Only

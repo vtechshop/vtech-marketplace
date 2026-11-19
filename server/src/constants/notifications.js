@@ -259,6 +259,13 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['productName', 'reason'],
     link: (data) => `/vendor/products/${data.productId}`,
   },
+  PRODUCT_REINSTATED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['productName'],
+    link: (data) => `/vendor/products/${data.productId}`,
+  },
 
   /* --- Orders, buyer side ----------------------------------------------- */
   ORDER_PAYMENT_SUCCESS: {
@@ -816,6 +823,39 @@ export const DELIVERY_STATUS_VALUES = Object.freeze(Object.values(DELIVERY_STATU
 export const NOTIFICATION_CATEGORY_VALUES = Object.freeze(Object.values(NOTIFICATION_CATEGORY));
 export const RECIPIENT_TYPE_VALUES = Object.freeze(Object.values(RECIPIENT_TYPE));
 export const FAILURE_KIND_VALUES = Object.freeze(Object.values(FAILURE_KIND));
+
+/**
+ * ==========================================================================
+ *  WHAT A PUSH SAYS ON A LOCK SCREEN
+ * ==========================================================================
+ *
+ * A push is read by whoever is holding the phone, on a lock screen, in a
+ * notification shade, on a paired watch — before anybody has signed in. So it
+ * never carries the in-app title or body, which contain order numbers,
+ * amounts, names, and an administrator's reasons. It says only that there is
+ * something to look at, in words chosen per category and fixed here, with no
+ * variables at all. The full notification is in the app, behind sign-in and
+ * the recipient check.
+ */
+export const PUSH_LOCK_SCREEN_TITLE = 'Marketplace';
+
+const PUSH_LOCK_SCREEN_BODY = Object.freeze({
+  [NOTIFICATION_CATEGORY.ACCOUNT]: 'There is an update to your account.',
+  [NOTIFICATION_CATEGORY.ORDER]: 'There is an update to one of your orders.',
+  [NOTIFICATION_CATEGORY.PAYMENT]: 'There is a payment update for you.',
+  [NOTIFICATION_CATEGORY.B2B]: 'There is an update to one of your business requests.',
+  [NOTIFICATION_CATEGORY.DISPUTE]: 'There is an update to one of your cases.',
+  [NOTIFICATION_CATEGORY.PAYOUT]: 'There is an update about your payouts.',
+  [NOTIFICATION_CATEGORY.AFFILIATE]: 'There is an update to your affiliate account.',
+});
+
+const PUSH_LOCK_SCREEN_DEFAULT = 'You have a new notification.';
+
+/** The fixed, variable-free lock-screen text for a notification's category. */
+export function pushLockScreenText(category) {
+  const line = PUSH_LOCK_SCREEN_BODY[category] ?? PUSH_LOCK_SCREEN_DEFAULT;
+  return { title: PUSH_LOCK_SCREEN_TITLE, body: `${line} Open the app to see it.` };
+}
 
 /** The catalogue row for a type, or undefined. Never throws — callers decide. */
 export function typeDefinition(type) {

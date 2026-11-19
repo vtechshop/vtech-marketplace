@@ -4,6 +4,7 @@ import Footer from './Footer';
 import AdminNav from './AdminNav';
 import { ShoppingBar } from './ShoppingMode';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
+import { SessionNotice } from '@/features/auth/SessionNotice';
 import { useScrollToTopOnNavigate } from '@/hooks/useScrollToTopOnNavigate';
 import { cn } from '@/lib/cn';
 
@@ -68,6 +69,7 @@ export function AppShell() {
       <ReferralCapture />
 
       <Navbar />
+      <SessionNotice className="mx-auto w-full max-w-7xl px-4 pt-4 sm:px-6" />
       <ShoppingBar />
       {showAdminNav ? (
         <>

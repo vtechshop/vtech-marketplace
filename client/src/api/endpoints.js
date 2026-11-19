@@ -320,6 +320,10 @@ export const ENDPOINTS = Object.freeze({
     pendingProducts: '/admin/products/pending',
     productById: (id) => `/admin/products/${id}`,
     reviewProduct: (id) => `/admin/products/${id}/review`,
+    // Every listing, across sellers; one taken down or put back (Task 5).
+    products: '/admin/products',
+    suspendProduct: (id) => `/admin/products/${id}/suspend`,
+    reinstateProduct: (id) => `/admin/products/${id}/reinstate`,
     categories: '/admin/categories',
     categoryById: (id) => `/admin/categories/${id}`,
 

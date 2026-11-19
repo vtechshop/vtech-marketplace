@@ -7,10 +7,14 @@ import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { Spinner } from '@/components/ui/Spinner';
+import { Modal } from '@/components/ui/Modal';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
-import { useVendorProducts, useSubmitProduct } from '@/features/vendor/useVendorProducts';
+import { useVendorProducts, useSubmitProduct, useSetProductStatus } from '@/features/vendor/useVendorProducts';
+import { PRODUCT_ACTIONS, availableProductActions } from '@/features/vendor/productActions';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { ProductImage } from '@/features/catalog/ProductImage';
 
 /**
@@ -19,6 +23,10 @@ import { ProductImage } from '@/features/catalog/ProductImage';
  * Status is the organising idea, because it is what a seller actually needs to
  * act on: drafts need finishing, rejected listings need fixing, pending ones
  * need waiting on. Submit is available inline for anything ready.
+ *
+ * Unpublish and Delete sit beside Edit (`features/vendor/productActions.js`).
+ * Each asks first, says what will happen, and shows the server's answer —
+ * including a refusal — rather than guessing at it.
  */
 
 const STATUS_TONE = {
@@ -53,6 +61,37 @@ export function VendorProducts() {
   const params = { page, limit: 20, ...(status && { status }), ...(search && { search }) };
   const { data, isPending, isError, error, refetch } = useVendorProducts(params);
   const submitProduct = useSubmitProduct();
+  const changeStatus = useSetProductStatus();
+  const { hasPermission } = useAuth();
+  const canManage = hasPermission(PERMISSIONS.CATALOG_MANAGE);
+
+  // { action: 'unpublish' | 'delete', product } while a confirmation is open.
+  const [confirming, setConfirming] = useState(null);
+  const [done, setDone] = useState(null);
+
+  const askTo = (action, product) => {
+    changeStatus.reset();
+    setDone(null);
+    setConfirming({ action, product });
+  };
+  const closeConfirm = () => {
+    if (changeStatus.isPending) return;
+    setConfirming(null);
+    changeStatus.reset();
+  };
+  const confirmAction = () => {
+    const { action, product } = confirming;
+    changeStatus.mutate(
+      { productId: product.id, status: PRODUCT_ACTIONS[action].status },
+      {
+        onSuccess: () => {
+          setConfirming(null);
+          setDone(PRODUCT_ACTIONS[action].done(product));
+        },
+      },
+    );
+  };
+  const confirmCopy = confirming && PRODUCT_ACTIONS[confirming.action];
 
   const products = data?.items ?? [];
   const pagination = data?.pagination;
@@ -72,6 +111,14 @@ export function VendorProducts() {
           <Button>Add product</Button>
         </Link>
       </header>
+
+      {done && (
+        <div data-testid="vendor-product-action-done">
+          <Alert tone="success" title="Done">
+            <p>{done}</p>
+          </Alert>
+        </div>
+      )}
 
       {submitProduct.isError && (
         <Alert tone="danger" title="Could not submit">
@@ -165,6 +212,12 @@ export function VendorProducts() {
                         </Badge>
                       ))}
                     </div>
+                    {product.status === 'SUSPENDED' && (
+                      <p className="mt-1 text-xs text-danger" data-testid={`vendor-product-${product.id}-suspended`}>
+                        Taken down by the platform team. Edit it to correct it: it moves to Draft and
+                        needs review again.
+                      </p>
+                    )}
                     <p className="mt-1 text-xs text-muted">
                       SKU {product.sku}
                       {product.b2c && ` · Retail ${formatMoney(product.b2c.offerPrice ?? product.b2c.retailPrice)}`}
@@ -172,7 +225,7 @@ export function VendorProducts() {
                     </p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2" data-testid={`vendor-product-${product.id}-actions`}>
                     {['DRAFT', 'REJECTED'].includes(product.status) && (
                       <Button
                         size="sm"
@@ -187,6 +240,27 @@ export function VendorProducts() {
                         Edit
                       </Button>
                     </Link>
+                    {canManage && availableProductActions(product.status).unpublish && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => askTo('unpublish', product)}
+                        data-testid={`vendor-product-unpublish-${product.id}`}
+                      >
+                        Unpublish
+                      </Button>
+                    )}
+                    {canManage && availableProductActions(product.status).delete && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="text-danger"
+                        onClick={() => askTo('delete', product)}
+                        data-testid={`vendor-product-delete-${product.id}`}
+                      >
+                        Delete
+                      </Button>
+                    )}
                   </div>
                 </Card.Body>
               </Card>
@@ -194,6 +268,42 @@ export function VendorProducts() {
           ))}
         </ul>
       )}
+
+      <Modal
+        open={confirming !== null}
+        onClose={closeConfirm}
+        closeOnBackdrop={!changeStatus.isPending}
+        title={confirmCopy?.title}
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeConfirm} disabled={changeStatus.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant={confirming?.action === 'delete' ? 'danger' : 'primary'}
+              onClick={confirmAction}
+              isLoading={changeStatus.isPending}
+              data-testid="vendor-product-action-confirm"
+            >
+              {confirmCopy?.confirmLabel}
+            </Button>
+          </>
+        }
+      >
+        {confirming && (
+          <div className="flex flex-col gap-3" data-testid="vendor-product-action-dialog">
+            <p className="text-sm text-muted">{confirmCopy.explain(confirming.product)}</p>
+            {changeStatus.isError && (
+              <div data-testid="vendor-product-action-error">
+                <Alert tone="danger" title="That did not go through">
+                  <p>{changeStatus.error.message}</p>
+                </Alert>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
 
       {pagination && pagination.totalPages > 1 && (
         <nav aria-label="Pagination" className="flex items-center justify-between gap-3">

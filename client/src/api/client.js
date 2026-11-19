@@ -20,7 +20,27 @@ import { ENDPOINTS } from './endpoints';
 
 let accessToken = null;
 let onSessionExpired = null;
+let onIdentityChanged = null;
 let renewalTimer = null;
+
+/**
+ * WHOSE SESSION A RESPONSE BELONGS TO
+ * -----------------------------------
+ * `sessionEpoch` moves on every time the session ends or changes hands
+ * (sign-out, expiry, a different account). Every request is stamped with the
+ * epoch it was sent in, and a response that comes back in a later epoch is
+ * refused before any caller sees it. So a slow request sent as A — an order
+ * list, the notification poll — can never land in the cache after B signs in.
+ *
+ * `sessionUserId` is who the app currently shows as signed in. A refresh that
+ * answers with somebody else (the shared refresh cookie was replaced in another
+ * tab) is an account change, never a silent one: see `refreshSession`.
+ */
+let sessionEpoch = 0;
+let sessionUserId = null;
+
+/** A response that arrived after the session it was requested in had ended. */
+export const SESSION_CHANGED = 'SESSION_CHANGED';
 
 /**
  * When this access token stops being accepted.
@@ -82,6 +102,29 @@ export function setSessionExpiredHandler(handler) {
   onSessionExpired = handler;
 }
 
+/**
+ * Registered by AuthProvider: a refresh answered for a DIFFERENT account. The
+ * provider clears everything the previous account left and says so on screen.
+ */
+export function setIdentityChangedHandler(handler) {
+  onIdentityChanged = handler;
+}
+
+/** Who the app shows as signed in, so a refresh can notice a different account. */
+export function setSessionUser(userId) {
+  sessionUserId = userId ?? null;
+}
+
+/**
+ * End the current epoch: every request still in flight is answered with
+ * SESSION_CHANGED instead of its data. Called whenever the session ends or
+ * changes hands — never on an ordinary token renewal.
+ */
+export function bumpSessionEpoch() {
+  sessionEpoch += 1;
+  return sessionEpoch;
+}
+
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
   // Required for the httpOnly refresh cookie to be sent cross-origin
@@ -92,6 +135,8 @@ const apiClient = axios.create({
 });
 
 apiClient.interceptors.request.use((config) => {
+  // Kept on a retry: a replayed request still belongs to the epoch it began in.
+  config.sessionEpoch ??= sessionEpoch;
   if (accessToken) {
     config.headers.Authorization = `Bearer ${accessToken}`;
   }
@@ -121,6 +166,14 @@ export class ApiRequestError extends Error {
     }, {});
   }
 }
+
+function staleSessionError() {
+  return new ApiRequestError('Your session changed before this finished loading.', {
+    code: SESSION_CHANGED,
+  });
+}
+
+const isStale = (config) => config?.sessionEpoch !== undefined && config.sessionEpoch !== sessionEpoch;
 
 function toApiRequestError(error) {
   if (error.code === 'ECONNABORTED') {
@@ -154,11 +207,44 @@ function toApiRequestError(error) {
 // started a SECOND refresh against the same single-use cookie.
 let refreshPromise = null;
 
+/**
+ * One refresh at a time ACROSS TABS, not just within this one.
+ *
+ * Every tab shares the one single-use refresh cookie. Two tabs renewing at the
+ * same moment send the same cookie, and the server's reuse detection either
+ * refuses the slower one or, outside its short grace window, ends every
+ * session. Holding a browser lock while the request is out makes the second
+ * tab wait and then send the cookie the first one was given. Where the Web
+ * Locks API is missing, this behaves exactly as before.
+ */
+function withRefreshLock(task) {
+  const locks = globalThis.navigator?.locks;
+  if (typeof locks?.request !== 'function') return task();
+  return locks.request('vtech-auth-refresh', task);
+}
+
 export function refreshSession() {
-  refreshPromise ??= apiClient
-    .post(ENDPOINTS.auth.refresh)
+  refreshPromise ??= withRefreshLock(() => apiClient.post(ENDPOINTS.auth.refresh))
     .then((response) => {
       const payload = response.data?.data ?? {};
+      const nextUserId = payload.user?.id ?? null;
+
+      /**
+       * The cookie now belongs to somebody else — another tab signed in as a
+       * different account. Never carry on as if nothing happened: end the old
+       * epoch (so nothing in flight as the previous account lands anywhere),
+       * take the new account's token, and let the provider clear the screen
+       * and say who is signed in now. The request that asked for this refresh
+       * was made as the previous account, so it is not replayed.
+       */
+      if (sessionUserId && nextUserId && nextUserId !== sessionUserId) {
+        bumpSessionEpoch();
+        setAccessToken(payload.accessToken ?? null);
+        sessionUserId = nextUserId;
+        onIdentityChanged?.(payload.user);
+        throw staleSessionError();
+      }
+
       setAccessToken(payload.accessToken ?? null);
       return payload;
     })
@@ -170,10 +256,13 @@ export function refreshSession() {
 }
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => (isStale(response.config) ? Promise.reject(staleSessionError()) : response),
   async (error) => {
     const original = error.config;
     const status = error.response?.status;
+
+    // Answered after its session ended: nobody may see it, error or not.
+    if (isStale(original)) return Promise.reject(staleSessionError());
 
     const isAuthEndpoint =
       original?.url === ENDPOINTS.auth.refresh ||
@@ -190,8 +279,11 @@ apiClient.interceptors.response.use(
           original.headers.Authorization = `Bearer ${token}`;
           return apiClient(original);
         }
-      } catch {
-        // Refresh failed: the session is genuinely over.
+      } catch (refreshError) {
+        // A different account now holds the session: handled by the provider,
+        // and this request (made as the previous account) is simply dropped.
+        if (refreshError?.code === SESSION_CHANGED) return Promise.reject(refreshError);
+        // Otherwise the refresh failed: the session is genuinely over.
       }
 
       setAccessToken(null);

@@ -10,6 +10,7 @@ import productService from '../services/product.service.js';
 import inventoryService from './inventory.service.js';
 import paymentService from './payment.service.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
+import { multiSellerCartError } from '../domain/singleSellerOrder.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { addMoney, applyRate, assertMinor } from '../utils/money.js';
 import { CHANNELS, ORDER_STATUS, PAYMENT_STATUS } from '../constants/status.js';
@@ -292,6 +293,14 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
       );
     }
     throw error;
+  }
+
+  // ONE SELLER PER RETAIL ORDER (domain/singleSellerOrder.js). Refused here —
+  // after pricing, so the count is the live one, and before anything is
+  // written: no order, no stock hold, nothing to pay for. A shared order could
+  // be paid but never shipped or cancelled.
+  if (priced.sellerCount > 1) {
+    throw multiSellerCartError(priced.sellerCount);
   }
 
   // Reclaim any holds that were abandoned, so a shopper is not blocked by

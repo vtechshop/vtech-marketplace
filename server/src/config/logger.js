@@ -1,6 +1,6 @@
 import env from './env.js';
 import { getContext } from '../observability/context.js';
-import { redactContext } from '../observability/redact.js';
+import { redactContext, scrubText } from '../observability/redact.js';
 import { capture } from '../observability/index.js';
 
 /**
@@ -84,13 +84,15 @@ function write(level, message, context, error) {
 
   const redacted = redactContext(enriched);
   const stream = level === 'error' ? process.stderr : process.stdout;
+  // The message is free text too: an unexpected error's message is logged as-is (Security Fix 5).
+  const text = scrubText(message ?? '');
 
   if (env.isProduction) {
     stream.write(
       `${JSON.stringify({
         level,
         time: new Date().toISOString(),
-        message,
+        message: text,
         ...redacted,
       })}\n`,
     );
@@ -101,7 +103,7 @@ function write(level, message, context, error) {
   const tag = `${COLORS[level]}${level.toUpperCase().padEnd(5)}${COLORS.reset}`;
   const extra = redacted && Object.keys(redacted).length ? ` ${JSON.stringify(redacted)}` : '';
 
-  stream.write(`${COLORS.debug}${time}${COLORS.reset} ${tag} ${message}${extra}\n`);
+  stream.write(`${COLORS.debug}${time}${COLORS.reset} ${tag} ${text}${extra}\n`);
 }
 
 /**

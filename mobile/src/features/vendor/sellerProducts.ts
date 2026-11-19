@@ -81,6 +81,15 @@ export interface SellerProduct {
   updatedAt: string | null;
 }
 
+/**
+ * Why the platform team took a listing down — `GET /vendor/products/:id`,
+ * present only while it is SUSPENDED. Who did it is not sent to the seller.
+ */
+export interface SellerProductSuspension {
+  reason: string | null;
+  at: string;
+}
+
 /** One thing standing between a product and review — `validateForSubmission`. */
 export interface ReadinessIssue {
   field: string;
@@ -177,6 +186,77 @@ export const LIVE_STATUSES = ['PUBLISHED', 'APPROVED'];
  * demotes it to DRAFT.
  */
 export const SUBMITTABLE_STATUSES = ['DRAFT', 'REJECTED'];
+
+/* ========================================================================== *
+ * Unpublish and Delete — `client/src/features/vendor/productActions.js`
+ * ========================================================================== */
+
+/**
+ * Neither is a new operation. Both are the seller status change the API
+ * already has, `PATCH /vendor/products/:id/status`, and the server's product
+ * state machine decides whether it is allowed:
+ *
+ *   Unpublish  { status: 'DRAFT' }     PUBLISHED -> DRAFT
+ *   Delete     { status: 'ARCHIVED' }  -> ARCHIVED, which is final. The product
+ *                                       is kept, never erased.
+ *
+ * The lists only decide which buttons to SHOW. They copy the server's table,
+ * enforce nothing, and a refusal from the server is shown as it is. Same lists
+ * and same words as the website.
+ */
+
+/** Only a product on sale can be taken off sale. */
+export const UNPUBLISHABLE_STATUSES = ['PUBLISHED'];
+
+/**
+ * Every status with an edge to ARCHIVED. Not PENDING_REVIEW (withdraw it from
+ * review first) and not ARCHIVED (already deleted). SUSPENDED is included:
+ * archiving is final, so it can never put a suspended product back on sale.
+ */
+export const DELETABLE_STATUSES = ['DRAFT', 'APPROVED', 'PUBLISHED', 'REJECTED', 'SUSPENDED'];
+
+export type ProductAction = 'unpublish' | 'delete';
+
+interface NamedProduct {
+  name: string;
+  sku: string;
+}
+
+export const PRODUCT_ACTIONS: Record<
+  ProductAction,
+  {
+    status: 'DRAFT' | 'ARCHIVED';
+    title: string;
+    confirmLabel: string;
+    explain: (product: NamedProduct) => string;
+    done: (product: NamedProduct) => string;
+  }
+> = {
+  unpublish: {
+    status: 'DRAFT',
+    title: 'Unpublish this product?',
+    confirmLabel: 'Unpublish',
+    explain: (product) =>
+      `“${product.name}” comes off sale straight away on the retail and wholesale storefronts, and anyone who already has it in their cart can no longer buy it. It moves to Draft. To sell it again, submit it for review: it goes live only once it is approved. Orders already placed, your stock and the product’s history are kept.`,
+    done: (product) => `“${product.name}” is unpublished and back in Draft. Submit it for review when you want to sell it again.`,
+  },
+  delete: {
+    status: 'ARCHIVED',
+    title: 'Delete this product?',
+    confirmLabel: 'Delete product',
+    explain: (product) =>
+      `“${product.name}” is archived: it comes off sale everywhere and can no longer be edited, submitted or put back on sale. This cannot be undone. It is not erased: it stays in your list under Archived, and the orders, invoices, payments, stock records and history that refer to it are all kept. Its SKU, ${product.sku}, stays with the archived product.`,
+    done: (product) => `“${product.name}” is deleted. It is archived and kept for your records under Archived.`,
+  },
+};
+
+/** Which of the two actions this product's status allows. */
+export function availableProductActions(status: string): Record<ProductAction, boolean> {
+  return {
+    unpublish: UNPUBLISHABLE_STATUSES.includes(status),
+    delete: DELETABLE_STATUSES.includes(status),
+  };
+}
 
 /* ========================================================================== *
  * Money at the input — `client/src/lib/money.js` `toMinor` / `fromMinor`
@@ -303,7 +383,7 @@ export function useSellerProduct(productId: string | undefined) {
     queryKey: sellerProductKeys.detail(productId ?? ''),
     enabled: Boolean(productId),
     queryFn: ({ signal }) =>
-      api.get<{ product: SellerProduct; readiness: ReadinessIssue[] }>(
+      api.get<{ product: SellerProduct; readiness: ReadinessIssue[]; suspension?: SellerProductSuspension | null }>(
         PATHS.productById(productId!),
         { signal },
       ),
@@ -421,6 +501,22 @@ export function useWithdrawProduct() {
   return useMutation({
     mutationFn: (productId: string) =>
       api.patch<{ product: SellerProduct }>(PATHS.productStatus(productId), { status: 'DRAFT' }),
+    retry: 0,
+    onSuccess: invalidate,
+  });
+}
+
+/**
+ * Unpublish or Delete from the product list: the same `PATCH …/status` as
+ * withdrawing, with the status the action names (`PRODUCT_ACTIONS`). The
+ * server decides whether it is allowed; its refusal comes back as an ApiError.
+ */
+export function useSetProductStatus() {
+  const invalidate = useInvalidateCatalogue();
+
+  return useMutation({
+    mutationFn: (input: { productId: string; status: 'DRAFT' | 'ARCHIVED' }) =>
+      api.patch<{ product: SellerProduct }>(PATHS.productStatus(input.productId), { status: input.status }),
     retry: 0,
     onSuccess: invalidate,
   });

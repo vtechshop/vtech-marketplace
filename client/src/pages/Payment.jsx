@@ -13,7 +13,7 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { useOrder, usePaymentOptions, useConfirmCashOnDelivery } from '@/features/orders/useOrders';
+import { orderKeys, useOrder, usePaymentOptions, useConfirmCashOnDelivery } from '@/features/orders/useOrders';
 import {
   paymentBadge,
   failureHeading,
@@ -225,6 +225,22 @@ export function Payment() {
 
   const settled = payment && SETTLED.includes(payment.status);
 
+  /**
+   * ONCE THE PAYMENT SETTLES, READ THE ORDER AGAIN — as the app does.
+   *
+   * A payment settled by the gateway's webhook is seen here only through the
+   * poll, and this page's copy of the order was read while it was still
+   * waiting. Usually the payment alone tells the story. Not always: if an item
+   * sold out while the payment was in progress, the server records the payment,
+   * cancels the order and refunds it — and the old copy would go on showing
+   * "Payment received" for an order that was cancelled. Read afresh, the order
+   * says what happened, and "cancelled" is the first thing this page asks.
+   */
+  const settledStatus = settled ? payment.status : null;
+  useEffect(() => {
+    if (settledStatus) queryClient.invalidateQueries({ queryKey: orderKeys.detail(orderId) });
+  }, [settledStatus, orderId, queryClient]);
+
   const busy = initiate.isPending || cancel.isPending || confirmCod.isPending || checking;
 
   const failure = useMemo(
@@ -309,7 +325,10 @@ export function Payment() {
         <NothingToPayPanel order={order} cancelled />
       ) : isCod ? (
         <CashOnDeliveryPanel order={order} collected={alreadyPaid} />
-      ) : alreadyPaid ? (
+      ) : alreadyPaid && payment?.status !== 'PAID' ? (
+        // An order paid on an earlier visit. A payment that settled on THIS
+        // visit keeps its own card below — its reference and "View your order"
+        // — now that the order is read again once it settles.
         <PaidPanel order={order} />
       ) : !payable && !payment ? (
         <NothingToPayPanel order={order} />

@@ -679,6 +679,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   testID,
+  children,
 }: {
   open: boolean;
   title: string;
@@ -690,6 +691,8 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
   testID?: string;
+  /** Shown under the message — e.g. the server's refusal, so the dialog can stay open on it. */
+  children?: React.ReactNode;
 }) {
   return (
     <Modal visible={open} transparent animationType="fade" onRequestClose={onCancel} statusBarTranslucent>
@@ -703,6 +706,7 @@ export function ConfirmDialog({
               {message}
             </AppText>
           ) : null}
+          {children ? <View style={{ marginTop: spacing.md }}>{children}</View> : null}
           <View style={{ gap: spacing.sm, marginTop: spacing.lg }}>
             <Button
               title={confirmLabel}

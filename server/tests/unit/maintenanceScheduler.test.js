@@ -45,7 +45,21 @@ const overrides = {
   PAYMENT_SWEEP_INTERVAL_MS: 60_000,
   B2B_EXPIRY_SWEEP_INTERVAL_MS: 300_000,
   MONEY_RECONCILIATION_INTERVAL_MS: 900_000,
+  // Not the payment sweep's value, so a test can tell the two cadences apart.
+  // Set explicitly, which is what turns the job on outside production.
+  NOTIFICATION_SWEEP_INTERVAL_MS: 120_000,
+  // The tests run outside production; the defaults tests flip this.
+  isProduction: false,
 };
+
+/**
+ * Email and push delivery. Mocked like the others: here it is only a job on a
+ * timer; `notificationDeliverySchedule.api.test.js` is what one run does.
+ */
+vi.mock('../../src/maintenance/notificationDeliveries.js', () => ({
+  runNotificationDeliveries: vi.fn(async () => ({ recovered: 0, claimed: 0, sent: 0 })),
+  isInteresting: (result) => (result?.claimed ?? 0) > 0 || (result?.recovered ?? 0) > 0,
+}));
 
 /** The sweep itself has its own suite; here it is only a job on a timer. */
 vi.mock('../../src/maintenance/moneyReconciliation.js', () => ({
@@ -84,6 +98,12 @@ vi.mock('../../src/config/env.js', async () => {
       get MONEY_RECONCILIATION_INTERVAL_MS() {
         return overrides.MONEY_RECONCILIATION_INTERVAL_MS;
       },
+      get NOTIFICATION_SWEEP_INTERVAL_MS() {
+        return overrides.NOTIFICATION_SWEEP_INTERVAL_MS;
+      },
+      get isProduction() {
+        return overrides.isProduction;
+      },
     },
   };
 });
@@ -91,9 +111,14 @@ vi.mock('../../src/config/env.js', async () => {
 const { paymentService } = await import('../../src/services/payment.service.js');
 const { runB2BExpiry } = await import('../../src/maintenance/b2bExpiry.js');
 const { runMoneyReconciliation } = await import('../../src/maintenance/moneyReconciliation.js');
-const { startMaintenance, stopMaintenance, scheduledJobs } = await import(
-  '../../src/maintenance/index.js'
-);
+const { runNotificationDeliveries } = await import('../../src/maintenance/notificationDeliveries.js');
+const {
+  startMaintenance,
+  stopMaintenance,
+  scheduledJobs,
+  notificationSweepIntervalMs,
+  DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS,
+} = await import('../../src/maintenance/index.js');
 
 const INTERVAL = overrides.PAYMENT_SWEEP_INTERVAL_MS;
 /** The catch-up run scheduled shortly after boot, in `startMaintenance`. */
@@ -111,6 +136,11 @@ const MONEY_INTERVAL = overrides.MONEY_RECONCILIATION_INTERVAL_MS;
 const NOTHING_TO_REPAIR = { examined: 0, repaired: 0, failed: 0, unrepaired: 0 };
 const moneyRuns = () => runMoneyReconciliation.mock.calls.length;
 
+const NOTIFY_JOB = 'notifications.deliver';
+const NOTIFY_INTERVAL = overrides.NOTIFICATION_SWEEP_INTERVAL_MS;
+const NOTHING_TO_DELIVER = { recovered: 0, claimed: 0, sent: 0 };
+const deliveryRuns = () => runNotificationDeliveries.mock.calls.length;
+
 beforeEach(() => {
   vi.useFakeTimers();
   paymentService.expireStaleAttempts.mockReset();
@@ -119,6 +149,8 @@ beforeEach(() => {
   runB2BExpiry.mockResolvedValue(NOTHING_DUE);
   runMoneyReconciliation.mockReset();
   runMoneyReconciliation.mockResolvedValue(NOTHING_TO_REPAIR);
+  runNotificationDeliveries.mockReset();
+  runNotificationDeliveries.mockResolvedValue(NOTHING_TO_DELIVER);
 });
 
 afterEach(() => {
@@ -235,7 +267,7 @@ describe('the maintenance scheduler', () => {
     startMaintenance();
 
     // One timer per job, however many times it is started.
-    expect(scheduledJobs()).toEqual(['payment.expireStaleAttempts', B2B_JOB, MONEY_JOB]);
+    expect(scheduledJobs()).toEqual(['payment.expireStaleAttempts', B2B_JOB, MONEY_JOB, NOTIFY_JOB]);
 
     await vi.advanceTimersByTimeAsync(BOOT_DELAY + INTERVAL);
     expect(sweeps(), 'a second start added a second timer').toBe(2);
@@ -309,7 +341,7 @@ describe('RFQ and quotation expiry is scheduled', () => {
       const b2b = await import('../../src/maintenance/b2bExpiry.js');
       const payments = await import('../../src/services/payment.service.js');
 
-      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', MONEY_JOB]);
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', MONEY_JOB, NOTIFY_JOB]);
 
       await vi.advanceTimersByTimeAsync(BOOT_DELAY + B2B_INTERVAL * 2);
       expect(b2b.runB2BExpiry.mock.calls.length, 'a disabled job still ran').toBe(0);
@@ -448,7 +480,7 @@ describe('the money reconciliation job', () => {
       const partial = await import('../../src/maintenance/index.js');
       const money = await import('../../src/maintenance/moneyReconciliation.js');
 
-      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', B2B_JOB]);
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', B2B_JOB, NOTIFY_JOB]);
 
       await vi.advanceTimersByTimeAsync(BOOT_DELAY + MONEY_INTERVAL * 2);
       expect(money.runMoneyReconciliation.mock.calls.length, 'a disabled job still ran').toBe(0);
@@ -458,5 +490,255 @@ describe('the money reconciliation job', () => {
       overrides.MONEY_RECONCILIATION_INTERVAL_MS = MONEY_INTERVAL;
       vi.resetModules();
     }
+  });
+});
+
+/**
+ * Email and push delivery.
+ *
+ * `notificationDelivery.processDue` and `recoverStale` existed and were tested,
+ * and nothing in the process called either: delivery waited on an external cron
+ * holding an admin access token that expires in fifteen minutes. Rows sat
+ * PENDING and no email or push was ever sent. This job is the caller.
+ */
+describe('email and push delivery is scheduled', () => {
+  it('is registered, runs once after boot and then on its own interval', async () => {
+    expect(startMaintenance()).toContain(NOTIFY_JOB);
+    expect(scheduledJobs()).toContain(NOTIFY_JOB);
+    expect(deliveryRuns()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(deliveryRuns(), 'no catch-up run after boot').toBe(1);
+
+    // Its own cadence, not the payment sweep's.
+    await vi.advanceTimersByTimeAsync(INTERVAL);
+    expect(deliveryRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(NOTIFY_INTERVAL - INTERVAL);
+    expect(deliveryRuns()).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(NOTIFY_INTERVAL);
+    expect(deliveryRuns(), 'the job stopped repeating').toBe(3);
+  });
+
+  it('leaves the batch sizes and the clock to the job', async () => {
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+
+    expect(runNotificationDeliveries).toHaveBeenCalledWith();
+  });
+
+  it('a run that throws does not stop it, or the jobs beside it', async () => {
+    runNotificationDeliveries
+      .mockRejectedValueOnce(new Error('Notification delivery recovery failed: database unavailable'))
+      .mockResolvedValue(NOTHING_TO_DELIVER);
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(deliveryRuns()).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(NOTIFY_INTERVAL);
+    expect(deliveryRuns(), 'one failed run stopped the schedule').toBe(2);
+    expect(sweeps(), 'a failing job took the payment sweep with it').toBeGreaterThan(1);
+  });
+
+  it('skips a tick that arrives while the previous run is still sending', async () => {
+    // Two runs of one process overlapping would only divide the work (each
+    // delivery is claimed atomically), but a slow provider must not turn a
+    // one-minute timer into a pile of concurrent sweeps.
+    let release;
+    runNotificationDeliveries.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY + NOTIFY_INTERVAL * 3);
+    expect(deliveryRuns(), 'runs piled up on top of a slow one').toBe(1);
+
+    release(NOTHING_TO_DELIVER);
+    await vi.advanceTimersByTimeAsync(NOTIFY_INTERVAL);
+    expect(deliveryRuns()).toBe(2);
+  });
+
+  it('is off wherever the payment sweep is off, whatever its own interval says', async () => {
+    // A machine that set PAYMENT_SWEEP_INTERVAL_MS=0 so as not to act on a
+    // shared database must not start emailing that database's real users.
+    vi.resetModules();
+    overrides.PAYMENT_SWEEP_INTERVAL_MS = 0;
+
+    try {
+      const partial = await import('../../src/maintenance/index.js');
+      const delivery = await import('../../src/maintenance/notificationDeliveries.js');
+
+      expect(partial.startMaintenance()).not.toContain(NOTIFY_JOB);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + NOTIFY_INTERVAL * 2);
+      expect(delivery.runNotificationDeliveries.mock.calls.length, 'it ran with maintenance handed off').toBe(0);
+
+      partial.stopMaintenance();
+    } finally {
+      overrides.PAYMENT_SWEEP_INTERVAL_MS = INTERVAL;
+      vi.resetModules();
+    }
+  });
+
+  it('can be switched off on its own, leaving the others running', async () => {
+    vi.resetModules();
+    overrides.NOTIFICATION_SWEEP_INTERVAL_MS = 0;
+
+    try {
+      const partial = await import('../../src/maintenance/index.js');
+      const delivery = await import('../../src/maintenance/notificationDeliveries.js');
+
+      expect(partial.startMaintenance()).toEqual(['payment.expireStaleAttempts', B2B_JOB, MONEY_JOB]);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + NOTIFY_INTERVAL * 2);
+      expect(delivery.runNotificationDeliveries.mock.calls.length, 'a disabled job still ran').toBe(0);
+
+      partial.stopMaintenance();
+    } finally {
+      overrides.NOTIFICATION_SWEEP_INTERVAL_MS = NOTIFY_INTERVAL;
+      vi.resetModules();
+    }
+  });
+
+  it('stops with the scheduler', async () => {
+    startMaintenance();
+    await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+    expect(deliveryRuns()).toBe(1);
+
+    stopMaintenance();
+    await vi.advanceTimersByTimeAsync(NOTIFY_INTERVAL * 3);
+    expect(deliveryRuns(), 'the job fired after shutdown began').toBe(1);
+  });
+});
+
+/**
+ * WHERE DELIVERY RUNS WHEN NOBODY SAID.
+ *
+ * Left unset, the job runs in production and nowhere else. A developer's
+ * machine pointed at a shared database must not claim that database's
+ * deliveries and mark them sent through the mock provider — the recipients
+ * would never get them. Outside production it runs only when asked.
+ */
+describe('notification delivery defaults', () => {
+  const PAYMENT_ON = 60_000;
+
+  it('the configuration has no default of its own: unset stays unset, so the rule below decides', async () => {
+    // The real schema, not this file's pinned copy, and no `.env` involved.
+    const { envSchema } = await vi.importActual('../../src/config/env.js');
+    const field = envSchema.shape.NOTIFICATION_SWEEP_INTERVAL_MS;
+
+    expect(field.parse(undefined)).toBeUndefined();
+    expect(field.parse('60000')).toBe(60_000);
+    expect(field.parse('0')).toBe(0);
+    // An empty value is off, never "use the default".
+    expect(field.parse('')).toBe(0);
+    expect(field.safeParse('-1').success).toBe(false);
+  });
+
+  describe('the precedence', () => {
+    it('unset in production: on, at one minute', () => {
+      expect(DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS).toBe(60_000);
+      expect(
+        notificationSweepIntervalMs({ PAYMENT_SWEEP_INTERVAL_MS: PAYMENT_ON, NOTIFICATION_SWEEP_INTERVAL_MS: undefined, isProduction: true }),
+      ).toBe(60_000);
+    });
+
+    it('unset outside production: off', () => {
+      expect(
+        notificationSweepIntervalMs({ PAYMENT_SWEEP_INTERVAL_MS: PAYMENT_ON, NOTIFICATION_SWEEP_INTERVAL_MS: undefined, isProduction: false }),
+      ).toBe(0);
+    });
+
+    it('set explicitly: that interval, in production or not', () => {
+      for (const isProduction of [false, true]) {
+        expect(
+          notificationSweepIntervalMs({ PAYMENT_SWEEP_INTERVAL_MS: PAYMENT_ON, NOTIFICATION_SWEEP_INTERVAL_MS: 30_000, isProduction }),
+        ).toBe(30_000);
+      }
+    });
+
+    it('set to 0: always off, production included', () => {
+      for (const isProduction of [false, true]) {
+        expect(
+          notificationSweepIntervalMs({ PAYMENT_SWEEP_INTERVAL_MS: PAYMENT_ON, NOTIFICATION_SWEEP_INTERVAL_MS: 0, isProduction }),
+        ).toBe(0);
+      }
+    });
+
+    it('payment sweep off: off, whatever else is set', () => {
+      for (const isProduction of [false, true]) {
+        for (const NOTIFICATION_SWEEP_INTERVAL_MS of [undefined, 0, 30_000]) {
+          expect(
+            notificationSweepIntervalMs({ PAYMENT_SWEEP_INTERVAL_MS: 0, NOTIFICATION_SWEEP_INTERVAL_MS, isProduction }),
+          ).toBe(0);
+        }
+      }
+    });
+  });
+
+  describe('what the scheduler starts', () => {
+    async function startWith({ notification, isProduction }) {
+      vi.resetModules();
+      overrides.NOTIFICATION_SWEEP_INTERVAL_MS = notification;
+      overrides.isProduction = isProduction;
+      const scheduler = await import('../../src/maintenance/index.js');
+      const delivery = await import('../../src/maintenance/notificationDeliveries.js');
+      return { scheduler, delivery, started: scheduler.startMaintenance() };
+    }
+
+    afterEach(() => {
+      overrides.NOTIFICATION_SWEEP_INTERVAL_MS = NOTIFY_INTERVAL;
+      overrides.isProduction = false;
+      vi.resetModules();
+    });
+
+    it('a developer machine with nothing set does not deliver, while its other jobs still run', async () => {
+      const { scheduler, delivery, started } = await startWith({ notification: undefined, isProduction: false });
+
+      expect(started).not.toContain(NOTIFY_JOB);
+      expect(started).toEqual(['payment.expireStaleAttempts', B2B_JOB, MONEY_JOB]);
+
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS * 3);
+      expect(delivery.runNotificationDeliveries.mock.calls.length, 'it delivered without being asked').toBe(0);
+
+      scheduler.stopMaintenance();
+    });
+
+    it('production with nothing set delivers every minute', async () => {
+      const { scheduler, delivery, started } = await startWith({ notification: undefined, isProduction: true });
+
+      expect(started).toContain(NOTIFY_JOB);
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY);
+      expect(delivery.runNotificationDeliveries.mock.calls.length).toBe(1);
+      await vi.advanceTimersByTimeAsync(DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS);
+      expect(delivery.runNotificationDeliveries.mock.calls.length).toBe(2);
+
+      scheduler.stopMaintenance();
+    });
+
+    it('a developer who sets it explicitly gets delivery, on that interval', async () => {
+      const { scheduler, delivery, started } = await startWith({ notification: 30_000, isProduction: false });
+
+      expect(started).toContain(NOTIFY_JOB);
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + 30_000);
+      expect(delivery.runNotificationDeliveries.mock.calls.length).toBe(2);
+
+      scheduler.stopMaintenance();
+    });
+
+    it('production with 0 does not deliver', async () => {
+      const { scheduler, delivery, started } = await startWith({ notification: 0, isProduction: true });
+
+      expect(started).not.toContain(NOTIFY_JOB);
+      await vi.advanceTimersByTimeAsync(BOOT_DELAY + DEFAULT_NOTIFICATION_SWEEP_INTERVAL_MS * 3);
+      expect(delivery.runNotificationDeliveries.mock.calls.length).toBe(0);
+
+      scheduler.stopMaintenance();
+    });
   });
 });

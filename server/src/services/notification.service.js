@@ -263,7 +263,15 @@ export async function create({
 
   const safeData = filterVariables(type, data);
   const link = buildLink(type, data);
-  const channels = await resolveChannels(type, recipientId);
+  /**
+   * A suspended account is not pushed to. Its sessions and handsets were ended
+   * when it was suspended; queueing a push for it now would only wait for the
+   * delivery worker to refuse it (which it would — it checks again at send
+   * time). The in-app notification stands, for if the account comes back.
+   */
+  const channels = (await resolveChannels(type, recipientId)).filter(
+    (channel) => !(channel === NOTIFICATION_CHANNEL.PUSH && recipient.status === 'SUSPENDED'),
+  );
 
   // Every channel suppressed. Not a failure — the person asked for this.
   if (channels.length === 0) return { created: false, reason: 'SUPPRESSED' };

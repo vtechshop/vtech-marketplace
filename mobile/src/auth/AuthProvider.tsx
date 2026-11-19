@@ -3,7 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { api, setAccessToken, setSessionLostHandler, ApiError } from '../api/client';
 import { ENDPOINTS } from '../api/endpoints';
 import { sessionStore, type SessionUser } from './session';
-import { unregisterDevice } from '../features/notifications/deviceRegistration';
+import {
+  clearDeliveredNotifications,
+  forgetDevice,
+  registerDevice,
+  unregisterDevice,
+} from '../features/notifications/deviceRegistration';
+import { dropHeldTap } from '../features/notifications/notificationTaps';
 
 /**
  * ==========================================================================
@@ -98,15 +104,50 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     await sessionStore.setUserHint(session.user);
     setUser(session.user);
+
+    /**
+     * Security Fix 2. This handset now belongs to THIS account, at once — not
+     * when somebody happens to open the notifications screen. Without it a
+     * shared phone kept the previous account's registration until then. Silent
+     * (only if permission was already granted) and in the background: push is
+     * an enhancement and must never hold up signing in.
+     */
+    void registerDevice();
   }, []);
 
   const clearSession = useCallback(async () => {
     setAccessToken(null);
+    // Everything cached was fetched as somebody. None of it survives them —
+    // dropped BEFORE the signed-out render, so no screen draws once more from
+    // the previous account's cache. Clearing also cancels anything in flight,
+    // so a late answer for them lands nowhere.
+    queryClient.clear();
     setUser(null);
     await sessionStore.clear();
-    // Everything cached was fetched as somebody. None of it survives them.
-    queryClient.clear();
   }, [queryClient]);
+
+  /**
+   * The previous account's traces on the handset itself, beyond the cache:
+   * its notifications in the shade and on the badge, and a tap of theirs that
+   * was waiting to be followed. Run whenever a session ENDS — not when one
+   * begins, so a tap made while signed out still waits for its owner.
+   */
+  const clearAccountTraces = useCallback(() => {
+    dropHeldTap();
+    void clearDeliveredNotifications();
+  }, []);
+
+  /**
+   * A session that ended without this app asking for it to — the server
+   * refused it on refresh, or a password change ended every session. There is
+   * nothing to call the server with; it stopped pushing here already, because
+   * this handset's registration is bound to the sign-in that just ended.
+   */
+  const endSessionLocally = useCallback(async () => {
+    clearAccountTraces();
+    void forgetDevice();
+    await clearSession();
+  }, [clearAccountTraces, clearSession]);
 
   /* --- launch ----------------------------------------------------------- */
 
@@ -135,8 +176,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         // if it failed on the network it kept it. Either way there is no live
         // session right now, and the hint must not stand in for one.
         const stillStored = await sessionStore.getRefreshToken();
-        if (!stillStored) await clearSession();
-        else setUser(hint);
+        if (!stillStored) {
+          // Refused: whoever was signed in here is not any more. Their device
+          // key and their notifications in the shade go too. A tap that
+          // launched the app is kept — it is followed only if the server says
+          // it belongs to whoever signs in next.
+          void forgetDevice();
+          void clearDeliveredNotifications();
+          await clearSession();
+        } else setUser(hint);
         setIsRestoring(false);
         return;
       }
@@ -149,6 +197,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
        * anything but the first paint would show a vendor a console they no
        * longer have.
        */
+      // The session is live: make sure this handset is registered under it.
+      // Every launch, as both platforms ask — a token can rotate at any time.
+      void registerDevice();
+
       try {
         const fresh = await api.get<{ user: SessionUser }>(ENDPOINTS.auth.me);
         if (cancelled) return;
@@ -174,10 +226,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
    */
   useEffect(() => {
     setSessionLostHandler(() => {
-      void clearSession();
+      void endSessionLocally();
     });
     return () => setSessionLostHandler(null);
-  }, [clearSession]);
+  }, [endSessionLocally]);
 
   /* --- actions ---------------------------------------------------------- */
 
@@ -211,17 +263,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const refreshToken = await sessionStore.getRefreshToken();
 
     /**
-     * Phase P. Stop pushing to this handset FIRST, while the session is still
-     * valid enough to authenticate the call.
+     * Phase P / Security Fix 2. Stop pushing to THIS handset first, while the
+     * session is still valid enough to authenticate the call — this handset
+     * only. The account's other phones are not signing out and keep receiving.
      *
-     * Without it, the next person to sign in on a shared phone keeps receiving
-     * the previous account's order and payout notifications. The server also
-     * reassigns a token when a new account registers it, so the two mechanisms
-     * cover each other — but a handset nobody signs into again would otherwise
-     * keep receiving for ever.
-     *
-     * Best effort: a failed de-registration must not trap somebody in a
-     * session they asked to leave.
+     * The logout below ends the sign-in this handset's registration is bound
+     * to, which stops the server pushing here even if this call failed. Best
+     * effort: a failed de-registration must not trap somebody in a session
+     * they asked to leave.
      */
     await unregisterDevice().catch(() => {});
 
@@ -231,11 +280,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // a session they asked to leave.
       await api.post(ENDPOINTS.auth.logout, refreshToken ? { refreshToken } : undefined);
     } catch {
-      // Offline sign-out is still a sign-out on this device.
+      // Offline sign-out is still a sign-out on this device. The server never
+      // heard, so the session — and this handset's pushes, which carry only
+      // generic words — live on there until it expires. The refresh token is
+      // NOT kept to retry with later: a live token left on a signed-out phone
+      // is worse than generic pushes.
     }
 
+    clearAccountTraces();
     await clearSession();
-  }, [clearSession]);
+  }, [clearAccountTraces, clearSession]);
 
   const refreshProfile = useCallback(async () => {
     const fresh = await api.get<{ user: SessionUser }>(ENDPOINTS.auth.me);
@@ -252,9 +306,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       signUp,
       signOut,
       refreshProfile,
-      endSessionLocally: clearSession,
+      endSessionLocally,
     }),
-    [user, isRestoring, signIn, signUp, signOut, refreshProfile, clearSession],
+    [user, isRestoring, signIn, signUp, signOut, refreshProfile, endSessionLocally],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

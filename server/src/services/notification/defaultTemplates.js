@@ -93,8 +93,13 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ),
   PRODUCT_SUSPENDED: both(
     'Product suspended',
-    '{{productName}} has been taken down. {{reason}}',
+    '{{productName}} has been taken down. {{reason}} You can correct it: saving a change returns it to draft, and it goes live again only after you submit it and it is reviewed.',
     'A product has been suspended',
+  ),
+  PRODUCT_REINSTATED: both(
+    'Product reinstated',
+    '{{productName}} has been reinstated and is visible to buyers again.',
+    'A product has been reinstated',
   ),
 
   /* --- Orders, buyer ---------------------------------------------------- */

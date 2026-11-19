@@ -31,6 +31,7 @@ import {
   useUploadProductMedia,
   useWithdrawProduct,
   type ReadinessIssue,
+  type SellerProductSuspension,
   type SellerCategory,
   type SellerProduct,
 } from '../../features/vendor/sellerProducts';
@@ -150,6 +151,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
       key={detail.data.product.id}
       product={detail.data.product}
       readiness={detail.data.readiness ?? []}
+      suspension={detail.data.suspension ?? null}
       categoryQuery={categoryQuery}
       refreshing={detail.isRefetching}
       onRefresh={() => void detail.refetch()}
@@ -470,12 +472,14 @@ function CreateForm({
 function EditView({
   product,
   readiness,
+  suspension,
   categoryQuery,
   refreshing,
   onRefresh,
 }: {
   product: SellerProduct;
   readiness: ReadinessIssue[];
+  suspension: SellerProductSuspension | null;
   categoryQuery: CategoryQuery;
   refreshing: boolean;
   onRefresh: () => void;
@@ -542,6 +546,21 @@ function EditView({
                 />
               </View>
             ) : null}
+          </Alert>
+        ) : null}
+
+        {product.status === 'SUSPENDED' ? (
+          <Alert tone="danger" title="Suspended by the platform team" testID="product-suspended-notice">
+            {suspension?.reason ? (
+              <AppText variant="small" color={colors.inkSoft} testID="product-suspended-reason">
+                Reason: {suspension.reason}
+              </AppText>
+            ) : null}
+            <AppText variant="small" color={colors.inkSoft}>
+              It is not visible to buyers. To fix it, correct the listing below: saving any change moves
+              it to Draft. It goes live again only after you submit it for review and the team approves
+              it.
+            </AppText>
           </Alert>
         ) : null}
 

@@ -423,6 +423,57 @@ describe('a gate fails: nothing moves, and the reason is kept', () => {
     expect(await statusOf(id)).toBe(PRODUCT_STATUS.PENDING_REVIEW);
     expect((await reviewOf(id)).autoApproval.blockers).toContain('SELLER_NOT_APPROVED');
   });
+  it('a listing the platform team suspended before: corrected and resubmitted, it waits for a person', async () => {
+    const admin = await adminSession();
+    await enableAutoApprove(admin.token);
+    const id = await submittedProduct(await approvedSeller());
+    // Its history: the platform team once took it down (the row a suspension writes).
+    await AuditLog.create({
+      action: AUDIT_ACTIONS.PRODUCT_SUSPENDED,
+      resourceType: 'Product',
+      resourceId: id,
+      actor: admin.userId,
+      message: 'Counterfeit labels reported by the brand owner.',
+      before: { status: 'PUBLISHED' },
+      after: { status: 'SUSPENDED' },
+    });
+    await reviews.processDueReviews();
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PENDING_REVIEW);
+    // The only gate it fails: everything else about the review passed.
+    expect((await reviewOf(id)).autoApproval.blockers).toEqual(['PREVIOUSLY_SUSPENDED']);
+    expect(await AuditLog.countDocuments({ action: AUDIT_ACTIONS.PRODUCT_AI_AUTO_APPROVED })).toBe(0);
+  });
+  it('through the real routes: auto-approved, suspended, corrected to Draft, resubmitted — the AI cannot put it back; a person can', async () => {
+    const admin = await adminSession();
+    await enableAutoApprove(admin.token);
+    const vendor = await approvedSeller();
+    const id = await submittedProduct(vendor);
+    await reviews.processDueReviews();
+    // A listing with no suspension history follows the ordinary AI rules.
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PUBLISHED);
+
+    const suspended = await authed(admin.token).post(`${ADMIN}/${id}/suspend`).send({ reason: 'Counterfeit labels reported by the brand owner.' });
+    expect(suspended.status).toBe(200);
+    const corrected = await authed(vendor.token).patch(`${VP}/${id}`).send({ shortDescription: 'Labels corrected by the seller' });
+    expect(corrected.status).toBe(200);
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.DRAFT);
+    expect((await authed(vendor.token).post(`${VP}/${id}/submit`)).status).toBe(200);
+
+    await reviews.processDueReviews();
+
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PENDING_REVIEW);
+    // The new review passed everything else: this gate alone holds it.
+    expect((await reviewOf(id)).autoApproval.blockers).toEqual(['PREVIOUSLY_SUSPENDED']);
+    expect(await AuditLog.countDocuments({ action: AUDIT_ACTIONS.PRODUCT_AI_AUTO_APPROVED })).toBe(1);
+    // Asked directly, it still refuses.
+    expect((await evaluateAutoApproval((await reviewOf(id))._id)).approved).toBe(false);
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PENDING_REVIEW);
+
+    // The administrator's own decision is not blocked by it.
+    const approved = await authed(admin.token).post(`${ADMIN}/${id}/review`).send({ decision: 'APPROVED' });
+    expect(approved.status).toBe(200);
+    expect(await statusOf(id)).toBe(PRODUCT_STATUS.PUBLISHED);
+  });
 });
 
 describe('the enablement window: never retroactive', () => {

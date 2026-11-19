@@ -21,6 +21,10 @@ export const ADMIN_ENDPOINTS = {
   pendingProducts: '/admin/products/pending',
   productById: (id: string) => `/admin/products/${id}`,
   reviewProduct: (id: string) => `/admin/products/${id}/review`,
+  // Every listing, across sellers; one taken down or put back (Task 5).
+  products: '/admin/products',
+  suspendProduct: (id: string) => `/admin/products/${id}/suspend`,
+  reinstateProduct: (id: string) => `/admin/products/${id}/reinstate`,
 
   categories: '/admin/categories',
 

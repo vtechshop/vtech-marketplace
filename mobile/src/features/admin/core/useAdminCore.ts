@@ -8,6 +8,7 @@ import {
 import { api } from '../../../api/client';
 import { ADMIN_ENDPOINTS } from './endpoints';
 import type {
+  AdminListing,
   AdminCategory,
   AdminDispute,
   AdminInventoryEntry,
@@ -61,6 +62,7 @@ export const adminKeys = {
   verificationQueue: (params: Params) => ['admin', 'verifications', params] as const,
   verification: (id: string) => ['admin', 'verification', id] as const,
   pendingProducts: (params: Params) => ['admin', 'products', 'pending', params] as const,
+  listings: (params: Params) => ['admin', 'products', 'list', params] as const,
   product: (id: string) => ['admin', 'product', id] as const,
   categories: () => ['admin', 'categories'] as const,
   orders: (params: Params) => ['admin', 'orders', params] as const,
@@ -220,6 +222,43 @@ export function useReviewableProduct(productId: string | undefined, enabled = tr
     refetchInterval: (query) => (AI_REVIEW_OPEN.includes(query.state.data?.aiReview?.status ?? '') ? 3_000 : false),
   });
 }
+
+/* -------------------------------------------------------------------------- *
+ * Every listing — and taking ONE down (Task 5), the website's useVendorProducts.js
+ * -------------------------------------------------------------------------- */
+
+/** `GET /admin/products` — search, status, channel, seller; paged. */
+export function useAdminListings(params: Params, enabled = true) {
+  return usePage<AdminListing>(adminKeys.listings(params), ADMIN_ENDPOINTS.products, params, enabled);
+}
+
+/**
+ * After either, every admin view is stale (`adminKeys.all`), and so is the
+ * storefront this app may have cached — the catalogue is read again.
+ */
+function useListingMutation<TInput>(mutationFn: (input: TInput) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    retry: 0,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: adminKeys.all });
+      queryClient.invalidateQueries({ queryKey: ['catalog'] });
+    },
+  });
+}
+
+/** Take one live listing down. The reason is what the seller is told. */
+export const useSuspendListing = () =>
+  useListingMutation((input: { productId: string; reason: string }) =>
+    api.post(ADMIN_ENDPOINTS.suspendProduct(input.productId), { reason: input.reason }),
+  );
+
+/** Put a suspended listing back on sale — the server checks it may go back. */
+export const useReinstateListing = () =>
+  useListingMutation((input: { productId: string; note?: string }) =>
+    api.post(ADMIN_ENDPOINTS.reinstateProduct(input.productId), input.note ? { note: input.note } : {}),
+  );
 
 export const useReviewProduct = () =>
   useAdminMutation((input: { productId: string; decision: ReviewDecision; reviewNote?: string }) =>

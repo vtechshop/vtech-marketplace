@@ -345,7 +345,15 @@ export async function listForBuyer(userId, { page = 1, limit = 20, status, chann
   return { items, total, page, limit };
 }
 
+/**
+ * The shipments on an order, as ONE party sees them. Exactly one of `sellerId`
+ * or `buyerId` is required (Security Fix 4): with neither, this used to return
+ * every seller's shipments on the order.
+ */
 export async function listShipments(orderId, { sellerId, buyerId } = {}) {
+  if (Boolean(sellerId) === Boolean(buyerId)) {
+    throw ApiError.forbidden('Shipments are listed for one buyer or one seller.');
+  }
   const filter = { order: orderId };
   if (sellerId) filter.seller = sellerId;
   if (buyerId) filter.buyer = buyerId;

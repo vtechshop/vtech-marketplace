@@ -10,6 +10,7 @@ import platformSettingsService from './platformSettings.service.js';
 import paymentService, { paymentStateMachine } from './payment.service.js';
 import { getProvider } from './payment/providers/index.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
+import { isSharedRetailOrder, SHARED_ORDER_PAYMENT_REASON } from '../domain/singleSellerOrder.js';
 import { DOMAIN_EVENTS, ORDER_EVENTS, emit } from '../domain/events.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
@@ -122,6 +123,11 @@ export async function eligibility(order, { config } = {}) {
   }
   if ([PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(order.paymentStatus)) {
     return { eligible: false, reason: 'This order has already been paid for.' };
+  }
+  // The same rule as online payment: a shared order cannot be delivered, so
+  // it must not be confirmed for cash either (domain/singleSellerOrder.js).
+  if (isSharedRetailOrder(order)) {
+    return { eligible: false, reason: SHARED_ORDER_PAYMENT_REASON };
   }
   if (policy.maxOrderAmount !== null && order.totals.grandTotal > policy.maxOrderAmount) {
     return {

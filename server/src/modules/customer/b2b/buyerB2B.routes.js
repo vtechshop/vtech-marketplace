@@ -4,6 +4,7 @@ import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import { searchLimiter } from '../../../middleware/rateLimiter.js';
+import { rejectContactDetails, BUYER_NEGOTIATION_FIELDS } from '../../b2b/contactDetailsGuard.js';
 import * as controller from './buyerB2B.controller.js';
 import * as orders from './buyerOrders.controller.js';
 import * as catalog from './buyerCatalog.controller.js';
@@ -136,6 +137,7 @@ router
   .post(
     authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
     validate({ body: createRfqSchema }),
+    rejectContactDetails(BUYER_NEGOTIATION_FIELDS.createRfq),
     controller.createRfq,
   );
 
@@ -167,6 +169,7 @@ router.post(
   '/rfqs/:rfqId/clarifications/answer',
   authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
   validate({ params: rfqIdSchema, body: answerClarificationSchema }),
+  rejectContactDetails(BUYER_NEGOTIATION_FIELDS.answerClarification),
   controller.answerClarification,
 );
 
@@ -205,6 +208,7 @@ router.post(
   '/quotations/:quotationId/counter',
   authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
   validate({ params: quotationIdSchema, body: counterQuotationSchema }),
+  rejectContactDetails(BUYER_NEGOTIATION_FIELDS.counterQuotation),
   controller.counterQuotation,
 );
 
@@ -212,6 +216,7 @@ router.post(
   '/quotations/:quotationId/reject',
   authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
   validate({ params: quotationIdSchema, body: rejectQuotationSchema }),
+  rejectContactDetails(BUYER_NEGOTIATION_FIELDS.rejectQuotation),
   controller.rejectQuotation,
 );
 

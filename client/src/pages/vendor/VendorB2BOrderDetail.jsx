@@ -134,6 +134,14 @@ export function VendorB2BOrderDetail() {
             )}
             {order.b2b?.quotationNumber && ` · quotation ${order.b2b.quotationNumber}`}
           </p>
+          {/* As on the app: on an order shared with other sellers, every figure
+              here is this seller's own lines (the server sends no more). */}
+          {order.sharedWithOtherSellers && (
+            <p className="mt-1 text-xs text-muted" data-testid="shared-order-note">
+              This order includes other sellers’ items. Your lines come to{' '}
+              {formatMoney(order.sellerTotals?.lineTotal)}.
+            </p>
+          )}
         </div>
 
         <div className="flex flex-wrap gap-2">

@@ -134,6 +134,8 @@ export const PERMISSIONS = Object.freeze({
   SELLER_READ_ANY: 'seller:read:any',
   PRODUCT_READ_ANY: 'product:read:any',
   PRODUCT_APPROVE: 'product:approve',
+  // Taking ONE listing down and putting it back — not the seller's account.
+  PRODUCT_SUSPEND: 'product:suspend',
   CATEGORY_MANAGE: 'category:manage',
   // The Home banners — the storefront's own promotional artwork.
   CONTENT_MANAGE: 'content:manage',

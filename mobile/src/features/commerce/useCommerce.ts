@@ -238,10 +238,14 @@ export interface CheckoutSummary {
     taxRateBasisPoints?: number;
     taxAmount: number;
     lineTotal: number;
+    /** Which seller the line is from, numbered 1, 2, … in cart order — never the seller's identity. */
+    sellerGroup?: number;
   }[];
   totals: OrderTotals;
   addresses: AddressDTO[];
   sellerCount: number;
+  /** `MULTI_SELLER_CART` when the cart spans sellers and cannot be placed; otherwise null. */
+  blockedReason?: 'MULTI_SELLER_CART' | null;
   canPlaceOrder: boolean;
 }
 
@@ -506,6 +510,17 @@ export function useInitiatePayment() {
       // (`usePayments.js`). The key is a prefix: it covers this order, the
       // Orders list and the account screen's recent orders, which all show how
       // an order's payment stands.
+      queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
+    },
+    /**
+     * A refusal can mean the order moved on — a payment that expired here was
+     * captured by the gateway after all and has since paid for it ("This order
+     * has already been paid for."). The refusal is still shown as the server
+     * worded it; the order is read again so the screen shows where it stands.
+     * The website does the same (`usePayments.js`).
+     */
+    onError: (_error, input) => {
+      queryClient.invalidateQueries({ queryKey: commerceKeys.orderPayments(input.orderId) });
       queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
     },
   });

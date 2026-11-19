@@ -414,48 +414,134 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
 };
 
 /**
- * The view ONE SELLER may have of an order.
+ * The view ONE SELLER may have of an order — an ALLOW-LIST (Security Fix 4).
  *
- * An order can carry lines from several sellers (`sellers[]`, and every item
- * names the seller that owes it). Until this existed the vendor console was
- * served `toCustomerJSON()` — the BUYER's view, which itemises every line on
- * the order. On a shared basket that handed each seller their competitors'
- * product names, SKUs, quantities and unit prices, for no reason other than
- * that both appear on the same order.
+ * An order can carry lines from several sellers (`sellers[]`; every item names
+ * the seller that owes it). This used to be `toCustomerJSON()` with the items
+ * filtered, so on a shared basket each seller still received the ORDER's
+ * totals (and so, by subtraction, the other sellers' sales), the whole status
+ * timeline with its notes, the refund reason and the dispute id.
  *
- * So the seller sees the order, and their own lines within it. Everything a
- * seller needs to fulfil is kept: the delivery address, the buyer's note, the
- * status and its history, the payment method (a COD line must be collectable),
- * the consignment timestamps.
+ * Now every field is chosen here, on purpose:
  *
- * `totals` stays the ORDER's totals, unchanged, because that is what it has
- * always meant and what the buyer is charged; `sellerTotals` is added beside it
- * for what THIS seller's own lines come to. Both are sums of figures already
- * on the document — no share of delivery or discount is apportioned here, as
- * that is settlement's decision and it makes it from the same lines.
+ *   - always: the order's identity and status, the payment method (a COD line
+ *     must be collectable), the delivery and billing address, the buyer's note,
+ *     the consignment timestamps, and THIS seller's lines with their sums;
+ *   - only on a single-seller order — every wholesale order and nearly every
+ *     retail one — the order-wide figures and history, because there they are
+ *     entirely this seller's own: `totals`, timeline notes, refund details,
+ *     the dispute id, the wholesale terms. Nothing a seller sees there changes;
+ *   - on a shared order, `totals` is this seller's own lines (delivery and
+ *     discount are not apportioned here, so they are null), the timeline is
+ *     statuses and times without notes, and refund and dispute fields are null.
  *
- * On a single-seller order — every wholesale order, and most retail ones —
- * this is `toCustomerJSON()` plus `sellerTotals`, so nothing a seller sees
- * today changes.
+ * A field added to the schema tomorrow does not appear here until somebody
+ * decides it should.
  */
 orderSchema.methods.toSellerJSON = function toSellerJSON(sellerId) {
-  const customerView = this.toCustomerJSON();
   const owns = (item) => String(item.seller) === String(sellerId);
   const mine = this.items.filter(owns);
-  const mineIds = new Set(mine.map((item) => item._id.toString()));
+  const shared = (this.sellers?.length ?? 0) > 1;
+
+  const sum = (key) => mine.reduce((total, item) => total + (item[key] ?? 0), 0);
+  const sellerTotals = {
+    subtotal: sum('lineSubtotal'),
+    taxTotal: sum('taxAmount'),
+    lineTotal: sum('lineTotal'),
+  };
+
+  const totals = shared
+    ? {
+        scope: 'SELLER',
+        subtotal: sellerTotals.subtotal,
+        taxTotal: sellerTotals.taxTotal,
+        deliveryTotal: null,
+        discountTotal: null,
+        grandTotal: sellerTotals.lineTotal,
+      }
+    : {
+        scope: 'ORDER',
+        subtotal: this.totals.subtotal,
+        taxTotal: this.totals.taxTotal,
+        deliveryTotal: this.totals.deliveryTotal,
+        discountTotal: this.totals.discountTotal,
+        grandTotal: this.totals.grandTotal,
+      };
 
   return {
-    ...customerView,
-    items: customerView.items.filter((item) => mineIds.has(item.id)),
-    itemCount: mine.length,
-    totalQuantity: mine.reduce((sum, item) => sum + item.quantity, 0),
-    sellerTotals: {
-      subtotal: mine.reduce((sum, item) => sum + (item.lineSubtotal ?? 0), 0),
-      taxTotal: mine.reduce((sum, item) => sum + (item.taxAmount ?? 0), 0),
-      lineTotal: mine.reduce((sum, item) => sum + (item.lineTotal ?? 0), 0),
+    id: this._id.toString(),
+    orderNumber: this.orderNumber,
+    channel: this.channel,
+    status: this.status,
+    paymentStatus: this.paymentStatus,
+    payment: {
+      method: this.payment?.method ?? null,
+      collectedAt: this.payment?.collectedAt ?? null,
     },
+    placedAt: this.placedAt,
+    cancelledAt: this.cancelledAt,
+    cancellationReason: this.cancellationReason,
+    customerNote: this.customerNote,
+    currency: this.currency,
+    totals,
+    sellerTotals,
+    // What the seller needs to deliver and to invoice.
+    shippingAddress: this.shippingAddress,
+    billingAddress: this.billingAddress,
+    items: mine.map((item) => ({
+      id: item._id.toString(),
+      productId: item.product.toString(),
+      name: item.name,
+      sku: item.sku,
+      brand: item.brand,
+      image: item.image,
+      unit: item.unit,
+      warranty: item.warranty?.months ? item.warranty : null,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      mrp: item.mrp,
+      lineSubtotal: item.lineSubtotal,
+      taxRateBasisPoints: item.taxRateBasisPoints,
+      taxAmount: item.taxAmount,
+      lineTotal: item.lineTotal,
+    })),
+    itemCount: mine.length,
+    totalQuantity: mine.reduce((total, item) => total + item.quantity, 0),
+    timeline: this.statusHistory.map((event) => ({
+      status: event.status,
+      at: event.at,
+      note: shared ? null : event.note,
+    })),
+    stockReserved: this.stockReserved,
+    fulfillment: {
+      shipmentCount: this.fulfillment?.shipmentCount ?? 0,
+      processingAt: this.fulfillment?.processingAt ?? null,
+      readyAt: this.fulfillment?.readyAt ?? null,
+      shippedAt: this.fulfillment?.shippedAt ?? null,
+      deliveredAt: this.fulfillment?.deliveredAt ?? null,
+    },
+    disputeId: shared ? null : (this.dispute?.toString() ?? null),
+    refundedAmount: shared ? null : (this.refundedAmount ?? 0),
+    refundRequestedAt: shared ? null : (this.refundRequestedAt ?? null),
+    refundReason: shared ? null : (this.refundReason ?? null),
+    b2b:
+      !shared && this.channel === 'B2B' && this.b2b?.quotation
+        ? {
+            quotationId: this.b2b.quotation.toString(),
+            quotationNumber: this.b2b.quotationNumber,
+            rfqId: this.b2b.rfq?.toString() ?? null,
+            rfqNumber: this.b2b.rfqNumber,
+            deliveryTerms: this.b2b.deliveryTerms,
+            deliveryDays: this.b2b.deliveryDays,
+            paymentTerms: this.b2b.paymentTerms,
+            advancePercentBasisPoints: this.b2b.advancePercentBasisPoints,
+            packaging: this.b2b.packaging,
+            warranty: this.b2b.warranty,
+            acceptedAt: this.b2b.acceptedAt,
+          }
+        : null,
     /** Whether other sellers are on this order — not who they are. */
-    sharedWithOtherSellers: (this.sellers?.length ?? 0) > 1,
+    sharedWithOtherSellers: shared,
   };
 };
 

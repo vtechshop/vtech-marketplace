@@ -10,6 +10,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { toMinor } from '@/lib/money';
 import { useCreateRfq } from '@/features/b2b/useB2B';
 import { WholesaleProductPicker } from '@/features/b2b/WholesaleProductPicker';
+import { ContactDetailsNotice, ContactDetailsErrors } from '@/features/b2b/ContactDetailsNotice';
 
 /**
  * Create a request for quotation.
@@ -122,7 +123,12 @@ export function CreateRfq() {
         </p>
       </PageHeader>
 
-      {createRfq.isError && <Alert tone="danger">{createRfq.error.message}</Alert>}
+      {createRfq.isError && (
+        <Alert tone="danger">
+          {createRfq.error.message}
+          <ContactDetailsErrors error={createRfq.error} />
+        </Alert>
+      )}
 
       <form onSubmit={submit} className="flex flex-col gap-4">
         <Card>
@@ -132,6 +138,7 @@ export function CreateRfq() {
           />
           <Card.Body className="flex flex-col gap-4">
             {fieldErrors.lines && <Alert tone="danger">{fieldErrors.lines}</Alert>}
+            <ContactDetailsNotice />
 
             {lines.map((line, index) => (
               // eslint-disable-next-line react/no-array-index-key
@@ -195,6 +202,7 @@ export function CreateRfq() {
         <Card>
           <Card.Header title="Requirements and delivery" description="Optional, but suppliers quote better with it." />
           <Card.Body className="flex flex-col gap-3">
+            <ContactDetailsNotice />
             <Input
               label="Requirements"
               value={requirements}

@@ -8,6 +8,7 @@ import { BecomeBusinessBuyer } from '../../../src/components/b2b/BecomeBusinessB
 import { Overline, fieldError } from '../../../src/components/b2b/bits';
 import { WholesaleProductPicker } from '../../../src/components/b2b/WholesaleProductPicker';
 import { Alert, AppText, Button, Card, Divider, Input, colors, spacing, KeyboardScreen } from '../../../src/ui';
+import { ContactDetailsNotice, ContactDetailsErrors } from '../../../src/components/b2b/ContactDetailsNotice';
 
 /**
  * ==========================================================================
@@ -198,6 +199,7 @@ export default function CreateRfq() {
             {error.message}
           </Alert>
         ) : null}
+        {error ? <ContactDetailsErrors error={error} /> : null}
 
         <Card>
           <AppText variant="heading" accessibilityRole="header">
@@ -206,6 +208,9 @@ export default function CreateRfq() {
           <AppText variant="caption" color={colors.muted}>
             Choose products from the wholesale catalogue, and the quantity you want.
           </AppText>
+          <View style={{ marginTop: spacing.sm }}>
+            <ContactDetailsNotice testID="rfq-lines-contact-warning" />
+          </View>
 
           {linesError || fieldError(error, 'lines') ? (
             <View style={{ marginTop: spacing.md }}>
@@ -297,6 +302,7 @@ export default function CreateRfq() {
           <AppText variant="caption" color={colors.muted} style={{ marginBottom: spacing.md }}>
             Optional, but suppliers quote better with it.
           </AppText>
+          <ContactDetailsNotice testID="rfq-contact-warning" />
 
           <Input
             label="Requirements"

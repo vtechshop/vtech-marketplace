@@ -79,6 +79,7 @@ function passing() {
     product: current,
     seller: { status: 'APPROVED' },
     submissionProblems: [],
+    previouslySuspended: false,
   };
 }
 
@@ -91,6 +92,12 @@ const blockersAfter = (change) => {
 describe('the gates', () => {
   it('a state that meets every condition has no blocker', () => {
     expect(autoApproveBlockers(passing())).toEqual([]);
+  });
+
+  it('a listing the platform team once suspended always waits for a person', () => {
+    expect(blockersAfter((s) => (s.previouslySuspended = true))).toEqual(['PREVIOUSLY_SUSPENDED']);
+    // Unknown is not "never suspended".
+    expect(blockersAfter((s) => delete s.previouslySuspended)).toEqual(['PREVIOUSLY_SUSPENDED']);
   });
 
   describe('confidence', () => {

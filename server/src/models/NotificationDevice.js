@@ -69,6 +69,12 @@ export const DEVICE_INACTIVE_REASON = Object.freeze({
   PROVIDER_REJECTED: 'PROVIDER_REJECTED',
   /** The token was re-registered to a different account. */
   REASSIGNED: 'REASSIGNED',
+  /**
+   * Every session the account had was ended at once: sign out everywhere, a
+   * password change or reset, an administrator suspending the account or
+   * revoking its sessions, or refresh-token reuse.
+   */
+  SESSIONS_REVOKED: 'SESSIONS_REVOKED',
 });
 
 export const DEVICE_INACTIVE_REASON_VALUES = Object.freeze(
@@ -120,6 +126,17 @@ const notificationDeviceSchema = new Schema(
      */
     lastSeenAt: { type: Date, default: Date.now },
     deactivatedAt: { type: Date, default: null },
+    /**
+     * The sign-in this handset registered under (`RefreshToken.sessionId`).
+     *
+     * A push goes to this handset only while that sign-in is live. So a phone
+     * whose session ended — signed out, expired, revoked — stops receiving even
+     * if nobody ever told the server to remove it, and signing out on one phone
+     * leaves the account's other phones alone. Null for rows registered before
+     * this existed; those fall back to "the account has some live session" and
+     * are bound the next time the app registers, which it does on every launch.
+     */
+    session: { type: String, default: null },
   },
   { timestamps: true },
 );

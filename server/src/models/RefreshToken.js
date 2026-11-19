@@ -38,6 +38,15 @@ const refreshTokenSchema = new Schema(
       type: String,
       default: null,
     },
+    /**
+     * One sign-in, across every rotation of its token.
+     *
+     * Each refresh writes a new row; this id is copied onto it, so "the session
+     * this phone signed in with" stays one thing however often it refreshes.
+     * Push devices are bound to it, so ending one sign-in ends that handset's
+     * notifications and nobody else's. Null on rows written before it existed.
+     */
+    sessionId: { type: String, default: null },
     userAgent: { type: String, default: null },
     ipAddress: { type: String, default: null },
   },

@@ -55,6 +55,19 @@
  *   gateway wherever the gateway supports one.
  *   `status` is one of REFUND_OUTCOME below and nothing else — see there.
  *
+ * getPaymentStatus({ payment }) -> Promise<{
+ *   status, reference?, amount?, currency? }>                      OPTIONAL
+ *   Asks the gateway, using ONLY identifiers this server stored on `payment`
+ *   (never browser input), what became of an attempt. `status` is PAID,
+ *   PENDING (not captured), FAILED or CANCELLED; anything else is read as
+ *   unknown. Throw on a timeout or outage — the service reads a throw as
+ *   "unknown", never as "failed". The payment-expiry sweep asks this before
+ *   closing an attempt, so a payment captured just as it expired is applied
+ *   rather than lost. Implement it ONLY where the gateway offers a reliable
+ *   lookup that has been exercised against its sandbox; without it the sweep
+ *   expires attempts as before, and a capture that arrives later through a
+ *   signed webhook is still applied (a late capture).
+ *
  * -------------------------------------------------------------------------
  * WHAT A PROVIDER MUST NEVER DO
  * -------------------------------------------------------------------------

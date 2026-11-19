@@ -33,12 +33,16 @@
 #    ever runs. (The pay-per-click campaigns, which run beside it, serve
 #    approved campaigns whether or not their own sweep has run.)
 #
-#    The OTHER sweeps remain an operator decision, unchanged — the
-#    notification delivery sweep
-#    (`POST /api/v1/admin/notification-deliveries/process`) and the
-#    sponsored-ads (campaign) housekeeping script still need a periodic
+#    Email and push delivery needs no cron here: the API process runs it
+#    itself (job `notifications.deliver`, every
+#    NOTIFICATION_SWEEP_INTERVAL_MS, one minute when unset in production). Only if that is
+#    switched off does `POST /api/v1/admin/notification-deliveries/process`
+#    need a periodic caller.
+#
+#    The OTHER sweep remains an operator decision, unchanged — the
+#    sponsored-ads (campaign) housekeeping script still needs a periodic
 #    caller; see §4 of docs/RELEASE_READINESS.md. Any scheduler works for
-#    those: a Render cron, a GitHub Actions schedule, or an external uptime
+#    it: a Render cron, a GitHub Actions schedule, or an external uptime
 #    pinger.
 #
 #    NOTE ON COST: a Render cron is a separate billable service and is not

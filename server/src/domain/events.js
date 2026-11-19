@@ -107,6 +107,8 @@ export const DOMAIN_EVENTS = Object.freeze({
   PRODUCT_APPROVED: 'product.approved',
   PRODUCT_REJECTED: 'product.rejected',
   PRODUCT_SUSPENDED: 'product.suspended',
+  // An administrator put a suspended listing back on sale.
+  PRODUCT_REINSTATED: 'product.reinstated',
 
   // --- B2B procurement ------------------------------------------------------
   RFQ_SUBMITTED: 'rfq.submitted',

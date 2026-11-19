@@ -7,6 +7,7 @@ import orderService from '../../../services/order.service.js';
 import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
+import { MULTI_SELLER_CART } from '../../../domain/singleSellerOrder.js';
 
 /**
  * Checkout and order HTTP layer.
@@ -54,6 +55,20 @@ export const getCheckoutSummary = asyncHandler(async (req, res) => {
     createdAt: -1,
   });
 
+  /**
+   * ONE SELLER PER RETAIL ORDER, said before the customer presses anything.
+   * `placeOrder` refuses a mixed cart whatever this answers; this only lets
+   * the page explain it up front. `sellerGroup` numbers the sellers in cart
+   * order (1, 2, …) so the page can show which items go together — a number,
+   * not the seller's identity, which the storefront does not show.
+   */
+  const blockedReason = priced.sellerCount > 1 ? MULTI_SELLER_CART : null;
+  const groupOf = new Map();
+  for (const line of priced.lines) {
+    const key = String(line.seller);
+    if (!groupOf.has(key)) groupOf.set(key, groupOf.size + 1);
+  }
+
   return sendSuccess(res, {
     message: 'Checkout summary',
     data: {
@@ -68,11 +83,13 @@ export const getCheckoutSummary = asyncHandler(async (req, res) => {
         taxRateBasisPoints: line.taxRateBasisPoints,
         taxAmount: line.taxAmount,
         lineTotal: line.lineTotal,
+        sellerGroup: groupOf.get(String(line.seller)),
       })),
       totals: priced.totals,
       sellerCount: priced.sellerCount,
       addresses: addresses.map((address) => address.toPublicJSON()),
-      canPlaceOrder: addresses.length > 0,
+      blockedReason,
+      canPlaceOrder: addresses.length > 0 && blockedReason === null,
     },
   });
 });

@@ -20,6 +20,7 @@ export const productKeys = {
   detail: (id) => ['vendor', 'products', 'detail', id],
   adminPending: (params) => ['admin', 'products', 'pending', params],
   adminDetail: (id) => ['admin', 'products', 'detail', id],
+  adminList: (params) => ['admin', 'products', 'list', params],
   categories: ['admin', 'categories'],
 };
 
@@ -143,6 +144,49 @@ export function useReviewProduct() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['admin'] }),
   });
 }
+
+/* -------------------------------------------------------------------------- *
+ * Every listing, across sellers — and taking ONE down (Task 5)
+ * -------------------------------------------------------------------------- */
+
+/** `GET /admin/products` — search, status, channel, seller; paged. */
+export function useAdminProducts(params = { page: 1, limit: 20 }) {
+  return useQuery({
+    queryKey: productKeys.adminList(params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.admin.products, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+      };
+    },
+  });
+}
+
+/**
+ * After a suspension or reinstatement, every admin view of products is stale,
+ * and so is the storefront this browser may have cached.
+ */
+function useListingMutation(mutationFn) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin'] });
+      queryClient.invalidateQueries({ queryKey: ['catalog'] });
+    },
+  });
+}
+
+/** Take one live listing down. The reason is what the seller is told. */
+export const useSuspendProduct = () =>
+  useListingMutation(({ productId, reason }) => api.post(ENDPOINTS.admin.suspendProduct(productId), { reason }));
+
+/** Put a suspended listing back on sale — the server checks it may go back. */
+export const useReinstateProduct = () =>
+  useListingMutation(({ productId, note }) =>
+    api.post(ENDPOINTS.admin.reinstateProduct(productId), note ? { note } : {}),
+  );
 
 /**
  * Categories a vendor picks from.

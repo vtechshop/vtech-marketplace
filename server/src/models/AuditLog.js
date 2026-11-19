@@ -69,6 +69,10 @@ export const AUDIT_ACTIONS = Object.freeze({
   PRODUCT_REJECTED: 'PRODUCT_REJECTED',
   PRODUCT_PUBLISHED: 'PRODUCT_PUBLISHED',
   PRODUCT_ARCHIVED: 'PRODUCT_ARCHIVED',
+  // An administrator took ONE live listing down, and put it back. The seller's
+  // account is not touched by either (that is SELLER_SUSPENDED).
+  PRODUCT_SUSPENDED: 'PRODUCT_SUSPENDED',
+  PRODUCT_REINSTATED: 'PRODUCT_REINSTATED',
   // Seller product AI review — advisory; none of these changes a product.
   PRODUCT_AI_REVIEW_QUEUED: 'PRODUCT_AI_REVIEW_QUEUED',
   PRODUCT_AI_REVIEW_COMPLETED: 'PRODUCT_AI_REVIEW_COMPLETED',
@@ -222,9 +226,67 @@ export const AUDIT_ACTIONS = Object.freeze({
   PERMISSION_CHANGED: 'PERMISSION_CHANGED',
   ADMIN_ACTION: 'ADMIN_ACTION',
   MODERATION_DECISION: 'MODERATION_DECISION',
+
+  // Administrative READS of personal data (Security Fix 5). Written by
+  // middleware/auditAccess.js before the data leaves the server.
+  ADMIN_PERSONAL_DATA_VIEWED: 'ADMIN_PERSONAL_DATA_VIEWED',
+  /** A private file was opened or a short-lived link to one was handed out. */
+  ADMIN_PRIVATE_DOCUMENT_ACCESSED: 'ADMIN_PRIVATE_DOCUMENT_ACCESSED',
 });
 
 export const AUDIT_ACTION_VALUES = Object.freeze(Object.values(AUDIT_ACTIONS));
+
+/**
+ * What kind of personal data an administrative read exposed (Security Fix 5).
+ *
+ * A category, never the value: the audit row says "this admin saw this
+ * seller's contact details and KYC documents", not what they were.
+ */
+export const DATA_CATEGORIES = Object.freeze({
+  ACCOUNT_PROFILE: 'ACCOUNT_PROFILE',
+  CONTACT_DETAILS: 'CONTACT_DETAILS',
+  POSTAL_ADDRESS: 'POSTAL_ADDRESS',
+  TAX_IDENTITY: 'TAX_IDENTITY',
+  KYC_DOCUMENT: 'KYC_DOCUMENT',
+  SIGNATURE_IMAGE: 'SIGNATURE_IMAGE',
+  BANK_DETAILS: 'BANK_DETAILS',
+  EARNINGS: 'EARNINGS',
+  INVOICE_DOCUMENT: 'INVOICE_DOCUMENT',
+  DISPUTE_RECORD: 'DISPUTE_RECORD',
+  NOTIFICATION_CONTENT: 'NOTIFICATION_CONTENT',
+  NOTIFICATION_DESTINATION: 'NOTIFICATION_DESTINATION',
+  NOTIFICATION_SETTINGS: 'NOTIFICATION_SETTINGS',
+});
+
+export const DATA_CATEGORY_VALUES = Object.freeze(Object.values(DATA_CATEGORIES));
+
+export const ACCESS_SCOPE = Object.freeze({ RECORD: 'RECORD', LIST: 'LIST', DOCUMENT: 'DOCUMENT' });
+
+/**
+ * The access record. Ids, counts and names only — every field is typed so no
+ * caller can put an email, a phone number or a signed URL in it.
+ */
+const accessSchema = new Schema(
+  {
+    scope: { type: String, enum: Object.values(ACCESS_SCOPE), required: true },
+    categories: [{ type: String, enum: DATA_CATEGORY_VALUES }],
+    /** The permission the route demanded, e.g. `user:read:any`. */
+    permission: { type: String, maxlength: 80, default: null },
+    /** The route PATTERN (`/api/v1/admin/users/:userId`), never the URL with its query. */
+    route: { type: String, maxlength: 200, default: null },
+    method: { type: String, maxlength: 10, default: null },
+    /** Whose data it was, when one person or business is concerned. */
+    subjectUser: { type: Schema.Types.ObjectId, default: null },
+    subjectSeller: { type: Schema.Types.ObjectId, default: null },
+    /** Private documents opened (SellerDocument / Invoice ids). */
+    documentIds: [{ type: Schema.Types.ObjectId }],
+    /** Rows returned by a list. */
+    resultCount: { type: Number, default: null },
+    /** NAMES of the filters a list was narrowed by — never their values. */
+    filters: [{ type: String, maxlength: 40 }],
+  },
+  { _id: false, strict: 'throw' },
+);
 
 const auditLogSchema = new Schema(
   {
@@ -255,6 +317,9 @@ const auditLogSchema = new Schema(
     },
 
     message: { type: String, trim: true, maxlength: 1000 },
+
+    /** Set on ADMIN_PERSONAL_DATA_VIEWED / ADMIN_PRIVATE_DOCUMENT_ACCESSED only. */
+    access: { type: accessSchema, default: undefined },
   },
   {
     timestamps: { createdAt: true, updatedAt: false },

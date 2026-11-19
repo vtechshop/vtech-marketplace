@@ -176,7 +176,8 @@ export const confirmCashRefund = asyncHandler(async (req, res) => {
   );
   return sendSuccess(res, {
     message: 'Cash refund confirmed returned',
-    data: { order: order.toCustomerJSON(), refundedAmount: refund.refundedAmount },
+    // The seller's view, like every other seller response (Security Fix 4).
+    data: { order: order.toSellerJSON(req.sellerId), refundedAmount: refund.refundedAmount },
   });
 });
 

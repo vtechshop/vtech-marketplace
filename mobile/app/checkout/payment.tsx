@@ -102,17 +102,27 @@ const isExpired = (payment: PaymentDTO) =>
   payment.status === 'FAILED' && payment.failure?.code === 'EXPIRED';
 
 function failureHeading(payment: PaymentDTO): string {
+  // Closed by the server because another payment for the order went through.
+  if (payment.failure?.code === 'SUPERSEDED') return 'This attempt was not needed';
   if (payment.status === 'CANCELLED') return 'Payment cancelled';
   if (payment.failure?.code === 'EXPIRED') return 'This payment attempt expired';
   return 'Payment failed';
 }
 
+/**
+ * The website's words. An expired attempt does not promise "nothing was
+ * charged": the gateway may take the money just after the window closed, and
+ * the server then matches it to the order or refunds it in full.
+ */
 function failureGuidance(payment: PaymentDTO): string {
+  if (payment.failure?.code === 'SUPERSEDED') {
+    return 'Another payment for this order went through, so this attempt was closed. If you are charged for this one as well, it is refunded in full automatically.';
+  }
   if (payment.status === 'CANCELLED') {
     return 'You cancelled this attempt. Your order is still waiting and nothing has been charged.';
   }
   if (payment.failure?.code === 'EXPIRED') {
-    return 'Payment attempts are held open for a limited time. Nothing was charged, and your order is still waiting — start a new attempt when you are ready.';
+    return 'Payment attempts are held open for a limited time, and this one closed before the payment was confirmed. Your order is still waiting — start a new attempt when you are ready. If your bank shows this payment as taken, it is matched to your order automatically, or refunded in full.';
   }
   return 'Nothing has been charged and your order is still waiting.';
 }
@@ -291,6 +301,10 @@ export default function PaymentScreen() {
     initiate.reset();
     cancel.reset();
     void attempts.refetch();
+    // The order may have moved on since this attempt ended — an expired attempt
+    // the gateway captured late pays for it. Asked again, it shows where it
+    // stands instead of offering to pay a paid order.
+    void order.refetch();
   };
 
   /** Ask the server what this attempt's status is now. Changes nothing. */

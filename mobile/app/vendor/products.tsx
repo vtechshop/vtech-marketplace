@@ -3,13 +3,18 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
 import { Stack, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
-import { fieldErrorMap } from '../../src/features/vendor/sellerProfile';
+import { useAuth } from '../../src/auth/AuthProvider';
+import { SELLER_PERMISSIONS, fieldErrorMap } from '../../src/features/vendor/sellerProfile';
 import {
+  PRODUCT_ACTIONS,
   PRODUCT_STATUS_FILTERS,
   PRODUCT_STATUS_TONE,
   SUBMITTABLE_STATUSES,
+  availableProductActions,
   useSellerProducts,
+  useSetProductStatus,
   useSubmitProduct,
+  type ProductAction,
   type SellerProduct,
 } from '../../src/features/vendor/sellerProducts';
 import { useDebouncedValue } from '../../src/lib/useDebouncedValue';
@@ -20,6 +25,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Input,
@@ -50,6 +56,10 @@ import { loadNextOnScroll } from '../../src/lib/pagedList';
  *
  * The badge shows the SERVER's lifecycle value. The app maps it to a colour and
  * to which buttons the website offers for it, and nothing more.
+ *
+ * Unpublish and Delete sit beside Edit, as on the website (`PRODUCT_ACTIONS`).
+ * Each asks first and says what will happen; the server's answer — a refusal
+ * included — is shown as it is.
  */
 export default function VendorProducts() {
   const router = useRouter();
@@ -60,6 +70,38 @@ export default function VendorProducts() {
 
   const query = useSellerProducts({ search: search || undefined, status: status || undefined });
   const submitProduct = useSubmitProduct();
+  const changeStatus = useSetProductStatus();
+  const { user } = useAuth();
+  const canManage = (user?.permissions ?? []).includes(SELLER_PERMISSIONS.CATALOG_MANAGE);
+
+  // The action waiting on the seller's confirmation, and what the last one did.
+  const [confirming, setConfirming] = useState<{ action: ProductAction; product: SellerProduct } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  const askTo = (action: ProductAction, product: SellerProduct) => {
+    changeStatus.reset();
+    setDone(null);
+    setConfirming({ action, product });
+  };
+  const closeConfirm = () => {
+    if (changeStatus.isPending) return;
+    setConfirming(null);
+    changeStatus.reset();
+  };
+  const confirmAction = () => {
+    if (!confirming) return;
+    const { action, product } = confirming;
+    changeStatus.mutate(
+      { productId: product.id, status: PRODUCT_ACTIONS[action].status },
+      {
+        onSuccess: () => {
+          setConfirming(null);
+          setDone(PRODUCT_ACTIONS[action].done(product));
+        },
+      },
+    );
+  };
+  const confirmCopy = confirming ? PRODUCT_ACTIONS[confirming.action] : null;
 
   const products = query.data?.pages.flatMap((page) => page.items) ?? [];
   const total = query.data?.pages[0]?.total;
@@ -88,6 +130,14 @@ export default function VendorProducts() {
           testID="vendor-product-add"
         />
       </Row>
+
+      {done ? (
+        <Alert tone="success" title="Done" testID="vendor-product-action-done">
+          <AppText variant="small" color={colors.inkSoft}>
+            {done}
+          </AppText>
+        </Alert>
+      ) : null}
 
       {submitProduct.isError ? (
         <Alert tone="danger" title="Could not submit" testID="vendor-product-submit-error">
@@ -129,6 +179,7 @@ export default function VendorProducts() {
     const image = item.media?.[0]?.url;
     const open = () => router.push(`/vendor/product/${item.id}` as never);
     const submitting = submitProduct.isPending && submitProduct.variables === item.id;
+    const allowed = availableProductActions(item.status);
 
     return (
       <Card testID={`vendor-product-${item.id}`}>
@@ -156,6 +207,12 @@ export default function VendorProducts() {
                 <Badge key={channel} label={channel === 'B2C' ? 'Retail' : 'Wholesale'} tone="brand" />
               ))}
             </Row>
+            {item.status === 'SUSPENDED' ? (
+              <AppText variant="caption" color={colors.danger} testID={`vendor-product-${item.id}-suspended`}>
+                Taken down by the platform team. Edit it to correct it: it moves to Draft and needs review
+                again.
+              </AppText>
+            ) : null}
             <AppText variant="caption" color={colors.muted}>
               SKU {item.sku}
               {item.b2c ? ` · Retail ${formatMoney(item.b2c.offerPrice ?? item.b2c.retailPrice)}` : ''}
@@ -166,19 +223,20 @@ export default function VendorProducts() {
           </View>
         </Row>
 
-        <Row style={{ marginTop: spacing.md }} gap={spacing.sm}>
-          {SUBMITTABLE_STATUSES.includes(item.status) ? (
-            <View style={{ flex: 1 }}>
-              <Button
-                title="Submit for review"
-                size="sm"
-                onPress={() => submitProduct.mutate(item.id)}
-                loading={submitting}
-                disabled={submitProduct.isPending && !submitting}
-                testID={`vendor-product-submit-${item.id}`}
-              />
-            </View>
-          ) : null}
+        {SUBMITTABLE_STATUSES.includes(item.status) ? (
+          <View style={{ marginTop: spacing.md }}>
+            <Button
+              title="Submit for review"
+              size="sm"
+              onPress={() => submitProduct.mutate(item.id)}
+              loading={submitting}
+              disabled={submitProduct.isPending && !submitting}
+              testID={`vendor-product-submit-${item.id}`}
+            />
+          </View>
+        ) : null}
+        {/* Edit, Unpublish and Delete side by side; each takes an equal share of a narrow phone. */}
+        <View style={styles.actions} testID={`vendor-product-actions-${item.id}`}>
           <View style={{ flex: 1 }}>
             <Button
               title="Edit"
@@ -188,7 +246,29 @@ export default function VendorProducts() {
               testID={`vendor-product-edit-${item.id}`}
             />
           </View>
-        </Row>
+          {canManage && allowed.unpublish ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Unpublish"
+                variant="secondary"
+                size="sm"
+                onPress={() => askTo('unpublish', item)}
+                testID={`vendor-product-unpublish-${item.id}`}
+              />
+            </View>
+          ) : null}
+          {canManage && allowed.delete ? (
+            <View style={{ flex: 1 }}>
+              <Button
+                title="Delete"
+                variant="ghost"
+                size="sm"
+                onPress={() => askTo('delete', item)}
+                testID={`vendor-product-delete-${item.id}`}
+              />
+            </View>
+          ) : null}
+        </View>
       </Card>
     );
   };
@@ -249,11 +329,37 @@ export default function VendorProducts() {
         }
         ListFooterComponent={<PagedListFoot query={query} what="products" testID="vendor-products" />}
       />
+
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirmCopy?.title ?? ''}
+        message={confirming && confirmCopy ? confirmCopy.explain(confirming.product) : undefined}
+        confirmLabel={confirmCopy?.confirmLabel}
+        destructive={confirming?.action === 'delete'}
+        loading={changeStatus.isPending}
+        onCancel={closeConfirm}
+        onConfirm={confirmAction}
+        testID="vendor-product-action-dialog"
+      >
+        {changeStatus.isError ? (
+          <Alert tone="danger" title="That did not go through" testID="vendor-product-action-error">
+            <AppText variant="small" color={colors.inkSoft}>
+              {(changeStatus.error as Error).message}
+            </AppText>
+          </Alert>
+        ) : null}
+      </ConfirmDialog>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
   thumb: {
     width: 64,
     height: 64,

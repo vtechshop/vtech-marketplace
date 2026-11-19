@@ -87,6 +87,9 @@ export const getOrder = asyncHandler(async (req, res) => {
    * dispute does not put the button back.
    */
   const disputedBefore = await disputeService.hasDisputeFor(order._id);
+  // Security Fix 3: only a single-seller order from this buyer's accepted
+  // quotation can be disputed — the rule `disputeService.open` enforces.
+  const eligible = await disputeService.isEligibleForDispute(order, req.auth.userId);
 
   return sendSuccess(res, {
     message: 'Order fetched',
@@ -97,7 +100,7 @@ export const getOrder = asyncHandler(async (req, res) => {
       canConfirmDelivery: ['SHIPPED', 'IN_TRANSIT'].includes(order.status),
       canRequestRefund: fulfillmentService.REFUNDABLE_STATES.includes(order.status),
       canDispute:
-        fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !disputedBefore,
+        eligible && fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !disputedBefore,
     },
   });
 });
