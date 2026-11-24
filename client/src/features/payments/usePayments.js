@@ -117,8 +117,13 @@ export function useInitiatePayment() {
      * for the order ("This order has already been paid for."). The refusal is
      * still shown as the server worded it; the order is read again so the page
      * shows where it now stands. The app does the same (useCommerce.ts).
+     * The attempts are read again too: a 409 means they are not what this page
+     * believed.
      */
-    onError: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+    onError: (_error, variables) => {
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
+      queryClient.invalidateQueries({ queryKey: paymentKeys.forOrder(variables.orderId) });
+    },
   });
 }
 

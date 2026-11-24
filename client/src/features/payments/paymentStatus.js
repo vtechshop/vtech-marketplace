@@ -81,8 +81,15 @@ export function failureHeading(payment) {
  * close while the customer is still paying, and the gateway may take the money
  * a moment later. The server then matches it to the order, or refunds it in
  * full — so that is what is said. The app says the same (checkout/payment.tsx).
+ *
+ * A RAZORPAY ATTEMPT reaches this only once the server has confirmed with the
+ * gateway that nothing was captured or is in flight, so it promises nothing
+ * either way. While that is unconfirmed the page shows the verifying message.
  */
 export function failureGuidance(payment) {
+  if (payment?.provider === 'razorpay') {
+    return 'This attempt is closed and your order is still waiting. You can start a new payment.';
+  }
   if (payment?.failure?.code === 'SUPERSEDED') {
     return 'Another payment for this order went through, so this attempt was closed. If you are charged for this one as well, it is refunded in full automatically.';
   }

@@ -7,6 +7,7 @@ import orderService from '../../../services/order.service.js';
 import { CHANNELS, ORDER_STATUS } from '../../../constants/status.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
+import paymentRecoveryService from '../../../services/paymentRecovery.service.js';
 import { MULTI_SELLER_CART } from '../../../domain/singleSellerOrder.js';
 
 /**
@@ -154,12 +155,19 @@ export const confirmCashOnDelivery = asyncHandler(async (req, res) => {
 
 export const getOrder = asyncHandler(async (req, res) => {
   const order = await orderService.getForCustomer(req.validated.params.orderId, req.auth.userId);
+  const { paymentRecovery, cancelBlocked } = await paymentRecoveryService.viewFor(order);
 
   return sendSuccess(res, {
     message: 'Order fetched',
     data: {
       order: order.toCustomerJSON(),
-      canCancel: orderService.CUSTOMER_CANCELLABLE.includes(order.status),
+      canCancel: orderService.CUSTOMER_CANCELLABLE.includes(order.status) && !cancelBlocked,
+      /**
+       * `{ retryEligible, retryBlockReason, requiresGatewayConfirmation }`: the
+       * server's one answer to "may this order be paid again?". The clients
+       * render it. Starting a payment recalculates it and enforces it.
+       */
+      paymentRecovery,
       /**
        * Phase O. Additive — no existing field changes shape or meaning.
        *

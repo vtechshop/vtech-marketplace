@@ -2,6 +2,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../../api/client';
 import { useAuth } from '../../auth/AuthProvider';
 import { ENDPOINTS } from '../../api/endpoints';
+import { ATTEMPT_PAGE_SIZE } from '../payments/razorpayRetry';
 import type {
   AddressDTO,
   CartDTO,
@@ -395,6 +396,10 @@ export function useCancelOrder() {
       queryClient.invalidateQueries({ queryKey: commerceKeys.order(variables.orderId) });
       queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
     },
+    // Refused (a payment is still being confirmed): read the order again.
+    onError: (_error, variables) => {
+      queryClient.invalidateQueries({ queryKey: commerceKeys.order(variables.orderId) });
+    },
   });
 }
 
@@ -474,7 +479,7 @@ export function useOrderPayments(orderId: string | undefined, enabled = true) {
     enabled: Boolean(orderId) && enabled,
     queryFn: async ({ signal }) => {
       const envelope = await api.envelope<PaymentDTO[]>(ENDPOINTS.customer.payments.base, {
-        params: { orderId, limit: 20 },
+        params: { orderId, limit: ATTEMPT_PAGE_SIZE },
         signal,
       });
       return envelope.data ?? [];
@@ -547,6 +552,11 @@ export function useConfirmCashOnDelivery() {
       queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
       queryClient.invalidateQueries({ queryKey: commerceKeys.paymentOptions(orderId) });
     },
+    // Refused: an online payment on this order may still be settling.
+    onError: (_error, orderId) => {
+      queryClient.invalidateQueries({ queryKey: commerceKeys.orders });
+      queryClient.invalidateQueries({ queryKey: commerceKeys.orderPayments(orderId) });
+    },
   });
 }
 
@@ -603,8 +613,17 @@ export function useVerifyPayment() {
  * A gateway can leave a payment PENDING while it settles, and can confirm it by
  * webhook while the buyer is still on the gateway's page. So the app asks the
  * server rather than assuming, and stops as soon as the state is settled.
+ *
+ * `razorpayPolling` bounds the poll for a Razorpay attempt, which can sit open
+ * for the whole of its window: the screen turns it on after something happened
+ * (Checkout closed, the app came back) and off when that window has passed.
+ * Every other provider polls exactly as it always has.
  */
-export function usePaymentStatus(paymentId: string | undefined, enabled: boolean) {
+export function usePaymentStatus(
+  paymentId: string | undefined,
+  enabled: boolean,
+  razorpayPolling = true,
+) {
   return useQuery({
     queryKey: commerceKeys.payment(paymentId ?? ''),
     enabled: Boolean(paymentId) && enabled,
@@ -613,8 +632,13 @@ export function usePaymentStatus(paymentId: string | undefined, enabled: boolean
         signal,
       }),
     refetchInterval: (query) => {
-      const status = query.state.data?.payment?.status;
-      return status && !PAYMENT_IN_FLIGHT.includes(status) ? false : 3000;
+      const current = query.state.data?.payment;
+      if (current?.provider === 'razorpay') {
+        // A closed attempt can still be captured late, so only paid and refunded end it.
+        const finished = current.status === 'PAID' || current.status === 'REFUNDED';
+        return razorpayPolling && !finished ? 3000 : false;
+      }
+      return current && !PAYMENT_IN_FLIGHT.includes(current.status) ? false : 3000;
     },
   });
 }

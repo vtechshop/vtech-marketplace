@@ -93,7 +93,7 @@ export default function OrderScreen() {
   const detail = order.data;
   if (!detail) return <ErrorState title="Order not found" />;
 
-  const { order: item, canCancel, canConfirmDelivery } = detail;
+  const { order: item, canCancel, canConfirmDelivery, paymentRecovery } = detail;
 
   if (item.channel === 'B2B') return <Redirect href={`/b2b/order/${item.id}`} />;
 
@@ -106,6 +106,7 @@ export default function OrderScreen() {
         order={item}
         canCancel={canCancel}
         canConfirmDelivery={canConfirmDelivery}
+        paymentRecovery={paymentRecovery}
         onCancel={() => setConfirmCancel(true)}
         onConfirmDelivery={() => confirmDelivery.mutate(item.id)}
         onPayNow={() => router.push({ pathname: '/checkout/payment', params: { orderId: item.id } })}

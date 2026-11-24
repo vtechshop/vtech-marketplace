@@ -183,9 +183,12 @@ const mockProvider = {
     const payload = providerPayload ?? {};
     const outcome = payload.outcome ?? payload.status ?? null;
 
+    // `rejected`: the EVIDENCE is invalid. The service changes nothing on it —
+    // an unreadable or unsigned browser claim says nothing about the payment.
     if (!Object.values(PROVIDER_OUTCOME).includes(outcome)) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'INVALID_PROVIDER_RESPONSE', message: 'The gateway response was not understood.' },
       };
@@ -194,6 +197,7 @@ const mockProvider = {
     if (!payment.providerPaymentId) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'NOT_INITIATED', message: 'This payment was never opened at the gateway.' },
       };
@@ -212,6 +216,7 @@ const mockProvider = {
     if (!safeEqual(String(payload.signature ?? ''), expected)) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'SIGNATURE_MISMATCH', message: 'The payment result could not be verified.' },
       };
@@ -304,7 +309,20 @@ const mockProvider = {
       reference: record.reference ?? null,
       amount: Number.isInteger(record.amount) ? record.amount : payment.amount,
       currency: record.currency ?? payment.currency,
+      // Money in flight (provider.contract getPaymentStatus): set by a spec.
+      unresolved: Boolean(record.unresolved),
+      extraCaptures: Array.isArray(record.extraCaptures) ? record.extraCaptures : [],
     };
+  },
+
+  /**
+   * No client checkout: the mock has no browser SDK to open. Null is the
+   * contract's answer for that (provider.contract checkoutParams), and it keeps
+   * every mock flow — the hosted sandbox redirect, signed results, webhooks —
+   * exactly as it was.
+   */
+  checkoutParams() {
+    return null;
   },
 
   async refund({ payment, amount, idempotencyKey }) {

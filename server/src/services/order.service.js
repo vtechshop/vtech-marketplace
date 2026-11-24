@@ -9,6 +9,7 @@ import escapeRegex from '../utils/escapeRegex.js';
 import productService from '../services/product.service.js';
 import inventoryService from './inventory.service.js';
 import paymentService from './payment.service.js';
+import paymentRecovery from './paymentRecovery.service.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { multiSellerCartError } from '../domain/singleSellerOrder.js';
 import { withTransaction } from '../utils/withTransaction.js';
@@ -653,30 +654,58 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
     );
   }
 
+  /**
+   * NOT WHILE A PAYMENT ON IT CAN STILL SETTLE.
+   *
+   * Cancelling releases the stock. If the gateway has taken, or may yet take,
+   * the buyer's money, that stock is what the money was for. Asked here, outside
+   * the transaction, because it may call the gateway.
+   */
+  const recovery = await paymentRecovery.assertCancellable(order);
+
   const previous = order.status;
+  let cancelled;
 
   await withTransaction(async (session) => {
+    /**
+     * RE-READ UNDER THE ORDER'S LOCK. `order` above was read outside this
+     * transaction; saving it could write CANCELLED over a capture that landed
+     * since. The lock makes the two conflict, so whichever commits second runs
+     * again against what the first one did.
+     */
+    await paymentRecovery.lockOrder(order._id, session);
+    const fresh = await Order.findById(order._id).session(session);
+    if (!fresh || !CUSTOMER_CANCELLABLE.includes(fresh.status)) {
+      throw ApiError.badRequest(
+        `This order can no longer be cancelled here (it is ${fresh?.status ?? 'gone'}). Contact support to request a return or refund.`,
+      );
+    }
+    if (!(await paymentRecovery.attemptsUnchanged(fresh._id, recovery.fingerprint, session))) {
+      throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+    }
+
     // The held stock goes back in the SAME transaction as the cancellation.
     // Splitting them would allow a cancelled order whose units are still held,
     // which is stock nobody can ever sell.
-    if (order.stockReserved && order.reservationId) {
+    if (fresh.stockReserved && fresh.reservationId) {
       await inventoryService.releaseReservation({
-        reservationId: order.reservationId,
+        reservationId: fresh.reservationId,
         session,
         reason: reason ?? 'Order cancelled by customer',
       });
-      order.stockReserved = false;
+      fresh.stockReserved = false;
     }
 
-    order.status = ORDER_STATUS.CANCELLED;
-    order.cancelledAt = new Date();
-    order.cancellationReason = reason ?? null;
-    order.statusHistory.push({
+    fresh.status = ORDER_STATUS.CANCELLED;
+    fresh.cancelledAt = new Date();
+    fresh.cancellationReason = reason ?? null;
+    fresh.statusHistory.push({
       status: ORDER_STATUS.CANCELLED,
       by: userId,
       note: reason ?? 'Cancelled by customer',
     });
-    await order.save({ session });
+    await fresh.save({ session });
+    cancelled = fresh;
   }, { label: 'cancelOrder' });
 
   await recordAudit({
@@ -684,7 +713,7 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
     actor: userId,
     action: AUDIT_ACTIONS.ORDER_STATUS_CHANGED,
     resourceType: 'Order',
-    resourceId: order._id,
+    resourceId: cancelled._id,
     before: { status: previous },
     after: { status: ORDER_STATUS.CANCELLED },
     message: reason ?? undefined,
@@ -693,9 +722,9 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
   // After the commit (domain/orderEvents.js). A retail cancellation reverses an
   // affiliate commission exactly as a wholesale one does — there is one event
   // and one handler, not a copy per channel.
-  await emit(ORDER_EVENTS.CANCELLED, { orderId: order._id, reason });
+  await emit(ORDER_EVENTS.CANCELLED, { orderId: cancelled._id, reason });
 
-  return order;
+  return cancelled;
 }
 
 /* -------------------------------------------------------------------------- *

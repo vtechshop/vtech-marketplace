@@ -3,16 +3,23 @@ import mongoose from 'mongoose';
 import Payment from '../models/Payment.js';
 import PaymentEvent from '../models/PaymentEvent.js';
 import Order from '../models/Order.js';
+import User from '../models/User.js';
 import { RESERVATION_STATUS } from '../models/InventoryReservation.js';
 import ApiError from '../utils/ApiError.js';
 import inventoryService from './inventory.service.js';
+import paymentRecovery from './paymentRecovery.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { isSharedRetailOrder, sharedOrderPaymentError } from '../domain/singleSellerOrder.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { assertMinor } from '../utils/money.js';
 import { getProvider } from './payment/providers/index.js';
-import { PROVIDER_OUTCOME, REFUND_OUTCOME, normalizeRefundStatus } from './payment/provider.contract.js';
+import {
+  PROVIDER_OUTCOME,
+  REFUND_OUTCOME,
+  normalizeRefundStatus,
+  normalizeFailure,
+} from './payment/provider.contract.js';
 import {
   ORDER_STATUS,
   PAYMENT_METHOD,
@@ -346,6 +353,66 @@ function applyRefundToPayment(
 }
 
 /* ========================================================================== *
+ * Client checkout details
+ * ========================================================================== */
+
+/**
+ * What a client needs to open the gateway's OWN checkout for this attempt
+ * (Razorpay Standard Checkout), or null.
+ *
+ * Only a LIVE attempt can be paid, so only a live attempt gets checkout
+ * details — which is also what lets a resumed attempt (a refreshed tab, an app
+ * reopened) open checkout again from `GET /customer/payments/:id`.
+ *
+ * Every value is built from server records by the provider
+ * (provider.contract checkoutParams): its public key id, the order id it
+ * opened, the amount and currency stored here, and the customer's OWN name and
+ * contact for prefill. Never a secret. A provider with no client checkout (the
+ * mock) answers null, and its flows are unchanged.
+ *
+ * Never throws: a checkout that cannot be described is null, and the attempt
+ * is still reported, polled, verified and expired exactly as before.
+ */
+export async function checkoutFor(payment, { order, customer } = {}) {
+  if (!payment || !LIVE_STATUSES.includes(payment.status)) return null;
+
+  let provider;
+  try {
+    provider = getProvider(payment.provider);
+  } catch {
+    return null;
+  }
+  if (typeof provider.checkoutParams !== 'function') return null;
+
+  try {
+    const [orderDoc, customerDoc] = await Promise.all([
+      order ?? Order.findById(payment.order).select('orderNumber').lean(),
+      customer ?? User.findById(payment.customer).select('firstName lastName email phone').lean(),
+    ]);
+    return (await provider.checkoutParams({ payment, order: orderDoc, customer: customerDoc })) ?? null;
+  } catch (error) {
+    logger.warn('Checkout details could not be prepared for a payment attempt', {
+      failure: FAILURE.PAYMENT,
+      paymentId: String(payment._id),
+      message: error?.message ?? String(error),
+    });
+    return null;
+  }
+}
+
+/**
+ * The customer's view of an attempt: `toCustomerJSON()` plus `checkout`.
+ *
+ * `checkout` is the ONE place the gateway's order id reaches a buyer, and only
+ * because the gateway's checkout cannot open without it. Everything else that
+ * view leaves out — the provider payment id, the idempotency key, the sellers —
+ * is still left out.
+ */
+export async function customerView(payment) {
+  return { ...payment.toCustomerJSON(), checkout: await checkoutFor(payment) };
+}
+
+/* ========================================================================== *
  * E2 — initiate
  * ========================================================================== */
 
@@ -408,17 +475,29 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
     createdAt: -1,
   });
 
-  if (existing) {
-    return {
-      paymentId: existing._id.toString(),
-      provider: existing.provider,
-      redirectUrl: existing.redirectUrl,
-      amount: existing.amount,
-      currency: existing.currency,
-      status: existing.status,
-      reused: true,
-    };
-  }
+  const reusedResponse = async (live) => ({
+    paymentId: live._id.toString(),
+    provider: live.provider,
+    redirectUrl: live.redirectUrl,
+    amount: live.amount,
+    currency: live.currency,
+    status: live.status,
+    expiresAt: live.expiresAt,
+    // A reused attempt can be paid exactly like a fresh one.
+    checkout: await checkoutFor(live, { order }),
+    reused: true,
+  });
+
+  if (existing) return reusedResponse(existing);
+
+  /**
+   * MAY ANOTHER ATTEMPT BE OPENED AT ALL? Asked here, on the server, from the
+   * order's whole history and the gateway's own answer — whatever the client
+   * believes, and however stale its screen is. Outside the transaction because
+   * it may call the gateway; the transaction below re-checks what it relied on.
+   */
+  const recovery = await paymentRecovery.decideRetry(order);
+  if (!recovery.retryEligible) throw paymentRecovery.retryBlockedError(recovery.retryBlockReason);
 
   const attempt = (await Payment.countDocuments({ order: order._id })) + 1;
   const key = resolveIdempotencyKey(idempotencyKey, { orderId: order._id.toString(), attempt });
@@ -437,10 +516,40 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   const attemptExpiresAt = new Date(Date.now() + env.PAYMENT_ATTEMPT_TTL_MINUTES * 60 * 1000);
   const holdUntil = new Date(attemptExpiresAt.getTime() + HOLD_GRACE_MINUTES * 60 * 1000);
   let payment;
+  let openedByAnother = null;
   try {
     payment = await withTransaction(async (session) => {
+      openedByAnother = null;
+      /**
+       * ONE ATTEMPT AT A TIME, DECIDED UNDER THE ORDER'S LOCK.
+       *
+       * Two requests with different keys both pass the checks above. The lock
+       * makes the later transaction re-run after the earlier commits, so it
+       * finds that attempt and reuses it instead of opening a second. A capture
+       * that landed since the decision above is caught the same way.
+       */
+      await paymentRecovery.lockOrder(order._id, session);
       const fresh = await Order.findById(order._id).session(session);
       if (!fresh) throw ApiError.notFound('Order not found');
+
+      const liveAttempt = await Payment.findOne({ order: fresh._id, status: { $in: LIVE_STATUSES } })
+        .sort({ createdAt: -1 })
+        .session(session);
+      if (liveAttempt) {
+        openedByAnother = liveAttempt;
+        return null;
+      }
+
+      if (
+        !PAYABLE_ORDER_STATUSES.includes(fresh.status)
+        || [PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(fresh.paymentStatus)
+        || fresh.payment?.method === PAYMENT_METHOD.COD
+      ) {
+        throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.ORDER_NOT_PAYABLE);
+      }
+      if (!(await paymentRecovery.attemptsUnchanged(fresh._id, recovery.fingerprint, session))) {
+        throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+      }
 
       // A hold the order still has is kept alive for this attempt. One that is
       // gone — released, expired, or a flag left pointing at nothing — is taken
@@ -509,12 +618,17 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
           amount: winner.amount,
           currency: winner.currency,
           status: winner.status,
+          expiresAt: winner.expiresAt,
+          checkout: await checkoutFor(winner, { order }),
           reused: true,
         };
       }
     }
     throw error;
   }
+
+  // Another request opened it first: that attempt is this one.
+  if (openedByAnother) return reusedResponse(openedByAnother);
 
   // --- Step 2: the gateway. No transaction is open here. -------------------
   let opened;
@@ -569,6 +683,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
     currency: payment.currency,
     status: payment.status,
     expiresAt: payment.expiresAt,
+    checkout: await checkoutFor(payment, { order }),
     reused: false,
   };
 }
@@ -645,45 +760,75 @@ export async function verify({ paymentId, providerPayload, customerId, req } = {
   // --- The gateway call, outside any transaction ---------------------------
   const result = await provider.verifyPayment({ payment, providerPayload });
 
+  /**
+   * NOT VOUCHED FOR: NOTHING CHANGES.
+   *
+   * This used to mark the attempt FAILED and give its stock back on ANY answer
+   * the provider did not vouch for. Two very different things land here, and
+   * neither is evidence that the payment failed:
+   *
+   *   rejected     the browser's callback was invalid — a forged or missing
+   *                signature, another order's response, an attempt we never
+   *                opened. That proves nothing about the payment; failing it
+   *                let a single bad request cancel a buyer's live checkout.
+   *   unconfirmed  the gateway has not decided — authorised but not captured,
+   *                still processing, or unreachable. Failing it released stock
+   *                for money that was about to be captured.
+   *
+   * Either way the attempt stays as it is, its stock hold with it. Only an
+   * authoritative outcome settles it: a verified capture here, a signed
+   * webhook, or the expiry sweep after asking the gateway itself.
+   */
   if (!result?.verified) {
-    await applyOutcome({
-      paymentId: payment._id,
-      outcome: PROVIDER_OUTCOME.FAILED,
-      failure: result?.failure ?? { code: 'VERIFICATION_FAILED', message: 'The payment could not be verified.' },
-      source: 'CLIENT_VERIFY',
-      req,
-    });
-    return { verified: false, reference: null, status: PAYMENT_TXN_STATUS.FAILED, changed: true };
+    const failure = normalizeFailure(
+      result?.failure,
+      result?.rejected ? 'VERIFICATION_REJECTED' : 'PAYMENT_UNCONFIRMED',
+    );
+    logger.warn(
+      result?.rejected
+        ? 'A payment verification was rejected; the attempt is unchanged'
+        : 'The payment provider has not confirmed this payment; the attempt is unchanged',
+      {
+        failure: FAILURE.PAYMENT,
+        paymentId: payment._id.toString(),
+        provider: payment.provider,
+        code: failure?.code ?? null,
+      },
+    );
+    return {
+      verified: false,
+      rejected: Boolean(result?.rejected),
+      reason: failure?.code ?? null,
+      reference: null,
+      status: payment.status,
+      changed: false,
+    };
   }
 
   // --- E5: amount and currency must match what WE recorded -----------------
   // A provider (or a forged response that somehow passed a signature check)
-  // reporting a different amount is a reconciliation failure, not a payment.
+  // reporting a different amount is a reconciliation problem, not a payment.
+  // Refused WITHOUT touching the attempt: a callback that does not match is no
+  // more proof of failure than it is of payment. A capture the gateway really
+  // made reaches the record through its signed webhook, which re-checks the
+  // amount itself.
   if (result.status === PROVIDER_OUTCOME.PAID) {
     if (Number.isInteger(result.amount) && result.amount !== payment.amount) {
-      logger.error('Payment amount mismatch', {
+      logger.error('Payment amount mismatch; nothing was confirmed and the attempt is unchanged', {
         failure: FAILURE.PAYMENT,
         paymentId: payment._id.toString(),
         expected: payment.amount,
         reported: result.amount,
       });
-      await applyOutcome({
-        paymentId: payment._id,
-        outcome: PROVIDER_OUTCOME.FAILED,
-        failure: { code: 'AMOUNT_MISMATCH', message: 'The amount paid does not match the order.' },
-        source: 'CLIENT_VERIFY',
-        req,
-      });
       throw ApiError.badRequest('The amount paid does not match this order. Nothing has been confirmed.');
     }
 
     if (result.currency && String(result.currency).toUpperCase() !== payment.currency) {
-      await applyOutcome({
-        paymentId: payment._id,
-        outcome: PROVIDER_OUTCOME.FAILED,
-        failure: { code: 'CURRENCY_MISMATCH', message: 'The currency paid does not match the order.' },
-        source: 'CLIENT_VERIFY',
-        req,
+      logger.error('Payment currency mismatch; nothing was confirmed and the attempt is unchanged', {
+        failure: FAILURE.PAYMENT,
+        paymentId: payment._id.toString(),
+        expected: payment.currency,
+        reported: String(result.currency).toUpperCase(),
       });
       throw ApiError.badRequest('The currency paid does not match this order. Nothing has been confirmed.');
     }
@@ -693,13 +838,15 @@ export async function verify({ paymentId, providerPayload, customerId, req } = {
     paymentId: payment._id,
     outcome: result.status,
     reference: result.reference,
-    failure: result.failure,
+    failure: normalizeFailure(result.failure, result.status === PROVIDER_OUTCOME.CANCELLED ? 'CANCELLED' : 'FAILED'),
     source: 'CLIENT_VERIFY',
     req,
   });
 
   return {
     verified: applied.status === PAYMENT_TXN_STATUS.PAID,
+    rejected: false,
+    reason: null,
     reference: applied.reference ?? null,
     status: applied.status,
     changed: applied.changed,
@@ -804,10 +951,16 @@ export async function applyOutcome({ paymentId, outcome, reference, failure, sou
       moveOrder(order, ORDER_STATUS.PAYMENT_VERIFIED, 'Payment verified');
       moveOrder(order, ORDER_STATUS.CONFIRMED, 'Payment received');
     } else {
-      transition(payment, outcomeStatus, { note: failure?.message ?? null, source });
+      // `{ code, message }`, whatever shape the caller or provider handed over:
+      // a plain-string failure used to be stored as no code and no message.
+      const shaped = normalizeFailure(
+        failure,
+        outcomeStatus === PAYMENT_TXN_STATUS.CANCELLED ? 'CANCELLED' : 'FAILED',
+      ) ?? { code: outcomeStatus === PAYMENT_TXN_STATUS.CANCELLED ? 'CANCELLED' : 'FAILED', message: null };
+      transition(payment, outcomeStatus, { note: shaped.message ?? null, source });
       payment.failure = {
-        code: failure?.code ?? (outcomeStatus === PAYMENT_TXN_STATUS.CANCELLED ? 'CANCELLED' : 'FAILED'),
-        message: failure?.message ?? null,
+        code: shaped.code,
+        message: shaped.message ?? null,
         at: new Date(),
       };
       if (outcomeStatus === PAYMENT_TXN_STATUS.CANCELLED) payment.cancelledAt = new Date();
@@ -1340,6 +1493,65 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     };
   }
 
+  /**
+   * ONE FAILED TRY IS NOT A FAILED ATTEMPT.
+   *
+   * A gateway that lets the customer retry inside its own checkout (Razorpay:
+   * a declined card, then UPI, all on one order) reports each declined try.
+   * Settling the attempt FAILED on the first one released the stock while the
+   * customer was still paying — and the capture that followed then arrived as a
+   * "late capture" for an order that had briefly looked abandoned.
+   *
+   * So a failure the provider marks `attemptOnly` is RECORDED — the event row,
+   * its de-duplication and its reason are kept — and nothing else happens: the
+   * attempt stays live and its stock stays held. When the attempt expires the
+   * sweep asks the gateway about EVERY payment on it (getPaymentStatus): a
+   * capture is applied, money still in flight is waited on, and only a
+   * gateway that reports every payment failed — or nothing paid — closes it.
+   */
+  if (event.status === PROVIDER_OUTCOME.FAILED && event.attemptOnly) {
+    await PaymentEvent.updateOne(
+      { provider: provider.name, eventId },
+      { $set: { processedAt: new Date(), outcome: 'ATTEMPT_FAILED_RECORDED' } },
+    );
+    logger.info('A payment try failed inside the gateway checkout; the attempt stays open', {
+      paymentId: payment._id.toString(),
+      provider: provider.name,
+      code: normalizeFailure(event.failure, 'DECLINED')?.code ?? null,
+    });
+    return { processed: true, changed: false, status: payment.status, paymentId: payment._id.toString() };
+  }
+
+  /**
+   * A SECOND, DIFFERENT CAPTURE ON AN ATTEMPT THAT IS ALREADY PAID.
+   *
+   * `applyOutcome` would (rightly) change nothing — the attempt is settled once.
+   * But this is real money the gateway took a second time under the same
+   * attempt, and changing nothing silently would lose it. It is not refunded
+   * automatically: the surplus-refund path refunds a payment record's own
+   * amount, and this money has no record of its own here. It is raised as a
+   * payment failure for an operator to refund from the gateway's dashboard.
+   */
+  if (
+    event.status === PROVIDER_OUTCOME.PAID
+    && [PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(payment.status)
+    && event.reference
+    && payment.verification?.reference
+    && event.reference !== payment.verification.reference
+  ) {
+    logger.error('A second capture arrived for a payment that is already paid — refund it from the gateway dashboard', {
+      failure: FAILURE.PAYMENT,
+      paymentId: payment._id.toString(),
+      provider: provider.name,
+      extraReference: event.reference,
+    });
+    await PaymentEvent.updateOne(
+      { provider: provider.name, eventId },
+      { $set: { processedAt: new Date(), outcome: 'EXTRA_CAPTURE' } },
+    );
+    return { processed: true, changed: false, status: payment.status, paymentId: payment._id.toString() };
+  }
+
   // Amount check applies to webhooks too — a callback is not more trusted than
   // a browser just because it is signed.
   if (event.status === PROVIDER_OUTCOME.PAID && Number.isInteger(event.amount) && event.amount !== payment.amount) {
@@ -1366,7 +1578,7 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     paymentId: payment._id,
     outcome: event.status,
     reference: event.reference,
-    failure: event.failure,
+    failure: normalizeFailure(event.failure, event.status === PROVIDER_OUTCOME.CANCELLED ? 'CANCELLED' : 'FAILED'),
     source: 'WEBHOOK',
   });
 
@@ -1397,6 +1609,18 @@ export async function cancel({ paymentId, customerId, reason, req } = {}) {
   }
   if (!LIVE_STATUSES.includes(payment.status)) {
     return { cancelled: false, status: payment.status };
+  }
+
+  /**
+   * NOT WHILE THE GATEWAY MAY STILL TAKE THE MONEY.
+   *
+   * Closing this attempt marks the order's payment failed and releases its
+   * stock, on nobody's word but the buyer's. For a gateway whose checkout runs
+   * outside this system, a live attempt may be paid at this very moment. It is
+   * left alone: the expiry sweep closes it after asking the gateway.
+   */
+  if (paymentRecovery.isGatewayConfirmed(payment)) {
+    throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
   }
 
   const applied = await applyOutcome({
@@ -2207,6 +2431,9 @@ async function askProviderStatus(payment) {
  *                 Amount and currency must match what was stored.
  *   FAILED, CANCELLED, PENDING
  *                 definitively not captured: expired, stock released, as before.
+ *   PENDING + unresolved
+ *                 money is in flight (authorised, still processing): treated
+ *                 like UNKNOWN below — waited on, never expired early.
  *   UNKNOWN       the gateway did not answer: left open and asked again on the
  *                 next run — for up to UNCONFIRMED_EXPIRY_GRACE_MINUTES past
  *                 expiry; then expired as before. Nothing is assumed meanwhile.
@@ -2223,7 +2450,9 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
     // Cash on delivery has no expiry to lapse; excluded by name, not by luck.
     method: { $ne: PAYMENT_METHOD.COD },
   })
-    .select('_id provider providerPaymentId amount currency expiresAt')
+    // providerOrderId: what a gateway that files payments under an order
+    // (Razorpay) is asked about — stored here, never taken from a browser.
+    .select('_id provider providerPaymentId providerOrderId amount currency expiresAt')
     .limit(limit);
 
   let expired = 0;
@@ -2256,6 +2485,16 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
           return { changed: false };
         });
         if (applied.changed) captured += 1;
+        if (Array.isArray(answer.extraCaptures) && answer.extraCaptures.length > 0) {
+          // Settled ONCE, by the first capture. Any further capture under the
+          // same attempt is real money with no record of its own here — raised
+          // for an operator, never applied twice (see handleWebhook).
+          logger.error('The gateway reports more than one capture for one payment attempt — refund the extra from the gateway dashboard', {
+            failure: FAILURE.PAYMENT,
+            paymentId: payment._id.toString(),
+            extraReferences: answer.extraCaptures.slice(0, 10),
+          });
+        }
         continue;
       }
       logger.error('The provider reported a capture with a mismatched amount or currency', {
@@ -2274,8 +2513,20 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
       continue;
     }
 
+    /**
+     * Not decided yet: the gateway did not answer (UNKNOWN), or it answered
+     * that money is still in flight — authorised but not captured, a payment
+     * still processing (`unresolved`, provider.contract getPaymentStatus).
+     * Expiring either would release the stock behind money that may yet be
+     * captured. Asked again on the next run, within the same grace as an
+     * outage; after it, expired as before — and a capture that still arrives
+     * later is applied as a late capture.
+     */
+    const undecided =
+      answer.status === STATUS_UNKNOWN
+      || (answer.status === PROVIDER_OUTCOME.PENDING && answer.unresolved === true);
     const overdueMinutes = (now - new Date(payment.expiresAt).getTime()) / 60_000;
-    if (answer.status === STATUS_UNKNOWN && overdueMinutes < UNCONFIRMED_EXPIRY_GRACE_MINUTES) {
+    if (undecided && overdueMinutes < UNCONFIRMED_EXPIRY_GRACE_MINUTES) {
       deferred += 1;
       continue;
     }
@@ -2287,7 +2538,7 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
       failure: {
         code: 'EXPIRED',
         message:
-          answer.status === STATUS_UNKNOWN
+          undecided
             ? 'The payment attempt expired; the payment provider could not confirm it.'
             : 'The payment attempt expired.',
       },
@@ -2301,6 +2552,8 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
 
 export const paymentService = Object.freeze({
   initiate,
+  checkoutFor,
+  customerView,
   verify,
   applyOutcome,
   handleWebhook,

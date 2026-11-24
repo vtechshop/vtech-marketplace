@@ -391,6 +391,24 @@ export function inspectConfiguration(config) {
         'PAYMENT_PROVIDER=razorpay requires PAYMENT_KEY_ID and PAYMENT_KEY_SECRET.',
       );
     }
+
+    /**
+     * A Razorpay TEST key in production.
+     *
+     * Test-mode keys work perfectly: checkout opens, payments "capture",
+     * webhooks arrive signed — and no money moves. Every check in the payment
+     * flow passes, so orders would be confirmed and shipped against payments
+     * that never happened. That fails OPEN and silently, which by the doctrine
+     * at the top of this file is fatal. Sandbox verification is done outside
+     * production (NODE_ENV other than production), with test keys.
+     */
+    if (typeof config.PAYMENT_KEY_ID === 'string' && config.PAYMENT_KEY_ID.startsWith('rzp_test_')) {
+      fatal.push(
+        'PAYMENT_KEY_ID is a Razorpay TEST-mode key (rzp_test_...) in production. Test-mode payments ' +
+          'move no money, so orders would be confirmed without being paid for. Use the live key in ' +
+          'production, and test keys only outside it.',
+      );
+    }
   }
 
   if (config.PAYOUT_PROVIDER === 'razorpayx') {

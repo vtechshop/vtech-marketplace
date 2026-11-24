@@ -147,6 +147,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // requested, so a plain-HTTP endpoint cannot be reached from a
         // release build even by mistake.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
+        // UPI apps Razorpay Checkout may hand the payment to. iOS hides an
+        // installed app from `canOpenURL` unless its scheme is declared here.
+        LSApplicationQueriesSchemes: ['tez', 'phonepe', 'paytmmp'],
       },
     },
 
@@ -225,6 +228,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           color: '#0F172A',
         },
       ],
+      // react-native-razorpay's Android SDK asks for com.razorpay:standard-core
+      // at a floating `LATEST` version; this pins it. See the plugin's header.
+      './plugins/withRazorpayStandardCorePin',
     ],
 
     experiments: { typedRoutes: true },

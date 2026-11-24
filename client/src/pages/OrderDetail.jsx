@@ -10,6 +10,7 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
+import { PAYMENT_VERIFYING_MESSAGE, isPaymentBeingVerified } from '@/features/payments/paymentRecovery';
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { OrderTracking } from '@/features/orders/OrderTracking';
@@ -65,7 +66,9 @@ export function OrderDetail() {
     );
   }
 
-  const { order, canCancel, canConfirmDelivery } = data;
+  const { order, canCancel, canConfirmDelivery, paymentRecovery } = data;
+  // The server's decision. While true there is nothing to pay again and nothing to cancel.
+  const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
 
   /**
    * A wholesale order has its own page. This one is the retail order page, and
@@ -136,7 +139,18 @@ export function OrderDetail() {
         <Alert tone="danger">{confirmDelivery.error.message}</Alert>
       )}
 
-      {order.status === 'PAYMENT_PENDING' && (
+      {order.status === 'PAYMENT_PENDING' && paymentVerifying && (
+        <Alert tone="warning" title="Your payment is being verified">
+          <p>{PAYMENT_VERIFYING_MESSAGE}</p>
+          <Link to={`/orders/${order.id}/pay`}>
+            <Button variant="secondary" size="sm" className="mt-2">
+              Check payment status
+            </Button>
+          </Link>
+        </Alert>
+      )}
+
+      {order.status === 'PAYMENT_PENDING' && !paymentVerifying && (
         <Alert tone="warning" title="Awaiting payment">
           <p>
             This order is held until payment is completed
@@ -165,12 +179,16 @@ export function OrderDetail() {
           </Alert>
         )}
 
-      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
+      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && !paymentVerifying && (
         <Alert tone="danger" title="The last payment did not go through">
-          <p>
-            You can try again from the payment page. If your bank shows a payment for this order,
-            it is matched to the order automatically, or refunded in full.
-          </p>
+          {paymentRecovery?.requiresGatewayConfirmation ? (
+            <p>You can try again from the payment page.</p>
+          ) : (
+            <p>
+              You can try again from the payment page. If your bank shows a payment for this order,
+              it is matched to the order automatically, or refunded in full.
+            </p>
+          )}
         </Alert>
       )}
 
@@ -313,7 +331,11 @@ export function OrderDetail() {
         open={confirmCancel}
         onCancel={() => setConfirmCancel(false)}
         onConfirm={async () => {
-          await cancelOrder.mutateAsync({ orderId: order.id });
+          try {
+            await cancelOrder.mutateAsync({ orderId: order.id });
+          } catch {
+            // Refused (a payment is still being verified): said in the alert above.
+          }
           setConfirmCancel(false);
         }}
         title="Cancel this order?"

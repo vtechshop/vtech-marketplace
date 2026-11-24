@@ -33,7 +33,8 @@ export const REFUND_POLICY_SECTIONS: LegalSection[] = [
     id: 'customer-cancellation',
     title: "Customer Order Cancellation",
     blocks: [
-    { p: [`You can cancel a retail order yourself, from the order’s page, for as long as it is `, { b: `awaiting payment` }, `. Nothing has been charged at that point, so there is nothing to refund.`] },
+    { p: [`You can cancel a retail order yourself, from the order’s page, while it is `, { b: `awaiting payment` }, `, unless an online payment for it is still being verified. If no payment was taken, there is nothing to refund.`] },
+    { p: [`While a payment is being verified, the order cannot be cancelled or paid for again. If money has been debited, please do not pay again while we verify the transaction. We tell you on the order’s page once a payment is confirmed as received, confirmed as failed, or refunded.`] },
     { p: [`Once a retail order is confirmed — because your online payment was verified, or because you chose cash on delivery — it is with the seller and can no longer be cancelled from your account. The seller may still cancel it, as described under “Seller-Initiated Cancellation”.`] },
     ],
   },

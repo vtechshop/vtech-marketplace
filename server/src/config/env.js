@@ -160,6 +160,10 @@ const envSchema = z.object({
   // here would stop every developer booting.
   PAYMENT_KEY_ID: z.string().min(8).optional(),
   PAYMENT_KEY_SECRET: z.string().min(8).optional(),
+  // The business name a gateway's own checkout shows the customer (Razorpay
+  // Standard Checkout's `name`). Public, and sent to the client with the
+  // checkout details; never a credential.
+  PAYMENT_CHECKOUT_NAME: z.string().trim().min(1).max(100).default('Marketplace'),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
   /**

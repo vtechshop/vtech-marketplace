@@ -121,9 +121,15 @@ const SECTIONS = [
     body: (
       <>
         <P>
-          You can cancel a retail order yourself, from the order&rsquo;s page, for as long as it
-          is <Term>awaiting payment</Term>. Nothing has been charged at that point, so there is
-          nothing to refund.
+          You can cancel a retail order yourself, from the order&rsquo;s page, while it is{' '}
+          <Term>awaiting payment</Term>, unless an online payment for it is still being verified.
+          If no payment was taken, there is nothing to refund.
+        </P>
+        <P>
+          While a payment is being verified, the order cannot be cancelled or paid for again. If
+          money has been debited, please do not pay again while we verify the transaction. We tell
+          you on the order&rsquo;s page once a payment is confirmed as received, confirmed as
+          failed, or refunded.
         </P>
         <P>
           Once a retail order is confirmed — because your online payment was verified, or because

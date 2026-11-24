@@ -281,8 +281,18 @@ describe('duplicate initiation', () => {
  * E5 — verification is against the PROVIDER, never the browser
  * ========================================================================== */
 
+/**
+ * A rejected callback is refused AND CHANGES NOTHING.
+ *
+ * These specs used to assert the opposite half: that a claim the provider would
+ * not vouch for FAILED the attempt and gave its stock back. That made a single
+ * bad request — a stale tab, a mangled redirect, an attacker — enough to cancel
+ * a buyer's live checkout while they were still paying. An invalid callback is
+ * not evidence that the payment failed; it is evidence of nothing. The attempt,
+ * the order and the stock hold are now asserted to be exactly as they were.
+ */
 describe('SECURITY: a browser cannot declare a payment successful', () => {
-  it('rejects a success claim with NO signature', async () => {
+  it('rejects a success claim with NO signature, and changes nothing', async () => {
     const { token, orderId, product } = await placedOrder({ quantity: 2 });
     const paymentId = (await initiate(token, orderId)).body.data.payment.paymentId;
 
@@ -292,16 +302,19 @@ describe('SECURITY: a browser cannot declare a payment successful', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.verified).toBe(false);
+    // A readable claim with no signature behind it.
+    expect(res.body.data.reason).toBe('SIGNATURE_MISMATCH');
+    expect(res.body.data.payment.status).toBe(PAYMENT_TXN_STATUS.PENDING);
 
     const order = await Order.findById(orderId);
     expect(order.status).toBe(ORDER_STATUS.PAYMENT_PENDING);
-    expect(order.paymentStatus).toBe(PAYMENT_STATUS.FAILED);
-    // And the stock went back, rather than staying held for an order nobody paid.
-    expect(await reservedOf(product._id)).toBe(0);
-    expect(await availableOf(product._id)).toBe(500);
+    expect(order.paymentStatus).toBe(PAYMENT_STATUS.PROCESSING);
+    // The buyer's stock is still held for the attempt they are still paying.
+    expect(await reservedOf(product._id)).toBe(2);
+    expect(await availableOf(product._id)).toBe(498);
   });
 
-  it('rejects a FORGED signature', async () => {
+  it('rejects a FORGED signature, and changes nothing', async () => {
     const { token, orderId } = await placedOrder();
     const paymentId = (await initiate(token, orderId)).body.data.payment.paymentId;
 
@@ -310,8 +323,11 @@ describe('SECURITY: a browser cannot declare a payment successful', () => {
       .send({ providerPayload: { outcome: 'PAID', signature: 'f'.repeat(64) } });
 
     expect(res.body.data.verified).toBe(false);
-    expect((await Payment.findById(paymentId)).status).toBe(PAYMENT_TXN_STATUS.FAILED);
-    expect((await Order.findById(orderId)).paymentStatus).toBe(PAYMENT_STATUS.FAILED);
+    expect(res.body.data.reason).toBe('SIGNATURE_MISMATCH');
+    const payment = await Payment.findById(paymentId);
+    expect(payment.status).toBe(PAYMENT_TXN_STATUS.PENDING);
+    expect(payment.failure?.code ?? null).toBeNull();
+    expect((await Order.findById(orderId)).paymentStatus).toBe(PAYMENT_STATUS.PROCESSING);
   });
 
   it('rejects a signature minted for a DIFFERENT amount', async () => {
@@ -336,7 +352,7 @@ describe('SECURITY: a browser cannot declare a payment successful', () => {
     expect((await Order.findById(orderId)).status).toBe(ORDER_STATUS.PAYMENT_PENDING);
   });
 
-  it('rejects a payload the provider cannot even parse', async () => {
+  it('rejects a payload the provider cannot even parse, and changes nothing', async () => {
     const { token, orderId } = await placedOrder();
     const paymentId = (await initiate(token, orderId)).body.data.payment.paymentId;
 
@@ -345,7 +361,11 @@ describe('SECURITY: a browser cannot declare a payment successful', () => {
       .send({ providerPayload: { nonsense: true } });
 
     expect(res.body.data.verified).toBe(false);
-    expect((await Payment.findById(paymentId)).failure.code).toBe('INVALID_PROVIDER_RESPONSE');
+    // The reason is reported to the caller; nothing is written to the attempt.
+    expect(res.body.data.reason).toBe('INVALID_PROVIDER_RESPONSE');
+    const payment = await Payment.findById(paymentId);
+    expect(payment.status).toBe(PAYMENT_TXN_STATUS.PENDING);
+    expect(payment.failure?.code ?? null).toBeNull();
   });
 
   it('one customer cannot verify another customer’s payment', async () => {
