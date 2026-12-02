@@ -517,8 +517,8 @@ export function Navbar() {
             oneRow && 'sm:py-0',
           )}
         >
-          {/* A hairline keeps the teal mark from sinking into the teal band. */}
-          <BrandMark className="rounded-[9px] ring-1 ring-white/45" />
+          {/* The mascot's own white sticker outline keeps it off the teal band. */}
+          <BrandMark />
           <span className="truncate font-display text-lg leading-6 font-bold tracking-tight">
             {env.APP_NAME}
           </span>
