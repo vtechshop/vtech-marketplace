@@ -517,8 +517,9 @@ export function Navbar() {
             oneRow && 'sm:py-0',
           )}
         >
-          {/* The mascot's own white sticker outline keeps it off the teal band. */}
-          <BrandMark />
+          {/* The mark's own white sticker outline keeps it off the teal band. */}
+          {/* A touch shorter on a phone, where the name beside it is already tight. */}
+          <BrandMark className="h-8 sm:h-10" />
           <span className="truncate font-display text-lg leading-6 font-bold tracking-tight">
             {env.APP_NAME}
           </span>
