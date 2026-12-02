@@ -31,12 +31,13 @@ export const headerColors = {
 /**
  * The marketplace's name, with its mark.
  *
- * The mark is the website's own (`components/layout/BrandMark.jsx`): the same
- * drawing, kept as `assets/brand-mark.svg` — the teal tile, the white "V", the
- * amber dot, and the hairline that keeps a teal mark from sinking into a teal
- * bar. The name is set as the website sets it: the heading typeface, bold.
+ * The mark is the website's own (`components/layout/BrandMark.jsx`): the
+ * AgriMarket delivery mascot, kept as `assets/brand-mark.png` — the same picture
+ * as `client/public/brand/logo-mark.png`, on a transparent background. Its white
+ * sticker outline keeps it off the teal bar. The name is set as the website sets
+ * it: the heading typeface, bold.
  */
-const BRAND_MARK = require('../../assets/brand-mark.svg');
+const BRAND_MARK = require('../../assets/brand-mark.png');
 
 export function BrandLockup() {
   return (
@@ -139,7 +140,7 @@ export function HeaderActions() {
 
 const styles = StyleSheet.create({
   lockup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  mark: { width: 30, height: 30 },
+  mark: { width: 36, height: 36 },
   name: { fontSize: 19, lineHeight: 24, letterSpacing: -0.2, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginRight: spacing.sm },
   button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
