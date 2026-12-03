@@ -77,6 +77,9 @@ const MINUTE = 60_000;
  * The fake Razorpay
  * ========================================================================== */
 
+/** The key Razorpay should receive for one of ours (computed independently of the adapter). */
+const razorpayRefundKey = (key) => crypto.createHash('sha256').update(key, 'utf8').digest('hex');
+
 const jsonResponse = (status, body) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
@@ -166,9 +169,14 @@ async function fakeRazorpay(url, options = {}) {
   match = path.match(/^\/payments\/([^/]+)\/refund$/);
   if (method === 'POST' && match) {
     const paymentId = decodeURIComponent(match[1]);
-    const key = options.headers?.['X-Payment-Idempotency'];
+    // Razorpay's documented header and key alphabet (refunds/create-normal):
+    // anything else is refused, as the real gateway would.
+    const key = options.headers?.['X-Refund-Idempotency'];
     const body = JSON.parse(options.body);
     gateway.refundCalls.push({ paymentId, key, amount: body.amount });
+    if (typeof key !== 'string' || !/^[A-Za-z0-9_-]{10,}$/.test(key)) {
+      return jsonResponse(400, { error: { code: 'BAD_REQUEST_ERROR', description: 'Invalid idempotency key' } });
+    }
     if (!gateway.payments.has(paymentId)) {
       return jsonResponse(400, { error: { code: 'BAD_REQUEST_ERROR', description: 'The id provided does not exist' } });
     }
@@ -874,7 +882,7 @@ describe('webhooks through the one lifecycle', () => {
     expect(surplus.status).toBe(PAYMENT_TXN_STATUS.REFUNDED);
     expect(surplus.refunds).toHaveLength(1);
     expect(gateway.refundCalls).toEqual([
-      { paymentId: lateCap.id, key: `payment:${first.paymentId}:surplus-capture`, amount: surplus.amount },
+      { paymentId: lateCap.id, key: razorpayRefundKey(`payment:${first.paymentId}:surplus-capture`), amount: surplus.amount },
     ]);
     // The order stays paid by the other attempt.
     expect((await Order.findById(orderId)).paymentStatus).toBe(PAYMENT_STATUS.VERIFIED);
@@ -895,7 +903,7 @@ describe('webhooks through the one lifecycle', () => {
     const order = await Order.findById(first.orderId);
     expect(order.status).toBe(ORDER_STATUS.CANCELLED);
     expect(gateway.refundCalls).toEqual([
-      { paymentId: lateCap.id, key: `order:${first.orderId}:stock-shortfall`, amount: (await Payment.findById(started.paymentId)).amount },
+      { paymentId: lateCap.id, key: razorpayRefundKey(`order:${first.orderId}:stock-shortfall`), amount: (await Payment.findById(started.paymentId)).amount },
     ]);
   });
 });
@@ -923,7 +931,7 @@ describe('B4 — refunds go to the pay_ id, idempotently', () => {
       .send({ amount: 1000, reason: 'Partial goodwill', idempotencyKey: 'admin-refund-key-1' });
 
     expect(res.status, JSON.stringify(res.body)).toBe(200);
-    expect(gateway.refundCalls).toEqual([{ paymentId: paid.id, key: 'admin-refund-key-1', amount: 1000 }]);
+    expect(gateway.refundCalls).toEqual([{ paymentId: paid.id, key: razorpayRefundKey('admin-refund-key-1'), amount: 1000 }]);
     // Never the order id.
     expect(gateway.calls.some((c) => c.path.includes(payment.providerOrderId) && c.path.endsWith('/refund'))).toBe(false);
     expect((await Payment.findById(paymentId)).refundedAmount).toBe(1000);

@@ -117,6 +117,32 @@ const PAYMENT_ID = /^pay_\w+$/;
 const hasOrderId = (payment) => typeof payment?.providerOrderId === 'string' && ORDER_ID.test(payment.providerOrderId);
 
 /**
+ * REFUND IDEMPOTENCY, IN RAZORPAY'S TERMS
+ *
+ * Razorpay's "Create a normal refund" takes its idempotency key in
+ * `X-Refund-Idempotency` — https://razorpay.com/docs/api/refunds/create-normal/
+ * — and accepts a key of at least 10 characters made of letters, digits,
+ * hyphens and underscores only.
+ *
+ * This adapter used to send `X-Payment-Idempotency`, a header Razorpay does not
+ * read. The refund call is RETRIED on a timeout (`attempts: 2` below) on the
+ * strength of that key, so a slow first call followed by the retry could have
+ * refunded the customer twice.
+ *
+ * Our own keys do not fit Razorpay's alphabet: the platform's are
+ * `order:<id>:stock-shortfall`, `payment:<id>:surplus-capture`,
+ * `order:<id>:<suffix>`, and an admin's may be any 8+ characters. So the key
+ * sent is a SHA-256 of ours — 64 hex characters, always valid, always the same
+ * for the same refund, and different for different refunds. The platform's own
+ * key is untouched and is still what `payment.service.js` de-duplicates on.
+ */
+export const REFUND_IDEMPOTENCY_HEADER = 'X-Refund-Idempotency';
+
+export function gatewayRefundKey(idempotencyKey) {
+  return crypto.createHash('sha256').update(String(idempotencyKey), 'utf8').digest('hex');
+}
+
+/**
  * Text from Razorpay, made safe to store or return.
  *
  * Vendor error descriptions are useful ("Card declined by bank") but the same
@@ -737,11 +763,11 @@ const razorpayProvider = {
    * refundable balance inside a transaction. This function never decides an
    * amount.
    *
-   * `idempotencyKey` is passed to Razorpay's `X-Payment-Idempotency` header. It
-   * is derived from our refund record and is identical on every retry, so a
-   * repeated call returns the ORIGINAL refund rather than issuing a second —
-   * which is the only thing standing between a timeout and paying a customer
-   * back twice.
+   * `idempotencyKey` reaches Razorpay as `X-Refund-Idempotency` (see
+   * `gatewayRefundKey`). It is derived from our refund record and is identical
+   * on every retry, so a repeated call returns the ORIGINAL refund rather than
+   * issuing a second — which is the only thing standing between a timeout and
+   * paying a customer back twice.
    */
   async refund({ payment, amount, reason, idempotencyKey }) {
     if (!idempotencyKey) {
@@ -772,7 +798,7 @@ const razorpayProvider = {
       method: 'POST',
       headers: {
         Authorization: authHeader(),
-        'X-Payment-Idempotency': idempotencyKey,
+        [REFUND_IDEMPOTENCY_HEADER]: gatewayRefundKey(idempotencyKey),
       },
       body: {
         amount,

@@ -75,6 +75,11 @@ const checkoutSignature = (orderId, paymentId, secret = KEY_SECRET) =>
 const webhookSignature = (rawBody, secret = WEBHOOK_SECRET) =>
   crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
 
+/** Razorpay's documented idempotency-key alphabet: 10+ of [A-Za-z0-9_-]. */
+const RAZORPAY_IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{10,}$/;
+/** The gateway key for one of ours, computed here independently of the adapter. */
+const razorpayRefundKey = (key) => crypto.createHash('sha256').update(key, 'utf8').digest('hex');
+
 /**
  * A Razorpay-backed Payment as the database holds it.
  *
@@ -594,7 +599,14 @@ describe('parseWebhookEvent', () => {
  * ========================================================================== */
 
 describe('refund', () => {
-  it('passes the idempotency key to the gateway, unchanged', async () => {
+  /**
+   * Razorpay reads its refund idempotency key from `X-Refund-Idempotency` and
+   * accepts 10+ characters of letters, digits, `-` and `_`
+   * (https://razorpay.com/docs/api/refunds/create-normal/). The header used to
+   * be `X-Payment-Idempotency`, which Razorpay ignores — and the refund call is
+   * retried on a timeout, so an ignored key could refund twice.
+   */
+  it('sends the idempotency key in X-Refund-Idempotency, in a form Razorpay accepts', async () => {
     const fetchSpy = mockFetch(async () => jsonResponse(200, { id: 'rfnd_1', status: 'processed' }));
 
     await razorpay.refund({
@@ -606,8 +618,29 @@ describe('refund', () => {
 
     const [url, options] = fetchSpy.mock.calls[0];
     expect(url).toBe('https://api.razorpay.com/v1/payments/pay_RZP456/refund');
-    expect(options.headers['X-Payment-Idempotency']).toBe('refund-key-1');
+    expect(options.headers['X-Refund-Idempotency']).toBe(razorpayRefundKey('refund-key-1'));
+    expect(options.headers['X-Refund-Idempotency']).toMatch(RAZORPAY_IDEMPOTENCY_KEY);
+    expect(options.headers).not.toHaveProperty('X-Payment-Idempotency');
     expect(JSON.parse(options.body).amount).toBe(10_000);
+  });
+
+  it("turns the platform's own keys (which contain ':') into valid, distinct gateway keys", async () => {
+    const fetchSpy = mockFetch(async () => jsonResponse(200, { id: 'rfnd_1', status: 'processed' }));
+    const platformKeys = [
+      'order:65f0c0ffee0000000000aaaa:stock-shortfall',
+      'payment:65f0c0ffee0000000000bbbb:surplus-capture',
+      'order:65f0c0ffee0000000000aaaa:return',
+      'refund-k8',
+    ];
+
+    for (const idempotencyKey of platformKeys) {
+      await razorpay.refund({ payment: payment(), amount: 100, idempotencyKey });
+    }
+
+    const sent = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Refund-Idempotency']);
+    for (const key of sent) expect(key).toMatch(RAZORPAY_IDEMPOTENCY_KEY);
+    expect(new Set(sent).size).toBe(platformKeys.length);
+    expect(sent).toEqual(platformKeys.map(razorpayRefundKey));
   });
 
   /**
@@ -632,8 +665,8 @@ describe('refund', () => {
     });
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    const keys = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Payment-Idempotency']);
-    expect(keys).toEqual(['refund-key-stable', 'refund-key-stable']);
+    const keys = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Refund-Idempotency']);
+    expect(keys).toEqual([razorpayRefundKey('refund-key-stable'), razorpayRefundKey('refund-key-stable')]);
     expect(result.providerRefundId).toBe('rfnd_1');
   });
 

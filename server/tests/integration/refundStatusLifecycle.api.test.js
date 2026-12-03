@@ -76,7 +76,7 @@ const jsonResponse = (status, body) =>
 function razorpayAnswers(status, { refundId = `rfnd_${Math.round(performance.now() * 1000)}` } = {}) {
   const calls = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    calls.push({ url: String(url), key: options?.headers?.['X-Payment-Idempotency'], body: JSON.parse(options?.body ?? '{}') });
+    calls.push({ url: String(url), key: options?.headers?.['X-Refund-Idempotency'], body: JSON.parse(options?.body ?? '{}') });
     return jsonResponse(200, { id: refundId, status, amount: JSON.parse(options?.body ?? '{}').amount });
   });
   // The captured `pay_` id lives in `verification.reference` — the field the
