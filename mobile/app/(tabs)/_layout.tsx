@@ -4,11 +4,12 @@ import { View, type ColorValue } from 'react-native';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { colors, fonts, typography } from '../../src/ui/theme';
 import { useCartBadge } from '../../src/features/commerce/useCartBadge';
-import { BrandLockup, HeaderActions, headerColors } from '../../src/components/AppHeader';
+import { BrandLockup, HeaderActions, WorkspaceBack, headerColors } from '../../src/components/AppHeader';
 import { floatingTabBarStyle, useBottomInset } from '../../src/components/floatingTabBar';
 
 /**
- * Customer bottom tabs.
+ * Customer bottom tabs: Home, Cart, Orders and Profile. Search is not one of
+ * them — it opens from the search box at the top of Home.
  *
  * Five is the practical ceiling for a bottom bar — beyond that the targets
  * shrink below a comfortable 48dp on a narrow phone. Vendor, B2B and affiliate
@@ -49,7 +50,6 @@ function TabIcon({ name, color }: { name: SymbolName; color: ColorValue }) {
 
 const ICONS = {
   home: { ios: 'house', android: 'home', web: 'home' },
-  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   cart: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
   orders: { ios: 'shippingbox', android: 'package_2', web: 'package_2' },
   profile: { ios: 'person', android: 'person', web: 'person' },
@@ -83,11 +83,18 @@ export default function TabsLayout() {
           tabBarIcon: ({ color }) => <TabIcon name={ICONS.home} color={color} />,
         }}
       />
+      {/*
+        Search is a screen, not a button in the bar: it is reached from the
+        search box at the top of Home (and every "View all"), as on the big
+        shopping apps. `href: null` keeps the screen and drops its button; with
+        no tab to leave it by, its bar carries a way back.
+      */}
       <Tabs.Screen
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ color }) => <TabIcon name={ICONS.search} color={color} />,
+          href: null,
+          headerLeft: () => <WorkspaceBack />,
         }}
       />
       <Tabs.Screen

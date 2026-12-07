@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Animated, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import {
   useFacets,
@@ -28,6 +28,7 @@ import {
 } from '../../src/ui';
 import { HomeBanners } from '../../src/components/HomeBanners';
 import { useTabBarClearance } from '../../src/components/floatingTabBar';
+import { useHideOnScroll } from '../../src/components/hideOnScroll';
 import { useStorefrontBanners } from '../../src/features/banners/useBanners';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
@@ -53,8 +54,9 @@ import type { ProductDTO } from '../../src/api/types';
  * the website.
  *
  * WHAT IS ADAPTED FOR A PHONE: the wide page's four columns of products are
- * two, and "View all" leads to the Search tab already sorted or filtered — the
- * catalogue page of this app. The website's "Shop by category" row is not on
+ * two, and "View all" leads to the Search screen already sorted or filtered —
+ * the catalogue page of this app. The search box sits OVER the top of the page:
+ * it slides away while scrolling down and comes back on any scroll up. The website's "Shop by category" row is not on
  * this Home, by the owner's choice: categories are on the Search tab, as chips
  * and in its filters.
  *
@@ -116,6 +118,8 @@ export default function HomeScreen() {
   const cardWidth = Math.floor((width - PAGE_PADDING * 2 - GRID_GAP) / 2);
   // The page scrolls under the floating tab bar; its foot ends above it.
   const tabBarClearance = useTabBarClearance();
+  // The search box over the top of the page: out of the way going down, back going up.
+  const searchBar = useHideOnScroll();
 
   const home = useHome();
   const sponsored = useSponsored();
@@ -172,146 +176,172 @@ export default function HomeScreen() {
   const brands = facets.data?.brands ?? [];
 
   return (
-    <ScrollView
-      style={styles.page}
-      contentContainerStyle={{ paddingBottom: tabBarClearance + spacing.lg }}
-      refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
-      testID="home"
-    >
-      {/* -------------------------------------------------------------- search */}
-      {/* The website's header search, first thing under the header. */}
-      <HomeSearchBar />
-
-      {/* ------------------------------------------------------------ the banners */}
-      {/* The administrator's Home banners, as on the website: the artwork first, edge to edge. */}
-      <View style={styles.banners}>
-        <HomeBanners query={banners} inset={0} />
-      </View>
-
-      <View style={styles.sections}>
-        {error ? (
-          <Alert tone="danger" title="Could not load the storefront" testID="home-error">
-            <AppText variant="small" color={colors.inkSoft}>
-              {error.message}
-            </AppText>
-            {error.isRetryable ? (
-              <View style={{ marginTop: spacing.sm }}>
-                <Button title="Try again" variant="secondary" fullWidth={false} onPress={() => void home.refetch()} />
-              </View>
-            ) : null}
-          </Alert>
-        ) : null}
-
-        {!error && total === 0 && arrivals.length === 0 ? (
-          <EmptyState
-            title="No products published yet"
-            description="Once sellers publish and admins approve their listings, they appear here."
+    <View style={styles.frame}>
+      <Animated.ScrollView
+        style={styles.page}
+        // Starts below the search box, which sits over the top of the page.
+        contentContainerStyle={{ paddingTop: searchBar.height, paddingBottom: tabBarClearance + spacing.lg }}
+        onScroll={searchBar.onScroll}
+        scrollEventThrottle={16}
+        refreshControl={
+          <RefreshControl
+            refreshing={home.isRefetching}
+            onRefresh={onRefresh}
+            tintColor={colors.primary}
+            progressViewOffset={searchBar.height}
           />
-        ) : null}
-
-        {/*
-          The Home sponsored space — a seller won this exact space for this
-          exact month at auction. It draws nothing at all when the month did not
-          sell, and it never touches the sections beneath it.
-        */}
-        <SponsoredSpaceArea placement="HOME" />
-
-        {/* ---------------------------------------------------------- sponsored */}
-        {placements.length > 0 ? (
-          <View style={styles.sponsored}>
-            <Row justify="space-between">
-              <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }}>
-                Sponsored
-              </AppText>
-              <Badge label="Ad" tone="sponsored" />
-            </Row>
-            <AppText variant="caption" color={colors.muted}>
-              Paid placement by the seller. It does not affect what is shown below.
-            </AppText>
-            <Grid>
-              {placements.map((placement) => (
-                <View key={placement.placement.placementId} style={{ width: cardWidth - spacing.md }}>
-                  <ProductCard
-                    product={placement.product}
-                    sponsored
-                    onPress={() => {
-                      reportAdEvent({ placement: placement.placement, type: 'CLICK' });
-                      router.push(`/product/${placement.product.id}`);
-                    }}
-                  />
-                </View>
-              ))}
-            </Grid>
-          </View>
-        ) : null}
-
-        {/* ------------------------------------------------------- today's deals */}
-        {deals.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Today's deals"
-              description="Everything here is below its usual price."
-              actionLabel="View all"
-              onAction={() => toCatalogue({ sort: 'discount' })}
-              testID="home-deals-all"
-            />
-            {products(deals)}
-          </View>
-        ) : null}
-
-        {/* -------------------------------------------------------- new arrivals */}
-        {arrivals.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="New arrivals"
-              description="The most recently published products."
-              actionLabel="View all"
-              onAction={() => toCatalogue({ sort: 'newest' })}
-              testID="home-arrivals-all"
-            />
-            {products(arrivals)}
-          </View>
-        ) : null}
-
-        {/* ------------------------------------------------------- shop by brand */}
-        {brands.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Shop by brand"
-              description="Brands with products in the storefront right now."
-            />
-            <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
-              {brands.map((brand) => (
-                <Chip
-                  key={brand.name}
-                  label={`${brand.name} · ${brand.count}`}
-                  accessibilityLabel={`Browse ${brand.name}, ${brand.count} ${brand.count === 1 ? 'product' : 'products'}`}
-                  onPress={() => toCatalogue({ brand: brand.name })}
-                  testID={`home-brand-${brand.name}`}
-                />
-              ))}
-            </Row>
-          </View>
-        ) : null}
-
-        {/* -------------------------------------------------------- how it works */}
-        <View style={{ gap: spacing.md }} accessibilityLabel="How this marketplace works">
-          <Assurance
-            title="Listings are reviewed"
-            text="A product appears here only after the platform has approved it."
-          />
-          <Assurance
-            title="The full price, before you pay"
-            text="Tax and delivery are itemised on the product page and at checkout."
-          />
+        }
+        testID="home"
+      >
+        {/* ------------------------------------------------------------ the banners */}
+        {/* The administrator's Home banners, as on the website: the artwork first, edge to edge. */}
+        <View style={styles.banners}>
+          <HomeBanners query={banners} inset={0} />
         </View>
-      </View>
-    </ScrollView>
+
+        <View style={styles.sections}>
+          {error ? (
+            <Alert tone="danger" title="Could not load the storefront" testID="home-error">
+              <AppText variant="small" color={colors.inkSoft}>
+                {error.message}
+              </AppText>
+              {error.isRetryable ? (
+                <View style={{ marginTop: spacing.sm }}>
+                  <Button title="Try again" variant="secondary" fullWidth={false} onPress={() => void home.refetch()} />
+                </View>
+              ) : null}
+            </Alert>
+          ) : null}
+
+          {!error && total === 0 && arrivals.length === 0 ? (
+            <EmptyState
+              title="No products published yet"
+              description="Once sellers publish and admins approve their listings, they appear here."
+            />
+          ) : null}
+
+          {/*
+            The Home sponsored space — a seller won this exact space for this
+            exact month at auction. It draws nothing at all when the month did not
+            sell, and it never touches the sections beneath it.
+          */}
+          <SponsoredSpaceArea placement="HOME" />
+
+          {/* ---------------------------------------------------------- sponsored */}
+          {placements.length > 0 ? (
+            <View style={styles.sponsored}>
+              <Row justify="space-between">
+                <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }}>
+                  Sponsored
+                </AppText>
+                <Badge label="Ad" tone="sponsored" />
+              </Row>
+              <AppText variant="caption" color={colors.muted}>
+                Paid placement by the seller. It does not affect what is shown below.
+              </AppText>
+              <Grid>
+                {placements.map((placement) => (
+                  <View key={placement.placement.placementId} style={{ width: cardWidth - spacing.md }}>
+                    <ProductCard
+                      product={placement.product}
+                      sponsored
+                      onPress={() => {
+                        reportAdEvent({ placement: placement.placement, type: 'CLICK' });
+                        router.push(`/product/${placement.product.id}`);
+                      }}
+                    />
+                  </View>
+                ))}
+              </Grid>
+            </View>
+          ) : null}
+
+          {/* ------------------------------------------------------- today's deals */}
+          {deals.length > 0 ? (
+            <View style={styles.section}>
+              <SectionHeader
+                title="Today's deals"
+                description="Everything here is below its usual price."
+                actionLabel="View all"
+                onAction={() => toCatalogue({ sort: 'discount' })}
+                testID="home-deals-all"
+              />
+              {products(deals)}
+            </View>
+          ) : null}
+
+          {/* -------------------------------------------------------- new arrivals */}
+          {arrivals.length > 0 ? (
+            <View style={styles.section}>
+              <SectionHeader
+                title="New arrivals"
+                description="The most recently published products."
+                actionLabel="View all"
+                onAction={() => toCatalogue({ sort: 'newest' })}
+                testID="home-arrivals-all"
+              />
+              {products(arrivals)}
+            </View>
+          ) : null}
+
+          {/* ------------------------------------------------------- shop by brand */}
+          {brands.length > 0 ? (
+            <View style={styles.section}>
+              <SectionHeader
+                title="Shop by brand"
+                description="Brands with products in the storefront right now."
+              />
+              <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
+                {brands.map((brand) => (
+                  <Chip
+                    key={brand.name}
+                    label={`${brand.name} · ${brand.count}`}
+                    accessibilityLabel={`Browse ${brand.name}, ${brand.count} ${brand.count === 1 ? 'product' : 'products'}`}
+                    onPress={() => toCatalogue({ brand: brand.name })}
+                    testID={`home-brand-${brand.name}`}
+                  />
+                ))}
+              </Row>
+            </View>
+          ) : null}
+
+          {/* -------------------------------------------------------- how it works */}
+          <View style={{ gap: spacing.md }} accessibilityLabel="How this marketplace works">
+            <Assurance
+              title="Listings are reviewed"
+              text="A product appears here only after the platform has approved it."
+            />
+            <Assurance
+              title="The full price, before you pay"
+              text="Tax and delivery are itemised on the product page and at checkout."
+            />
+          </View>
+        </View>
+      </Animated.ScrollView>
+
+      {/* -------------------------------------------------------------- search */}
+      {/*
+        The website's header search, at the top of Home — drawn AFTER the page so
+        it sits over it. Scrolling down slides it away; scrolling up, from
+        anywhere, brings it back (components/hideOnScroll.ts).
+      */}
+      <Animated.View
+        onLayout={searchBar.onLayout}
+        style={[styles.searchOverlay, { transform: [{ translateY: searchBar.translateY }] }]}
+        testID="home-search-overlay"
+      >
+        <HomeSearchBar />
+      </Animated.View>
+
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
+  // Clips the search box as it slides up, so it goes under the header, not over it.
+  frame: { flex: 1, overflow: 'hidden', backgroundColor: colors.background },
+  searchOverlay: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 1, elevation: 2 },
   banners: { paddingTop: spacing.md },
   sections: { padding: PAGE_PADDING, gap: spacing.xxl },
   section: { gap: spacing.md },
