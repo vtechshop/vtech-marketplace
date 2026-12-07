@@ -131,7 +131,6 @@ export default defineConfig({
       VITE_DEV_API_PROXY: `http://127.0.0.1:${API_PORT}`,
       VITE_API_URL: '',
       VITE_API_PREFIX: '/api/v1',
-      VITE_APP_NAME: 'Marketplace',
     },
   },
 });

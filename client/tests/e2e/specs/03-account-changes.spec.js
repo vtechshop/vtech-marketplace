@@ -101,8 +101,9 @@ test.describe('an account that changes mid-session', () => {
   test('a new affiliate can open their commissions without reloading', async ({ page }) => {
     await registerCustomer(page, 'affiliate');
 
-    await openWorkspaces(page);
-    await page.getByRole('navigation').getByRole('link', { name: /^affiliate$/i }).click();
+    // The programme is closed to new members (`config/features.js`), so the
+    // header no longer links to it; the page itself still opens.
+    await navigateInApp(page, '/affiliate');
     const join = page.locator('form').filter({ has: page.locator('button[type="submit"]') }).last();
     await expect(join.locator('input').first(), 'the join form never rendered').toBeVisible({
       timeout: 20_000,

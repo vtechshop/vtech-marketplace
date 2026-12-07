@@ -24,14 +24,17 @@ export type Run = string | { b: string } | { link: string; to: string };
  *   contact  the operator's details, printed from `config.ts` — never from text:
  *              full      name, address, email and phone
  *              entity    name and address only
- *              channels  email and phone, each as a tile that opens the mail
- *                        app or the dialler
+ *              channels  email, phone, WhatsApp and support hours, each as a
+ *                        tile; a tap opens the mail app, the dialler or WhatsApp
+ *   button   a button that opens a link outside the app — the account-deletion
+ *            request, written out in the reader's mail app
  */
 export type Block =
   | { p: Run[] }
   | { list: Run[][] }
   | { note: Run[] }
-  | { contact: 'full' | 'entity' | 'channels' };
+  | { contact: 'full' | 'entity' | 'channels' }
+  | { button: string; url: string; testID: string };
 
 export interface LegalSection {
   /** The web page's anchor for the same section. Stable once published. */

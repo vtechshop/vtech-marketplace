@@ -105,7 +105,14 @@ name: Seller 04 - the rejected seller reads the reason and the document on file
     direction: DOWN
     timeout: 60000
 - assertVisible: "Our team reviews your documents and business details\\."
-# Reviewed before, so the button says so. Not pressed here.
+# Reviewed before, so the button says so. It waits for the Seller Terms to be
+# accepted; ticking the box is local to the screen. Not pressed here.
+- assertVisible:
+    id: "seller-submit-verification"
+    text: "Resubmit for review"
+    enabled: false
+- tapOn:
+    id: "seller-accept-terms"
 - assertVisible:
     id: "seller-submit-verification"
     text: "Resubmit for review"

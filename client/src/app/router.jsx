@@ -36,6 +36,10 @@ const Terms = lazy(() => import('@/pages/Terms'));
 const Privacy = lazy(() => import('@/pages/Privacy'));
 const RefundPolicy = lazy(() => import('@/pages/RefundPolicy'));
 const Contact = lazy(() => import('@/pages/Contact'));
+const ShippingPolicy = lazy(() => import('@/pages/ShippingPolicy'));
+const SellerTerms = lazy(() => import('@/pages/SellerTerms'));
+const About = lazy(() => import('@/pages/About'));
+const AccountDeletion = lazy(() => import('@/pages/AccountDeletion'));
 
 // --- DEMAND side, Person 1 ---
 const ProductList = lazy(() => import('@/pages/ProductList'));
@@ -160,6 +164,12 @@ export const router = createBrowserRouter([
       { path: 'privacy', element: withSuspense(Privacy) },
       { path: 'refund-policy', element: withSuspense(RefundPolicy) },
       { path: 'contact', element: withSuspense(Contact) },
+      { path: 'shipping-policy', element: withSuspense(ShippingPolicy) },
+      { path: 'seller-terms', element: withSuspense(SellerTerms) },
+      { path: 'about', element: withSuspense(About) },
+      // Public on purpose: app stores link here, and it must open for somebody
+      // who can no longer sign in.
+      { path: 'account-deletion', element: withSuspense(AccountDeletion) },
 
       // --- Signed-out only -----------------------------------------------
       {

@@ -501,7 +501,7 @@ async function onboardVendor(vendor, admin, { businessName, outcome }) {
      * verification requirement: every seller silently stayed PENDING and the
      * seed failed two steps later on "still under review".
      */
-    must(await vendor.post('/vendor/verification/submit', { note: 'Audit seed submission' }), 'submit verification');
+    must(await vendor.post('/vendor/verification/submit', { note: 'Audit seed submission', acceptSellerTerms: true }), 'submit verification');
   }
 
   if (outcome === 'SUBMIT_ONLY') {

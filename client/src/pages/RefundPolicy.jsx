@@ -5,6 +5,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { legal, hasContactDetails } from '@/config/legal';
+import { REFUND_TIMELINE } from '@/config/business';
+import { OperatorContact } from '@/components/legal/OperatorContact';
 
 /**
  * ==========================================================================
@@ -29,7 +31,12 @@ import { legal, hasContactDetails } from '@/config/legal';
  *
  * If one of those changes, this page changes with it.
  *
- * WHAT THE CODE DOES NOT DO IS NOT PROMISED. There is no refund deadline, no
+ * THE REFUND TIMELINE is the owner's commitment (5 December 2026,
+ * `config/business.js` REFUND_TIMELINE): a refund is initiated within 2
+ * business days, and banks usually credit it in 5–7. The bank's part is
+ * described as usual, not promised: the platform does not control it.
+ *
+ * WHAT THE CODE DOES NOT DO IS NOT PROMISED. There is no
  * platform-wide return window, no cancellation fee and no in-app return
  * request for a retail order, so the page states none. The order states are
  * named as the buyer sees them, because "before it is packed" is the rule and
@@ -48,24 +55,6 @@ const List = ({ children }) => (
 );
 
 const Term = ({ children }) => <strong className="font-semibold text-ink">{children}</strong>;
-
-/** The operator's contact block, or nothing at all when none has been supplied. */
-const ContactDetails = () => (
-  <address className="flex flex-col gap-1 text-[0.9375rem] not-italic leading-relaxed text-ink-soft">
-    {legal.entityName && <span className="font-semibold text-ink">{legal.entityName}</span>}
-    {legal.address && <span>{legal.address}</span>}
-    {legal.supportEmail && (
-      <span>
-        Email: <a href={`mailto:${legal.supportEmail}`}>{legal.supportEmail}</a>
-      </span>
-    )}
-    {legal.supportPhone && (
-      <span>
-        Phone: <a href={`tel:${legal.supportPhone.replace(/[^\d+]/g, '')}`}>{legal.supportPhone}</a>
-      </span>
-    )}
-  </address>
-);
 
 /** The sections, in the order they are read. `id` is the anchor; it never changes once published. */
 const SECTIONS = [
@@ -277,9 +266,11 @@ const SECTIONS = [
           processed. Until then it is shown as pending, and the order is not shown as refunded.
         </P>
         <P>
-          How long a completed refund then takes to appear in your account depends on the payment
-          provider and your bank. The platform does not control that time and does not promise a
-          date.
+          We initiate a refund within {REFUND_TIMELINE.initiatedWithinBusinessDays} business days
+          of the cancellation, or of the refund being approved. Once the payment provider has
+          processed it, banks usually credit it within {REFUND_TIMELINE.bankCreditBusinessDays}{' '}
+          business days. The exact time depends on the payment provider and your bank, which the
+          platform does not control.
         </P>
         <P>
           The same refund is never sent twice: if a cancellation or a decision is submitted more
@@ -475,7 +466,7 @@ const SECTIONS = [
     body: hasContactDetails ? (
       <>
         <P>Questions about a cancellation, a return or a refund can be sent to:</P>
-        <ContactDetails />
+        <OperatorContact />
       </>
     ) : (
       <P>

@@ -578,7 +578,7 @@ describe('a seller’s own verification document', () => {
     const login = await api().post('/api/v1/auth/login').send({ email: admin.email, password: admin.password });
 
     await satisfyVerificationForUser(owner.user.id);
-    const submitted = await authed(owner.token).post('/api/v1/vendor/verification/submit').send({});
+    const submitted = await authed(owner.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
 
     const review = await authed(login.body.data.accessToken).get(

@@ -5,6 +5,7 @@ import { SymbolView } from 'expo-symbols';
 import { Image } from 'expo-image';
 import { AppText, colors, fonts, radius, spacing } from '../ui';
 import { useAuth } from '../auth/AuthProvider';
+import { APP_NAME } from '../features/legal/config';
 import { useUnreadCount, type NotificationScope } from '../features/notifications/useNotifications';
 import { ShoppingModeSwitch } from './ShoppingModeSwitch';
 
@@ -42,7 +43,7 @@ const BRAND_MARK = require('../../assets/brand-mark.png');
 
 export function BrandLockup() {
   return (
-    <View style={styles.lockup} accessibilityRole="header" accessibilityLabel="Marketplace">
+    <View style={styles.lockup} accessibilityRole="header" accessibilityLabel={APP_NAME}>
       <Image
         source={BRAND_MARK}
         style={styles.mark}
@@ -51,7 +52,7 @@ export function BrandLockup() {
         importantForAccessibility="no-hide-descendants"
       />
       <AppText variant="heading" color={colors.onPrimary} style={styles.name}>
-        Marketplace
+        {APP_NAME}
       </AppText>
     </View>
   );

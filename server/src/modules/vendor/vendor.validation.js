@@ -157,8 +157,16 @@ export const uploadDocumentSchema = z.object({
   label: optional(120),
 });
 
+/**
+ * Submitting for review is where a seller accepts the Seller Terms
+ * (`/seller-terms`). The box has to be ticked — `true`, not merely present — and
+ * the server records which version was accepted.
+ */
 export const submitVerificationSchema = z.object({
   note: trimmed(2000).optional(),
+  acceptSellerTerms: z.literal(true, {
+    message: 'Accept the Seller Terms to submit your application for review',
+  }),
 });
 
 export const documentIdSchema = z.object({ documentId: objectId });

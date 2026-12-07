@@ -64,9 +64,9 @@ const APP_ENV = (process.env.EXPO_PUBLIC_APP_ENV ?? 'development') as AppEnviron
  * and anyone reading this should not be misled into thinking it was.
  */
 const VARIANTS: Record<AppEnvironment, { suffix: string; name: string; scheme: string }> = {
-  development: { suffix: '.dev', name: 'Marketplace Dev', scheme: 'marketplace-dev' },
-  staging: { suffix: '.staging', name: 'Marketplace Staging', scheme: 'marketplace-staging' },
-  production: { suffix: '', name: 'Marketplace', scheme: 'marketplace' },
+  development: { suffix: '.dev', name: 'AgriMarket Dev', scheme: 'marketplace-dev' },
+  staging: { suffix: '.staging', name: 'AgriMarket Staging', scheme: 'marketplace-staging' },
+  production: { suffix: '', name: 'AgriMarket', scheme: 'marketplace' },
 };
 
 const BASE_IDENTIFIER = 'com.marketplace.app';

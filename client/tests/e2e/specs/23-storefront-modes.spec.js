@@ -72,7 +72,7 @@ test.describe('retail: a customer storefront', () => {
 
   test('the home page is a storefront: search, categories, products', async ({ page }) => {
     await open(page, '/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Marketplace home' })).toBeAttached();
+    await expect(page.getByRole('heading', { level: 1, name: 'AgriMarket home' })).toBeAttached();
     await expect(page.getByRole('heading', { name: 'Shop by category' })).toBeVisible();
     await expect(page.locator('#main-content a[href^="/products/"]').first()).toBeVisible();
 
