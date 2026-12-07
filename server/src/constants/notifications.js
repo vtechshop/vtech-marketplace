@@ -259,6 +259,21 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['productName', 'reason'],
     link: (data) => `/vendor/products/${data.productId}`,
   },
+  /** The category a seller asked for is now in the tree and can be chosen. */
+  CATEGORY_APPROVED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['categoryName'],
+    link: () => '/vendor/products',
+  },
+  CATEGORY_REJECTED: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['categoryName', 'reason'],
+    link: () => '/vendor/products',
+  },
 
   /* --- Orders, buyer side ----------------------------------------------- */
   ORDER_PAYMENT_SUCCESS: {
@@ -744,6 +759,13 @@ export const NOTIFICATION_TYPES = Object.freeze({
     channels: [IN_APP],
     variables: ['businessName'],
     link: () => '/admin/sellers',
+  },
+  ADMIN_CATEGORY_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['categoryName', 'businessName'],
+    link: () => '/admin/categories',
   },
   ADMIN_CAMPAIGN_AWAITING_REVIEW: {
     category: C.ADMIN_OPS,

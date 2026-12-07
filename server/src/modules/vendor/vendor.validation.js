@@ -168,6 +168,13 @@ export const createCategorySchema = z.object({
   defaultTaxRateBasisPoints: z.coerce.number().int().min(0).max(10000).optional(),
 });
 
+/** An administrator refusing a seller's category request: the seller is told why. */
+export const rejectCategorySchema = z.object({
+  reason: required('Reason', 500).refine((value) => value.trim().length >= 3, {
+    message: 'Say briefly why, so the seller knows',
+  }),
+});
+
 export const updateCategorySchema = z
   .object({
     name: trimmed(120).min(1).optional(),

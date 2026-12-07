@@ -248,3 +248,115 @@ test.describe('curating the tree', () => {
     }
   });
 });
+
+/* ========================================================================== *
+ * A seller's new category waits for an administrator
+ * ========================================================================== */
+
+test.describe('a seller asks for a category; an administrator approves or rejects it', () => {
+  test('the request is offered nowhere until approved; a name the tree has is refused; a rejection needs a reason', async ({
+    page,
+    signIn,
+    browser,
+    request,
+  }) => {
+    test.setTimeout(150_000);
+    const wanted = unique('Drip Kits');
+    const unwanted = unique('Misc Odds');
+    const admin = bearer(await tokenFor(request, 'admin'));
+    const vendor = bearer(await tokenFor(request, 'vendor'));
+
+    /* --- the seller asks, from the product form ---------------------------- */
+    const sellerContext = await browser.newContext();
+    const sellerPage = await sellerContext.newPage();
+    let wantedId;
+    try {
+      await sellerPage.goto('/login');
+      await sellerPage.getByLabel(/email/i).fill(ACCOUNTS.vendor);
+      await sellerPage.locator('input[name="password"]').fill(PASSWORD);
+      await sellerPage.locator('form').getByRole('button', { name: /sign in/i }).click();
+      await expect(sellerPage).not.toHaveURL(/\/login/, { timeout: 20_000 });
+
+      await sellerPage.goto('/vendor/products/new');
+      await sellerPage.getByLabel('Category').selectOption('__add_new_category__');
+      const dialog = sellerPage.getByRole('dialog', { name: 'Request a New Category' });
+      await dialog.getByLabel('Category Name').fill(wanted);
+      const [sent] = await Promise.all([
+        sellerPage.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/vendor/categories' && r.request().method() === 'POST'),
+        dialog.getByRole('button', { name: 'Send for Approval' }).click(),
+      ]);
+      expect(sent.status()).toBe(201);
+      wantedId = (await sent.json()).data.category.id;
+      await expect(dialog.getByTestId('add-category-sent')).toContainText(`“${wanted}” will appear in the category list once an administrator approves it`);
+      await dialog.getByRole('button', { name: 'Done' }).click();
+
+      // Not in the form's list, and nothing was chosen for the seller.
+      const options = await sellerPage.getByLabel('Category').locator('option').evaluateAll((all) => all.map((o) => o.value));
+      expect(options).not.toContain(wantedId);
+      await expect(sellerPage.getByLabel('Category')).toHaveValue('');
+
+      // The same name again, spelt differently, is refused in the server's words.
+      await sellerPage.getByLabel('Category').selectOption('__add_new_category__');
+      await dialog.getByLabel('Category Name').fill(wanted.toLowerCase().replace('Kits', 'kit'));
+      await dialog.getByRole('button', { name: 'Send for Approval' }).click();
+      await expect(dialog.getByText(/has already been requested and is waiting for approval/)).toBeVisible();
+      await expect(dialog.getByTestId('add-category-waiting')).toContainText(wanted);
+    } finally {
+      await sellerContext.close();
+    }
+
+    const second = await request.post(`${API}/vendor/categories`, { ...vendor, data: { name: unwanted } });
+    expect(second.status()).toBe(201);
+    const unwantedId = (await second.json()).data.category.id;
+
+    // Nowhere on the storefront.
+    const storefront = await (await request.get(`${API}/catalog/categories`)).json();
+    expect(storefront.data.categories.map((c) => c.id)).not.toContain(wantedId);
+
+    /* --- the administrator answers ---------------------------------------- */
+    await signIn('admin');
+    await openCategories(page);
+    const requests = page.getByTestId('category-requests');
+    await expect(requests).toContainText(wanted);
+    await expect(requests).toContainText(unwanted);
+    await expect(rowFor(page, wanted)).toContainText('Waiting for approval');
+    await expect(rowFor(page, wanted).getByRole('button', { name: 'Switch on' })).toHaveCount(0);
+
+    // Reject: a reason is needed, and is what the seller is told.
+    const unwantedRow = requests.getByRole('listitem').filter({ hasText: unwanted });
+    await unwantedRow.getByRole('button', { name: 'Reject' }).click();
+    await expect(unwantedRow.getByRole('button', { name: 'Reject request' })).toBeDisabled();
+    await unwantedRow.getByLabel('Reason (sent to the seller)').fill('Please use General Goods instead.');
+    const [rejected] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/admin/categories/${unwantedId}/reject`),
+      unwantedRow.getByRole('button', { name: 'Reject request' }).click(),
+    ]);
+    expect(rejected.status()).toBe(200);
+    await expect(page.getByText(`“${unwanted}” was rejected. The seller has been told why.`)).toBeVisible();
+
+    // Approve.
+    const wantedRow = requests.getByRole('listitem').filter({ hasText: wanted });
+    const [approved] = await Promise.all([
+      page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/admin/categories/${wantedId}/approve`),
+      wantedRow.getByRole('button', { name: 'Approve' }).click(),
+    ]);
+    expect(approved.status()).toBe(200);
+    await expect(page.getByText(`“${wanted}” was approved. The seller has been told.`)).toBeVisible();
+    await expect(rowFor(page, wanted)).toContainText('Active');
+
+    const after = await serverCategories(request);
+    expect(after.find((c) => c.id === wantedId)).toMatchObject({ isActive: true, approvalStatus: 'APPROVED' });
+    expect(after.find((c) => c.id === unwantedId)).toBeUndefined();
+
+    // The seller was told both answers.
+    const inbox = await (await request.get(`${API}/vendor/notifications?limit=50`, vendor)).json();
+    const bodies = JSON.stringify(inbox.data);
+    expect(bodies).toContain(`${wanted} is now a category`);
+    expect(bodies).toContain('Please use General Goods instead.');
+
+    // Left switched off, so the storefront and the seller's form are as they were.
+    const tidied = await request.patch(`${API}/admin/categories/${wantedId}`, { ...admin, data: { isActive: false } });
+    expect(tidied.status()).toBe(200);
+    page.expectClean();
+  });
+});

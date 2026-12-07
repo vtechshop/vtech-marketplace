@@ -296,6 +296,8 @@ export const ENDPOINTS = Object.freeze({
      * surface under `admin.categories`, behind a different permission.
      */
     categories: '/vendor/categories',
+    /** The seller's own category requests still waiting for an administrator. */
+    categoryRequests: '/vendor/categories/requests',
 
     inventory: '/vendor/inventory',
     inventoryByProduct: (id) => `/vendor/inventory/${id}`,
@@ -314,6 +316,8 @@ export const ENDPOINTS = Object.freeze({
     reviewProduct: (id) => `/admin/products/${id}/review`,
     categories: '/admin/categories',
     categoryById: (id) => `/admin/categories/${id}`,
+    approveCategory: (id) => `/admin/categories/${id}/approve`,
+    rejectCategory: (id) => `/admin/categories/${id}/reject`,
 
     banners: '/admin/banners',
     bannerById: (id) => `/admin/banners/${id}`,

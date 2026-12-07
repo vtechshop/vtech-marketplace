@@ -47,6 +47,7 @@ import {
   createCategorySchema,
   updateCategorySchema,
   categoryIdSchema,
+  rejectCategorySchema,
 } from '../vendor/vendor.validation.js';
 import {
   paymentIdSchema,
@@ -335,6 +336,23 @@ categories.patch(
   authorize(PERMISSIONS.CATEGORY_MANAGE),
   validate({ params: categoryIdSchema, body: updateCategorySchema }),
   adminProducts.updateCategory,
+);
+
+/**
+ * A seller's category request: approve it (switched on, the seller told), or
+ * reject it with a reason (deleted, the seller told why).
+ */
+categories.post(
+  '/:categoryId/approve',
+  authorize(PERMISSIONS.CATEGORY_MANAGE),
+  validate({ params: categoryIdSchema }),
+  adminProducts.approveCategory,
+);
+categories.post(
+  '/:categoryId/reject',
+  authorize(PERMISSIONS.CATEGORY_MANAGE),
+  validate({ params: categoryIdSchema, body: rejectCategorySchema }),
+  adminProducts.rejectCategory,
 );
 
 router.use('/categories', categories);

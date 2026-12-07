@@ -270,6 +270,18 @@ export const useUpdateCategory = () =>
     api.patch<{ category: AdminCategory }>(ADMIN_ENDPOINTS.categoryById(categoryId), patch),
   );
 
+/** A seller's request: approved, it is switched on and the seller is told. */
+export const useApproveCategory = () =>
+  useCategoryWrite((categoryId: string) =>
+    api.post<{ category: AdminCategory }>(ADMIN_ENDPOINTS.approveCategory(categoryId)),
+  );
+
+/** A seller's request, refused with a reason the seller is sent. It is deleted. */
+export const useRejectCategory = () =>
+  useCategoryWrite(({ categoryId, reason }: { categoryId: string; reason: string }) =>
+    api.post<{ category: AdminCategory }>(ADMIN_ENDPOINTS.rejectCategory(categoryId), { reason }),
+  );
+
 /* -------------------------------------------------------------------------- *
  * Orders
  * -------------------------------------------------------------------------- */

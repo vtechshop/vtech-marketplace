@@ -1,10 +1,10 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
-import { sendCreated } from '../../../utils/ApiResponse.js';
+import { sendCreated, sendSuccess } from '../../../utils/ApiResponse.js';
 import categoryService from '../../../services/category.service.js';
 
 /**
  * ==========================================================================
- *  VENDOR CATEGORIES — adding one, and nothing else.
+ *  VENDOR CATEGORIES — asking for one, and nothing else.
  * ==========================================================================
  *
  * WHY THIS EXISTS
@@ -38,6 +38,13 @@ import categoryService from '../../../services/category.service.js';
  * copy to keep in step with the first, and the two would disagree the first
  * time either changed. The admin route calls exactly the same function.
  *
+ * A REQUEST, NOT A CATEGORY — UNTIL AN ADMINISTRATOR SAYS SO
+ * ----------------------------------------------------------
+ * `categoryService.requestCategory` refuses a name the tree already has under
+ * another spelling, and creates the rest SWITCHED OFF and PENDING: nobody sees
+ * or chooses it until an administrator approves it, and the seller is told
+ * either way (notifications). The product form keeps its draft meanwhile.
+ *
  * Categories created here are ROOT-level, because the request carries no
  * parent. That is the least privileged shape that satisfies the need: a new
  * top-level node is visible and easy for an administrator to re-file with
@@ -46,14 +53,32 @@ import categoryService from '../../../services/category.service.js';
  */
 
 export const createCategory = asyncHandler(async (req, res) => {
-  const category = await categoryService.createCategory({
+  const category = await categoryService.requestCategory({
     name: req.validated.body.name,
+    userId: req.auth.userId,
+    sellerId: req.sellerId,
+    req,
   });
 
   return sendCreated(res, {
-    message: 'Category created',
+    message: 'Category sent for approval',
     data: { category: category.toPublicJSON() },
   });
 });
 
-export default { createCategory };
+/** The seller's own requests still waiting for an administrator. */
+export const listRequests = asyncHandler(async (req, res) => {
+  const categories = await categoryService.listSellerRequests(req.sellerId);
+
+  return sendSuccess(res, {
+    message: 'Category requests',
+    data: {
+      categories: categories.map((category) => ({
+        ...category.toPublicJSON(),
+        requestedAt: category.requestedAt,
+      })),
+    },
+  });
+});
+
+export default { createCategory, listRequests };
