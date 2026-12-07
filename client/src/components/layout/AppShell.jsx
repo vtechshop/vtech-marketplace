@@ -4,6 +4,7 @@ import Footer from './Footer';
 import AdminNav from './AdminNav';
 import { ShoppingBar } from './ShoppingMode';
 import { ReferralCapture } from '@/features/affiliate/ReferralCapture';
+import { AssistantProvider } from '@/features/assistant/AssistantProvider';
 import { useScrollToTopOnNavigate } from '@/hooks/useScrollToTopOnNavigate';
 import { cn } from '@/lib/cn';
 
@@ -67,28 +68,31 @@ export function AppShell() {
 
       <ReferralCapture />
 
-      <Navbar />
-      <ShoppingBar />
-      {showAdminNav ? (
-        <>
-          {/* The console: a compact section bar on small screens; from `lg`,
-              a full-height sidebar flush with the page's left edge, and the
-              page centred in the width that remains. */}
-          <AdminNav variant="compact" />
-          <div className="flex w-full flex-1">
-            <AdminNav variant="sidebar" />
-            <main id="main-content" className="min-w-0 flex-1 py-8">
-              <Outlet />
-            </main>
-          </div>
-        </>
-      ) : (
-        <main id="main-content" className="flex-1 py-8">
-          <Outlet />
-        </main>
-      )}
+      {/* "Ask AI": the floating button and its panel, for signed-in shoppers. */}
+      <AssistantProvider>
+        <Navbar />
+        <ShoppingBar />
+        {showAdminNav ? (
+          <>
+            {/* The console: a compact section bar on small screens; from `lg`,
+                a full-height sidebar flush with the page's left edge, and the
+                page centred in the width that remains. */}
+            <AdminNav variant="compact" />
+            <div className="flex w-full flex-1">
+              <AdminNav variant="sidebar" />
+              <main id="main-content" className="min-w-0 flex-1 py-8">
+                <Outlet />
+              </main>
+            </div>
+          </>
+        ) : (
+          <main id="main-content" className="flex-1 py-8">
+            <Outlet />
+          </main>
+        )}
 
-      <Footer />
+        <Footer />
+      </AssistantProvider>
     </div>
   );
 }

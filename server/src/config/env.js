@@ -313,6 +313,17 @@ const envSchema = z.object({
   // work waits QUEUED for the next day rather than failing.
   AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(0).max(100_000).default(500),
   AI_REVIEW_PER_SELLER_DAILY_LIMIT: z.coerce.number().int().min(0).max(10_000).default(50),
+
+  // --- "Ask AI", the shoppers' support assistant ----------------------------
+  // Answers a signed-in customer from the live catalogue, the published policy
+  // pages and that customer's own orders. `off` (the default) answers nothing
+  // and sends nothing anywhere; `mock` is deterministic and offline, for
+  // development and tests; `gemini` uses GEMINI_API_KEY and GEMINI_MODEL above.
+  AI_ASSISTANT_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
+  // Questions one person may ask in one UTC day. 0 lets nobody ask.
+  AI_ASSISTANT_DAILY_LIMIT: z.coerce.number().int().min(0).max(1_000).default(30),
+  // How long one call to the model may take before the answer is abandoned.
+  AI_ASSISTANT_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(20_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -370,6 +381,8 @@ const env = Object.freeze({
   aiReviewEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off',
   /** Whether reviews go to the real reviewer (Gemini, with its key). */
   aiReviewLive: parsed.data.AI_REVIEW_PROVIDER === 'gemini' && Boolean(parsed.data.GEMINI_API_KEY),
+  /** Whether "Ask AI" answers at all. */
+  aiAssistantEnabled: parsed.data.AI_ASSISTANT_PROVIDER !== 'off',
 });
 
 /**

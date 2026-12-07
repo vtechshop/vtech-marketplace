@@ -11,6 +11,7 @@ import publicAdsRoutes from '../../modules/ads/publicAds.routes.js';
 import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymentWebhook.routes.js';
 import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import invoiceFileRoutes from '../../modules/invoices/invoices.routes.js';
+import supportRoutes from '../../modules/support/support.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -70,6 +71,9 @@ router.use('/vendor', vendorRoutes);
 router.use('/admin', adminRoutes);
 // The PDF behind a five-minute invoice link; the link is the credential (invoices.routes.js).
 router.use('/invoices', invoiceFileRoutes);
+
+// "Ask AI": signed-in customers' support assistant.
+router.use('/support', supportRoutes);
 
 /**
  * The placement payment webhook, for the monthly sponsored-space auctions.

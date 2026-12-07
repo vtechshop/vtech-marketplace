@@ -292,6 +292,7 @@ export function LegalDocument({
   sections,
   numbered = true,
   contents = true,
+  aside,
   testID,
 }: {
   /** The small label above the title: "Legal", "Help". */
@@ -307,6 +308,8 @@ export function LegalDocument({
   numbered?: boolean;
   /** The "On this page" list. A tap scrolls to that section. */
   contents?: boolean;
+  /** Something of the screen's own, after the intro: Contact's "Ask AI". */
+  aside?: React.ReactNode;
   testID?: string;
 }) {
   const router = useRouter();
@@ -359,6 +362,8 @@ export function LegalDocument({
           {intro}
         </AppText>
       ) : null}
+
+      {aside ?? null}
 
       {contents ? (
         <Card testID="legal-contents">

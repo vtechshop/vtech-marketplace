@@ -27,6 +27,7 @@ export const catalogKeys = {
   searchFacets: (params) => ['catalog', 'search-facets', params],
   categories: (parent) => ['catalog', 'category-tree', parent ?? 'root'],
   flatCategories: ['catalog', 'categories-flat'],
+  browseCategories: ['catalog', 'categories-browse'],
   discover: (limit) => ['catalog', 'discover', limit],
   related: (productId) => ['catalog', 'related', productId],
 };
@@ -127,6 +128,18 @@ export function useCreateVendorCategory() {
       queryClient.invalidateQueries({ queryKey: catalogKeys.all });
       queryClient.invalidateQueries({ queryKey: ['categories'] });
     },
+  });
+}
+
+/**
+ * The Categories page's tree: each category with how many products a shopper
+ * can buy in it and its picture — its own, or a photo of a product in it.
+ */
+export function useBrowseCategories() {
+  return useQuery({
+    queryKey: catalogKeys.browseCategories,
+    queryFn: catalogApi.browseCategories,
+    staleTime: 5 * 60_000,
   });
 }
 

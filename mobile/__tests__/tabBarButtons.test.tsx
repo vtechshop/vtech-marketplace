@@ -3,7 +3,7 @@ import { render } from '@testing-library/react-native';
 
 /**
  * ==========================================================================
- *  THE BOTTOM BAR'S BUTTONS — Home, Cart, Orders, Profile
+ *  THE BOTTOM BAR'S BUTTONS — Home, Categories, Cart, Orders, Profile
  * ==========================================================================
  *
  * Search is not a button in the bar, as on the big shopping apps: it opens
@@ -41,12 +41,12 @@ beforeEach(() => {
 });
 
 describe('the bottom bar', () => {
-  it('has Home, Cart, Orders and Profile — in that order — and no Search button', async () => {
+  it('has Home, Categories, Cart, Orders and Profile — in that order — and no Search button', async () => {
     await render(<TabsLayout />);
 
     const buttons = mockTabs.order.filter((name) => mockTabs.screens[name]?.href !== null);
-    expect(buttons).toEqual(['index', 'cart', 'orders', 'profile']);
-    expect(buttons.map((name) => mockTabs.screens[name]?.title)).toEqual(['Home', 'Cart', 'Orders', 'Profile']);
+    expect(buttons).toEqual(['index', 'categories', 'cart', 'orders', 'profile']);
+    expect(buttons.map((name) => mockTabs.screens[name]?.title)).toEqual(['Home', 'Categories', 'Cart', 'Orders', 'Profile']);
   });
 
   it('keeps the Search screen, with no button and a way back', async () => {

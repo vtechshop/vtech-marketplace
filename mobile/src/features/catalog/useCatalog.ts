@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { ApiError, api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import type {
   CategoryNode,
@@ -36,6 +36,7 @@ export const catalogKeys = {
   product: (id: string) => [...catalogKeys.all, 'product', id] as const,
   related: (id: string) => [...catalogKeys.all, 'related', id] as const,
   categories: () => [...catalogKeys.all, 'categories'] as const,
+  browseCategories: () => [...catalogKeys.all, 'categories-browse'] as const,
   home: () => [...catalogKeys.all, 'home'] as const,
 };
 
@@ -151,6 +152,70 @@ export function useCategories() {
       api.get<{ categories: CategoryNode[] }>(ENDPOINTS.catalog.categoryTree, { signal }),
     // The category tree changes rarely and is read on every home screen visit.
     staleTime: 10 * 60_000,
+  });
+}
+
+/** One category on the Categories tab (`GET /catalog/categories/browse`). */
+export interface BrowseCategory {
+  id: string;
+  name: string;
+  slug: string;
+  path: string;
+  depth: number;
+  parentId: string | null;
+  /** Products a shopper can buy in it, the categories beneath it included. */
+  productCount: number;
+  /** Its own image, else a photo of the newest product in it, else none. */
+  picture: { url: string; source: 'category' | 'product' } | null;
+  children: BrowseCategory[];
+}
+
+/**
+ * The Categories tab from `GET /catalog/categories/tree`, for a server without
+ * the browse endpoint: its top-level categories, counted the same way (what a
+ * shopper can buy, everything beneath included), those with something in them.
+ * That endpoint has no pictures and no children, so each shows its initial and
+ * opens onto its own products.
+ */
+export function browseTreeFromTopLevel(list: CategoryNode[]): BrowseCategory[] {
+  return list
+    .filter((category) => (category.productCount ?? 0) > 0)
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      path: category.path ?? `/${category.slug}/`,
+      depth: 0,
+      parentId: null,
+      productCount: category.productCount ?? 0,
+      picture: null,
+      children: [],
+    }));
+}
+
+/**
+ * The Categories tab's tree: only categories with something to buy, each with
+ * its count and picture — the website's All Categories page, from the same
+ * endpoint.
+ *
+ * An installed app can be newer than the server it talks to. Where the server
+ * does not have the browse endpoint yet (404), the tab is built from the
+ * top-level category list instead, rather than showing an error.
+ */
+export function useBrowseCategories() {
+  return useQuery({
+    queryKey: catalogKeys.browseCategories(),
+    queryFn: async ({ signal }) => {
+      try {
+        const data = await api.get<{ categories: BrowseCategory[] }>(ENDPOINTS.catalog.categoryBrowse, { signal });
+        return data.categories ?? [];
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        const data = await api.get<{ categories: CategoryNode[] }>(ENDPOINTS.catalog.categoryTree, { signal });
+        return browseTreeFromTopLevel(data.categories ?? []);
+      }
+    },
+    staleTime: 5 * 60_000,
   });
 }
 

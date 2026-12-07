@@ -5,6 +5,8 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { legal, hasContactDetails, whatsappUrl } from '@/config/legal';
+import { useAssistantLauncher } from '@/features/assistant/assistantContext';
+import { SparkIcon } from '@/features/assistant/AssistantPanel';
 
 /**
  * ==========================================================================
@@ -285,6 +287,38 @@ const SECTIONS = [
   },
 ];
 
+/**
+ * "Ask AI", for a signed-in shopper: answers straight away about products,
+ * their orders and the policies, any time. Not one of the sections — they are
+ * the published page the app copies word for word — but a door beside them.
+ */
+function AskAiCallout() {
+  const { canAsk, open } = useAssistantLauncher();
+  if (!canAsk) return null;
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-xl border border-brand-300 bg-brand-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-1">
+        <p className="flex items-center gap-2 font-semibold text-ink">
+          <SparkIcon className="size-5 text-brand-600" />
+          Ask AI
+        </p>
+        <p className="text-sm text-ink-soft">
+          Instant answers about products, your orders, delivery and refunds. AI answers may not
+          always be correct.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={open}
+        className="shrink-0 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
+        data-testid="contact-ask-ai"
+      >
+        Ask AI
+      </button>
+    </div>
+  );
+}
+
 export function Contact() {
   useDocumentTitle('Contact Us');
 
@@ -303,6 +337,8 @@ export function Contact() {
           order&rsquo;s page, a refund request, a dispute, the seller workspace — this page points
           you to it, because that is where it is handled.
         </p>
+
+        <AskAiCallout />
 
         <Card>
           <article className="flex flex-col divide-y divide-border-subtle">

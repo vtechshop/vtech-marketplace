@@ -128,6 +128,14 @@ export function inspectConfiguration(config) {
     );
   }
 
+  /** "Ask AI" on Gemini without the key could answer nobody. Refused at boot. */
+  if (config.AI_ASSISTANT_PROVIDER === 'gemini' && !config.GEMINI_API_KEY) {
+    fatal.push(
+      'AI_ASSISTANT_PROVIDER=gemini requires GEMINI_API_KEY. ' +
+        'Without it every question would fail; set the key or use AI_ASSISTANT_PROVIDER=off.',
+    );
+  }
+
   if (!production) return { fatal, warnings };
 
   /**
@@ -139,6 +147,14 @@ export function inspectConfiguration(config) {
     fatal.push(
       'AI_REVIEW_PROVIDER=mock is not allowed in production. ' +
         'Its recommendations are placeholders; use AI_REVIEW_PROVIDER=off or a real reviewer.',
+    );
+  }
+
+  /** The mock assistant's answers are placeholders, not help. Never in front of a shopper. */
+  if (config.AI_ASSISTANT_PROVIDER === 'mock') {
+    fatal.push(
+      'AI_ASSISTANT_PROVIDER=mock is not allowed in production. ' +
+        'Its answers are placeholders; use AI_ASSISTANT_PROVIDER=off or gemini.',
     );
   }
 

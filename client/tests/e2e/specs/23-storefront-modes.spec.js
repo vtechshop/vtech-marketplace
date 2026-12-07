@@ -42,7 +42,7 @@ test.describe('retail: a customer storefront', () => {
     await open(page, '/');
 
     const main = header(page).locator('nav').first();
-    for (const name of ['Home', 'Products', 'Orders', 'Saved', 'Account']) {
+    for (const name of ['Home', 'Products', 'Categories', 'Orders', 'Saved', 'Account']) {
       await expect(main.getByRole('link', { name, exact: true })).toBeVisible();
     }
     // Workspace links are not in the shopping row.

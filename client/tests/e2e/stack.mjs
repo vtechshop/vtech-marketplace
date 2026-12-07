@@ -88,6 +88,9 @@ export function apiEnvironment(mongoUri) {
      * behaviour anyway.
      */
     PUSH_PROVIDER: 'mock',
+    // "Ask AI": the offline stand-in, which chooses its lookup from plain words
+    // and answers from what it found. Production refuses it at boot.
+    AI_ASSISTANT_PROVIDER: 'mock',
     ADS_PLACEMENT_SECRET: 'e2e-ads-placement-secret-value-32chars!!',
   };
 }

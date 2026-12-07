@@ -8,8 +8,8 @@ import { BrandLockup, HeaderActions, WorkspaceBack, headerColors } from '../../s
 import { floatingTabBarStyle, useBottomInset } from '../../src/components/floatingTabBar';
 
 /**
- * Customer bottom tabs: Home, Cart, Orders and Profile. Search is not one of
- * them — it opens from the search box at the top of Home.
+ * Customer bottom tabs: Home, Categories, Cart, Orders and Profile. Search is
+ * not one of them — it opens from the search box at the top of Home.
  *
  * Five is the practical ceiling for a bottom bar — beyond that the targets
  * shrink below a comfortable 48dp on a narrow phone. Vendor, B2B and affiliate
@@ -50,6 +50,7 @@ function TabIcon({ name, color }: { name: SymbolName; color: ColorValue }) {
 
 const ICONS = {
   home: { ios: 'house', android: 'home', web: 'home' },
+  categories: { ios: 'square.grid.2x2', android: 'grid_view', web: 'grid_view' },
   cart: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
   orders: { ios: 'shippingbox', android: 'package_2', web: 'package_2' },
   profile: { ios: 'person', android: 'person', web: 'person' },
@@ -95,6 +96,14 @@ export default function TabsLayout() {
           title: 'Search',
           href: null,
           headerLeft: () => <WorkspaceBack />,
+        }}
+      />
+      <Tabs.Screen
+        name="categories"
+        options={{
+          title: 'Categories',
+          headerTitle: 'All Categories',
+          tabBarIcon: ({ color }) => <TabIcon name={ICONS.categories} color={color} />,
         }}
       />
       <Tabs.Screen
