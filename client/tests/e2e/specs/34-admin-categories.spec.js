@@ -53,7 +53,13 @@ test.describe('who may open the category screen', () => {
   }) => {
     await signIn('admin');
     await page.goto('/admin/dashboard');
-    await page.getByRole('link', { name: 'Categories', exact: true }).first().click();
+    // The console's own link: the storefront header has a "Categories" link too (the shopper's
+    // All Categories page), and it comes first on the page.
+    await page
+      .getByRole('navigation', { name: 'Console sections' })
+      .getByRole('link', { name: 'Categories', exact: true })
+      .first()
+      .click();
     await expect(page).toHaveURL(/\/admin\/categories$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Categories' })).toBeVisible();
 
