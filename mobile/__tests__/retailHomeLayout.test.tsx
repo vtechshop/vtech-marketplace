@@ -1,6 +1,7 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react-native';
+import { render, screen, within } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 import type { ReactTestRendererJSON } from 'react-test-renderer';
 
 /**
@@ -8,8 +9,9 @@ import type { ReactTestRendererJSON } from 'react-test-renderer';
  *  RETAIL HOME — the banners, then the products
  * ==========================================================================
  *
- * Top to bottom: the search bar, the administrator's Home banners, then the
- * storefront's sections. The old opening — its heading, its two lines and
+ * Top to bottom: the administrator's Home banners, then the storefront's
+ * sections — with the search bar over the top of the page, where it slides
+ * away while scrolling down and comes back on the way up. The old opening — its heading, its two lines and
  * "Browse all N products" — and the "On the storefront now" pair are gone; the
  * banners take their place. With no banners the page goes straight from the
  * search to the products.
@@ -96,7 +98,7 @@ const mount = () =>
   );
 
 describe('Retail Home, top to bottom', () => {
-  it('search, then the banners, then the storefront sections and their products', async () => {
+  it('the banners, then the storefront sections and their products', async () => {
     await mount();
     const order = drawnInOrder();
     const at = (marker: string) => {
@@ -104,8 +106,20 @@ describe('Retail Home, top to bottom', () => {
       if (index < 0) throw new Error(`not on the screen: ${marker}`);
       return index;
     };
-    const sequence = [at('home-search'), at('home-banners'), at('home-banner-b1'), at('home-deals-all'), at('product-card-')];
+    const sequence = [at('home-banners'), at('home-banner-b1'), at('home-deals-all'), at('product-card-')];
     expect(sequence).toEqual([...sequence].sort((a, b) => a - b));
+  });
+
+  it('the search box sits over the top of the page, not in what scrolls', async () => {
+    await mount();
+
+    // Pinned to the top, over the page — so it can slide away and come back.
+    const overlay = screen.getByTestId('home-search-overlay');
+    expect(StyleSheet.flatten(overlay.props.style)).toEqual(
+      expect.objectContaining({ position: 'absolute', top: 0, left: 0, right: 0 }),
+    );
+    expect(within(overlay).getByTestId('home-search')).toBeTruthy();
+    expect(within(screen.getByTestId('home')).queryByTestId('home-search')).toBeNull();
   });
 
   it('the old opening and its showcase are gone — words, button and products alike', async () => {

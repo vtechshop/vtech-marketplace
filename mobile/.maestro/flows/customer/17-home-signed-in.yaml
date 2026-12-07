@@ -78,7 +78,9 @@ name: Customer 17 - Home signed in, header actions, tabs
     timeout: 30000
 
 # ----------------------------------------------------------------- the tabs
-- tapOn: ".*, Search"
+# Search is not a tab: it opens from the search box at the top of Home.
+- tapOn:
+    id: "home-search"
 - extendedWaitUntil:
     visible:
       id: "search-input"
