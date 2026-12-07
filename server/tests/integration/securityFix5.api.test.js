@@ -152,7 +152,7 @@ async function sellerWithSubmittedKyc() {
     .attach('file', PDF_BYTES, { filename: 'gst-certificate.pdf', contentType: 'application/pdf' });
   expect(uploaded.status, JSON.stringify(uploaded.body)).toBe(201);
   await satisfyVerificationForUser(account.user.id);
-  const submitted = await authed(account.token).post('/api/v1/vendor/verification/submit').send({});
+  const submitted = await authed(account.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
   expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
   return { account, documentId: uploaded.body.data.document.id, verificationId: submitted.body.data.submission.id };
 }
