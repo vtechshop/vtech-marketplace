@@ -148,7 +148,7 @@ function categoryOptions(categories, { placeholder = true } = {}) {
       value: category.id,
       label: '\u2014 '.repeat(category.depth) + category.name,
     })),
-    { value: ADD_CATEGORY_OPTION, label: '+ Add New Category' },
+    { value: ADD_CATEGORY_OPTION, label: '+ Request New Category' },
   ];
 }
 
@@ -236,7 +236,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
     setFieldErrors((current) => ({ ...current, [name]: undefined }));
   };
 
-  /** The new category is selected for them — that is why they opened this. */
+  /** The category they chose from the dialog (one that already exists) is selected for them. */
   const categoryCreated = (category) => {
     setForm((current) => ({ ...current, category: category.id }));
     setFieldErrors((current) => ({ ...current, category: undefined }));
@@ -306,6 +306,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
               open={addingCategory}
               onClose={() => setAddingCategory(false)}
               onCreated={categoryCreated}
+              categories={categories}
             />
 
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
@@ -571,6 +572,7 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
             open={addingCategory}
             onClose={() => setAddingCategory(false)}
             onCreated={categoryCreated}
+            categories={categories}
           />
 
           <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />

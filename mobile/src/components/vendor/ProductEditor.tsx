@@ -54,6 +54,7 @@ import {
   KeyboardScreen,
 } from '../../ui';
 import { SellerImagePicker } from './SellerImagePicker';
+import { RequestCategory } from './RequestCategory';
 
 /**
  * ==========================================================================
@@ -395,6 +396,7 @@ function CreateForm({
             </AppText>
           ) : null}
           <CategoryNotice query={categoryQuery} />
+          <RequestCategory categories={categories} onChoose={set('category')} />
 
           <Input
             label="Description"
@@ -825,6 +827,7 @@ function CommonPanel({
           <Input label="Category" value={categoryLabel ?? ''} editable={false} />
         )}
         <CategoryNotice query={categoryQuery} />
+        {editable ? <RequestCategory categories={categories} onChoose={set('category')} /> : null}
 
         <Input
           label="Short description"

@@ -1,7 +1,11 @@
 import mongoose from 'mongoose';
-import Category from '../models/Category.js';
+import Category, { CATEGORY_APPROVAL } from '../models/Category.js';
+import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
+import { recordAudit } from './auditLog.service.js';
+import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
 /**
  * Category tree. Person 2 (platform).
@@ -107,7 +111,14 @@ export async function updateCategory(categoryId, patch) {
     }
     if (patch.description !== undefined) category.description = patch.description;
     if (patch.position !== undefined) category.position = patch.position;
-    if (patch.isActive !== undefined) category.isActive = patch.isActive;
+    if (patch.isActive !== undefined) {
+      // A seller's request goes live by being APPROVED — which tells the seller
+      // and is audited as such — never by being quietly switched on.
+      if (patch.isActive === true && category.approvalStatus === CATEGORY_APPROVAL.PENDING) {
+        throw ApiError.badRequest('This category is waiting for approval. Approve it to switch it on.');
+      }
+      category.isActive = patch.isActive;
+    }
     if (patch.defaultTaxRateBasisPoints !== undefined) {
       category.defaultTaxRateBasisPoints = patch.defaultTaxRateBasisPoints;
     }
@@ -180,6 +191,263 @@ export async function getDescendantIds(categoryId) {
   return descendants.map((entry) => entry._id);
 }
 
+/* ========================================================================== *
+ * A seller's request for a new category
+ * ========================================================================== */
+
+/**
+ * WHEN TWO NAMES ARE "THE SAME CATEGORY"
+ * --------------------------------------
+ * A seller cannot add a category the tree already has under another spelling.
+ * Two names are the same when, after reducing each to its words —
+ *
+ *   - lower case, `&` read as "and", punctuation and spacing ignored;
+ *   - "and", "the", "of", "for" dropped;
+ *   - each English word made singular ("Accessories" → "accessory");
+ *   - the words' order ignored ("Accessories Mobile" = "Mobile Accessories") —
+ *
+ * they have the same words, or differ only by one slip of typing in ONE word
+ * long enough to be sure it is a slip: one letter (added, missing, changed or
+ * two swapped) in a word of 6+ letters, two in a word of 10+. A short word, or
+ * one with a digit in it, must match exactly, so "Seeds" and "Feeds" — and
+ * "Model 2024" and "Model 2025" — stay two categories.
+ *
+ * Every category counts — at any depth, switched off, or still waiting for
+ * approval — so a request cannot duplicate one that is already waiting either.
+ */
+const NAME_FILLER = new Set(['and', 'the', 'of', 'for']);
+
+function singular(word) {
+  if (!/^[a-z]+$/.test(word) || word.length <= 3) return word;
+  if (word.endsWith('ies') && word.length > 4) return `${word.slice(0, -3)}y`;
+  if (/(?:sses|shes|ches|xes|zes)$/.test(word)) return word.slice(0, -2);
+  if (/(?:ss|us|is)$/.test(word)) return word;
+  if (word.endsWith('s')) return word.slice(0, -1);
+  return word;
+}
+
+/** A name reduced to its words, sorted — see above. */
+export function categoryNameWords(name) {
+  const words = String(name ?? '')
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter((word) => word && !NAME_FILLER.has(word))
+    .map(singular);
+  return [...new Set(words)].sort();
+}
+
+/** Edits between two words, a swap of neighbours counting as one. */
+function typingDistance(a, b) {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const d = Array.from({ length: rows }, (_, i) => [i, ...Array(cols - 1).fill(0)]);
+  for (let j = 0; j < cols; j += 1) d[0][j] = j;
+  for (let i = 1; i < rows; i += 1) {
+    for (let j = 1; j < cols; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+        d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return d[a.length][b.length];
+}
+
+/** Slips forgiven in a word: none in a short word, or one with a digit in it ("2024" is not "2025"). */
+const slipsAllowed = (word) => (/\p{N}/u.test(word) ? 0 : word.length >= 10 ? 2 : word.length >= 6 ? 1 : 0);
+
+/** Whether two names are the same category, by the rules above. */
+export function isSameCategoryName(left, right) {
+  const a = categoryNameWords(left);
+  const b = categoryNameWords(right);
+  if (a.length === 0 || a.length !== b.length) return false;
+
+  const unmatchedA = a.filter((word) => !b.includes(word));
+  const unmatchedB = b.filter((word) => !a.includes(word));
+  if (unmatchedA.length === 0 && unmatchedB.length === 0) return true;
+  if (unmatchedA.length !== 1 || unmatchedB.length !== 1) return false;
+
+  const [x] = unmatchedA;
+  const [y] = unmatchedB;
+  const allowed = Math.min(slipsAllowed(x), slipsAllowed(y));
+  return allowed > 0 && typingDistance(x, y) <= allowed;
+}
+
+/** "Electronics › Mobiles", from the stored ancestors. */
+function breadcrumb(category) {
+  return [...(category.ancestors ?? []).map((ancestor) => ancestor.name), category.name].join(' › ');
+}
+
+/** The category the tree already has under this name, or null. */
+export async function findSameCategory(name) {
+  const all = await Category.find({})
+    .select('_id name ancestors isActive approvalStatus')
+    .lean();
+  return all.find((category) => isSameCategoryName(name, category.name)) ?? null;
+}
+
+/**
+ * A seller asks for a category the product form does not have.
+ *
+ * It is created SWITCHED OFF and PENDING, at the top level (a seller does not
+ * choose where it goes): nobody can see or choose it until an administrator
+ * approves it. A name the tree already has is refused with that category named
+ * — and its id as a second field error, `existingCategoryId`, so a form can
+ * offer to choose it instead.
+ */
+export async function requestCategory({ name, userId, sellerId, req } = {}) {
+  if (!name?.trim()) throw ApiError.badRequest('Category name is required');
+  const slug = slugify(name);
+  if (!slug) throw ApiError.badRequest('Category name must contain letters or numbers');
+
+  const same = await findSameCategory(name);
+  if (same) {
+    const where = breadcrumb(same);
+    const message =
+      same.approvalStatus === CATEGORY_APPROVAL.PENDING
+        ? `“${where}” has already been requested and is waiting for approval.`
+        : same.isActive
+          ? `“${where}” already exists. Choose it from the category list.`
+          : `“${where}” already exists but is switched off. Contact the platform to use it.`;
+    throw ApiError.conflict(message, {
+      code: 'CATEGORY_EXISTS',
+      errors: [
+        { field: 'name', message },
+        { field: 'existingCategoryId', message: same._id.toString() },
+      ],
+    });
+  }
+
+  let category;
+  try {
+    category = await Category.create({
+      name: name.trim(),
+      slug,
+      parent: null,
+      ...derivePlacement(null, slug),
+      isActive: false,
+      approvalStatus: CATEGORY_APPROVAL.PENDING,
+      requestedBy: userId ?? null,
+      requestedBySeller: sellerId ?? null,
+      requestedAt: new Date(),
+    });
+  } catch (error) {
+    // Two requests for the same new name at the same moment: one wins.
+    if (error?.code === 11000) {
+      throw ApiError.conflict('This category has already been requested and is waiting for approval.', {
+        code: 'CATEGORY_EXISTS',
+      });
+    }
+    throw error;
+  }
+
+  await recordAudit({
+    req,
+    actor: userId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.CATEGORY_REQUESTED,
+    resourceType: 'Category',
+    resourceId: category._id,
+    after: { name: category.name },
+  }).catch(() => {});
+  await emit(DOMAIN_EVENTS.CATEGORY_REQUESTED, {
+    categoryId: category._id.toString(),
+    categoryName: category.name,
+    sellerId: sellerId ? String(sellerId) : null,
+  });
+
+  return category;
+}
+
+/** A seller's own requests still waiting — the product form says so. */
+export async function listSellerRequests(sellerId) {
+  return Category.find({ requestedBySeller: sellerId, approvalStatus: CATEGORY_APPROVAL.PENDING }).sort({
+    requestedAt: -1,
+  });
+}
+
+async function pendingRequest(categoryId) {
+  const category = await getCategory(categoryId);
+  if (category.approvalStatus !== CATEGORY_APPROVAL.PENDING) {
+    throw ApiError.conflict('This category is not waiting for approval.');
+  }
+  return category;
+}
+
+/**
+ * An administrator accepts a seller's request: the category is switched on and
+ * can be chosen from then on. The administrator may rename it first (the
+ * ordinary update) — approving takes it as it stands.
+ */
+export async function approveCategory(categoryId, { actor, req } = {}) {
+  const category = await pendingRequest(categoryId);
+
+  category.approvalStatus = CATEGORY_APPROVAL.APPROVED;
+  category.isActive = true;
+  category.approvedBy = actor ?? null;
+  category.approvedAt = new Date();
+  await category.save();
+
+  await recordAudit({
+    req,
+    actor,
+    seller: category.requestedBySeller,
+    action: AUDIT_ACTIONS.CATEGORY_APPROVED,
+    resourceType: 'Category',
+    resourceId: category._id,
+    after: { name: category.name },
+  }).catch(() => {});
+  await emit(DOMAIN_EVENTS.CATEGORY_APPROVED, {
+    categoryId: category._id.toString(),
+    categoryName: category.name,
+    sellerId: category.requestedBySeller ? category.requestedBySeller.toString() : null,
+  });
+
+  return category;
+}
+
+/**
+ * An administrator refuses a request. It is DELETED — it was never offered to
+ * anybody, so nothing was filed under it — which frees its name; the seller is
+ * told why, and the audit log keeps the record.
+ */
+export async function rejectCategory(categoryId, { reason, actor, req } = {}) {
+  const category = await pendingRequest(categoryId);
+
+  const removed = await Category.deleteOne({ _id: category._id, approvalStatus: CATEGORY_APPROVAL.PENDING });
+  if (removed.deletedCount !== 1) throw ApiError.conflict('This category is not waiting for approval.');
+
+  await recordAudit({
+    req,
+    actor,
+    seller: category.requestedBySeller,
+    action: AUDIT_ACTIONS.CATEGORY_REJECTED,
+    resourceType: 'Category',
+    resourceId: category._id,
+    before: { name: category.name },
+    message: reason,
+  }).catch(() => {});
+  await emit(DOMAIN_EVENTS.CATEGORY_REJECTED, {
+    categoryId: category._id.toString(),
+    categoryName: category.name,
+    sellerId: category.requestedBySeller ? category.requestedBySeller.toString() : null,
+    reason,
+  });
+
+  return { id: category._id.toString(), name: category.name };
+}
+
+/** Who asked, for the administrator's list: the seller's business name. */
+export async function requestersFor(categories) {
+  const ids = [...new Set(categories.map((c) => c.requestedBySeller?.toString()).filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  const sellers = await SellerProfile.find({ _id: { $in: ids } }).select('businessName').lean();
+  return new Map(sellers.map((seller) => [seller._id.toString(), seller.businessName]));
+}
+
 export const categoryService = Object.freeze({
   slugify,
   createCategory,
@@ -188,6 +456,14 @@ export const categoryService = Object.freeze({
   getCategory,
   assertAssignable,
   getDescendantIds,
+  categoryNameWords,
+  isSameCategoryName,
+  findSameCategory,
+  requestCategory,
+  listSellerRequests,
+  approveCategory,
+  rejectCategory,
+  requestersFor,
 });
 
 export default categoryService;

@@ -50,3 +50,11 @@ export const useCreateCategory = () =>
 
 export const useUpdateCategory = () =>
   useCategoryWrite(({ categoryId, patch }) => api.patch(ENDPOINTS.admin.categoryById(categoryId), patch));
+
+/** A seller's request: approved, it is switched on and the seller is told. */
+export const useApproveCategory = () =>
+  useCategoryWrite((categoryId) => api.post(ENDPOINTS.admin.approveCategory(categoryId)));
+
+/** A seller's request, refused with a reason the seller is sent. The request is deleted. */
+export const useRejectCategory = () =>
+  useCategoryWrite(({ categoryId, reason }) => api.post(ENDPOINTS.admin.rejectCategory(categoryId), { reason }));

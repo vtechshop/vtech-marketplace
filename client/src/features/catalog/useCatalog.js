@@ -104,7 +104,9 @@ export function useCategories() {
 }
 
 /**
- * Add a category from the seller's product form.
+ * Ask for a category from the seller's product form. It waits, switched off,
+ * until an administrator approves it — so nothing new appears in the form's
+ * list until then; the seller's own waiting requests are read below.
  *
  * Lives beside `useCategories` deliberately: it exists to invalidate that exact
  * query, and a mutation whose whole purpose is refreshing a cache belongs next
@@ -127,6 +129,7 @@ export function useCreateVendorCategory() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: catalogKeys.all });
       queryClient.invalidateQueries({ queryKey: ['categories'] });
+      queryClient.invalidateQueries({ queryKey: vendorCategoryRequestKey });
     },
   });
 }
@@ -140,6 +143,17 @@ export function useBrowseCategories() {
     queryKey: catalogKeys.browseCategories,
     queryFn: catalogApi.browseCategories,
     staleTime: 5 * 60_000,
+  });
+}
+
+const vendorCategoryRequestKey = ['vendor', 'category-requests'];
+
+/** The seller's own category requests still waiting for approval. */
+export function useVendorCategoryRequests({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: vendorCategoryRequestKey,
+    queryFn: () => api.get(ENDPOINTS.vendor.categoryRequests).then((data) => data?.categories ?? []),
+    enabled,
   });
 }
 

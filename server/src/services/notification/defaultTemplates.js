@@ -85,6 +85,15 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ),
 
   /* --- Catalogue -------------------------------------------------------- */
+  CATEGORY_APPROVED: inApp(
+    'Category approved',
+    '{{categoryName}} is now a category. You can choose it for your products.',
+  ),
+  CATEGORY_REJECTED: both(
+    'Category not approved',
+    'Your request for the category {{categoryName}} was not approved. {{reason}}',
+    'Your category request',
+  ),
   PRODUCT_APPROVED: inApp('Product approved', '{{productName}} is now live and visible to buyers.'),
   PRODUCT_REJECTED: both(
     'Product not approved',
@@ -398,6 +407,10 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ADMIN_DISPUTE_OPENED: inApp(
     'A dispute was opened',
     'Dispute {{disputeNumber}} was raised, citing {{reason}}.',
+  ),
+  ADMIN_CATEGORY_AWAITING_REVIEW: inApp(
+    'A category is awaiting approval',
+    '{{businessName}} asked for a new category: {{categoryName}}.',
   ),
   ADMIN_SELLER_AWAITING_REVIEW: inApp(
     'A seller is awaiting review',

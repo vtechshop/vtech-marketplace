@@ -73,6 +73,10 @@ export const AUDIT_ACTIONS = Object.freeze({
   // account is not touched by either (that is SELLER_SUSPENDED).
   PRODUCT_SUSPENDED: 'PRODUCT_SUSPENDED',
   PRODUCT_REINSTATED: 'PRODUCT_REINSTATED',
+  // A seller's request for a new category, and the administrator's answer.
+  CATEGORY_REQUESTED: 'CATEGORY_REQUESTED',
+  CATEGORY_APPROVED: 'CATEGORY_APPROVED',
+  CATEGORY_REJECTED: 'CATEGORY_REJECTED',
   // Seller product AI review — advisory; none of these changes a product.
   PRODUCT_AI_REVIEW_QUEUED: 'PRODUCT_AI_REVIEW_QUEUED',
   PRODUCT_AI_REVIEW_COMPLETED: 'PRODUCT_AI_REVIEW_COMPLETED',

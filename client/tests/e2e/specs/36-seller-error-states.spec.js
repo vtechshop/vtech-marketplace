@@ -189,7 +189,7 @@ test.describe('the category list in the product form', () => {
   /**
    * The dropdown holds three kinds of option: the "Choose a category"
    * placeholder (value ""), one option per category the SERVER sent, and the
-   * "+ Add New Category" action (a sentinel value, VendorProductEditor.jsx),
+   * "+ Request New Category" action (a sentinel value, VendorProductEditor.jsx),
    * which opens a dialog and is not a category. The assertions below are about
    * the server's categories, so they count only those, and check the other two
    * on their own.
@@ -223,7 +223,7 @@ test.describe('the category list in the product form', () => {
     // placeholder (and the action to add one, which is not a category).
     await expect(serverCategories(select)).toHaveCount(0);
     await expect(placeholder(select)).toHaveText('Choose a category');
-    await expect(addCategory(select)).toHaveText('+ Add New Category');
+    await expect(addCategory(select)).toHaveText('+ Request New Category');
 
     await page.unroute(CATEGORIES);
     const loaded = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/catalog/categories');

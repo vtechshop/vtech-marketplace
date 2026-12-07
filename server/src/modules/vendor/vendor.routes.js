@@ -285,6 +285,14 @@ router.post(
   vendorCategories.createCategory,
 );
 
+/** The seller's own category requests still waiting for approval. */
+router.get(
+  '/categories/requests',
+  requireSellerContext,
+  authorize(PERMISSIONS.CATEGORY_CREATE),
+  vendorCategories.listRequests,
+);
+
 router.get('/dashboard', requireSellerContext, vendorController.getDashboard);
 
 export default router;

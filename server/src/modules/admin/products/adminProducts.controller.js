@@ -219,12 +219,49 @@ export const reviewProduct = asyncHandler(async (req, res) => {
  * Categories — curated by admins, chosen by vendors
  * -------------------------------------------------------------------------- */
 
+/**
+ * Every category, switched off and waiting ones included. A seller's request
+ * says who asked and when, so the administrator can judge it.
+ */
 export const listCategories = asyncHandler(async (req, res) => {
   const categories = await categoryService.listCategories({ activeOnly: false });
+  const requesters = await categoryService.requestersFor(categories);
 
   return sendSuccess(res, {
     message: 'Categories',
-    data: { categories: categories.map((category) => category.toPublicJSON()) },
+    data: {
+      categories: categories.map((category) => ({
+        ...category.toPublicJSON(),
+        requestedBy: category.requestedBySeller
+          ? { businessName: requesters.get(category.requestedBySeller.toString()) ?? null, at: category.requestedAt }
+          : null,
+      })),
+    },
+  });
+});
+
+export const approveCategory = asyncHandler(async (req, res) => {
+  const category = await categoryService.approveCategory(req.validated.params.categoryId, {
+    actor: req.auth.userId,
+    req,
+  });
+
+  return sendSuccess(res, {
+    message: 'Category approved',
+    data: { category: category.toPublicJSON() },
+  });
+});
+
+export const rejectCategory = asyncHandler(async (req, res) => {
+  const rejected = await categoryService.rejectCategory(req.validated.params.categoryId, {
+    reason: req.validated.body.reason.trim(),
+    actor: req.auth.userId,
+    req,
+  });
+
+  return sendSuccess(res, {
+    message: 'Category request rejected',
+    data: { category: rejected },
   });
 });
 

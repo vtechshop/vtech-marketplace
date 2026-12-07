@@ -319,6 +319,10 @@ export interface AdminCategory {
   isActive: boolean;
   position: number | null;
   defaultTaxRateBasisPoints: number | null;
+  /** PENDING: a seller's request, switched off until an administrator approves it. */
+  approvalStatus?: 'PENDING' | 'APPROVED';
+  /** Who asked for it, when a seller did. */
+  requestedBy?: { businessName: string | null; at: string | null } | null;
 }
 
 /** `createCategorySchema` / `updateCategorySchema` — these fields and no others. */

@@ -34,6 +34,8 @@ export const ADMIN_ENDPOINTS = {
   bannerActive: (id: string) => `/admin/banners/${id}/active`,
   bannerOrder: '/admin/banners/order',
   categoryById: (id: string) => `/admin/categories/${id}`,
+  approveCategory: (id: string) => `/admin/categories/${id}/approve`,
+  rejectCategory: (id: string) => `/admin/categories/${id}/reject`,
 
   inventory: '/admin/inventory',
   adjustInventory: (productId: string) => `/admin/inventory/${productId}/adjust`,
