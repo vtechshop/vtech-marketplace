@@ -4,15 +4,22 @@ import { View, type ColorValue } from 'react-native';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { colors, fonts, typography } from '../../src/ui/theme';
 import { useCartBadge } from '../../src/features/commerce/useCartBadge';
-import { BrandLockup, HeaderActions, headerColors } from '../../src/components/AppHeader';
+import { BrandLockup, HeaderActions, WorkspaceBack, headerColors } from '../../src/components/AppHeader';
+import { floatingTabBarStyle, useBottomInset } from '../../src/components/floatingTabBar';
 
 /**
- * Customer bottom tabs.
+ * Customer bottom tabs: Home, Cart, Orders and Profile. Search is not one of
+ * them — it opens from the search box at the top of Home.
  *
  * Five is the practical ceiling for a bottom bar — beyond that the targets
  * shrink below a comfortable 48dp on a narrow phone. Vendor, B2B and affiliate
  * surfaces are reached from Profile rather than competing for a tab, because
  * most people who hold those roles are shoppers most of the time.
+ *
+ * The bar FLOATS: a rounded bar above the foot of the screen, clear of the
+ * phone's navigation bar, with the page scrolling underneath — see
+ * `components/floatingTabBar.ts`, which also gives each tab screen the room it
+ * leaves for it.
  */
 const TAB_ICON_SIZE = 24;
 
@@ -43,7 +50,6 @@ function TabIcon({ name, color }: { name: SymbolName; color: ColorValue }) {
 
 const ICONS = {
   home: { ios: 'house', android: 'home', web: 'home' },
-  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   cart: { ios: 'cart', android: 'shopping_cart', web: 'shopping_cart' },
   orders: { ios: 'shippingbox', android: 'package_2', web: 'package_2' },
   profile: { ios: 'person', android: 'person', web: 'person' },
@@ -51,6 +57,7 @@ const ICONS = {
 
 export default function TabsLayout() {
   const cartCount = useCartBadge();
+  const bottomInset = useBottomInset();
 
   return (
     <Tabs
@@ -58,7 +65,9 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontSize: typography.caption.fontSize, fontFamily: fonts.sansMedium },
-        tabBarStyle: { minHeight: 56, borderTopColor: colors.border, backgroundColor: colors.surface },
+        tabBarStyle: floatingTabBarStyle(bottomInset),
+        // Each tab's press feedback stays inside the rounded bar.
+        tabBarItemStyle: { borderRadius: 28, marginVertical: 6 },
         ...headerColors,
         headerTitleAlign: 'left',
         // Saved items and notifications, from every tab — as in the website's header.
@@ -74,11 +83,18 @@ export default function TabsLayout() {
           tabBarIcon: ({ color }) => <TabIcon name={ICONS.home} color={color} />,
         }}
       />
+      {/*
+        Search is a screen, not a button in the bar: it is reached from the
+        search box at the top of Home (and every "View all"), as on the big
+        shopping apps. `href: null` keeps the screen and drops its button; with
+        no tab to leave it by, its bar carries a way back.
+      */}
       <Tabs.Screen
         name="search"
         options={{
           title: 'Search',
-          tabBarIcon: ({ color }) => <TabIcon name={ICONS.search} color={color} />,
+          href: null,
+          headerLeft: () => <WorkspaceBack />,
         }}
       />
       <Tabs.Screen

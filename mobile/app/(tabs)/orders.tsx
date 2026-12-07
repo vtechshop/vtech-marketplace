@@ -19,6 +19,7 @@ import {
 import { ApiError } from '../../src/api/client';
 import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 import { mayAutoLoadNextPage, mayLoadNextPage } from '../../src/features/catalog/storefront';
+import { useTabBarClearance } from '../../src/components/floatingTabBar';
 
 /**
  * The customer's orders — `client/src/pages/Orders.jsx`.
@@ -75,6 +76,8 @@ function OrdersSkeleton() {
 export default function OrdersScreen() {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
+  // The screen scrolls under the floating tab bar; its foot ends above it.
+  const tabBarClearance = useTabBarClearance();
   // Sign in, and come back HERE afterwards — not to Home.
   const goToSignIn = useGoToSignIn();
   const orders = useOrders();
@@ -150,7 +153,7 @@ export default function OrdersScreen() {
       style={{ backgroundColor: colors.background }}
       data={list}
       keyExtractor={(order) => order.id}
-      contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1 }}
+      contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, flexGrow: 1, paddingBottom: tabBarClearance }}
       refreshing={pulling}
       onRefresh={refresh}
       onEndReachedThreshold={0.6}
