@@ -39,6 +39,7 @@ import { useShoppingMode } from './useShoppingMode';
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/products', label: 'Products' },
+  { to: '/categories', label: 'Categories' },
   // Gated on the permission the customer orders API requires (ORDER_READ_OWN,
   // held by CUSTOMER and B2B_BUYER). An account that cannot buy — an affiliate
   // who never signed up as a customer, a legacy VENDOR-only account — was

@@ -170,6 +170,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       [{ b: `An email-delivery provider (Resend)` }, ` — receives your email address and the content of the email being sent to you.`],
       [{ b: `A media-storage provider (Cloudinary)` }, ` — holds uploaded product images, documents and attachments.`],
       [{ b: `A push-notification service (Expo)` }, ` — receives a registered device’s push token and the notification’s text.`],
+      [{ b: `An AI assistant provider (Google Gemini)` }, ` — when you use “Ask AI”, receives what you type in the chat and, to answer it, products from the catalogue, the platform’s published policies and — when you ask about your orders — your own orders’ numbers, items, amounts, status and dates. It does not receive your address, phone number or payment details. The platform does not save your chat.`],
       [{ b: `Hosting and database providers` }, ` — on whose infrastructure the platform and its data are held.`],
     ] },
     { p: [`Each of these providers handles information under its own terms and privacy policy. Some may process information outside the country you live in.`] },

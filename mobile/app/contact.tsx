@@ -3,6 +3,7 @@ import { Stack } from 'expo-router';
 import { LegalDocument } from '../src/components/legal/LegalDocument';
 import { APP_NAME } from '../src/features/legal/config';
 import { CONTACT_SECTIONS } from '../src/features/legal/content/contact';
+import { AskAiCallout } from '../src/features/assistant/AskAiButton';
 
 /**
  * CONTACT US — `pages/Contact.jsx`.
@@ -31,6 +32,7 @@ export default function Contact() {
         sections={CONTACT_SECTIONS}
         numbered={false}
         contents={false}
+        aside={<AskAiCallout />}
         testID="contact"
       />
     </>

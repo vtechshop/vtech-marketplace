@@ -49,6 +49,8 @@ export const ENDPOINTS = {
     facets: '/catalog/facets',
     categories: '/catalog/categories',
     categoryTree: '/catalog/categories/tree',
+    /** The Categories tab: the whole tree, with counts and a picture for each — the website's too. */
+    categoryBrowse: '/catalog/categories/browse',
     home: '/catalog/home',
     discover: '/catalog/discover',
   },
@@ -64,6 +66,12 @@ export const ENDPOINTS = {
   ads: {
     sponsored: '/ads/sponsored',
     events: '/ads/events',
+  },
+
+  /** "Ask AI": signed-in customers' support assistant — the website's too. */
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
   },
 
   customer: {

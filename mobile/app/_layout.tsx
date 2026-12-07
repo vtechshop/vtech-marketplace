@@ -13,6 +13,7 @@ import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { ApiError } from '../src/api/client';
 import { useNotificationRouting } from '../src/features/notifications/usePush';
 import { ReferralCapture } from '../src/features/affiliate/ReferralCapture';
+import { AssistantChatProvider } from '../src/features/assistant/AssistantChatProvider';
 import { Loading, colors } from '../src/ui';
 import { useAppFocusForQueries } from '../src/lib/appFocus';
 
@@ -172,6 +173,8 @@ export function RootStack() {
       <Stack.Screen name="notifications/index" options={{ title: 'Notifications' }} />
       <Stack.Screen name="notifications/preferences" options={{ title: 'Notification settings' }} />
       <Stack.Screen name="contact" options={{ title: 'Contact Us' }} />
+      {/* "Ask AI": opened from Home and Contact, over whatever was showing. */}
+      <Stack.Screen name="assistant" options={{ title: 'Ask AI', presentation: 'modal' }} />
       <Stack.Screen name="+not-found" options={{ title: 'Page not found' }} />
     </Stack>
   );
@@ -198,9 +201,12 @@ export default function RootLayout() {
             <ReferralCapture />
             {/* Short confirmations ("Added to cart"), drawn over whichever screen is showing. */}
             <ToastProvider>
-            <NavigationGate>
-              <RootStack />
-            </NavigationGate>
+              {/* The "Ask AI" conversation, above every screen, so closing it keeps it. */}
+              <AssistantChatProvider>
+                <NavigationGate>
+                  <RootStack />
+                </NavigationGate>
+              </AssistantChatProvider>
             </ToastProvider>
           </AuthProvider>
         </QueryClientProvider>

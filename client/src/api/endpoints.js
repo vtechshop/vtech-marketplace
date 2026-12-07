@@ -56,10 +56,18 @@ export const ENDPOINTS = Object.freeze({
     search: '/catalog/search',
     searchFacets: '/catalog/search/facets',
     categoryTree: '/catalog/categories/tree',
+    // The Categories page: the whole tree, with counts and a picture for each.
+    categoryBrowse: '/catalog/categories/browse',
     discover: '/catalog/discover',
     related: (productId) => `/catalog/products/${productId}/related`,
     // A product's reviews and rating summary — public, like the product.
     productReviews: (productId) => `/catalog/products/${productId}/reviews`,
+  },
+
+  // "Ask AI": signed-in customers' support assistant.
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
   },
 
   customer: {

@@ -116,6 +116,9 @@ export function apiEnvironment(mongoUri) {
     CLOUDINARY_API_KEY: '',
     CLOUDINARY_API_SECRET: '',
     EMAIL_FROM: 'no-reply@e2e-stack.test',
+    // "Ask AI": the offline stand-in, which chooses its lookup from plain words
+    // and answers from what it found. Production refuses it at boot.
+    AI_ASSISTANT_PROVIDER: 'mock',
     ADS_PLACEMENT_SECRET: 'e2e-ads-placement-secret-value-32chars!!',
     // Lets the admin AI auto-approval switch be turned on in the browser suite.
     // It approves nothing here: auto-approval needs a Gemini review, and this

@@ -43,6 +43,7 @@ const AccountDeletion = lazy(() => import('@/pages/AccountDeletion'));
 
 // --- DEMAND side, Person 1 ---
 const ProductList = lazy(() => import('@/pages/ProductList'));
+const Categories = lazy(() => import('@/pages/Categories'));
 const ProductDetail = lazy(() => import('@/pages/ProductDetail'));
 const Cart = lazy(() => import('@/pages/Cart'));
 const Checkout = lazy(() => import('@/pages/Checkout'));
@@ -158,6 +159,7 @@ export const router = createBrowserRouter([
       { index: true, element: <Home /> },
       { path: 'products', element: withSuspense(ProductList) },
       { path: 'products/:productId', element: withSuspense(ProductDetail) },
+      { path: 'categories', element: withSuspense(Categories) },
       { path: 'forbidden', element: withSuspense(Forbidden) },
       // Legal pages are read before an account exists, so they are never behind one.
       { path: 'terms', element: withSuspense(Terms) },

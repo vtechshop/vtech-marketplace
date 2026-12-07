@@ -197,7 +197,7 @@ test.describe('the header uses the width it is given', () => {
     await expect(page.locator('header').getByRole('button', { name: /sign in/i })).toBeVisible();
 
     const links = await checkHeader(page, 'signed-out /');
-    expect(links).toEqual(['Home', 'Products']);
+    expect(links).toEqual(['Home', 'Products', 'Categories']);
   });
 
   for (const [role, paths] of [

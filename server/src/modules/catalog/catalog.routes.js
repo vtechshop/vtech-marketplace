@@ -91,6 +91,10 @@ router.get(
   searchController.getCategoryTree,
 );
 
+// The Categories page: the whole tree, with counts and pictures. Cheap, like
+// `/categories/tree`, and declared before `/categories` for the same reason.
+router.get('/categories/browse', searchController.browseCategories);
+
 router.get('/home', validate({ query: homeSchema }), catalogController.getHome);
 
 /**
