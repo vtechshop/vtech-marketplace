@@ -69,12 +69,12 @@ name: Customer 14 - Registration validation and the duplicate-email offers
 - assertVisible:
     id: "register-role-option-VENDOR"
     text: "Vendor"
-- assertVisible:
+# The affiliate programme is closed to new members (affiliate/programme.ts).
+- assertNotVisible:
     id: "register-role-option-AFFILIATE"
-    text: "Affiliate"
 - assertVisible: "Buy at wholesale terms and request quotes."
 - assertVisible: "Sell to both retail and business buyers."
-- assertVisible: "Promote listings and earn commission."
+- assertNotVisible: "Promote listings and earn commission."
 # Administrator cannot be chosen: it is not on the list.
 - assertNotVisible:
     id: "register-role-option-ADMIN"

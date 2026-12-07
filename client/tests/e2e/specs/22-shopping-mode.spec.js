@@ -126,7 +126,7 @@ test.describe('a buyer who can shop both ways', () => {
     await segment(page, 'Retail').click();
     await expect(page).toHaveURL(/\/$/);
     await settled(page);
-    await expect(page.getByRole('heading', { level: 1, name: 'Marketplace home' })).toBeAttached();
+    await expect(page.getByRole('heading', { level: 1, name: 'AgriMarket home' })).toBeAttached();
     expect(await currentSegment(page)).toEqual(['Retail']);
 
     // Same account, same session, same cart.

@@ -104,7 +104,7 @@ async function adminToken() {
   return login.body.data.accessToken;
 }
 
-const submit = (token) => authed(token).post(`${VENDOR}/verification/submit`).send({});
+const submit = (token) => authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
 /* ========================================================================== *
  * 1. Nothing incomplete reaches the queue

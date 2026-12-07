@@ -1,4 +1,5 @@
 import { APP_NAME, hasContactDetails, legal } from '../config';
+import { REFUND_TIMELINE } from '../business';
 import type { LegalSection } from '../types';
 
 /**
@@ -105,7 +106,7 @@ export const REFUND_POLICY_SECTIONS: LegalSection[] = [
     blocks: [
     { p: [`A refund for an order paid online is sent back through the payment provider to the payment method you used. The platform does not refund to a different account or method.`] },
     { p: [`A refund is treated as complete only when the payment provider confirms that it has been processed. Until then it is shown as pending, and the order is not shown as refunded.`] },
-    { p: [`How long a completed refund then takes to appear in your account depends on the payment provider and your bank. The platform does not control that time and does not promise a date.`] },
+    { p: [`We initiate a refund within ${REFUND_TIMELINE.initiatedWithinBusinessDays} business days of the cancellation, or of the refund being approved. Once the payment provider has processed it, banks usually credit it within ${REFUND_TIMELINE.bankCreditBusinessDays} business days. The exact time depends on the payment provider and your bank, which the platform does not control.`] },
     { p: [`The same refund is never sent twice: if a cancellation or a decision is submitted more than once, the refund already made is the one that stands.`] },
     ],
   },

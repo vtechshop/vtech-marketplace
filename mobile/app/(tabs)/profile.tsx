@@ -32,6 +32,8 @@ import { B2B_PERMISSIONS, hasPermission } from '../../src/features/b2b/display';
 import { PERMISSIONS, can } from '../../src/features/admin/permissions';
 import { useMySeller } from '../../src/features/vendor/sellerProfile';
 import { useAffiliateProfile } from '../../src/features/affiliate/useAffiliate';
+import { AFFILIATE_PROGRAMME_OPEN } from '../../src/features/affiliate/programme';
+import { APP_NAME } from '../../src/features/legal/config';
 import {
   ListGroup,
   ListRow,
@@ -100,6 +102,20 @@ const HELP_LINKS: { key: string; label: string; description: string; href: strin
     label: 'Refund policy',
     description: 'Cancellations, returns and refunds',
     href: '/legal/refund-policy',
+  },
+  {
+    key: 'shipping-policy',
+    label: 'Shipping & delivery',
+    description: 'Delivery charges, times and areas',
+    href: '/legal/shipping-policy',
+  },
+  { key: 'seller-terms', label: 'Seller terms', description: 'Fees, payouts and the rules for selling', href: '/legal/seller-terms' },
+  { key: 'about', label: `About ${APP_NAME}`, description: 'The marketplace, and the business behind it', href: '/legal/about' },
+  {
+    key: 'account-deletion',
+    label: 'Delete your account',
+    description: 'How to ask for your account to be deleted',
+    href: '/legal/account-deletion',
   },
 ];
 
@@ -213,7 +229,7 @@ function ModeTile({
   );
 }
 
-/** "Sell on Marketplace", "Affiliate programme" — what this account could do next. */
+/** "Sell on AgriMarket", "Affiliate programme" — what this account could do next. */
 function OpportunityTile({
   label,
   hint,
@@ -848,17 +864,17 @@ export default function ProfileScreen() {
         )}
 
         {/* ------------------------------------------------------------- do more */}
-        {!isSeller || !affiliateProfile ? (
+        {!isSeller || (!affiliateProfile && AFFILIATE_PROGRAMME_OPEN) ? (
           <View style={styles.pair}>
             {!isSeller ? (
               <OpportunityTile
-                label="Sell on Marketplace"
+                label={`Sell on ${APP_NAME}`}
                 hint="Apply to sell to retail and business buyers"
                 onPress={() => open('/vendor/onboarding')}
                 testID="profile-sell"
               />
             ) : null}
-            {!affiliateProfile ? (
+            {!affiliateProfile && AFFILIATE_PROGRAMME_OPEN ? (
               <OpportunityTile
                 label="Affiliate programme"
                 hint="Promote listings and earn commission"

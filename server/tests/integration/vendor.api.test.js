@@ -8,6 +8,7 @@ import SellerVerification from '../../src/models/SellerVerification.js';
 import User from '../../src/models/User.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { SELLER_STATUS } from '../../src/constants/status.js';
+import { SELLER_TERMS_VERSION } from '../../src/constants/sellerTerms.js';
 
 /**
  * /api/v1/vendor and /api/v1/admin/sellers
@@ -254,7 +255,7 @@ describe('verification lifecycle', () => {
       businessPhone: undefined,
       gstNumber: undefined,
     });
-    const res = await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    const res = await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
     expect(res.status).toBe(400);
 
@@ -282,26 +283,55 @@ describe('verification lifecycle', () => {
     const { token, seller, user } = await registeredSeller();
     await satisfyVerification(seller.id, user.id);
 
-    const res = await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    const res = await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
     expect(res.status).toBe(201);
     expect(res.body.data.seller.status).toBe(SELLER_STATUS.UNDER_REVIEW);
     expect(res.body.data.submission.round).toBe(1);
   });
 
+  it('refuses to submit unless the Seller Terms are accepted, and changes nothing', async () => {
+    const { token, seller, user } = await registeredSeller();
+    await satisfyVerification(seller.id, user.id);
+
+    for (const body of [{}, { acceptSellerTerms: false }, { acceptSellerTerms: 'true' }]) {
+      const res = await authed(token).post(`${VENDOR}/verification/submit`).send(body);
+      expect(res.status, JSON.stringify(body)).toBe(422);
+      expect(JSON.stringify(res.body)).toMatch(/Accept the Seller Terms/);
+    }
+
+    const profile = await SellerProfile.findById(seller.id).lean();
+    expect(profile.status).toBe(SELLER_STATUS.PENDING);
+    expect(profile.sellerTermsAcceptance ?? null).toBeNull();
+    expect(await SellerVerification.countDocuments({ seller: seller.id })).toBe(0);
+  });
+
+  it('records which Seller Terms were accepted, and when', async () => {
+    const { token, seller, user } = await registeredSeller();
+    await satisfyVerification(seller.id, user.id);
+    const before = Date.now();
+
+    const res = await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
+    expect(res.status).toBe(201);
+
+    const profile = await SellerProfile.findById(seller.id).lean();
+    expect(profile.sellerTermsAcceptance.version).toBe(SELLER_TERMS_VERSION);
+    expect(new Date(profile.sellerTermsAcceptance.acceptedAt).getTime()).toBeGreaterThanOrEqual(before);
+  });
+
   it('refuses a second submission while one is under review', async () => {
     const { token, seller, user } = await registeredSeller();
     await satisfyVerification(seller.id, user.id);
-    await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
-    const again = await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    const again = await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
     expect(again.status).toBe(400);
   });
 
   it('opens a NEW round on resubmission rather than editing the old one', async () => {
     const { token, seller, user } = await registeredSeller();
     await satisfyVerification(seller.id, user.id);
-    await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
     const admin = await adminSession();
     const queue = await authed(admin.token).get(`${ADMIN}/sellers/verifications`);
@@ -311,7 +341,7 @@ describe('verification lifecycle', () => {
       .post(`${ADMIN}/sellers/verifications/${verificationId}/review`)
       .send({ decision: 'CHANGES_REQUIRED', changesRequested: ['GST certificate is unreadable'] });
 
-    const resubmit = await authed(token).post(`${VENDOR}/verification/submit`).send({});
+    const resubmit = await authed(token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
     expect(resubmit.status).toBe(201);
     expect(resubmit.body.data.submission.round).toBe(2);
 
@@ -327,7 +357,7 @@ describe('admin review', () => {
   async function submitted() {
     const vendor = await registeredSeller();
     await satisfyVerification(vendor.seller.id, vendor.user.id);
-    await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
+    await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
     const admin = await adminSession();
     const queue = await authed(admin.token).get(`${ADMIN}/sellers/verifications`);

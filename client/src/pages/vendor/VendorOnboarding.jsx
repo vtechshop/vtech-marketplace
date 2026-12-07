@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { SELLER_TYPES } from '@/constants/seller';
 import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
@@ -305,6 +306,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
   const [documentType, setDocumentType] = useState('GST_CERTIFICATE');
   const [file, setFile] = useState(null);
   const [fileProblem, setFileProblem] = useState(null);
+  // The Seller Terms are accepted with each submission; the server records the version.
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const chooseFile = (event) => {
     const picked = event.target.files?.[0] ?? null;
@@ -586,6 +589,21 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
                   ? `Still needed: ${missing.map((item) => item.label).join(', ')}.`
                   : 'Our team reviews your documents and business details.'}
               </p>
+              <Checkbox
+                containerClassName="mt-3"
+                checked={acceptedTerms}
+                onChange={(event) => setAcceptedTerms(event.target.checked)}
+                data-testid="seller-accept-terms"
+                label={
+                  <>
+                    I have read and accept the{' '}
+                    <Link to="/seller-terms" target="_blank" rel="noopener noreferrer">
+                      Seller Terms
+                    </Link>
+                    , including the platform fee and how earnings are paid out.
+                  </>
+                }
+              />
             </div>
             {/*
               Disabled while ANYTHING on the server's checklist is unmet. This
@@ -594,10 +612,11 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
               bar as this button.
             */}
             <Button
-              onClick={() => submitVerification.mutate({})}
+              onClick={() => submitVerification.mutate({ acceptSellerTerms: true })}
               isLoading={submitVerification.isPending}
-              disabled={missing.length > 0 || busy}
+              disabled={missing.length > 0 || busy || !acceptedTerms}
               className="shrink-0"
+              data-testid="seller-submit-verification"
             >
               {latest ? 'Resubmit for review' : 'Submit for review'}
             </Button>

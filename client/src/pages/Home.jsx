@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import env from '@/config/env';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
 import { Skeleton, SkeletonProductGrid } from '@/components/ui/Skeleton';
@@ -48,7 +49,7 @@ export function Home() {
     <div className="flex flex-col gap-14 pb-6 sm:gap-16">
       {/* The page's heading, for screen readers and the document outline. The
           banners below are images, so nothing visible says "this is Home". */}
-      <h1 className="sr-only">Marketplace home</h1>
+      <h1 className="sr-only">{env.APP_NAME} home</h1>
 
       {/* The administrator's Home banners — the first thing a shopper sees. */}
       <Container className="-mt-2 -mb-6 sm:-mb-8">

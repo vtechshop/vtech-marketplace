@@ -37,6 +37,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   Divider,
   ErrorState,
@@ -333,6 +334,8 @@ function OnboardingStatus({
   const [documentType, setDocumentType] = useState('GST_CERTIFICATE');
   const [removing, setRemoving] = useState<SellerDocument | null>(null);
   const [openProblem, setOpenProblem] = useState<string | null>(null);
+  // The Seller Terms are accepted with each submission; the server records the version.
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const latest = verifications[0];
   const canSubmit = ['PENDING', 'CHANGES_REQUIRED', 'REJECTED'].includes(seller.status);
@@ -632,11 +635,28 @@ function OnboardingStatus({
                   ? 'Upload at least one document first.'
                   : 'Our team reviews your documents and business details.'}
               </AppText>
+              <Checkbox
+                label="I have read and accept the Seller Terms, including the platform fee and how earnings are paid out."
+                checked={acceptedTerms}
+                onChange={setAcceptedTerms}
+                testID="seller-accept-terms"
+              />
+              <Pressable
+                onPress={() => router.push('/legal/seller-terms' as never)}
+                accessibilityRole="link"
+                hitSlop={8}
+                testID="seller-read-terms"
+                style={{ alignSelf: 'flex-start', paddingVertical: spacing.sm, marginBottom: spacing.sm }}
+              >
+                <AppText variant="smallStrong" color={colors.primary}>
+                  Read the Seller Terms
+                </AppText>
+              </Pressable>
               <Button
                 title={latest ? 'Resubmit for review' : 'Submit for review'}
                 onPress={() => submitVerification.mutate()}
                 loading={submitVerification.isPending}
-                disabled={documents.length === 0 || busy}
+                disabled={documents.length === 0 || busy || !acceptedTerms}
                 testID="seller-submit-verification"
               />
             </>

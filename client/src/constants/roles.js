@@ -10,6 +10,8 @@
  * same commit.
  */
 
+import { AFFILIATE_PROGRAMME_OPEN } from '../config/features.js';
+
 export const ROLES = Object.freeze({
   CUSTOMER: 'CUSTOMER',
   B2B_BUYER: 'B2B_BUYER',
@@ -64,7 +66,8 @@ export const SELF_ASSIGNABLE_ROLES = Object.freeze([
 export const REGISTRATION_ACCOUNT_TYPES = Object.freeze([
   ...SELF_ASSIGNABLE_ROLES,
   ROLES.VENDOR,
-  ROLES.AFFILIATE,
+  // Not offered while the programme is hidden (config/features.js).
+  ...(AFFILIATE_PROGRAMME_OPEN ? [ROLES.AFFILIATE] : []),
 ]);
 
 export const ROLE_LABELS = Object.freeze({

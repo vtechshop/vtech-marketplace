@@ -110,7 +110,7 @@ name: Customer 45 - profile hub rows navigate
 - assertNotVisible: "Your workspaces"
 - assertVisible:
     id: "profile-sell"
-    text: "Sell on Marketplace"
+    text: "Sell on AgriMarket"
 - takeScreenshot: customer-45-02-account-and-do-more
 - tapOn:
     id: "profile-sell"
@@ -121,16 +121,14 @@ name: Customer 45 - profile hub rows navigate
     file: ../common/open.yaml
     env:
       ROUTE: /profile
+# The affiliate programme is closed to new members: no invitation to join.
 - scrollUntilVisible:
     element:
-      id: "profile-affiliate"
+      id: "profile-help-contact"
     direction: DOWN
     timeout: 60000
-- tapOn:
+- assertNotVisible:
     id: "profile-affiliate"
-- extendedWaitUntil:
-    visible: "Join the affiliate programme"
-    timeout: 60000
 
 # ----------------------------------------------------------------- Help and legal
 - runFlow:
@@ -188,6 +186,35 @@ name: Customer 45 - profile hub rows navigate
     id: "profile-help-refund-policy"
 - extendedWaitUntil:
     visible: "Refund & Cancellation Policy"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-shipping-policy"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-shipping-policy"
+- extendedWaitUntil:
+    visible: "Shipping & Delivery Policy"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-account-deletion"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-account-deletion"
+- extendedWaitUntil:
+    visible:
+      id: "account-deletion-email"
     timeout: 60000
 
 # ----------------------------------------------------------------- Account access

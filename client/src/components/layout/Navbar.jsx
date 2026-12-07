@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
-import { ROLE_LABELS, PERMISSIONS } from '@/constants/roles';
+import { ROLE_LABELS, PERMISSIONS, ROLES } from '@/constants/roles';
+import { AFFILIATE_PROGRAMME_OPEN } from '@/config/features';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { MessagesMenu } from '@/features/b2b/MessagesMenu';
 import { Button } from '@/components/ui/Button';
@@ -78,8 +79,15 @@ const WORKSPACE_LINKS = [
     description: 'Sell on this marketplace',
   },
   // Phase H. Shown to everyone signed in, because this is also where you join
-  // the programme — a permission gate here would hide the way in.
-  { to: '/affiliate', label: 'Affiliate', requiresAuth: true, description: 'Referrals and commission' },
+  // the programme — a permission gate here would hide the way in. While the
+  // programme is hidden (config/features.js), only an existing affiliate sees it.
+  {
+    to: '/affiliate',
+    label: 'Affiliate',
+    requiresAuth: true,
+    affiliateProgramme: true,
+    description: 'Referrals and commission',
+  },
   // Phase K. A seller's earnings sit beside their catalogue rather than inside
   // the vendor dashboard: money is what a seller opens the app to check.
   {
@@ -401,7 +409,10 @@ export function Navbar() {
   const allowed = (link) =>
     (!link.requiresAuth || isAuthenticated) &&
     (!link.permission || hasPermission(link.permission)) &&
-    (!link.requiresSeller || isSeller);
+    (!link.requiresSeller || isSeller) &&
+    (!link.affiliateProgramme ||
+      AFFILIATE_PROGRAMME_OPEN ||
+      Boolean(user?.roles?.includes(ROLES.AFFILIATE)));
   const visibleLinks = NAV_LINKS.filter(allowed);
   const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
 

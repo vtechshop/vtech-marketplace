@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { legal, hasContactDetails } from '@/config/legal';
+import { OperatorContact } from '@/components/legal/OperatorContact';
 
 /**
  * ==========================================================================
@@ -25,8 +26,14 @@ import { legal, hasContactDetails } from '@/config/legal';
  * providers are switched on is a deployment setting, so they are named as the
  * ones the platform is built to use, not as ones certainly in use.
  *
- * The operator's name and contact details come from `config/legal.js`, and are
- * left out — not filled with a placeholder — until somebody supplies them. No
+ * The operator's name and contact details come from `config/legal.js` (VTech's
+ * published details, `config/business.js`); one that is blank is left out —
+ * never filled with a placeholder.
+ *
+ * ACCOUNT DELETION is by request, as the owner decided on 5 December 2026:
+ * name, phone, addresses and sign-in details are removed or anonymised, and
+ * order, invoice and payment records are kept as tax and legal retention
+ * requires. There is still no self-service deletion, so the page says so. No
  * statute, certification or jurisdiction is named, because none is established.
  *
  * This is a working draft. It is not legal advice and has not been reviewed by
@@ -60,7 +67,7 @@ const SECTIONS = [
         </P>
         <P>
           In this policy, &ldquo;we&rdquo;, &ldquo;us&rdquo; and &ldquo;the platform&rdquo; mean{' '}
-          {OPERATOR}. &ldquo;You&rdquo; means anybody who visits or uses {env.APP_NAME}, with or
+          {legal.entityName ? `${OPERATOR}, which operates ${env.APP_NAME}` : OPERATOR}. &ldquo;You&rdquo; means anybody who visits or uses {env.APP_NAME}, with or
           without an account.
         </P>
       </>
@@ -512,7 +519,8 @@ const SECTIONS = [
           Depending on the law that applies to you, you may also have rights over your personal
           information — such as to ask for a copy of it, to have it corrected or deleted, or to
           object to how it is used. Where such rights apply, you can exercise them by contacting
-          us, and we will respond as that law requires.
+          us, and we will respond as that law requires. How to ask for your account to be deleted
+          is set out on the <Link to="/account-deletion">Delete your account</Link> page.
         </P>
       </>
     ),
@@ -523,16 +531,22 @@ const SECTIONS = [
     body: (
       <>
         <P>
-          The platform does not currently offer a way to delete your account yourself. To ask for
-          your account or your personal information to be deleted, contact us using the details in
-          the last section of this policy.
+          The platform does not currently offer a way to delete your account yourself. You can
+          ask for it to be deleted by contacting us from the email address registered on your
+          account, or using the details in the last section of this policy. The steps are on the{' '}
+          <Link to="/account-deletion">Delete your account</Link> page.
         </P>
         <P>
-          Some information may have to be kept after a deletion request — for example records of
-          orders, payments, refunds, payouts and disputes — where it is needed to complete a
-          transaction, to resolve a dispute, to prevent fraud, or to meet a legal, tax or
-          accounting obligation. Information that other people have already received, such as a
-          message you sent to a seller, remains with them.
+          When we act on a deletion request, we remove or anonymise your name, phone number,
+          saved addresses and sign-in details, and the account can no longer be used to sign in.
+        </P>
+        <P>
+          Records of orders, invoices, payments, refunds, payouts and disputes are kept, as
+          applicable tax and other legal retention requirements require, and where they are
+          needed to complete a transaction, resolve a dispute or prevent fraud. A copy of a
+          delivery address held with an order stays with that order. Information that other
+          people have already received, such as a message you sent to a seller, remains with
+          them.
         </P>
       </>
     ),
@@ -570,20 +584,7 @@ const SECTIONS = [
           Questions about this policy, and requests about your personal information, can be sent
           to:
         </P>
-        <address className="flex flex-col gap-1 text-[0.9375rem] not-italic leading-relaxed text-ink-soft">
-          {legal.entityName && <span className="font-semibold text-ink">{legal.entityName}</span>}
-          {legal.address && <span>{legal.address}</span>}
-          {legal.supportEmail && (
-            <span>
-              Email: <a href={`mailto:${legal.supportEmail}`}>{legal.supportEmail}</a>
-            </span>
-          )}
-          {legal.supportPhone && (
-            <span>
-              Phone: <a href={`tel:${legal.supportPhone.replace(/[^\d+]/g, '')}`}>{legal.supportPhone}</a>
-            </span>
-          )}
-        </address>
+        <OperatorContact />
       </>
     ) : (
       <P>

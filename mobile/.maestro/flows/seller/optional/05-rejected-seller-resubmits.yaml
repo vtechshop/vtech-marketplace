@@ -45,6 +45,9 @@ name: Seller optional 05 - the rejected seller resubmits (irreversible here)
       id: "seller-submit-verification"
     direction: DOWN
     timeout: 60000
+# The Seller Terms are accepted with the submission.
+- tapOn:
+    id: "seller-accept-terms"
 - assertVisible:
     id: "seller-submit-verification"
     text: "Resubmit for review"

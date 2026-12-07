@@ -136,6 +136,24 @@ const sellerProfileSchema = new Schema(
     statusReason: { type: String, trim: true, maxlength: 2000 },
     approvedAt: { type: Date, default: null },
     suspendedAt: { type: Date, default: null },
+
+    /**
+     * The Seller Terms this seller accepted, and when — set each time they
+     * submit their application for review (`seller.service.submitVerification`),
+     * so a resubmission after the terms change records the new version.
+     * `version` is `constants/sellerTerms.js` SELLER_TERMS_VERSION at the time.
+     * Null for a seller who has not submitted since acceptance was introduced.
+     */
+    sellerTermsAcceptance: {
+      type: new Schema(
+        {
+          version: { type: String, required: true, trim: true, maxlength: 40 },
+          acceptedAt: { type: Date, required: true },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
   },
   {
     timestamps: true,

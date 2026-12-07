@@ -1,13 +1,14 @@
 import { test, expect, settled } from '../fixtures.mjs';
+import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legalOperator.mjs';
 
 /**
  * The Privacy Policy page.
  *
  * Like the Terms, it is read before anybody has an account, so it opens with
  * no session from the foot of any page. And it claims nothing the application
- * does not do: with no business details configured — which is how this suite
- * runs — it names no company, prints no address and shows no date, and it
- * asserts no tracker, certification or statute the code cannot back up.
+ * does not do: the business details it prints are VTech's published ones
+ * (`config/business.js`), and it asserts no tracker, certification or statute
+ * the code cannot back up.
  */
 
 const SECTIONS = [
@@ -83,12 +84,11 @@ test.describe('the Privacy Policy page', () => {
     await page.goto('/');
     await settled(page);
 
-    // The legal links, in their order.
+    // The legal links, in their order. (Refunds and Contact are under Help.)
     await expect(legalLinks(page).getByRole('link')).toHaveText([
       'Terms & Conditions',
       'Privacy Policy',
-      'Refund & Cancellation',
-      'Contact Us',
+      'Seller Terms',
     ]);
 
     const link = legalLinks(page).getByRole('link', { name: 'Privacy Policy' });
@@ -124,19 +124,25 @@ test.describe('the Privacy Policy page', () => {
     await expect(main(page).getByRole('heading', { level: 1, name: 'Privacy Policy' })).toBeVisible();
   });
 
-  test('states no business detail that has not been supplied', async ({ page }) => {
+  test('names the operator with its published details, and nothing invented', async ({ page }) => {
     await page.goto('/privacy');
     await settled(page);
     const text = await main(page).innerText();
 
-    // No date, no address block, no contact line and no placeholder standing in for one.
-    await expect(main(page).getByText(/last updated/i)).toHaveCount(0);
-    await expect(main(page).locator('address')).toHaveCount(0);
-    await expect(main(page).locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
-    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx/i);
-    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
-    // It still says who "we" are, without naming a company it cannot name.
-    expect(text).toMatch(/the operator of /);
+    expect(text).toContain(`${BUSINESS.operatorName}, which operates ${BUSINESS.brandName}`);
+    await expect(main(page).getByText(`Last updated: ${BUSINESS.privacyLastUpdated}`)).toBeVisible();
+    await expectOperatorContact(main(page));
+    expectNothingInvented(text);
+  });
+
+  test('says how to ask for deletion, and what is deleted and kept', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+    const deletion = main(page).locator('article section#deletion');
+
+    await expect(deletion.getByRole('link', { name: 'Delete your account' })).toHaveAttribute('href', '/account-deletion');
+    await expect(deletion).toContainText('remove or anonymise your name, phone number, saved addresses and sign-in details');
+    await expect(deletion).toContainText('as applicable tax and other legal retention requirements require');
   });
 
   test('claims nothing the application does not do', async ({ page }) => {
