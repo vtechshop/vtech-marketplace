@@ -27,6 +27,7 @@ import {
   spacing,
 } from '../../src/ui';
 import { HomeBanners } from '../../src/components/HomeBanners';
+import { useTabBarClearance } from '../../src/components/floatingTabBar';
 import { useStorefrontBanners } from '../../src/features/banners/useBanners';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
@@ -113,6 +114,8 @@ export default function HomeScreen() {
    * fractional width can never add up to more than the row.
    */
   const cardWidth = Math.floor((width - PAGE_PADDING * 2 - GRID_GAP) / 2);
+  // The page scrolls under the floating tab bar; its foot ends above it.
+  const tabBarClearance = useTabBarClearance();
 
   const home = useHome();
   const sponsored = useSponsored();
@@ -134,7 +137,11 @@ export default function HomeScreen() {
 
   if (home.isPending) {
     return (
-      <ScrollView style={styles.page} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        style={styles.page}
+        contentContainerStyle={{ paddingBottom: tabBarClearance }}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Searching does not wait for the storefront to load. */}
         <HomeSearchBar />
         <HomeSkeleton cardWidth={cardWidth} />
@@ -167,7 +174,7 @@ export default function HomeScreen() {
   return (
     <ScrollView
       style={styles.page}
-      contentContainerStyle={{ paddingBottom: spacing.xxl }}
+      contentContainerStyle={{ paddingBottom: tabBarClearance + spacing.lg }}
       refreshControl={<RefreshControl refreshing={home.isRefetching} onRefresh={onRefresh} tintColor={colors.primary} />}
       testID="home"
     >
