@@ -31,6 +31,7 @@ import {
 import { ApiError } from '../../src/api/client';
 import type { CartLine } from '../../src/api/types';
 import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
+import { useTabBarClearance } from '../../src/components/floatingTabBar';
 
 /**
  * ==========================================================================
@@ -70,6 +71,8 @@ import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 const lineName = (line: CartLine) => line.product?.name ?? 'Unavailable product';
 
 export default function CartScreen() {
+  // The checkout bar ends above the floating tab bar.
+  const tabBarClearance = useTabBarClearance();
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   // Sign in, and come back HERE afterwards — not to Home.
@@ -359,14 +362,15 @@ export default function CartScreen() {
       {/*
         THE WAY TO CHECKOUT, ALWAYS IN REACH. This bar is not part of the list:
         it stays at the foot of the screen however many lines are above it, and
-        the list ends above it, so it never covers the last item. (It sits on
-        top of the tab bar, which is what keeps clear of the system's gesture
-        area.) The figure is the server's subtotal — nothing is added up here.
+        the list ends above it, so it never covers the last item. Its panel runs
+        down behind the floating tab bar; what is on it stays above the bar.
+        The figure is the server's subtotal — nothing is added up here.
       */}
       <View
         style={{
           paddingHorizontal: spacing.lg,
-          paddingVertical: spacing.md,
+          paddingTop: spacing.md,
+          paddingBottom: tabBarClearance,
           borderTopWidth: 1,
           borderTopColor: colors.border,
           backgroundColor: colors.surface,

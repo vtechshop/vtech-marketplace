@@ -5,6 +5,7 @@ import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { colors, fonts, typography } from '../../src/ui/theme';
 import { useCartBadge } from '../../src/features/commerce/useCartBadge';
 import { BrandLockup, HeaderActions, headerColors } from '../../src/components/AppHeader';
+import { floatingTabBarStyle, useBottomInset } from '../../src/components/floatingTabBar';
 
 /**
  * Customer bottom tabs.
@@ -13,6 +14,11 @@ import { BrandLockup, HeaderActions, headerColors } from '../../src/components/A
  * shrink below a comfortable 48dp on a narrow phone. Vendor, B2B and affiliate
  * surfaces are reached from Profile rather than competing for a tab, because
  * most people who hold those roles are shoppers most of the time.
+ *
+ * The bar FLOATS: a rounded bar above the foot of the screen, clear of the
+ * phone's navigation bar, with the page scrolling underneath — see
+ * `components/floatingTabBar.ts`, which also gives each tab screen the room it
+ * leaves for it.
  */
 const TAB_ICON_SIZE = 24;
 
@@ -51,6 +57,7 @@ const ICONS = {
 
 export default function TabsLayout() {
   const cartCount = useCartBadge();
+  const bottomInset = useBottomInset();
 
   return (
     <Tabs
@@ -58,7 +65,9 @@ export default function TabsLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontSize: typography.caption.fontSize, fontFamily: fonts.sansMedium },
-        tabBarStyle: { minHeight: 56, borderTopColor: colors.border, backgroundColor: colors.surface },
+        tabBarStyle: floatingTabBarStyle(bottomInset),
+        // Each tab's press feedback stays inside the rounded bar.
+        tabBarItemStyle: { borderRadius: 28, marginVertical: 6 },
         ...headerColors,
         headerTitleAlign: 'left',
         // Saved items and notifications, from every tab — as in the website's header.

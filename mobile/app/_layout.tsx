@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Stack, useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
 import { decideGate } from '../src/auth/navigationGate';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import { fontFiles } from '../src/ui/fonts';
@@ -13,7 +13,7 @@ import { AuthProvider, useAuth } from '../src/auth/AuthProvider';
 import { ApiError } from '../src/api/client';
 import { useNotificationRouting } from '../src/features/notifications/usePush';
 import { ReferralCapture } from '../src/features/affiliate/ReferralCapture';
-import { Loading } from '../src/ui';
+import { Loading, colors } from '../src/ui';
 import { useAppFocusForQueries } from '../src/lib/appFocus';
 
 // A screen that throws while it is being drawn is replaced by this, not by a
@@ -120,6 +120,63 @@ function NavigationGate({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
+/** The tabs keep their full height: the tab bar already sits above the system's own bar. */
+const TABS_CONTENT = { backgroundColor: colors.background, paddingBottom: 0 };
+
+/**
+ * Every screen over the tabs — the bar of each, with the Retail / Wholesale
+ * switch in it.
+ *
+ * KEEPS CLEAR OF THE PHONE'S OWN BUTTONS. Android draws this app edge to edge
+ * — behind the navigation bar (back, home and recents, or the gesture handle)
+ * — and iOS behind its home indicator. With no room left for them, a screen's
+ * last row and any button at its foot (Add to cart, Place order, Save) sat
+ * underneath. The room is left here, once, at the foot of every screen this
+ * stack shows — the workspaces' own stacks included — so no screen has to
+ * remember it. The tabs are the exception: the tab bar already allows for it.
+ */
+export function RootStack() {
+  const insets = useSafeAreaInsets();
+  const screenOptions = {
+    ...buyerScreenOptions,
+    contentStyle: { backgroundColor: colors.background, paddingBottom: insets.bottom },
+  };
+
+  return (
+    <Stack screenOptions={screenOptions}>
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, contentStyle: TABS_CONTENT }} />
+      <Stack.Screen name="(auth)" options={{ headerShown: false }} />
+      {/* Each workspace is a stack with a bar of its own; this one must not draw a second above it. */}
+      <Stack.Screen name="vendor" options={{ headerShown: false }} />
+      <Stack.Screen name="b2b" options={{ headerShown: false }} />
+      <Stack.Screen name="affiliate" options={{ headerShown: false }} />
+      <Stack.Screen name="admin" options={{ headerShown: false }} />
+      <Stack.Screen name="legal" options={{ headerShown: false }} />
+      <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
+      <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
+      <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />
+      <Stack.Screen
+        name="checkout/payment"
+        options={{ title: 'Payment', gestureEnabled: false }}
+      />
+      {/*
+        Named HERE, not only from inside the screen: a screen that is
+        still loading, or showing an error, has not drawn its own
+        title yet, and the bar would read "account/saved". A screen
+        may still set a more exact one once it knows it.
+      */}
+      <Stack.Screen name="account/profile" options={{ title: 'Personal information' }} />
+      <Stack.Screen name="account/security" options={{ title: 'Password and security' }} />
+      <Stack.Screen name="account/addresses" options={{ title: 'Addresses' }} />
+      <Stack.Screen name="account/saved" options={{ title: 'Saved items' }} />
+      <Stack.Screen name="notifications/index" options={{ title: 'Notifications' }} />
+      <Stack.Screen name="notifications/preferences" options={{ title: 'Notification settings' }} />
+      <Stack.Screen name="contact" options={{ title: 'Contact Us' }} />
+      <Stack.Screen name="+not-found" options={{ title: 'Page not found' }} />
+    </Stack>
+  );
+}
+
 export default function RootLayout() {
   // The website's typefaces, before the first screen is drawn — so no screen
   // is ever seen in one typeface and then redrawn in another. If the files
@@ -142,38 +199,7 @@ export default function RootLayout() {
             {/* Short confirmations ("Added to cart"), drawn over whichever screen is showing. */}
             <ToastProvider>
             <NavigationGate>
-              {/* The bar of every screen above the tabs, with the Retail / Wholesale switch in it. */}
-              <Stack screenOptions={buyerScreenOptions}>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="(auth)" options={{ headerShown: false }} />
-                {/* Each workspace is a stack with a bar of its own; this one must not draw a second above it. */}
-                <Stack.Screen name="vendor" options={{ headerShown: false }} />
-                <Stack.Screen name="b2b" options={{ headerShown: false }} />
-                <Stack.Screen name="affiliate" options={{ headerShown: false }} />
-                <Stack.Screen name="admin" options={{ headerShown: false }} />
-                <Stack.Screen name="legal" options={{ headerShown: false }} />
-                <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
-                <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
-                <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />
-                <Stack.Screen
-                  name="checkout/payment"
-                  options={{ title: 'Payment', gestureEnabled: false }}
-                />
-                {/*
-                  Named HERE, not only from inside the screen: a screen that is
-                  still loading, or showing an error, has not drawn its own
-                  title yet, and the bar would read "account/saved". A screen
-                  may still set a more exact one once it knows it.
-                */}
-                <Stack.Screen name="account/profile" options={{ title: 'Personal information' }} />
-                <Stack.Screen name="account/security" options={{ title: 'Password and security' }} />
-                <Stack.Screen name="account/addresses" options={{ title: 'Addresses' }} />
-                <Stack.Screen name="account/saved" options={{ title: 'Saved items' }} />
-                <Stack.Screen name="notifications/index" options={{ title: 'Notifications' }} />
-                <Stack.Screen name="notifications/preferences" options={{ title: 'Notification settings' }} />
-                <Stack.Screen name="contact" options={{ title: 'Contact Us' }} />
-                <Stack.Screen name="+not-found" options={{ title: 'Page not found' }} />
-              </Stack>
+              <RootStack />
             </NavigationGate>
             </ToastProvider>
           </AuthProvider>

@@ -48,6 +48,7 @@ import {
   ProcurementWorkspace,
   SellerWorkspace,
 } from '../../src/components/profile/workspaces';
+import { useTabBarClearance } from '../../src/components/floatingTabBar';
 
 /**
  * ==========================================================================
@@ -652,6 +653,8 @@ export default function ProfileScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { user, isAuthenticated, signOut, refreshProfile } = useAuth();
+  // The screen scrolls under the floating tab bar; its foot ends above it.
+  const tabBarClearance = useTabBarClearance();
   // Sign in, and come back HERE afterwards — not to Home.
   const goToSignIn = useGoToSignIn();
   const unread = useUnreadCount();
@@ -690,7 +693,7 @@ export default function ProfileScreen() {
     return (
       <ScrollView
         style={{ backgroundColor: colors.background }}
-        contentContainerStyle={{ padding: spacing.lg, gap: spacing.xl, flexGrow: 1 }}
+        contentContainerStyle={{ padding: spacing.lg, gap: spacing.xl, flexGrow: 1, paddingBottom: tabBarClearance }}
       >
         <EmptyState
           title="You are not signed in"
@@ -820,7 +823,7 @@ export default function ProfileScreen() {
   return (
     <ScrollView
       style={{ backgroundColor: colors.background }}
-      contentContainerStyle={{ paddingBottom: spacing.xxl }}
+      contentContainerStyle={{ paddingBottom: tabBarClearance + spacing.lg }}
       refreshControl={<RefreshControl refreshing={pulling} onRefresh={refresh} />}
       testID="profile"
     >
