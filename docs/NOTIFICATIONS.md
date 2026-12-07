@@ -383,10 +383,14 @@ whereas a missing SMTP setting must not break an order flow.
    half-written SendGrid module in the tree.
 2. **Set `EMAIL_FROM`** to a real sender identity on a domain with SPF/DKIM.
 3. **Set `EMAIL_API_KEY`** for that provider.
-4. **Run the delivery sweep.** Nothing in this deployment schedules it — call
-   `POST /admin/notification-deliveries/process`, or wire
-   `notificationDeliveryService.processDue()` to a scheduler. The admin screen
-   has a button so an operator can drain a backlog without shell access.
+4. **The delivery sweep runs itself.** The API's in-process scheduler runs
+   `recoverStale()` then `processDue()` every `NOTIFICATION_SWEEP_INTERVAL_MS`
+   (unset: one minute in production, off elsewhere unless set; job
+   `notifications.deliver`). It is off wherever
+   `PAYMENT_SWEEP_INTERVAL_MS=0` or `NOTIFICATION_SWEEP_INTERVAL_MS=0` — then
+   call `POST /admin/notification-deliveries/process` from your own scheduler
+   instead. The admin screen has a button so an operator can drain a backlog
+   without shell access.
 5. **Watch `/admin/notification-delivery`.** `UNKNOWN` deliveries do not resolve
    themselves.
 

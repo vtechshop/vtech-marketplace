@@ -98,7 +98,8 @@ backend has to be updated afterwards.
 - [ ] Production JWT secrets differ from the development ones
 - [ ] `.env` is not in the repository (`git ls-files | grep .env` returns only `.env.example`)
 - [ ] Atlas Cloud Backup is enabled and a test restore has been performed
-- [ ] A scheduler calls `POST /api/v1/admin/notification-deliveries/process` every minute
+- [ ] The boot log's `Maintenance scheduler started` line lists `notifications.deliver`
+      (email and push delivery; see "Email and push delivery" below)
 - [ ] The boot log shows no unexpected `[config]` warning — each one names a rail
       that is refusing to operate
 - [ ] `PAYMENT_PROVIDER`, `PAYOUT_PROVIDER` and `EMAIL_PROVIDER` are not `mock`
@@ -161,17 +162,24 @@ Beyond the variables listed earlier, a fully operational deployment needs:
 `mock` is refused in production for payment, payout and email, with no override
 flag. See `docs/HARDENING.md` §1 for which misconfigurations stop the boot.
 
-**One periodic call is required after deploy:**
+**Email and push delivery runs inside the API — no external cron is needed.**
+The in-process maintenance scheduler (job `notifications.deliver`) sends due
+deliveries and recovers ones a crashed worker left mid-send, every
+`NOTIFICATION_SWEEP_INTERVAL_MS` (unset: `60000`, one minute, when `NODE_ENV=production`; off on any other
+machine unless set — see docs/GETTING_STARTED.md). Several instances
+may run it at once: each delivery is claimed with one conditional update, and a
+retried send reuses the same provider idempotency key. Earlier versions of this
+guide asked for an external cron calling the admin endpoint with an admin access
+token; that token expires after 15 minutes, so such a cron stops working on its
+own. Remove any cron set up that way — it is harmless, but no longer needed.
 
-```
-POST  https://your-api.onrender.com/api/v1/admin/notification-deliveries/process
-      Authorization: Bearer <admin access token>
-      { "limit": 50 }
-```
-
-Every minute. Without it no email is ever sent, silently — the delivery rows sit
-in PENDING and nothing errors. Any scheduler works; see §4 of
-`docs/RELEASE_READINESS.md` for why one minute and why it is safe to repeat.
+The job is **off** wherever `PAYMENT_SWEEP_INTERVAL_MS=0` (the setting for a
+machine that must not act on a shared database), and
+`NOTIFICATION_SWEEP_INTERVAL_MS=0` turns it off on its own. **With it off, no
+email or push is sent** unless something else calls
+`POST /api/v1/admin/notification-deliveries/process` (permission
+`NOTIFICATION_MANAGE`). That endpoint also stays for draining a backlog by hand;
+see §4 of `docs/RELEASE_READINESS.md`.
 
 ## Rotating a leaked secret
 

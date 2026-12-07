@@ -225,14 +225,15 @@ rfqSchema.methods.toBuyerJSON = function toBuyerJSON() {
 /**
  * The seller's view.
  *
- * Carries `viewedAt` (their own state) and the buyer's id so a conversation can
- * be opened. It does NOT carry the buyer's other RFQs, their identity beyond
- * the id, or anything about competing suppliers.
+ * Carries `viewedAt` (their own state). It does NOT identify the buyer — no
+ * name, email, phone, and not their account id either (Security Fix 3): a
+ * supplier evaluates the request, its products, quantities, requirements and
+ * the delivery city, state and pincode. Nothing about the buyer's other RFQs
+ * or about competing suppliers. The thread is reached by its own id.
  */
 rfqSchema.methods.toSellerJSON = function toSellerJSON() {
   return {
     ...baseJSON(this),
-    buyerId: this.buyer?.toString?.() ?? String(this.buyer),
     viewedAt: this.viewedAt,
   };
 };

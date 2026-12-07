@@ -19,11 +19,13 @@ import { formatMoney } from '../../src/lib/money';
 import {
   Alert,
   AppText,
+  Badge,
   Button,
   Card,
   Checkbox,
   ConfirmDialog,
   Input,
+  Row,
   SummaryRow,
   colors,
   spacing,
@@ -83,10 +85,13 @@ function CardHeading({ title, description }: { title: string; description: strin
 function SettingsForm({
   settings,
   canEdit,
+  canApproveProducts,
   onAttempt,
 }: {
   settings: PlatformSettings;
   canEdit: boolean;
+  /** AI auto-approval delegates a product decision: changing it also needs product:approve. */
+  canApproveProducts: boolean;
   /** A save has been sent. Whatever the last one's receipt said is now stale. */
   onAttempt: () => void;
 }) {
@@ -94,11 +99,17 @@ function SettingsForm({
   const limits = useUpdateSettings();
   const cod = useUpdateSettings();
   const maintenance = useUpdateSettings();
+  const aiAuto = useUpdateSettings();
+
+  // AI auto-approval delegates a product decision, so changing it needs both
+  // permissions — the server checks the same, this only mirrors it.
+  const autoApprove = settings.aiAutoApprove ?? { enabled: false, enabledAt: null, allowedByDeployment: false };
+  const canEditAutoApprove = canEdit && canApproveProducts && (autoApprove.allowedByDeployment || autoApprove.enabled);
 
   // The receipt at the top of the page is for the LAST save. The moment
   // another one is sent it is withdrawn, so a refusal is never shown under a
   // "Settings saved" that belongs to an earlier change.
-  const saving = general.isPending || limits.isPending || cod.isPending || maintenance.isPending;
+  const saving = general.isPending || limits.isPending || cod.isPending || maintenance.isPending || aiAuto.isPending;
   useEffect(() => {
     if (saving) onAttempt();
   }, [saving, onAttempt]);
@@ -273,6 +284,68 @@ function SettingsForm({
         ) : null}
       </Card>
 
+      {/*
+        Product AI auto-approval — the website's card. The server decides, by
+        fixed checks on Gemini's review; this switch only allows it. Saves as it
+        changes, like the switches above.
+      */}
+      <Card style={{ gap: spacing.sm }} testID="admin-settings-ai-auto-approve">
+        <CardHeading
+          title="AI auto-approval"
+          description="Let the server approve and publish a submitted product by itself when its AI review passes every check. Off by default."
+        />
+        {/*
+          The state in words, not just the switch's position. "Not operating"
+          is the one case a switch alone would hide: on here, but the
+          deployment does not allow it, so the server approves nothing.
+        */}
+        <Row gap={spacing.sm}>
+          <AppText variant="smallStrong">Status:</AppText>
+          {!autoApprove.enabled ? (
+            <Badge label="OFF · Disabled" tone="neutral" testID="admin-settings-ai-auto-approve-status" />
+          ) : autoApprove.allowedByDeployment ? (
+            <Badge label="ON · Enabled" tone="success" testID="admin-settings-ai-auto-approve-status" />
+          ) : (
+            <Badge label="ON · Not operating" tone="warning" testID="admin-settings-ai-auto-approve-status" />
+          )}
+        </Row>
+        <Checkbox
+          label="Approve products automatically when the AI review passes every check"
+          description="Applies only to reviews completed after you turn it on — it never approves listings already waiting. Anything that misses a check stays in the review queue for a person to decide."
+          checked={autoApprove.enabled}
+          disabled={!canEditAutoApprove || aiAuto.isPending}
+          onChange={(next) => aiAuto.mutate({ aiAutoApprove: { enabled: next } })}
+          testID="admin-settings-ai-auto-approve-toggle"
+        />
+        {autoApprove.enabled && autoApprove.enabledAt ? (
+          <AppText variant="caption" color={colors.muted} testID="admin-settings-ai-auto-approve-since">
+            On since {formatDateTime(autoApprove.enabledAt)}. Reviews completed before then are not approved automatically.
+          </AppText>
+        ) : null}
+        {!autoApprove.allowedByDeployment ? (
+          autoApprove.enabled ? (
+            <Alert tone="warning" title="Turned on, but not operating" testID="admin-settings-ai-auto-approve-not-operating">
+              The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so no product is approved automatically even
+              though this setting is on. Every product waits for a person. You can still turn this off here.
+            </Alert>
+          ) : (
+            <Alert tone="info" title="Not available in this deployment" testID="admin-settings-ai-auto-approve-unavailable">
+              The server&apos;s AI_AUTO_APPROVE_ALLOWED switch is off, so this cannot be turned on here.
+            </Alert>
+          )
+        ) : null}
+        {canEdit && !canApproveProducts ? (
+          <AppText variant="caption" color={colors.muted} testID="admin-settings-ai-auto-approve-needs-approve">
+            Changing this also needs permission to approve products.
+          </AppText>
+        ) : null}
+        {aiAuto.isError ? (
+          <Alert tone="danger" testID="admin-settings-ai-auto-approve-error">
+            {errorMessage(aiAuto.error)}
+          </Alert>
+        ) : null}
+      </Card>
+
       {/* ------------------------------------------------------ maintenance */}
       <Card
         style={{ gap: spacing.sm, ...(maintenanceOn ? { borderColor: colors.danger } : null) }}
@@ -374,6 +447,7 @@ function SettingsForm({
 function Settings() {
   const query = useAdminSettings();
   const canManage = useCan(PERMISSIONS.PLATFORM_SETTINGS_MANAGE);
+  const canApproveProducts = useCan(PERMISSIONS.PRODUCT_APPROVE);
 
   /**
    * "Saved" comes from the RECORD changing, not from a mutation's own state.
@@ -429,6 +503,7 @@ function Settings() {
             key={query.data.updatedAt ?? 'settings'}
             settings={query.data}
             canEdit={canManage}
+            canApproveProducts={canApproveProducts}
             onAttempt={onAttempt}
           />
         </>

@@ -69,6 +69,16 @@ const lineSchema = new Schema(
   { _id: false },
 );
 
+const invoiceImageSchema = new Schema(
+  {
+    publicId: { type: String, required: true },
+    width: { type: Number, default: null },
+    height: { type: Number, default: null },
+    format: { type: String, default: null },
+  },
+  { _id: false },
+);
+
 const invoiceSchema = new Schema(
   {
     order: { type: Schema.Types.ObjectId, ref: 'Order', required: true },
@@ -91,6 +101,17 @@ const invoiceSchema = new Schema(
       businessEmail: { type: String, default: null },
       businessPhone: { type: String, default: null },
       address: { type: addressSchema, default: null },
+      /**
+       * From the seller's Billing & Invoice Details, when they had saved them —
+       * all optional, so an invoice issued before them (or for a seller without
+       * them) is exactly as it was. The images are storage handles, copied at
+       * issue: the file stays as it was even after the seller changes theirs.
+       * The signature has no URL; it is read privately to draw the PDF.
+       */
+      legalBusinessName: { type: String, default: null },
+      logo: { type: invoiceImageSchema, default: null },
+      signatoryName: { type: String, default: null },
+      signature: { type: invoiceImageSchema, default: null },
     },
 
     billTo: { type: addressSchema, required: true },

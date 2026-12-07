@@ -12,7 +12,9 @@ import {
 } from '../../src/components/admin';
 import {
   useAdminCategories,
+  useApproveCategory,
   useCreateCategory,
+  useRejectCategory,
   useUpdateCategory,
 } from '../../src/features/admin/core/useAdminCore';
 import type { AdminCategory, CategoryPayload } from '../../src/features/admin/core/types';
@@ -264,6 +266,143 @@ function CategoryForm({
   );
 }
 
+const awaitingApproval = (category: AdminCategory) => category.approvalStatus === 'PENDING';
+
+function formatDate(value: string | null | undefined) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * The categories sellers have asked for — the website's "Waiting for approval".
+ * Approve switches one on and tells the seller; Reject needs a reason, which
+ * the seller is sent, and deletes the request. Edit (in the list below) can
+ * rename one first.
+ */
+function CategoryRequests({ requests, onDone }: { requests: AdminCategory[]; onDone: (message: string) => void }) {
+  const approve = useApproveCategory();
+  const reject = useRejectCategory();
+  const [rejecting, setRejecting] = useState<string | null>(null);
+  const [reason, setReason] = useState('');
+  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  const busy = approve.isPending || reject.isPending;
+
+  if (requests.length === 0) return null;
+
+  return (
+    <Card style={{ gap: spacing.md }} testID="admin-category-requests">
+      <View style={{ gap: spacing.xs }}>
+        <AppText variant="heading" accessibilityRole="header">
+          Waiting for approval
+        </AppText>
+        <AppText variant="small" color={colors.muted}>
+          New categories sellers have asked for. Nobody can see or choose one until it is approved.
+        </AppText>
+      </View>
+
+      {requests.map((category) => (
+        <View
+          key={category.id}
+          style={{ gap: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md }}
+          testID={`admin-category-request-${category.id}`}
+        >
+          <View style={{ gap: 2 }}>
+            <AppText variant="bodyStrong">{category.name}</AppText>
+            <AppText variant="caption" color={colors.muted}>
+              {category.requestedBy?.businessName ? `Asked by ${category.requestedBy.businessName}` : 'Asked by a seller'}
+              {category.requestedBy?.at ? ` · ${formatDate(category.requestedBy.at)}` : ''}
+            </AppText>
+          </View>
+
+          {rejecting === category.id ? (
+            <View style={{ gap: spacing.sm }}>
+              <Input
+                label="Reason (sent to the seller)"
+                value={reason}
+                onChangeText={setReason}
+                maxLength={500}
+                placeholder="e.g. Please use “Hand Tools” instead."
+                testID={`admin-category-request-${category.id}-reason`}
+              />
+              <Row gap={spacing.sm}>
+                <View style={{ flex: 1 }}>
+                  <Button title="Cancel" variant="secondary" size="sm" onPress={() => setRejecting(null)} disabled={busy} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Button
+                    title="Reject request"
+                    variant="danger"
+                    size="sm"
+                    loading={reject.isPending}
+                    disabled={busy || reason.trim().length < 3}
+                    onPress={() => {
+                      setFailure(null);
+                      reject.mutate(
+                        { categoryId: category.id, reason: reason.trim() },
+                        {
+                          onSuccess: () => {
+                            setRejecting(null);
+                            setReason('');
+                            onDone(`“${category.name}” was rejected. The seller has been told why.`);
+                          },
+                          onError: (error) => setFailure({ id: category.id, message: errorMessage(error) }),
+                        },
+                      );
+                    }}
+                    testID={`admin-category-request-${category.id}-confirm-reject`}
+                  />
+                </View>
+              </Row>
+            </View>
+          ) : (
+            <Row gap={spacing.sm}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Approve"
+                  size="sm"
+                  loading={approve.isPending && approve.variables === category.id}
+                  disabled={busy}
+                  onPress={() => {
+                    setFailure(null);
+                    approve.mutate(category.id, {
+                      onSuccess: () => onDone(`“${category.name}” was approved. The seller has been told.`),
+                      onError: (error) => setFailure({ id: category.id, message: errorMessage(error) }),
+                    });
+                  }}
+                  testID={`admin-category-request-${category.id}-approve`}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  title="Reject"
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy}
+                  onPress={() => {
+                    setRejecting(category.id);
+                    setReason('');
+                    setFailure(null);
+                  }}
+                  testID={`admin-category-request-${category.id}-reject`}
+                />
+              </View>
+            </Row>
+          )}
+
+          {failure?.id === category.id ? (
+            <Alert tone="danger" testID={`admin-category-request-${category.id}-error`}>
+              {failure.message}
+            </Alert>
+          ) : null}
+        </View>
+      ))}
+    </Card>
+  );
+}
+
 function Categories() {
   const query = useAdminCategories();
   const updateCategory = useUpdateCategory();
@@ -297,7 +436,7 @@ function Categories() {
     <AdminScroll refreshing={query.isRefetching} onRefresh={() => query.refetch()} testID="admin-categories">
       <AdminIntro
         title="Categories"
-        description="The tree every product is filed in. Sellers choose from it; only an administrator changes it."
+        description="The tree every product is filed in. Sellers choose from it, or ask for a new one that waits here for approval; only an administrator changes it."
       />
 
       {saved ? (
@@ -305,6 +444,9 @@ function Categories() {
           {saved}
         </Alert>
       ) : null}
+
+      {/* ------------------------------------------------ sellers' requests */}
+      <CategoryRequests requests={categories.filter(awaitingApproval)} onDone={setSaved} />
 
       {/* ------------------------------------------------------------ add */}
       <Card style={{ gap: spacing.md }}>
@@ -355,8 +497,14 @@ function Categories() {
                   <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
                     <AppText variant="bodyStrong">{category.name}</AppText>
                     <Badge
-                      tone={category.isActive ? 'success' : 'neutral'}
-                      label={category.isActive ? 'Active' : 'Switched off'}
+                      tone={awaitingApproval(category) ? 'warning' : category.isActive ? 'success' : 'neutral'}
+                      label={
+                        awaitingApproval(category)
+                          ? 'Waiting for approval'
+                          : category.isActive
+                            ? 'Active'
+                            : 'Switched off'
+                      }
                       testID={`admin-category-${category.id}-status`}
                     />
                     {hasTax ? <Badge label={`Tax ${toPercent(category.defaultTaxRateBasisPoints)}%`} /> : null}
@@ -395,6 +543,8 @@ function Categories() {
                         testID={`admin-category-${category.id}-edit`}
                       />
                     </View>
+                    {/* A request goes live by being approved, above — not switched on here. */}
+                    {awaitingApproval(category) ? null : (
                     <View style={{ flex: 1 }}>
                       <Button
                         title={category.isActive ? 'Switch off' : 'Switch on'}
@@ -405,6 +555,7 @@ function Categories() {
                         testID={`admin-category-${category.id}-toggle`}
                       />
                     </View>
+                    )}
                   </Row>
                 )}
 

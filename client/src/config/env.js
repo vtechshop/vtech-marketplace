@@ -8,12 +8,17 @@
  * Everything here ships to the browser. Never put a secret in a VITE_ variable.
  */
 
+import { BUSINESS } from './business';
+
 const env = Object.freeze({
   // Empty in development: requests go to /api and the Vite dev proxy forwards
   // them, which keeps the refresh cookie same-origin locally.
   API_URL: import.meta.env.VITE_API_URL ?? '',
   API_PREFIX: import.meta.env.VITE_API_PREFIX ?? '/api/v1',
-  APP_NAME: import.meta.env.VITE_APP_NAME ?? 'Marketplace',
+  // The customer-facing brand, from config/business.js. Deliberately not a
+  // VITE_ variable any more: the brand is a published fact reviewed with the
+  // legal pages, and a dashboard value must not be able to rename the site.
+  APP_NAME: BUSINESS.brandName,
   MODE: import.meta.env.MODE,
   isProduction: import.meta.env.PROD,
   isDevelopment: import.meta.env.DEV,

@@ -49,6 +49,8 @@ export const ENDPOINTS = {
     facets: '/catalog/facets',
     categories: '/catalog/categories',
     categoryTree: '/catalog/categories/tree',
+    /** The Categories tab: the whole tree, with counts and a picture for each — the website's too. */
+    categoryBrowse: '/catalog/categories/browse',
     home: '/catalog/home',
     discover: '/catalog/discover',
   },
@@ -64,6 +66,12 @@ export const ENDPOINTS = {
   ads: {
     sponsored: '/ads/sponsored',
     events: '/ads/events',
+  },
+
+  /** "Ask AI": signed-in customers' support assistant — the website's too. */
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
   },
 
   customer: {
@@ -130,6 +138,10 @@ export const ENDPOINTS = {
       device: (deviceKey: string) => `/customer/notifications/devices/${deviceKey}`,
     },
     b2b: {
+      /** The Wholesale Home's banners — signed in, like the catalogue (the website's list too). */
+      banners: '/customer/b2b/banners',
+      /** The wholesale catalogue — what a wholesale banner may link. */
+      products: '/customer/b2b/products',
       rfqs: '/customer/b2b/rfqs',
       rfqById: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}`,
       submitRfq: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}/submit`,
@@ -162,6 +174,10 @@ export const ENDPOINTS = {
 
   vendor: {
     me: '/vendor/me',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     dashboard: '/vendor/dashboard',
     products: '/vendor/products',
     productById: (id: string) => `/vendor/products/${id}`,

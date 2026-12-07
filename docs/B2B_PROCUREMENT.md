@@ -154,6 +154,46 @@ Unsent drafts are invisible to the counterparty: a supplier's `DRAFT` quotation
 404s for the buyer, and a buyer's `DRAFT` RFQ never appears in the supplier's
 inbox.
 
+### Security Fix 3 — drafts, buyer identity, disputes
+
+**A draft RFQ is the buyer's alone.**
+- `rfqService.getForSeller` excludes `DRAFT` in its query, so every supplier
+  action (view, question, decline, quote, open a thread) 404s on a draft.
+- `listForSeller` with `status=DRAFT` returns nothing.
+- `quotationService.createForRfq` re-checks the status independently.
+- No thread is opened for a draft: `openForRfq` refuses it (409 for the buyer,
+  404 for the supplier). The thread opens when the request is sent.
+- Threads that older code opened on drafts are hidden from the supplier's
+  inbox, unread count and reads until the draft is sent.
+- `rfqService.submit` is one conditional write (`status: DRAFT` → `NEW`), so
+  concurrent sends, or a send racing a withdrawal, produce one transition and
+  one notification.
+
+**A supplier never learns who the buyer is while negotiating.**
+- `RFQ.toSellerJSON` and `Quotation.toSellerJSON` carry no buyer name, email,
+  phone or account id.
+- The supplier inbox (`listRowsForUser`) labels every buyer "Business buyer"
+  with `id: null`, for RFQ threads and product enquiries alike.
+- What a supplier does see: the products, quantities, target prices,
+  requirements, and the delivery city, state, pincode and expected date.
+- Once a quotation is accepted, the order's own seller sees the shipping and
+  billing address (recipient name and phone) needed to fulfil it — no email,
+  no account id. Other sellers and buyers get 404.
+- `Dispute.toSellerJSON` and `Shipment.toSellerJSON` also no longer carry the
+  buyer's account id.
+
+**A dispute is only for a single-seller B2B order.** `disputeService.open`
+requires all of the following:
+- the buyer owns the order;
+- `channel: 'B2B'`;
+- exactly one seller;
+- `b2b.quotation` pointing at a quotation with this buyer, this seller and this
+  order.
+
+Anything else gets 409, retail and legacy multi-seller retail orders included,
+and nothing is frozen. The order screen's `canDispute` uses the same rule
+(`isEligibleForDispute`).
+
 ---
 
 ## Attachments

@@ -418,6 +418,8 @@ export interface B2BOrderDetail {
   canConfirmDelivery: boolean;
   canRequestRefund: boolean;
   canDispute: boolean;
+  /** The server's decision on paying this order again. */
+  paymentRecovery?: import('../../api/types').PaymentRecovery;
 }
 
 /* ========================================================================== *

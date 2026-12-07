@@ -2,9 +2,9 @@ import React, { useRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Linking from 'expo-linking';
-import { legal } from '../../features/legal/config';
+import { APP_NAME, legal, whatsappUrl } from '../../features/legal/config';
 import type { Block, LegalSection, Run } from '../../features/legal/types';
-import { AppText, Card, colors, radius, spacing, typography } from '../../ui';
+import { AppText, Button, Card, colors, radius, spacing, typography } from '../../ui';
 
 /**
  * ==========================================================================
@@ -30,6 +30,10 @@ const ROUTES: Record<string, string> = {
   '/terms': '/legal/terms',
   '/privacy': '/legal/privacy',
   '/refund-policy': '/legal/refund-policy',
+  '/shipping-policy': '/legal/shipping-policy',
+  '/seller-terms': '/legal/seller-terms',
+  '/about': '/legal/about',
+  '/account-deletion': '/legal/account-deletion',
   '/contact': '/contact',
   '/orders': '/(tabs)/orders',
   '/b2b/rfqs': '/b2b/rfqs',
@@ -85,11 +89,19 @@ function ContactLines({ withChannels }: { withChannels: boolean }) {
       {legal.entityName ? (
         <AppText variant="smallStrong" selectable>
           {legal.entityName}
+          {!withChannels && legal.entityName !== APP_NAME ? (
+            <Text style={styles.plain}> — operator of {APP_NAME}</Text>
+          ) : null}
         </AppText>
       ) : null}
       {legal.address ? (
         <AppText variant="small" color={colors.inkSoft} selectable>
           {legal.address}
+        </AppText>
+      ) : null}
+      {legal.gstin ? (
+        <AppText variant="small" color={colors.inkSoft} selectable testID="legal-contact-gstin">
+          GSTIN: {legal.gstin}
         </AppText>
       ) : null}
       {withChannels && legal.supportEmail ? (
@@ -116,6 +128,25 @@ function ContactLines({ withChannels }: { withChannels: boolean }) {
           >
             {legal.supportPhone}
           </Text>
+          {whatsappUrl ? (
+            <>
+              {' (also on '}
+              <Text
+                style={styles.link}
+                accessibilityRole="link"
+                onPress={() => open(whatsappUrl as string)}
+                testID="legal-contact-whatsapp"
+              >
+                WhatsApp
+              </Text>
+              {')'}
+            </>
+          ) : null}
+        </AppText>
+      ) : null}
+      {withChannels && legal.supportHours ? (
+        <AppText variant="small" color={colors.inkSoft} selectable>
+          Support hours: {legal.supportHours}
         </AppText>
       ) : null}
     </View>
@@ -132,10 +163,23 @@ function Detail({
 }: {
   label: string;
   value: string;
-  url: string;
-  hint: string;
+  /** Where a tap goes. Without one the detail is plain text, as support hours are. */
+  url?: string;
+  hint?: string;
   testID: string;
 }) {
+  if (!url) {
+    return (
+      <View style={styles.box} testID={testID} accessible accessibilityLabel={`${label}: ${value}`}>
+        <AppText variant="overline" color={colors.muted}>
+          {label.toUpperCase()}
+        </AppText>
+        <AppText variant="smallStrong" color={colors.ink} selectable>
+          {value}
+        </AppText>
+      </View>
+    );
+  }
   return (
     <Pressable
       onPress={() => open(url)}
@@ -191,6 +235,14 @@ function BlockView({ block, onLink }: { block: Block; onLink: (to: string) => vo
     );
   }
 
+  if ('button' in block) {
+    return (
+      <View style={{ alignSelf: 'flex-start' }}>
+        <Button title={block.button} onPress={() => open(block.url)} fullWidth={false} testID={block.testID} />
+      </View>
+    );
+  }
+
   if (block.contact === 'channels') {
     return (
       <View style={{ gap: spacing.md }}>
@@ -212,6 +264,18 @@ function BlockView({ block, onLink }: { block: Block; onLink: (to: string) => vo
             testID="contact-phone"
           />
         ) : null}
+        {whatsappUrl ? (
+          <Detail
+            label="WhatsApp"
+            value={legal.supportPhone ?? `+${legal.whatsappNumber}`}
+            url={whatsappUrl}
+            hint="Opens WhatsApp"
+            testID="contact-whatsapp"
+          />
+        ) : null}
+        {legal.supportHours ? (
+          <Detail label="Support hours" value={legal.supportHours} testID="contact-hours" />
+        ) : null}
       </View>
     );
   }
@@ -228,6 +292,7 @@ export function LegalDocument({
   sections,
   numbered = true,
   contents = true,
+  aside,
   testID,
 }: {
   /** The small label above the title: "Legal", "Help". */
@@ -243,6 +308,8 @@ export function LegalDocument({
   numbered?: boolean;
   /** The "On this page" list. A tap scrolls to that section. */
   contents?: boolean;
+  /** Something of the screen's own, after the intro: Contact's "Ask AI". */
+  aside?: React.ReactNode;
   testID?: string;
 }) {
   const router = useRouter();
@@ -295,6 +362,8 @@ export function LegalDocument({
           {intro}
         </AppText>
       ) : null}
+
+      {aside ?? null}
 
       {contents ? (
         <Card testID="legal-contents">
@@ -382,6 +451,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   number: { color: colors.muted, fontVariant: ['tabular-nums'] },
+  plain: { fontFamily: typography.small.fontFamily, fontWeight: typography.small.fontWeight, color: colors.inkSoft },
   item: { flexDirection: 'row', gap: spacing.sm, paddingLeft: spacing.xs },
   box: {
     gap: 2,

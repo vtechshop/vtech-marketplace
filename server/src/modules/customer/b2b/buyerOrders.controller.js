@@ -3,6 +3,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import disputeService from '../../../services/dispute.service.js';
+import paymentRecoveryService from '../../../services/paymentRecovery.service.js';
 import { CHANNELS } from '../../../constants/status.js';
 
 /**
@@ -87,17 +88,22 @@ export const getOrder = asyncHandler(async (req, res) => {
    * dispute does not put the button back.
    */
   const disputedBefore = await disputeService.hasDisputeFor(order._id);
+  // Security Fix 3: only a single-seller order from this buyer's accepted
+  // quotation can be disputed — the rule `disputeService.open` enforces.
+  const eligible = await disputeService.isEligibleForDispute(order, req.auth.userId);
+  const { paymentRecovery, cancelBlocked } = await paymentRecoveryService.viewFor(order);
 
   return sendSuccess(res, {
     message: 'Order fetched',
     data: {
       order: order.toCustomerJSON(),
       shipments: shipments.map((shipment) => shipment.toBuyerJSON()),
-      canCancel: fulfillmentService.BUYER_CANCELLABLE.includes(order.status),
+      canCancel: fulfillmentService.BUYER_CANCELLABLE.includes(order.status) && !cancelBlocked,
+      paymentRecovery,
       canConfirmDelivery: ['SHIPPED', 'IN_TRANSIT'].includes(order.status),
       canRequestRefund: fulfillmentService.REFUNDABLE_STATES.includes(order.status),
       canDispute:
-        fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !disputedBefore,
+        eligible && fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !disputedBefore,
     },
   });
 });

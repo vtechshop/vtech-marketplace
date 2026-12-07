@@ -14,7 +14,7 @@ import PageLoader from '@/components/feedback/PageLoader';
  * send the user back where they were going.
  */
 export function ProtectedRoute({ children }) {
-  const { isLoading, isAuthenticated, signOutNotice } = useAuth();
+  const { isLoading, isAuthenticated, signOutNotice, endedUserId } = useAuth();
   const location = useLocation();
 
   if (isLoading) return <PageLoader label="Checking your session…" />;
@@ -22,13 +22,11 @@ export function ProtectedRoute({ children }) {
   if (!isAuthenticated) {
     // `notice` is set only when this app ended the session itself and has a
     // reason to give (a password change). It changes nothing about who may pass.
-    return (
-      <Navigate
-        to="/login"
-        replace
-        state={signOutNotice ? { from: location, notice: signOutNotice } : { from: location }}
-      />
-    );
+    // `fromUserId` is whose page this was: the sign-in page returns here only
+    // if that same account signs in again (see Login.jsx).
+    const state = { from: location, fromUserId: endedUserId ?? null };
+    if (signOutNotice) state.notice = signOutNotice;
+    return <Navigate to="/login" replace state={state} />;
   }
 
   return children ?? <Outlet />;

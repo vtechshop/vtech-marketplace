@@ -25,7 +25,8 @@ test.describe('public storefront', () => {
     await expect(page.getByRole('heading', { name: /new arrivals/i })).toBeVisible();
 
     const text = await expectRendered(page);
-    expect(text).toMatch(/marketplace/i);
+    // The storefront's own name (AgriMarket), in its header and footer.
+    expect(text).toMatch(/agrimarket/i);
     expect(text, 'internal seed/debug wording reached the home page').not.toMatch(INTERNAL_WORDING);
     page.expectClean();
   });

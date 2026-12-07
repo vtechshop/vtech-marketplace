@@ -15,6 +15,7 @@ import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { ROLES } from '../constants/roles.js';
 import { SELLER_STATUS, CHANNELS, CHANNEL_VALUES } from '../constants/status.js';
+import { SELLER_TERMS_VERSION } from '../constants/sellerTerms.js';
 
 /**
  * ==========================================================================
@@ -323,7 +324,15 @@ export function missingVerificationRequirements(seller, documents = []) {
  * through the state machine, so a seller who is already APPROVED or SUSPENDED
  * cannot re-enter the queue by calling this.
  */
-export async function submitVerification(userId, { note } = {}, { req } = {}) {
+export async function submitVerification(userId, { note, acceptSellerTerms } = {}, { req } = {}) {
+  /**
+   * The Seller Terms are accepted HERE, on every submission. The route's schema
+   * already requires it; this is the backstop for a caller that is not the route.
+   */
+  if (acceptSellerTerms !== true) {
+    throw ApiError.badRequest('Accept the Seller Terms to submit your application for review');
+  }
+
   const preflight = await requireByUser(userId);
 
   /**
@@ -433,6 +442,7 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
     sellerStateMachine.assertTransition(seller.status, SELLER_STATUS.UNDER_REVIEW);
     seller.status = SELLER_STATUS.UNDER_REVIEW;
     seller.statusReason = null;
+    seller.sellerTermsAcceptance = { version: SELLER_TERMS_VERSION, acceptedAt: new Date() };
     await seller.save({ session });
 
     return { submission: created, seller, round, documentCount: documents.length };
@@ -459,7 +469,7 @@ export async function submitVerification(userId, { note } = {}, { req } = {}) {
     action: AUDIT_ACTIONS.SELLER_VERIFICATION_SUBMITTED,
     resourceType: 'SellerVerification',
     resourceId: submission._id,
-    after: { round, documentCount },
+    after: { round, documentCount, sellerTermsVersion: SELLER_TERMS_VERSION },
   });
 
   // After the commit. Tells the seller we have their documents, and puts the

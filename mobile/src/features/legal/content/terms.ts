@@ -1,4 +1,4 @@
-import { APP_NAME, OPERATOR, hasContactDetails, legal } from '../config';
+import { APP_NAME, OPERATOR, OPERATOR_PHRASE, hasContactDetails, legal } from '../config';
 import type { LegalSection } from '../types';
 
 /**
@@ -16,7 +16,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     title: "Introduction",
     blocks: [
     { p: [`${APP_NAME} is an online marketplace. Independent sellers list products on it, and buyers purchase them either as retail customers or, for a business, through wholesale quotations. These Terms & Conditions (the “Terms”) set out the rules for using it.`] },
-    { p: [`In these Terms, “we”, “us” and “the platform” mean ${OPERATOR}. “You” means anybody who visits or uses ${APP_NAME}, with or without an account.`] },
+    { p: [`In these Terms, “we”, “us” and “the platform” mean ${OPERATOR_PHRASE}. “You” means anybody who visits or uses ${APP_NAME}, with or without an account.`] },
     ],
   },
   {
@@ -81,7 +81,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
       [`Respond to quotation requests and to disputes raised by buyers.`],
       [`Comply with the tax, consumer-protection, product-safety and other laws that apply to your business and your products.`],
     ] },
-    { p: [`The platform charges a fee on sales. Money a seller earns from a delivered order is held for a period set by the platform before it becomes payable, and is reduced if that order is later cancelled or refunded. Payouts are made to the bank account the seller has registered.`] },
+    { p: [`The platform charges a fee on sales, and money a seller earns from a delivered order is held for a period before it becomes payable. The fee, the holding period and the other rules for selling are set out in the `, { link: `Seller Terms`, to: '/seller-terms' }, `, which a seller accepts when applying. Earnings are reduced if an order is later cancelled or refunded, and payouts are made to the bank account the seller has registered.`] },
     { p: [`Advertising on the platform — sponsored product campaigns and sponsored placements won at auction — is optional, is charged separately, and is subject to our review of what is shown.`] },
     ],
   },
@@ -118,6 +118,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     blocks: [
     { p: [`Sellers are responsible for dispatching and delivering the products they sell. Any delivery time shown or given is an estimate, not a guarantee.`] },
     { p: [`You can follow an order’s progress from your account. Delivery is made to the address given with the order; please check it carefully, because it cannot be relied on to be changed after the order is confirmed.`] },
+    { p: [`How delivery charges, delivery areas and delivery times work for retail and wholesale orders is set out in the `, { link: `Shipping & Delivery Policy`, to: '/shipping-policy' }, `.`] },
     ],
   },
   {
@@ -129,7 +130,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     { p: [{ b: `Cancelling a wholesale order.` }, ` A business buyer can cancel a wholesale order while it is awaiting payment, confirmed or processing. Cancellation is no longer available once the order has been packed. If a paid wholesale order is cancelled within that time, a refund of the full amount paid is started automatically.`] },
     { p: [{ b: `Refund requests and disputes on a wholesale order.` }, ` A refund can be requested from the order only once a wholesale order that has been paid for is delivered. Between the order being packed and being shipped, no refund request is available to the buyer. From the time the order is shipped, the buyer may be able to raise a dispute on it, as described under “B2B Purchases”.`] },
     { p: [{ b: `Returns and replacements.` }, ` Whether a product can be returned or replaced, and for how long after delivery, is set by its seller and shown on the product page. Some products are not returnable.`] },
-    { p: [{ b: `Refunds.` }, ` Refunds are issued by the platform, not automatically. When a paid order is cancelled, or a refund is otherwise approved, the amount is sent back through the payment provider to the method used to pay, and is complete when the provider confirms it; how long it then takes to reach you depends on the provider and your bank. For an order paid in cash, the refund is returned by whoever collected the cash.`] },
+    { p: [{ b: `Refunds.` }, ` Refunds are sent by the platform through the payment provider. Cancelling a paid order in a way that qualifies for a refund starts the refund automatically; any other refund is started once the platform approves it. The amount is sent back to the method used to pay, and is complete when the provider confirms it. When a refund is started, and how long it usually takes to reach you, are set out in the `, { link: `Refund & Cancellation Policy`, to: '/refund-policy' }, `. For an order paid in cash, the refund is returned by whoever collected the cash.`] },
     { p: [`These Terms do not limit any right you have under applicable consumer law.`] },
     ],
   },
@@ -209,7 +210,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     id: 'contact',
     title: "Contact Information",
     blocks: [
-    ...(hasContactDetails ? [{ p: [`Questions about these Terms, an order or your account can be sent to:`] }, { contact: 'full' as const }] : [{ p: [`If you have an account, questions about a wholesale order can be raised with its seller from the order or request itself, and a problem with a wholesale order can be raised as a dispute there.`] }]),
+    ...(hasContactDetails ? [{ p: [`Questions about these Terms, a retail or wholesale order, or your account can be sent to:`] }, { contact: 'full' as const }] : [{ p: [`If you have an account, questions about a wholesale order can be raised with its seller from the order or request itself, and a problem with a wholesale order can be raised as a dispute there.`] }]),
     ],
   },
 ];

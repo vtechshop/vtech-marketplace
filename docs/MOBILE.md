@@ -167,10 +167,38 @@ AFFILIATE. Deliberately excluded are CATALOG, SELLER, ADS and ADMIN_OPS — a
 product approval can wait for the app to be opened, and paging somebody's
 personal phone about a sweep failure is how push permission gets revoked.
 
-**The payload is thin.** Title, one line, and a relative link. A push body
-appears on a lock screen, in a shade and on a paired watch — none of which the
-recipient controls who is looking at. No amount, address, customer name or
-order contents. The Android channel is `PRIVATE` for the same reason.
+**The payload is generic (Security Fix 2).** A push appears on a lock screen,
+in a shade and on a paired watch — none of which the recipient controls who is
+looking at. So it never carries the in-app title or body. The title is
+`Marketplace` and the body a fixed, variable-free line per category
+(`pushLockScreenText` in `constants/notifications.js`), e.g. "There is an update
+to one of your orders. Open the app to see it." The data is `{ notificationId }`
+and nothing else — no link, no order id. The Android channel stays `PRIVATE`.
+
+**A tap is resolved by the server, as whoever is signed in.** The app sends the
+id to `POST /customer/notifications/:id/read`, which answers only the
+notification's recipient (404 to anybody else) and returns the link. Each tap is
+claimed once by its OS identifier (`notificationTaps.ts`); the launch tap is read
+once and cleared. A tap made while signed out waits, and is followed after sign-in
+only if the server says it belongs to that account.
+
+**A device is bound to the sign-in that registered it.** Each sign-in has a
+`sessionId` that survives refresh rotation; the access token carries it as
+`sid`, and `POST /devices` stores it on the device row. Delivery only uses
+devices whose session is still live, and re-checks the recipient is not
+suspended at send time.
+
+| Event | Devices retired |
+| --- | --- |
+| Sign out on one phone (`/auth/logout`) | that phone only (its session) |
+| Sign out everywhere, password change, password reset, admin suspend, admin revoke-sessions, role change, refresh-token reuse | all of the account's devices (`revokeRefreshSessions`) |
+| Session expires or is refused, nobody told the server | not retired, but never delivered to (session not live) |
+| Another account registers the same phone | row reassigned to the new account and session |
+
+The app registers silently (permission already granted) on every sign-in,
+sign-up and launch — not only from the notifications screen — and on sign-out
+removes only its own `deviceKey`. A forced sign-out forgets the key locally and
+clears the shade and badge.
 
 **A partial batch is a success.** Three handsets where one token is dead means
 the person was reached; retrying would re-notify the two that already received

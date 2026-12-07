@@ -56,10 +56,18 @@ export const ENDPOINTS = Object.freeze({
     search: '/catalog/search',
     searchFacets: '/catalog/search/facets',
     categoryTree: '/catalog/categories/tree',
+    // The Categories page: the whole tree, with counts and a picture for each.
+    categoryBrowse: '/catalog/categories/browse',
     discover: '/catalog/discover',
     related: (productId) => `/catalog/products/${productId}/related`,
     // A product's reviews and rating summary — public, like the product.
     productReviews: (productId) => `/catalog/products/${productId}/reviews`,
+  },
+
+  // "Ask AI": signed-in customers' support assistant.
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
   },
 
   customer: {
@@ -92,6 +100,8 @@ export const ENDPOINTS = Object.freeze({
       // configuration withheld. Discovery and the RFQ product picker read it.
       products: '/customer/b2b/products',
       productById: (id) => `/customer/b2b/products/${id}`,
+      // The Wholesale Home's banners — signed in, like the catalogue.
+      banners: '/customer/b2b/banners',
       // Adds the business buyer role to the SIGNED-IN account. Takes no body.
       register: '/customer/b2b/register',
       rfqs: '/customer/b2b/rfqs',
@@ -266,6 +276,10 @@ export const ENDPOINTS = Object.freeze({
     register: '/vendor/register',
     me: '/vendor/me',
     profile: '/vendor/profile',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     channels: '/vendor/channels',
     dashboard: '/vendor/dashboard',
     documents: '/vendor/documents',
@@ -296,6 +310,8 @@ export const ENDPOINTS = Object.freeze({
      * surface under `admin.categories`, behind a different permission.
      */
     categories: '/vendor/categories',
+    /** The seller's own category requests still waiting for an administrator. */
+    categoryRequests: '/vendor/categories/requests',
 
     inventory: '/vendor/inventory',
     inventoryByProduct: (id) => `/vendor/inventory/${id}`,
@@ -306,14 +322,22 @@ export const ENDPOINTS = Object.freeze({
   admin: {
     sellers: '/admin/sellers',
     verificationQueue: '/admin/sellers/verifications',
+    /** Read-only. PAN masked; the signature only as a short-lived preview. */
+    sellerBilling: (sellerId) => `/admin/sellers/${sellerId}/billing`,
     verificationById: (id) => `/admin/sellers/verifications/${id}`,
     reviewVerification: (id) => `/admin/sellers/verifications/${id}/review`,
     sellerSuspension: (sellerId) => `/admin/sellers/${sellerId}/suspension`,
     pendingProducts: '/admin/products/pending',
     productById: (id) => `/admin/products/${id}`,
     reviewProduct: (id) => `/admin/products/${id}/review`,
+    // Every listing, across sellers; one taken down or put back (Task 5).
+    products: '/admin/products',
+    suspendProduct: (id) => `/admin/products/${id}/suspend`,
+    reinstateProduct: (id) => `/admin/products/${id}/reinstate`,
     categories: '/admin/categories',
     categoryById: (id) => `/admin/categories/${id}`,
+    approveCategory: (id) => `/admin/categories/${id}/approve`,
+    rejectCategory: (id) => `/admin/categories/${id}/reject`,
 
     banners: '/admin/banners',
     bannerById: (id) => `/admin/banners/${id}`,

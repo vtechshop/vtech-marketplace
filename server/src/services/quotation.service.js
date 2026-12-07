@@ -11,7 +11,7 @@ import orderService from './order.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { addMoney, applyRate, assertMinor } from '../utils/money.js';
-import { QUOTE_AUTHOR, QUOTE_STATUS, QUOTE_VERSION_KIND } from '../constants/status.js';
+import { QUOTE_AUTHOR, QUOTE_STATUS, QUOTE_VERSION_KIND, RFQ_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
@@ -301,6 +301,10 @@ async function appendVersion(quotation, { author, authorType, kind, lines, total
  */
 export async function createForRfq(rfqId, sellerId, input, { actorId, req } = {}) {
   const rfq = await rfqService.getForSeller(rfqId, sellerId);
+
+  // Checked again here, independently of the read above: a quotation against a
+  // request the buyer never sent must be impossible whoever calls this.
+  if (rfq.status === RFQ_STATUS.DRAFT) throw ApiError.notFound('RFQ not found');
 
   if (rfqService.isTerminal(rfq)) {
     throw ApiError.conflict(`This RFQ is ${rfq.status.toLowerCase()} and cannot be quoted.`);

@@ -220,11 +220,87 @@ export interface PendingProduct extends ReviewProduct {
   seller: ReviewSeller | null;
 }
 
+/** Why, when and by whom a listing was taken down — its latest PRODUCT_SUSPENDED audit row. */
+export interface ListingSuspension {
+  reason: string | null;
+  at: string | null;
+  by: string | null;
+}
+
+/** Whether a suspended listing may go back on sale now, and if not, why — the server's own check. */
+export interface ListingReinstatement {
+  eligible: boolean;
+  problems: { field: string; message: string }[];
+}
+
+/** One row of `GET /admin/products` — every listing, across sellers (Task 5). */
+export interface AdminListing extends ReviewProduct {
+  seller: ReviewSeller | null;
+  /** Set only on a SUSPENDED listing. */
+  suspension: ListingSuspension | null;
+  reinstatement: ListingReinstatement | null;
+}
+
 export interface ProductReviewDetail {
   /** Null when the id names no product: the server answers 200 with nothing. */
   product: ReviewProduct | null;
   readiness?: { field: string; message: string }[];
   seller?: ReviewSeller | null;
+  /**
+   * When the listing was approved — the time of its latest PRODUCT_APPROVED
+   * audit row, from the admin endpoint only. Null unless the listing is
+   * approved now (approved or published). Only the time: never who or how.
+   */
+  approvedAt?: string | null;
+  /** The listing's latest AI review, as the server reports it (`toAdminView`). Advice, never a decision. */
+  aiReview?: AdminAiReview | null;
+}
+
+/* -------------------------------------------------------------------------- *
+ * The AI review of a listing — `productAiReview.toAdminView()`, admin only
+ * -------------------------------------------------------------------------- */
+
+export interface AdminAiReviewImage {
+  /** The image's position in the listing — never a storage id or URL. */
+  position: number;
+  outcome: string;
+  wrongItem: boolean | null;
+  textMismatch: boolean | null;
+  lowQuality: boolean | null;
+  contactDetails: boolean | null;
+  confidence: number | null;
+  note: string | null;
+}
+
+export interface AdminAiReview {
+  id: string;
+  status: string;
+  recommendation: string | null;
+  confidence: number | null;
+  reasons: { code: string; message: string; field: string | null }[];
+  flags: string[];
+  textFlags?: string[];
+  imageReview: {
+    status: string;
+    notCheckedCode: string | null;
+    eligible: number | null;
+    sent: number;
+    checked: number;
+    failed: number;
+    images: AdminAiReviewImage[];
+    confidence: number | null;
+    flags: string[];
+  } | null;
+  trigger?: string;
+  /** Whether the server approved it by itself, or why not. Null: not considered. */
+  autoApproval: { outcome: string; blockers: string[]; evaluatedAt: string | null } | null;
+  attempts?: number;
+  lastErrorCode?: string | null;
+  provider?: string;
+  model: string | null;
+  promptVersion?: string;
+  requestedAt?: string | null;
+  completedAt?: string | null;
 }
 
 /* -------------------------------------------------------------------------- *
@@ -243,6 +319,10 @@ export interface AdminCategory {
   isActive: boolean;
   position: number | null;
   defaultTaxRateBasisPoints: number | null;
+  /** PENDING: a seller's request, switched off until an administrator approves it. */
+  approvalStatus?: 'PENDING' | 'APPROVED';
+  /** Who asked for it, when a seller did. */
+  requestedBy?: { businessName: string | null; at: string | null } | null;
 }
 
 /** `createCategorySchema` / `updateCategorySchema` — these fields and no others. */
@@ -388,6 +468,12 @@ export interface PlatformSettings {
     suspendedSellerPayoutsAllowed: boolean;
   };
   cod: { enabled: boolean; maxOrderAmount: number | null };
+  /**
+   * AI auto-approval: the administrators' switch (`enabled`, since
+   * `enabledAt`) and whether this deployment allows it at all
+   * (`allowedByDeployment`, the server's AI_AUTO_APPROVE_ALLOWED).
+   */
+  aiAutoApprove?: { enabled: boolean; enabledAt: string | null; allowedByDeployment: boolean };
   updatedAt: string | null;
 }
 
@@ -398,4 +484,6 @@ export interface SettingsPatch {
   maintenance?: { enabled?: boolean; message?: string };
   limits?: { sellerRegistrationOpen?: boolean; affiliateRegistrationOpen?: boolean };
   cod?: { enabled?: boolean; maxOrderAmount?: number | null };
+  /** Only the switch: `enabledAt` is the server's. */
+  aiAutoApprove?: { enabled: boolean };
 }

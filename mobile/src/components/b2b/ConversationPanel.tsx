@@ -6,6 +6,7 @@ import { dateTime } from '../../features/b2b/display';
 import type { ApiError } from '../../api/client';
 import { LoadError } from './bits';
 import { useRefetchOnScreenFocus } from '../../lib/appFocus';
+import { ContactDetailsNotice, ContactDetailsErrors } from './ContactDetailsNotice';
 
 /**
  * The procurement thread on a request — the phone's `ConversationPanel`.
@@ -129,10 +130,12 @@ export function ConversationPanel({ conversationId }: { conversationId: string }
       {send.isError ? (
         <View style={{ marginTop: spacing.sm }}>
           <Alert tone="danger">{send.error.message}</Alert>
+          <ContactDetailsErrors error={send.error} />
         </View>
       ) : null}
 
       <View style={{ marginTop: spacing.md }}>
+        <ContactDetailsNotice testID="conversation-contact-warning" />
         <Input
           label="Message"
           value={draft}

@@ -13,6 +13,11 @@ import {
 import { statusTone } from './OrderCard';
 import { LineThumb } from './customer/LineBits';
 import { OrderTracking } from './customer/OrderTracking';
+import type { PaymentRecovery } from '../api/types';
+import {
+  UNRESOLVED_PAYMENT_MESSAGE,
+  isPaymentBeingVerified,
+} from '../features/payments/razorpayRetry';
 
 /**
  * One order, in full — the body shared by a shopper's order and a wholesale one
@@ -52,6 +57,7 @@ export function OrderDetailView({
   order,
   canCancel,
   canConfirmDelivery,
+  paymentRecovery,
   onCancel,
   onConfirmDelivery,
   onPayNow,
@@ -66,6 +72,8 @@ export function OrderDetailView({
   order: OrderView;
   canCancel: boolean;
   canConfirmDelivery: boolean;
+  /** The server's decision on paying this order again. */
+  paymentRecovery?: PaymentRecovery;
   onCancel: () => void;
   onConfirmDelivery: () => void;
   /** Opens the payment screen for this order. */
@@ -89,6 +97,8 @@ export function OrderDetailView({
   const cancelled = order.status === 'CANCELLED';
   // Still to be paid for, online. A cash-on-delivery order is paid at the door.
   const awaitingPayment = AWAITING_PAYMENT.includes(order.status) && !paid && !isCod;
+  // The server's decision: a gateway payment on this order is still being established.
+  const paymentVerifying = awaitingPayment && isPaymentBeingVerified(paymentRecovery);
 
   const address = order.shippingAddress;
   const methodName = paymentMethodLabel(method);
@@ -129,7 +139,23 @@ export function OrderDetailView({
         </Alert>
       ) : null}
 
-      {awaitingPayment ? (
+      {paymentVerifying ? (
+        <Alert tone="warning" title="Your payment is being verified" testID="order-payment-verifying">
+          <AppText variant="small" color={colors.inkSoft}>
+            {UNRESOLVED_PAYMENT_MESSAGE}
+          </AppText>
+          <View style={{ marginTop: spacing.sm }}>
+            <Button
+              title="Check payment status"
+              onPress={onPayNow}
+              disabled={busy}
+              testID="check-payment-status"
+            />
+          </View>
+        </Alert>
+      ) : null}
+
+      {awaitingPayment && !paymentVerifying ? (
         <Alert tone="warning" title="Awaiting payment" testID="order-awaiting-payment">
           <AppText variant="small" color={colors.inkSoft}>
             This order is held until payment is completed
@@ -153,9 +179,11 @@ export function OrderDetailView({
         </Alert>
       ) : null}
 
-      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' ? (
+      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && !paymentVerifying ? (
         <Alert tone="danger" title="The last payment did not go through" testID="order-payment-failed">
-          Nothing was charged. You can try again from the payment page.
+          {paymentRecovery?.requiresGatewayConfirmation
+            ? 'You can try again from the payment page.'
+            : 'You can try again from the payment page. If your bank shows a payment for this order, it is matched to the order automatically, or refunded in full.'}
         </Alert>
       ) : null}
 

@@ -25,6 +25,7 @@ import { ConversationPanel } from '../../../src/components/b2b/ConversationPanel
 import { QuotationCard } from '../../../src/components/b2b/QuotationTerms';
 import { AcceptQuoteForm, CounterOfferForm, ReasonForm } from '../../../src/components/b2b/RfqForms';
 import { RfqTimeline } from '../../../src/components/b2b/RfqTimeline';
+import { ContactDetailsNotice, ContactDetailsErrors } from '../../../src/components/b2b/ContactDetailsNotice';
 import {
   Alert,
   AppText,
@@ -164,6 +165,7 @@ export default function BuyerRfqDetail() {
         title="Reject this quotation?"
         description={`The supplier will be told you are not going ahead with ${requestTitle(item.lines)}. This closes the request.`}
         confirmLabel="Reject quotation"
+        contactWarning
         isPending={reject.isPending}
         error={reject.error}
         onCancel={close}
@@ -443,6 +445,7 @@ function AnswerForm({ rfqId, clarificationId }: { rfqId: string; clarificationId
 
   return (
     <View style={{ marginTop: spacing.md }}>
+      <ContactDetailsNotice testID={`clarification-contact-warning-${clarificationId}`} />
       <Input
         label="Your answer"
         value={text}
@@ -452,6 +455,7 @@ function AnswerForm({ rfqId, clarificationId }: { rfqId: string; clarificationId
         error={answer.isError ? answer.error.message : undefined}
         testID={`clarification-answer-${clarificationId}`}
       />
+      {answer.isError ? <ContactDetailsErrors error={answer.error} /> : null}
       <Button
         title="Send answer"
         size="sm"

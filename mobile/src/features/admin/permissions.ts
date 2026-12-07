@@ -31,6 +31,9 @@ export const PERMISSIONS = {
   SELLER_APPROVE: 'seller:approve',
   SELLER_SUSPEND: 'seller:suspend',
   PRODUCT_APPROVE: 'product:approve',
+  PRODUCT_READ_ANY: 'product:read:any',
+  /** Taking ONE listing down and putting it back — not the seller's account. */
+  PRODUCT_SUSPEND: 'product:suspend',
   CATEGORY_MANAGE: 'category:manage',
   /** The Home banners — the storefront's own promotional artwork. */
   CONTENT_MANAGE: 'content:manage',
@@ -110,6 +113,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/users', label: 'Users', group: 'marketplace', permission: PERMISSIONS.USER_READ_ANY },
   { to: '/admin/sellers', label: 'Sellers', group: 'marketplace', permission: PERMISSIONS.SELLER_APPROVE },
   { to: '/admin/products', label: 'Products', group: 'marketplace', permission: PERMISSIONS.PRODUCT_APPROVE },
+  { to: '/admin/listings', label: 'Listings', group: 'marketplace', permission: PERMISSIONS.PRODUCT_READ_ANY },
   { to: '/admin/categories', label: 'Categories', group: 'marketplace', permission: PERMISSIONS.CATEGORY_MANAGE },
   { to: '/admin/banners', label: 'Banners', group: 'marketplace', permission: PERMISSIONS.CONTENT_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },

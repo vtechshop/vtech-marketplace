@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
+import { returnPath } from '@/features/auth/returnPath';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { Input } from '@/components/ui/Input';
@@ -49,9 +50,10 @@ export function Login() {
     setIsSubmitting(true);
 
     try {
-      await login(form);
-      // Return the user to wherever ProtectedRoute intercepted them.
-      navigate(location.state?.from?.pathname ?? '/dashboard', { replace: true });
+      const signedIn = await login(form);
+      // Return the user to wherever ProtectedRoute intercepted them — but only
+      // if it was their own page (see returnPath).
+      navigate(returnPath(location.state, signedIn), { replace: true });
     } catch (error) {
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);

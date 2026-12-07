@@ -192,12 +192,14 @@ test('registration offers exactly the account types the server accepts', async (
    *
    * ADMIN is still absent, and that assertion has not moved - it is the one
    * that matters, and the backend schema refuses it regardless.
+   *
+   * Affiliate is offered only while the programme is open to new members
+   * (`config/features.js` AFFILIATE_PROGRAMME_OPEN), and it is closed.
    */
   expect(options.map((text) => text.trim())).toEqual([
     'Customer',
     'Business buyer',
     'Vendor',
-    'Affiliate',
   ]);
   await expect(page.getByRole('option', { name: /admin/i })).toHaveCount(0);
 

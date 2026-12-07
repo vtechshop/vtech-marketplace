@@ -3,6 +3,7 @@ import ApiError from '../../utils/ApiError.js';
 import { sendSuccess } from '../../utils/ApiResponse.js';
 import invoiceService from '../../services/invoice.service.js';
 import { renderInvoicePdf } from '../../services/invoicePdf.js';
+import { loadInvoiceImages } from '../../services/invoiceImages.js';
 
 /**
  * Invoices for the three people who may see one — the customer who placed the
@@ -13,7 +14,7 @@ import { renderInvoicePdf } from '../../services/invoicePdf.js';
 
 /** The PDF itself: shown in place, or as a download with the invoice number as its name. */
 async function sendPdf(res, invoice, download) {
-  const pdf = await renderInvoicePdf(invoice);
+  const pdf = await renderInvoicePdf(invoice, { images: await loadInvoiceImages(invoice) });
   const filename = `${invoice.invoiceNumber.replace(/\//g, '-')}.pdf`;
   res.set({
     'Content-Type': 'application/pdf',

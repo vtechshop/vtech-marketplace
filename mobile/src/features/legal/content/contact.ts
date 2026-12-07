@@ -20,7 +20,7 @@ export const CONTACT_SECTIONS: LegalSection[] = [
     blocks: [
     ...(legal.supportEmail || legal.supportPhone ? [{ p: [`For a question about the marketplace, an order or your account, you can reach us at:`] }, { contact: 'channels' as const }] : [{ note: NOT_PUBLISHED }]),
     ...(legal.entityName || legal.address ? [{ contact: 'entity' as const }] : []),
-    { p: [`Many questions can be answered straight from your account, without waiting for a reply. The sections below say where.`] },
+    { p: [`Support covers retail orders and wholesale requests, quotations, orders and disputes alike. Many questions can be answered straight from your account, without waiting for a reply. The sections below say where.`] },
     ],
   },
   {
@@ -79,7 +79,7 @@ export const CONTACT_SECTIONS: LegalSection[] = [
     title: "Privacy Requests",
     blocks: [
     { p: [`How your personal information is handled is set out in the `, { link: `Privacy Policy`, to: '/privacy' }, `. You can correct your name, phone number and addresses, and change your notification settings, from your account at any time.`] },
-    ...(hasContactDetails ? [{ p: [`For any other request about your personal information — including a request to delete your account — use the support contact above, and tell us the email address registered on your account.`] }] : [{ p: [`Other requests about your personal information, including a request to delete your account, need a contact address. One has not been published yet; this page will show it once ${OPERATOR} has provided it.`] }]),
+    ...(hasContactDetails ? [{ p: [`For any other request about your personal information, use the support contact above, and tell us the email address registered on your account. To ask for your account to be deleted, follow the steps on the `, { link: `Delete your account`, to: '/account-deletion' }, ` page.`] }] : [{ p: [`Other requests about your personal information, including a request to delete your account, need a contact address. One has not been published yet; this page will show it once ${OPERATOR} has provided it.`] }]),
     ],
   },
   {
@@ -91,6 +91,10 @@ export const CONTACT_SECTIONS: LegalSection[] = [
       [{ link: `Terms & Conditions`, to: '/terms' }],
       [{ link: `Privacy Policy`, to: '/privacy' }],
       [{ link: `Refund & Cancellation Policy`, to: '/refund-policy' }],
+      [{ link: `Shipping & Delivery Policy`, to: '/shipping-policy' }],
+      [{ link: `Seller Terms`, to: '/seller-terms' }],
+      [{ link: `Delete your account`, to: '/account-deletion' }],
+      [{ link: `About ${APP_NAME}`, to: '/about' }],
     ] },
     ],
   },

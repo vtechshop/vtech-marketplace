@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../api/client';
 import { ADMIN_ENDPOINTS } from '../core/endpoints';
-import { bannerKeys } from '../../banners/useBanners';
+import { bannerKeys, type BannerChannel } from '../../banners/useBanners';
 import type { PickedFile } from '../../vendor/sellerProfile';
 
 /**
  * The administrators' Home banners — the website's `useAdminBanners`, against
- * the same endpoints. Every write refreshes this list and the storefront's.
+ * the same endpoints. Two lists, one per Home: B2C (the retail Home) and B2B
+ * (the Wholesale Home). Every write refreshes these lists and both Homes'.
  */
 
 export type BannerStatus = 'LIVE' | 'OFF' | 'SCHEDULED' | 'EXPIRED' | 'PRODUCT_UNAVAILABLE';
@@ -17,6 +18,8 @@ export interface AdminBanner {
   altText: string;
   image: { url: string; width: number | null; height: number | null };
   product: { id: string; name: string | null; sku: string | null; visible: boolean } | null;
+  /** Which Home shows it. */
+  channel: BannerChannel;
   isActive: boolean;
   position: number;
   startAt: string | null;
@@ -26,6 +29,7 @@ export interface AdminBanner {
 
 export interface BannerFields {
   name?: string;
+  channel?: BannerChannel;
   altText?: string;
   productId?: string | null;
   isActive?: boolean;
@@ -35,10 +39,12 @@ export interface BannerFields {
 
 export const adminBannerKeys = { all: ['admin', 'banners'] as const };
 
-export function useAdminBanners() {
+/** One Home's banners: B2C (retail) or B2B (wholesale). */
+export function useAdminBanners(channel: BannerChannel = 'B2C') {
   return useQuery({
-    queryKey: adminBannerKeys.all,
-    queryFn: async ({ signal }) => (await api.get<{ banners: AdminBanner[] }>(ADMIN_ENDPOINTS.banners, { signal })).banners,
+    queryKey: [...adminBannerKeys.all, channel],
+    queryFn: async ({ signal }) =>
+      (await api.get<{ banners: AdminBanner[] }>(ADMIN_ENDPOINTS.banners, { params: { channel }, signal })).banners,
     staleTime: 0,
   });
 }
@@ -93,9 +99,10 @@ export function useSetBannerActive() {
   );
 }
 
+/** Every banner of one Home, in the new order. */
 export function useReorderBanners() {
-  return useBannerWrite((bannerIds: string[]) =>
-    api.put<{ banners: AdminBanner[] }>(ADMIN_ENDPOINTS.bannerOrder, { bannerIds }),
+  return useBannerWrite(({ channel, bannerIds }: { channel: BannerChannel; bannerIds: string[] }) =>
+    api.put<{ banners: AdminBanner[] }>(ADMIN_ENDPOINTS.bannerOrder, { channel, bannerIds }),
   );
 }
 

@@ -70,7 +70,7 @@ name: Customer 41 - cancel an in-flight payment, resume, cancel again
       id: "order-status"
 - assertVisible: "Payment: Failed"
 - assertVisible: "The last payment did not go through"
-- assertVisible: "Nothing was charged\\. You can try again from the payment page\\."
+- assertVisible: "You can try again from the payment page\\. If your bank shows a payment for this order, it is matched to the order automatically, or refunded in full\\."
 - assertVisible: "This order is held until payment is completed\\. [^0-9]*418\\.95 is still to be paid\\."
 - scrollUntilVisible:
     element:

@@ -318,6 +318,31 @@ export interface OrderDetail {
   order: OrderDTO;
   canCancel: boolean;
   canConfirmDelivery: boolean;
+  /** The server's decision on paying this order again. See `PaymentRecovery`. */
+  paymentRecovery?: PaymentRecovery;
+}
+
+/**
+ * May this order be paid again? `paymentRecovery.service.js`.
+ *
+ * Worked out by the server from the whole attempt history and the gateway's own
+ * answer, and enforced when a payment is started.
+ */
+export type RetryBlockReason =
+  | 'ORDER_NOT_PAYABLE'
+  | 'ATTEMPT_IN_PROGRESS'
+  | 'PAYMENT_CAPTURED'
+  | 'PAYMENT_REFUNDED'
+  | 'PAYMENT_UNRESOLVED'
+  | 'GATEWAY_UNAVAILABLE'
+  | 'RECONCILIATION_REQUIRED'
+  | 'HISTORY_UNAVAILABLE';
+
+export interface PaymentRecovery {
+  retryEligible: boolean;
+  retryBlockReason: RetryBlockReason | null;
+  /** The order has an attempt whose gateway must confirm what became of it. */
+  requiresGatewayConfirmation: boolean;
 }
 
 export interface AddressDTO {
@@ -344,6 +369,24 @@ export interface AddressDTO {
 export type PaymentStatus = 'INITIATED' | 'PENDING' | 'PAID' | 'FAILED' | 'CANCELLED' | 'REFUNDED';
 
 /**
+ * What Razorpay Standard Checkout opens with — `razorpay.provider.js`
+ * `checkoutParams`. Present only on a live attempt.
+ *
+ * PUBLIC VALUES, ALL FROM THE SERVER: the publishable key id, the order the
+ * server opened, its amount in paise and currency, and the buyer's own prefill.
+ * The app never builds, changes or guesses any of them.
+ */
+export interface RazorpayCheckoutDetails {
+  keyId: string;
+  orderId: string;
+  amount: number;
+  currency: string;
+  name?: string;
+  description?: string;
+  prefill?: { name?: string; email?: string; contact?: string };
+}
+
+/**
  * What opening an attempt answers with — `payment.service.js` `initiate`.
  *
  * Note `paymentId`: this is the ONE place the id travels under that name. Every
@@ -358,6 +401,8 @@ export interface PaymentAttempt {
   /** A hosted payment page, when the provider has one. Null when it does not. */
   redirectUrl: string | null;
   expiresAt: string | null;
+  /** Null for a provider with no client checkout (the mock). */
+  checkout?: RazorpayCheckoutDetails | null;
   reused: boolean;
 }
 
@@ -375,6 +420,8 @@ export interface PaymentDTO {
   reference: string | null;
   failure: { code: string; message: string | null } | null;
   attempt: number;
+  /** `paymentService.customerView`: live Razorpay attempts only, otherwise null. */
+  checkout?: RazorpayCheckoutDetails | null;
 }
 
 /** `cashOnDelivery.service.js` `paymentOptions` — how THIS order may be paid. */

@@ -13,12 +13,18 @@ export const ADMIN_ENDPOINTS = {
   userRoles: (id: string) => `/admin/users/${id}/roles`,
 
   verificationQueue: '/admin/sellers/verifications',
+  /** Read-only. PAN masked; the signature only as a short-lived preview. */
+  sellerBilling: (sellerId: string) => `/admin/sellers/${sellerId}/billing`,
   verificationById: (id: string) => `/admin/sellers/verifications/${id}`,
   reviewVerification: (id: string) => `/admin/sellers/verifications/${id}/review`,
 
   pendingProducts: '/admin/products/pending',
   productById: (id: string) => `/admin/products/${id}`,
   reviewProduct: (id: string) => `/admin/products/${id}/review`,
+  // Every listing, across sellers; one taken down or put back (Task 5).
+  products: '/admin/products',
+  suspendProduct: (id: string) => `/admin/products/${id}/suspend`,
+  reinstateProduct: (id: string) => `/admin/products/${id}/reinstate`,
 
   categories: '/admin/categories',
 
@@ -28,6 +34,8 @@ export const ADMIN_ENDPOINTS = {
   bannerActive: (id: string) => `/admin/banners/${id}/active`,
   bannerOrder: '/admin/banners/order',
   categoryById: (id: string) => `/admin/categories/${id}`,
+  approveCategory: (id: string) => `/admin/categories/${id}/approve`,
+  rejectCategory: (id: string) => `/admin/categories/${id}/reject`,
 
   inventory: '/admin/inventory',
   adjustInventory: (productId: string) => `/admin/inventory/${productId}/adjust`,

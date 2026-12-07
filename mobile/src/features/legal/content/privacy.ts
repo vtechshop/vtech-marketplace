@@ -1,4 +1,4 @@
-import { APP_NAME, OPERATOR, hasContactDetails, legal } from '../config';
+import { APP_NAME, OPERATOR_PHRASE, hasContactDetails, legal } from '../config';
 import type { LegalSection } from '../types';
 
 /**
@@ -16,7 +16,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
     title: "Introduction",
     blocks: [
     { p: [`This Privacy Policy explains what personal information ${APP_NAME} handles, why, and who it is shared with. It applies to everybody who uses the platform: visitors, customers, business buyers, sellers and affiliates.`] },
-    { p: [`In this policy, “we”, “us” and “the platform” mean ${OPERATOR}. “You” means anybody who visits or uses ${APP_NAME}, with or without an account.`] },
+    { p: [`In this policy, “we”, “us” and “the platform” mean ${OPERATOR_PHRASE}. “You” means anybody who visits or uses ${APP_NAME}, with or without an account.`] },
     ],
   },
   {
@@ -170,6 +170,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       [{ b: `An email-delivery provider (Resend)` }, ` — receives your email address and the content of the email being sent to you.`],
       [{ b: `A media-storage provider (Cloudinary)` }, ` — holds uploaded product images, documents and attachments.`],
       [{ b: `A push-notification service (Expo)` }, ` — receives a registered device’s push token and the notification’s text.`],
+      [{ b: `An AI assistant provider (Google Gemini)` }, ` — when you use “Ask AI”, receives what you type in the chat and, to answer it, products from the catalogue, the platform’s published policies and — when you ask about your orders — your own orders’ numbers, items, amounts, status and dates. It does not receive your address, phone number or payment details. The platform does not save your chat.`],
       [{ b: `Hosting and database providers` }, ` — on whose infrastructure the platform and its data are held.`],
     ] },
     { p: [`Each of these providers handles information under its own terms and privacy policy. Some may process information outside the country you live in.`] },
@@ -213,15 +214,16 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       [`choose which notifications you receive and whether they are emailed to you;`],
       [`empty your cart and remove saved items.`],
     ] },
-    { p: [`Depending on the law that applies to you, you may also have rights over your personal information — such as to ask for a copy of it, to have it corrected or deleted, or to object to how it is used. Where such rights apply, you can exercise them by contacting us, and we will respond as that law requires.`] },
+    { p: [`Depending on the law that applies to you, you may also have rights over your personal information — such as to ask for a copy of it, to have it corrected or deleted, or to object to how it is used. Where such rights apply, you can exercise them by contacting us, and we will respond as that law requires. How to ask for your account to be deleted is set out on the `, { link: `Delete your account`, to: '/account-deletion' }, ` page.`] },
     ],
   },
   {
     id: 'deletion',
     title: "Account Deletion / Data Deletion",
     blocks: [
-    { p: [`The platform does not currently offer a way to delete your account yourself. To ask for your account or your personal information to be deleted, contact us using the details in the last section of this policy.`] },
-    { p: [`Some information may have to be kept after a deletion request — for example records of orders, payments, refunds, payouts and disputes — where it is needed to complete a transaction, to resolve a dispute, to prevent fraud, or to meet a legal, tax or accounting obligation. Information that other people have already received, such as a message you sent to a seller, remains with them.`] },
+    { p: [`The platform does not currently offer a way to delete your account yourself. You can ask for it to be deleted by contacting us from the email address registered on your account, or using the details in the last section of this policy. The steps are on the `, { link: `Delete your account`, to: '/account-deletion' }, ` page.`] },
+    { p: [`When we act on a deletion request, we remove or anonymise your name, phone number, saved addresses and sign-in details, and the account can no longer be used to sign in.`] },
+    { p: [`Records of orders, invoices, payments, refunds, payouts and disputes are kept, as applicable tax and other legal retention requirements require, and where they are needed to complete a transaction, resolve a dispute or prevent fraud. A copy of a delivery address held with an order stays with that order. Information that other people have already received, such as a message you sent to a seller, remains with them.`] },
     ],
   },
   {

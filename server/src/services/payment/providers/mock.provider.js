@@ -118,6 +118,22 @@ export function __resetSecretCache() {
 
 const SUPPORTED_METHODS = new Set(['CARD', 'UPI', 'NETBANKING', 'WALLET']);
 
+/**
+ * THE MOCK GATEWAY'S OWN RECORD of each attempt, as its status lookup reports it.
+ *
+ * A real gateway knows whether it captured a payment independently of anything
+ * this server believes; `getPaymentStatus` reads this, never our database. An
+ * attempt is PENDING here from the moment it is opened until a spec says
+ * otherwise (`__setMockGatewayStatus`) — so, left alone, an expired attempt is
+ * reported as never captured, which is what the sweep always assumed.
+ *
+ * Development and tests only: the mock is refused in production.
+ */
+const gatewayStatus = new Map();
+let statusLookupDown = false;
+/** null: refunds complete. 'FAILED': the gateway refuses them. 'THROW': it cannot be reached. */
+let refundBehaviour = null;
+
 const mockProvider = {
   name: 'mock',
 
@@ -140,6 +156,7 @@ const mockProvider = {
       .slice(0, 24)}`;
 
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+    gatewayStatus.set(providerPaymentId, { status: PROVIDER_OUTCOME.PENDING });
 
     return {
       providerPaymentId,
@@ -166,9 +183,12 @@ const mockProvider = {
     const payload = providerPayload ?? {};
     const outcome = payload.outcome ?? payload.status ?? null;
 
+    // `rejected`: the EVIDENCE is invalid. The service changes nothing on it —
+    // an unreadable or unsigned browser claim says nothing about the payment.
     if (!Object.values(PROVIDER_OUTCOME).includes(outcome)) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'INVALID_PROVIDER_RESPONSE', message: 'The gateway response was not understood.' },
       };
@@ -177,6 +197,7 @@ const mockProvider = {
     if (!payment.providerPaymentId) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'NOT_INITIATED', message: 'This payment was never opened at the gateway.' },
       };
@@ -195,6 +216,7 @@ const mockProvider = {
     if (!safeEqual(String(payload.signature ?? ''), expected)) {
       return {
         verified: false,
+        rejected: true,
         status: PROVIDER_OUTCOME.FAILED,
         failure: { code: 'SIGNATURE_MISMATCH', message: 'The payment result could not be verified.' },
       };
@@ -272,15 +294,71 @@ const mockProvider = {
    * one. The id is derived from that key, which makes the property visible:
    * the same key always yields the same refund id.
    */
+  /**
+   * What became of an attempt, asked of the gateway with the id it issued.
+   *
+   * The optional contract method (provider.contract.js). Reads only the
+   * gateway's own record above; a lookup that cannot be made throws, exactly as
+   * a timeout would, and the service treats that as UNKNOWN — never as failed.
+   */
+  async getPaymentStatus({ payment }) {
+    if (statusLookupDown) throw new Error('The mock gateway status lookup is unavailable.');
+    const record = gatewayStatus.get(payment.providerPaymentId) ?? { status: PROVIDER_OUTCOME.PENDING };
+    return {
+      status: record.status,
+      reference: record.reference ?? null,
+      amount: Number.isInteger(record.amount) ? record.amount : payment.amount,
+      currency: record.currency ?? payment.currency,
+      // Money in flight (provider.contract getPaymentStatus): set by a spec.
+      unresolved: Boolean(record.unresolved),
+      extraCaptures: Array.isArray(record.extraCaptures) ? record.extraCaptures : [],
+    };
+  },
+
+  /**
+   * No client checkout: the mock has no browser SDK to open. Null is the
+   * contract's answer for that (provider.contract checkoutParams), and it keeps
+   * every mock flow — the hosted sandbox redirect, signed results, webhooks —
+   * exactly as it was.
+   */
+  checkoutParams() {
+    return null;
+  },
+
   async refund({ payment, amount, idempotencyKey }) {
+    if (refundBehaviour === 'THROW') throw new Error('ECONNREFUSED: the mock gateway could not be reached');
     const providerRefundId = `mock_rfnd_${crypto
       .createHash('sha256')
       .update(`${payment.providerPaymentId}:${idempotencyKey}`)
       .digest('hex')
       .slice(0, 20)}`;
 
+    if (refundBehaviour === 'FAILED') return { providerRefundId, status: REFUND_OUTCOME.FAILED, amount };
     return { providerRefundId, status: REFUND_OUTCOME.COMPLETED, amount };
   },
 };
+
+/* Test helpers for the gateway's own record. The mock is refused in production. */
+
+/** What the gateway says about one attempt: { status, amount?, currency?, reference? }. */
+export function __setMockGatewayStatus(providerPaymentId, record) {
+  gatewayStatus.set(providerPaymentId, { ...record });
+}
+
+/** Make the status lookup fail as a timeout or outage would. */
+export function __setMockStatusLookupDown(down) {
+  statusLookupDown = Boolean(down);
+}
+
+/** null, 'FAILED' or 'THROW' — see `refundBehaviour`. */
+export function __setMockRefundBehaviour(behaviour) {
+  refundBehaviour = behaviour ?? null;
+}
+
+export function __resetMockGateway() {
+  gatewayStatus.clear();
+  statusLookupDown = false;
+  refundBehaviour = null;
+}
 
 export default mockProvider;

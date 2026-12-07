@@ -198,7 +198,7 @@ describe('the document a seller uploaded, opened from the console', () => {
     // The seller submits, which is what puts them in the review queue — and
     // submission now needs the whole mandatory checklist behind it.
     await satisfyVerificationForUser(account.user.id);
-    const submitted = await authed(account.token).post('/api/v1/vendor/verification/submit').send({});
+    const submitted = await authed(account.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
     const verificationId = submitted.body.data.submission.id;
 

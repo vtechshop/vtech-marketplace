@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
+import { PAYMENT_VERIFYING_MESSAGE, isPaymentBeingVerified } from '@/features/payments/paymentRecovery';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -71,7 +72,8 @@ export function B2BOrderDetail() {
     );
   }
 
-  const { order, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute } = data;
+  const { order, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute, paymentRecovery } = data;
+  const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
   const busy = cancelOrder.isPending || confirmDelivery.isPending;
   const failure = cancelOrder.error ?? confirmDelivery.error;
 
@@ -99,7 +101,7 @@ export function B2BOrderDetail() {
         <div className="flex flex-wrap gap-2">
           {order.paymentStatus !== 'VERIFIED' && order.status === 'PAYMENT_PENDING' && (
             <Link to={`/orders/${order.id}/pay`}>
-              <Button>Pay now</Button>
+              <Button>{paymentVerifying ? 'Check payment status' : 'Pay now'}</Button>
             </Link>
           )}
           {canConfirmDelivery && (
@@ -130,6 +132,12 @@ export function B2BOrderDetail() {
       </header>
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
+
+      {paymentVerifying && (
+        <Alert tone="warning" title="Your payment is being verified">
+          <p>{PAYMENT_VERIFYING_MESSAGE}</p>
+        </Alert>
+      )}
 
       {order.disputeId && (
         <Alert tone="danger" title="This order is in dispute">
@@ -267,7 +275,11 @@ export function B2BOrderDetail() {
         open={confirmCancel}
         onCancel={() => setConfirmCancel(false)}
         onConfirm={async () => {
-          await cancelOrder.mutateAsync({ orderId: order.id });
+          try {
+            await cancelOrder.mutateAsync({ orderId: order.id });
+          } catch {
+            // Refused (a payment is still being verified): said in the alert above.
+          }
           setConfirmCancel(false);
         }}
         title="Cancel this order?"

@@ -15,6 +15,8 @@ import { BecomeBusinessBuyer } from '../../src/components/b2b/BecomeBusinessBuye
 import { LoadError, Overline } from '../../src/components/b2b/bits';
 import { RfqRowCard } from '../../src/components/b2b/RfqRowCard';
 import { WholesaleProductCard } from '../../src/components/b2b/WholesaleProductCard';
+import { HomeBanners } from '../../src/components/HomeBanners';
+import { useStorefrontBanners } from '../../src/features/banners/useBanners';
 import {
   AppText,
   Badge,
@@ -85,6 +87,9 @@ export default function B2BHome() {
   const conversations = useConversations(canTransact);
   const disputes = useDisputes(canTransact);
 
+  // The administrator's Wholesale Home banners — the website's B2B list, from the same endpoint.
+  const banners = useStorefrontBanners('B2B');
+
   const products = useWholesaleProducts({ page: 1, limit: 60 });
   const categories = useWholesaleCategories();
 
@@ -98,6 +103,7 @@ export default function B2BHome() {
 
   const refreshing = products.isRefetching || rfqs.isRefetching || summary.isRefetching;
   const refresh = () => {
+    void banners.refetch();
     void products.refetch();
     if (canTransact) {
       void rfqs.refetch();
@@ -119,6 +125,18 @@ export default function B2BHome() {
       testID="b2b-home"
     >
       <Stack.Screen options={{ title: 'Wholesale' }} />
+
+      {/* ----------------------------------------------------------------- banners */}
+      {/*
+        The administrator's Wholesale Home banners first — the website's
+        Wholesale Home opens with them too. Edge to edge of the screen, like
+        the retail Home's; nothing at all (no gap) when there are none.
+      */}
+      {banners.isPending || (banners.data?.length ?? 0) > 0 ? (
+        <View style={{ marginHorizontal: -PAGE_PADDING }} testID="b2b-banners">
+          <HomeBanners query={banners} inset={0} channel="B2B" />
+        </View>
+      ) : null}
 
       {/*
         THE ORDER OF THIS SCREEN: the ways in, then the products — the first

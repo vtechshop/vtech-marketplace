@@ -205,7 +205,8 @@ describe('a customer', () => {
     expect(screen.getByTestId('profile-recent-orders')).toBeTruthy();
     expect(screen.queryByTestId('profile-workspaces')).toBeNull();
     expect(screen.getByTestId('profile-sell')).toBeTruthy();
-    expect(screen.getByTestId('profile-affiliate')).toBeTruthy();
+    // The affiliate programme is closed to new members (`affiliate/programme.ts`).
+    expect(screen.queryByTestId('profile-affiliate')).toBeNull();
 
     for (const path of ['/admin/dashboard', '/vendor/me', '/affiliate/me', '/customer/b2b/rfqs/summary']) {
       expect(asked(path)).toBe(false);
@@ -303,7 +304,7 @@ describe('a seller — `GET /vendor/me` says so', () => {
     expect(mockPush).toHaveBeenCalledWith('/vendor/settlements');
     await fireEvent.press(screen.getByTestId('profile-workspace-VENDOR'));
     expect(mockPush).toHaveBeenCalledWith('/vendor');
-    // A seller is not offered "Sell on Marketplace".
+    // A seller is not offered "Sell on AgriMarket".
     expect(screen.queryByTestId('profile-sell')).toBeNull();
   });
 
@@ -318,7 +319,7 @@ describe('a seller — `GET /vendor/me` says so', () => {
     expect(asked('/vendor/settlements/balance')).toBe(false);
   });
 
-  it('`seller:profile:manage` but not a seller: no seller card, and "Sell on Marketplace" is offered', async () => {
+  it('`seller:profile:manage` but not a seller: no seller card, and "Sell on AgriMarket" is offered', async () => {
     server.isSeller = false;
     signIn(['VENDOR'], SELLER_PERMS);
     await mount();
@@ -376,13 +377,13 @@ describe('an affiliate — `GET /affiliate/me` says registered', () => {
     expect(screen.queryByTestId('profile-affiliate')).toBeNull();
   });
 
-  it('not registered: no affiliate card, and the programme is offered', async () => {
+  it('not registered: no affiliate card, and — the programme being closed — no invitation to join', async () => {
     server.affiliateRegistered = false;
     signIn(['CUSTOMER'], AFFILIATE_PERMS);
     await mount();
     await waitFor(() => expect(asked('/affiliate/me')).toBe(true));
     expect(screen.queryByTestId('profile-affiliate-card')).toBeNull();
-    expect(screen.getByTestId('profile-affiliate')).toBeTruthy();
+    expect(screen.queryByTestId('profile-affiliate')).toBeNull();
     expect(asked('/affiliate/dashboard')).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { APP_NAME, hasContactDetails, legal } from '../config';
+import { REFUND_TIMELINE } from '../business';
 import type { LegalSection } from '../types';
 
 /**
@@ -33,7 +34,8 @@ export const REFUND_POLICY_SECTIONS: LegalSection[] = [
     id: 'customer-cancellation',
     title: "Customer Order Cancellation",
     blocks: [
-    { p: [`You can cancel a retail order yourself, from the order’s page, for as long as it is `, { b: `awaiting payment` }, `. Nothing has been charged at that point, so there is nothing to refund.`] },
+    { p: [`You can cancel a retail order yourself, from the order’s page, while it is `, { b: `awaiting payment` }, `, unless an online payment for it is still being verified. If no payment was taken, there is nothing to refund.`] },
+    { p: [`While a payment is being verified, the order cannot be cancelled or paid for again. If money has been debited, please do not pay again while we verify the transaction. We tell you on the order’s page once a payment is confirmed as received, confirmed as failed, or refunded.`] },
     { p: [`Once a retail order is confirmed — because your online payment was verified, or because you chose cash on delivery — it is with the seller and can no longer be cancelled from your account. The seller may still cancel it, as described under “Seller-Initiated Cancellation”.`] },
     ],
   },
@@ -105,7 +107,7 @@ export const REFUND_POLICY_SECTIONS: LegalSection[] = [
     blocks: [
     { p: [`A refund for an order paid online is sent back through the payment provider to the payment method you used. The platform does not refund to a different account or method.`] },
     { p: [`A refund is treated as complete only when the payment provider confirms that it has been processed. Until then it is shown as pending, and the order is not shown as refunded.`] },
-    { p: [`How long a completed refund then takes to appear in your account depends on the payment provider and your bank. The platform does not control that time and does not promise a date.`] },
+    { p: [`We initiate a refund within ${REFUND_TIMELINE.initiatedWithinBusinessDays} business days of the cancellation, or of the refund being approved. Once the payment provider has processed it, banks usually credit it within ${REFUND_TIMELINE.bankCreditBusinessDays} business days. The exact time depends on the payment provider and your bank, which the platform does not control.`] },
     { p: [`The same refund is never sent twice: if a cancellation or a decision is submitted more than once, the refund already made is the one that stands.`] },
     ],
   },

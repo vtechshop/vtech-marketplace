@@ -107,6 +107,13 @@ export const DOMAIN_EVENTS = Object.freeze({
   PRODUCT_APPROVED: 'product.approved',
   PRODUCT_REJECTED: 'product.rejected',
   PRODUCT_SUSPENDED: 'product.suspended',
+  // An administrator put a suspended listing back on sale.
+  PRODUCT_REINSTATED: 'product.reinstated',
+  /** A seller asked for a new category; it waits for an administrator. */
+  CATEGORY_REQUESTED: 'category.requested',
+  CATEGORY_APPROVED: 'category.approved',
+  /** The request was refused and deleted; the payload carries its name. */
+  CATEGORY_REJECTED: 'category.rejected',
 
   // --- B2B procurement ------------------------------------------------------
   RFQ_SUBMITTED: 'rfq.submitted',

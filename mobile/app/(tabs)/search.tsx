@@ -56,6 +56,7 @@ import {
   spacing,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { useTabBarClearance } from '../../src/components/floatingTabBar';
 
 /**
  * ==========================================================================
@@ -168,6 +169,8 @@ export default function SearchScreen() {
   const router = useRouter();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - LIST_PADDING * 2 - GRID_GAP) / 2);
+  // The screen scrolls under the floating tab bar; its foot ends above it.
+  const tabBarClearance = useTabBarClearance();
 
   const params = useLocalSearchParams<{
     category?: string;
@@ -644,7 +647,7 @@ export default function SearchScreen() {
 
       {query.isPending ? (
         // The banner does not wait for the products, and does not go when they fail.
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: tabBarClearance }}>
           {categoryBanner}
           <Loading label="Searching…" />
         </ScrollView>
@@ -652,7 +655,7 @@ export default function SearchScreen() {
         // The whole screen is an error only when there is NOTHING to show — the
         // first page failed. A later page failing leaves the results where
         // they are, with a way to ask for that page again at their foot.
-        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md }}>
+        <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.md, paddingBottom: tabBarClearance }}>
           {categoryBanner}
           <ErrorState
             message={(query.error as ApiError).message}
@@ -665,7 +668,7 @@ export default function SearchScreen() {
           keyExtractor={(product) => product.id}
           numColumns={2}
           columnWrapperStyle={{ gap: GRID_GAP }}
-          contentContainerStyle={{ padding: LIST_PADDING, gap: GRID_GAP }}
+          contentContainerStyle={{ padding: LIST_PADDING, gap: GRID_GAP, paddingBottom: tabBarClearance }}
           // Virtualised: only what is on screen is mounted, so a thousand
           // results cost the same as twenty.
           initialNumToRender={8}

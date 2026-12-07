@@ -655,6 +655,7 @@ function Hub({ access, go }: { access: SellerAccess; go: Go }) {
       links: [
         { label: 'Selling channels', href: '/vendor/onboarding', testID: 'hub-channels' },
         { label: 'Documents', href: '/vendor/onboarding', testID: 'hub-documents' },
+        { label: 'Billing & invoice details', href: '/vendor/billing', testID: 'hub-billing' },
       ],
     },
   ];

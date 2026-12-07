@@ -1,0 +1,68 @@
+/**
+ * ==========================================================================
+ *  WHO RUNS AGRIMARKET — THE PUBLISHED BUSINESS DETAILS
+ * ==========================================================================
+ *
+ * AgriMarket is the marketplace's customer-facing brand. It is operated by
+ * VTech, and these are VTech's existing public details — the same address,
+ * email, phone and hours published on VTech's own website — reused for the
+ * marketplace on the owner's instruction (5 December 2026) until the
+ * marketplace's own legal details are settled.
+ *
+ * WHAT IS NOT HERE IS NOT CONFIRMED, AND MUST NOT BE ADDED BY GUESSWORK:
+ *   - the exact registered legal entity name and the entity type (VTech is the
+ *     trading/operator identity, not a confirmed registered name);
+ *   - a grievance officer.
+ *
+ * Plain data, no `import.meta`: the pages read it through `config/legal.js`,
+ * and the browser tests and the mobile app's parity test read this file
+ * directly. The mobile app holds the same values in
+ * `mobile/src/features/legal/business.ts`; `mobile/__tests__/legalBusinessParity.test.ts`
+ * fails the build if the two ever differ.
+ *
+ * Everything here is a public statement and ships to the browser.
+ */
+
+export const BUSINESS = Object.freeze({
+  /** The marketplace's name, as customers see it. */
+  brandName: 'AgriMarket',
+  /** The business that operates it — a trading identity, not a confirmed registered name. */
+  operatorName: 'VTech',
+  /** VTech's address, as one line. */
+  address: '9/83, E, 4th Street, T.Balan Nagar, Ganapathipudur, Coimbatore – 641006, Tamil Nadu, India',
+  supportEmail: 'vtechshop.customercare@gmail.com',
+  /** Printed as written; dialled as digits. Also VTech's WhatsApp number. */
+  supportPhone: '+91 99445 56683',
+  whatsappNumber: '919944556683',
+  supportHours: 'Monday to Saturday, 9 AM to 7 PM (IST)',
+  gstin: '33AARFV8415B1Z4',
+  /** VTech's existing clause, reused as is. */
+  governingLaw:
+    'These Terms are governed by the laws of India. Any dispute arising from them is subject to the exclusive jurisdiction of the courts in Coimbatore, Tamil Nadu, India.',
+  termsLastUpdated: '5 December 2026',
+  privacyLastUpdated: '7 December 2026',
+  refundPolicyLastUpdated: '5 December 2026',
+  shippingPolicyLastUpdated: '5 December 2026',
+  sellerTermsLastUpdated: '5 December 2026',
+});
+
+/**
+ * The money rules the seller terms state. They are the platform's settings as
+ * configured today (`PlatformSetting.settlement`: `platformFeeBasisPoints`
+ * 1000, `sellerHoldDays` 7). If an administrator changes either setting, the
+ * seller terms must change with it.
+ */
+export const SELLER_TERMS = Object.freeze({
+  /** Identifies the wording a seller accepted. Change it whenever the seller terms change. */
+  version: '2026-12-05',
+  commissionPercent: 10,
+  holdDays: 7,
+});
+
+/** The refund timeline the owner committed to (5 December 2026). */
+export const REFUND_TIMELINE = Object.freeze({
+  initiatedWithinBusinessDays: 2,
+  bankCreditBusinessDays: '5–7',
+});
+
+export default BUSINESS;

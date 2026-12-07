@@ -21,6 +21,10 @@ import { OrderInvoices } from '../../../src/components/OrderInvoices';
 import { useOrderInvoices } from '../../../src/features/invoices/useInvoices';
 import { ENDPOINTS } from '../../../src/api/endpoints';
 import {
+  UNRESOLVED_PAYMENT_MESSAGE,
+  isPaymentBeingVerified,
+} from '../../../src/features/payments/razorpayRetry';
+import {
   Alert,
   AppText,
   Badge,
@@ -99,7 +103,8 @@ export default function WholesaleOrderScreen() {
     );
   }
 
-  const { order: item, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute } = order.data;
+  const { order: item, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute, paymentRecovery } = order.data;
+  const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
 
   if (dialog === 'refund') return <RefundForm orderId={item.id} onDone={() => setDialog(null)} />;
   if (dialog === 'dispute') return <DisputeForm orderId={item.id} onDone={() => setDialog(null)} />;
@@ -144,10 +149,10 @@ export default function WholesaleOrderScreen() {
           <View style={{ gap: spacing.sm, marginTop: spacing.md }}>
             {!paid && item.status === 'PAYMENT_PENDING' ? (
               <Button
-                title="Pay now"
+                title={paymentVerifying ? 'Check payment status' : 'Pay now'}
                 onPress={() => router.push({ pathname: '/checkout/payment', params: { orderId: item.id } })}
                 disabled={busy}
-                testID="pay-now"
+                testID={paymentVerifying ? 'check-payment-status' : 'pay-now'}
               />
             ) : null}
             {canConfirmDelivery ? (
@@ -192,6 +197,12 @@ export default function WholesaleOrderScreen() {
         </Card>
 
         {failure ? <Alert tone="danger">{failure.message}</Alert> : null}
+
+        {paymentVerifying ? (
+          <Alert tone="warning" title="Your payment is being verified" testID="order-payment-verifying">
+            {UNRESOLVED_PAYMENT_MESSAGE}
+          </Alert>
+        ) : null}
 
         {item.disputeId ? (
           <Alert tone="danger" title="This order is in dispute" testID="b2b-order-disputed">

@@ -3,6 +3,8 @@ import NotificationDevice, {
   DEVICE_PLATFORM_VALUES,
   DEVICE_INACTIVE_REASON,
 } from '../models/NotificationDevice.js';
+import RefreshToken from '../models/RefreshToken.js';
+import User from '../models/User.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 
@@ -43,8 +45,15 @@ const MIN_TOKEN_LENGTH = 8;
  *
  * @param {string} userId       from the token, never from the body
  * @param {object} input        { token, platform, appVersion }
+ * @param {object} [context]
+ * @param {string} [context.sessionId]  the sign-in the request was made under,
+ *                                      from the access token — never the body
  */
-export async function registerDevice(userId, { token, platform, appVersion } = {}) {
+export async function registerDevice(
+  userId,
+  { token, platform, appVersion } = {},
+  { sessionId = null } = {},
+) {
   if (typeof token !== 'string' || token.length < MIN_TOKEN_LENGTH) {
     throw ApiError.validation('A device token is required');
   }
@@ -76,6 +85,9 @@ export async function registerDevice(userId, { token, platform, appVersion } = {
         inactiveReason: null,
         deactivatedAt: null,
         lastSeenAt: new Date(),
+        // Re-bound on every registration, so a handset that changes hands —
+        // or signs in again — follows the sign-in it is under NOW.
+        session: sessionId ?? null,
       },
       $setOnInsert: { token },
     },
@@ -120,12 +132,39 @@ export async function removeDevice(userId, deviceKey) {
 /**
  * Retire every handset for a user.
  *
- * Called on "sign out everywhere". Without it, a stolen phone keeps receiving
+ * Called whenever every session for the account ends at once — sign out
+ * everywhere, a password change or reset, suspension, an administrator
+ * revoking sessions, refresh-token reuse. All of them go through
+ * `revokeRefreshSessions` in the auth service, which calls this, so there is
+ * one place that decides it. Without it, a stolen phone keeps receiving
  * order and payout notifications after the account has been secured.
  */
 export async function removeAllDevices(userId) {
   const result = await NotificationDevice.updateMany(
     { user: userId, active: true },
+    {
+      $set: {
+        active: false,
+        inactiveReason: DEVICE_INACTIVE_REASON.SESSIONS_REVOKED,
+        deactivatedAt: new Date(),
+      },
+    },
+  );
+  return { deactivated: result.modifiedCount };
+}
+
+/**
+ * Retire the handset(s) registered under ONE sign-in.
+ *
+ * Called when that sign-in is ended by a normal sign-out. Scoped by user AND
+ * session, so it can only ever reach the phone that signed out — the account's
+ * other phones are other sessions and are untouched.
+ */
+export async function removeSessionDevices(userId, sessionId) {
+  if (!sessionId) return { deactivated: 0 };
+
+  const result = await NotificationDevice.updateMany(
+    { user: userId, session: String(sessionId), active: true },
     {
       $set: {
         active: false,
@@ -135,6 +174,20 @@ export async function removeAllDevices(userId) {
     },
   );
   return { deactivated: result.modifiedCount };
+}
+
+/**
+ * May this account receive a push at all, right now?
+ *
+ * Asked by the delivery worker immediately before every send, not when the
+ * notification was queued: a push queued a second before an account was
+ * suspended must not reach it a second after.
+ */
+export async function pushEligibility(userId) {
+  const user = await User.findById(userId).select('status').lean();
+  if (!user) return { eligible: false, reason: 'RECIPIENT_NOT_FOUND' };
+  if (user.status === 'SUSPENDED') return { eligible: false, reason: 'RECIPIENT_SUSPENDED' };
+  return { eligible: true };
 }
 
 /**
@@ -159,11 +212,30 @@ export async function listDevices(userId) {
  * proportional to a runaway device list is how one notification becomes
  * thousands of provider calls (Phase C19).
  *
+ * ONLY HANDSETS WHOSE SIGN-IN IS STILL LIVE. A device registered under a
+ * session that has since ended — signed out, expired, revoked, or rotated into
+ * a reuse lock-out — is skipped even if it was never removed. That is what
+ * stops a phone that was force-signed-out, or left signed out with no network,
+ * from carrying on receiving the account's notifications. A legacy row with no
+ * session counts while the account has any live session at all.
+ *
  * Selects `+token` explicitly because the field is `select: false`. This is the
  * ONLY place in the codebase that reads it.
  */
-export async function deliverableTokens(userId, { limit = 10 } = {}) {
-  const devices = await NotificationDevice.find({ user: userId, active: true })
+export async function deliverableTokens(userId, { limit = 10, now = new Date() } = {}) {
+  const live = await RefreshToken.find({ user: userId, revokedAt: null, expiresAt: { $gt: now } })
+    .select('sessionId')
+    .lean();
+
+  if (live.length === 0) return [];
+
+  const liveSessions = [...new Set(live.map((row) => row.sessionId).filter(Boolean))];
+
+  const devices = await NotificationDevice.find({
+    user: userId,
+    active: true,
+    $or: [{ session: { $in: liveSessions } }, { session: null }],
+  })
     .select('+token platform')
     .sort({ lastSeenAt: -1 })
     .limit(limit);
@@ -210,6 +282,8 @@ export default {
   registerDevice,
   removeDevice,
   removeAllDevices,
+  removeSessionDevices,
+  pushEligibility,
   listDevices,
   deliverableTokens,
   deactivateInvalidTokens,

@@ -9,6 +9,7 @@ import { formatMoney, toMinor } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { useAddresses } from '@/features/address/useAddresses';
 import { totalQuantity, unitWord } from './rfqDisplay';
+import { ContactDetailsNotice, ContactDetailsErrors } from '@/features/b2b/ContactDetailsNotice';
 
 /**
  * The dialogs of the procurement conversation.
@@ -133,7 +134,12 @@ export function CounterOfferDialog({ open, onClose, current, onSubmit, isPending
   return (
     <Modal open={open} onClose={isPending ? undefined : onClose} title="Counter offer" size="md">
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        {error && <Alert tone="danger">{error.message}</Alert>}
+        {error && (
+          <Alert tone="danger">
+            {error.message}
+            <ContactDetailsErrors error={error} />
+          </Alert>
+        )}
 
         <CurrentTerms version={current} title="Current" />
 
@@ -164,6 +170,7 @@ export function CounterOfferDialog({ open, onClose, current, onSubmit, isPending
           ))}
         </fieldset>
 
+        <ContactDetailsNotice />
         <TextArea
           label="Message"
           value={message}
@@ -259,6 +266,8 @@ export function ReasonDialog({
   onConfirm,
   isPending,
   error,
+  /** The buyer's reason reaches the supplier before any order: warn about contact details. */
+  contactWarning = false,
 }) {
   const [reason, setReason] = useState('');
 
@@ -272,8 +281,14 @@ export function ReasonDialog({
           setReason('');
         }}
       >
-        {error && <Alert tone="danger">{error.message}</Alert>}
+        {error && (
+          <Alert tone="danger">
+            {error.message}
+            <ContactDetailsErrors error={error} />
+          </Alert>
+        )}
         {description && <p className="text-sm text-ink-soft">{description}</p>}
+        {contactWarning && <ContactDetailsNotice />}
         <TextArea label={reasonLabel} value={reason} onChange={setReason} rows={2} maxLength={500} />
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>

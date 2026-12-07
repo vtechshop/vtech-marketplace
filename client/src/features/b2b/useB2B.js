@@ -192,6 +192,19 @@ export function useCreateRfq() {
   });
 }
 
+/**
+ * Send a saved draft to its supplier. Until this, the supplier cannot see it,
+ * quote it or message about it — the server treats it as not there.
+ */
+export function useSubmitRfq() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn: (rfqId) => api.post(ENDPOINTS.customer.b2b.submitRfq(rfqId), {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: b2bKeys.all }),
+  });
+}
+
 export function useWithdrawRfq() {
   const queryClient = useQueryClient();
   return useMutation({

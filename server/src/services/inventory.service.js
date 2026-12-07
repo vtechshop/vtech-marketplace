@@ -97,7 +97,31 @@ export async function ensureFor(productId, { session } = {}) {
 }
 
 /** The seller's own inventory record, ownership asserted. */
+/**
+ * A seller's own inventory record, created on first access — OWNERSHIP FIRST
+ * (Security Fix 4).
+ *
+ * The record used to be created before ownership was checked, so asking for a
+ * competitor's product id wrote an inventory row for it, and the two failures
+ * answered differently ("Product not found" for no such product, "Inventory
+ * not found" for somebody else's) — which told a seller whether a competitor's
+ * id exists. Now the product is read scoped to the seller, nothing is written
+ * unless it is theirs, and both cases give the same 404.
+ */
+export async function ensureForSeller(productId, sellerId) {
+  const notFound = () => ApiError.notFound('Inventory not found');
+  if (!sellerId || !mongoose.isValidObjectId(productId)) throw notFound();
+
+  const owned = await Product.exists({ _id: productId, seller: sellerId });
+  if (!owned) throw notFound();
+
+  await ensureFor(productId);
+  return getForSeller(productId, sellerId);
+}
+
 export async function getForSeller(productId, sellerId) {
+  // No owner, no answer — never an unscoped read.
+  if (!sellerId) throw ApiError.notFound('Inventory not found');
   if (!mongoose.isValidObjectId(productId)) throw ApiError.notFound('Inventory not found');
 
   const inventory = await Inventory.findOne({ product: productId });
@@ -543,8 +567,12 @@ export async function commitReservation({ reservationId, session } = {}) {
  * row. Each reservation is released in its own transaction so one bad record
  * cannot block the rest of the sweep.
  *
- * Called opportunistically at the start of every reservation, and available to
- * a scheduled job when one exists.
+ * Called on a schedule (`inventory.releaseExpired` in maintenance/index.js) and,
+ * opportunistically, when a retail order is placed. A lapsed hold is safe to
+ * release whichever channel it belongs to: paying for the order (and confirming
+ * cash on delivery) takes the stock again through the same atomic guard as
+ * placement, and a release matched on the reservation id cannot clear a newer
+ * hold's flags.
  */
 export async function releaseExpired({ limit = 50 } = {}) {
   const overdue = await InventoryReservation.find({
@@ -559,23 +587,70 @@ export async function releaseExpired({ limit = 50 } = {}) {
 
   for (const entry of overdue) {
     try {
-      await withTransaction(
-        async (session) =>
-          releaseReservation({
+      const result = await withTransaction(
+        async (session) => {
+          /**
+           * STILL OVERDUE? Asked again, inside the transaction.
+           *
+           * The list above was read a moment ago, outside any transaction. In
+           * between, a payment may have started and extended this hold to
+           * cover its attempt (`extendReservation`). Releasing it on the old
+           * reading would hand the units to the next buyer while this one is
+           * paying for them. If the payment's extension committed first, this
+           * read sees it; if it commits while this transaction is open, the
+           * two writes conflict and this callback runs again and sees it then.
+           */
+          const current = await InventoryReservation.findById(entry._id)
+            .select('status expiresAt')
+            .session(session);
+          if (
+            !current ||
+            current.status !== RESERVATION_STATUS.HELD ||
+            current.expiresAt >= new Date()
+          ) {
+            return { released: false };
+          }
+
+          return releaseReservation({
             reservationId: entry._id,
             session,
             reason: 'Reservation expired',
             status: RESERVATION_STATUS.EXPIRED,
-          }),
+          });
+        },
         { label: 'releaseExpiredReservation' },
       );
-      released += 1;
+      if (result?.released) released += 1;
     } catch {
       // One stuck record must not stop the sweep.
     }
   }
 
   return { released, examined: overdue.length };
+}
+
+/**
+ * Keep a hold alive until at least `until` — never shorten it.
+ *
+ * A hold is stamped with an expiry when the order is placed. Starting a
+ * payment must not let it lapse while the attempt is still live, or the sweep
+ * hands the units to the next buyer while this one is paying for them. So the
+ * payment extends it to cover the attempt — and no further: once the attempt
+ * expires, the payment sweep fails it and releases the stock itself.
+ *
+ * Only a HELD reservation is extended (a released, expired or committed one is
+ * left exactly as it is), and `$max` means a later write can only lengthen it.
+ * Returns whether a live hold was found.
+ */
+export async function extendReservation({ reservationId, until, session } = {}) {
+  if (!reservationId || !(until instanceof Date) || Number.isNaN(until.getTime())) return false;
+
+  const result = await InventoryReservation.updateOne(
+    { _id: reservationId, status: RESERVATION_STATUS.HELD },
+    { $max: { expiresAt: until } },
+    session ? { session } : {},
+  );
+  return result.matchedCount > 0;
 }
 
 /**
@@ -692,6 +767,7 @@ export async function getForAdmin(productId) {
 
 export const inventoryService = Object.freeze({
   ensureFor,
+  ensureForSeller,
   getForSeller,
   listForSeller,
   adjustStock,
@@ -705,6 +781,8 @@ export const inventoryService = Object.freeze({
   // Phase G — reverses a commit when a paid order is cancelled or returned.
   restockForOrder,
   releaseExpired,
+  // Keeps a hold alive for the length of a live payment attempt.
+  extendReservation,
   // Phase J — the platform console.
   listForAdmin,
   getForAdmin,

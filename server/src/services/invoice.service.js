@@ -107,6 +107,41 @@ function sellerAddress(address) {
   };
 }
 
+/** A billing image as the invoice keeps it: the storage handle and its shape, never a URL. */
+function invoiceImage(image) {
+  if (!image?.publicId) return null;
+  return {
+    publicId: image.publicId,
+    width: image.width ?? null,
+    height: image.height ?? null,
+    format: image.format ?? null,
+  };
+}
+
+/**
+ * The seller as this invoice will show them, copied now and never again.
+ *
+ * Billing & Invoice Details win where the seller has saved them; otherwise
+ * the registration's own fields, exactly as before — so a seller who never
+ * filled them in gets the same invoice as always. The GSTIN is ALWAYS the
+ * registered one: billing details carry none. PAN is never copied.
+ */
+function sellerSnapshotOf(seller) {
+  const billing = seller.billingDetails ?? null;
+  return {
+    businessName: seller.businessName,
+    // Exactly what is on record — a blank GSTIN stays blank, never filled in.
+    gstNumber: seller.gstNumber || null,
+    businessEmail: billing?.invoiceEmail || seller.businessEmail || null,
+    businessPhone: billing?.invoicePhone || seller.businessPhone || null,
+    address: sellerAddress(billing?.address?.line1 ? billing.address : seller.address),
+    legalBusinessName: billing?.legalBusinessName || null,
+    logo: invoiceImage(billing?.logo),
+    signatoryName: billing?.authorizedSignatoryName || null,
+    signature: invoiceImage(billing?.signature),
+  };
+}
+
 /** The sellers on an order, in the order their lines appear. */
 function sellersOn(order) {
   return [...new Set(order.items.map((item) => String(item.seller)))];
@@ -166,14 +201,7 @@ function buildInvoice(order, seller, { financialYear, sequence, issuedAt }) {
     financialYear,
     sequence,
     issuedAt,
-    sellerSnapshot: {
-      businessName: seller.businessName,
-      // Exactly what is on record — a blank GSTIN stays blank, never filled in.
-      gstNumber: seller.gstNumber || null,
-      businessEmail: seller.businessEmail || null,
-      businessPhone: seller.businessPhone || null,
-      address: sellerAddress(seller.address),
-    },
+    sellerSnapshot: sellerSnapshotOf(seller),
     billTo: orderAddress(order.billingAddress ?? order.shippingAddress),
     shipTo: orderAddress(order.shippingAddress),
     lines,
@@ -225,10 +253,27 @@ export async function issueForSeller(order, sellerId) {
             { upsert: true, new: true, session, setDefaultsOnInsert: false },
           );
 
-          const [created] = await Invoice.create(
-            [buildInvoice(order, seller, { financialYear, sequence: counter.sequence, issuedAt })],
-            { session },
-          );
+          const invoice = buildInvoice(order, seller, { financialYear, sequence: counter.sequence, issuedAt });
+
+          /**
+           * An invoice that copies the seller's logo or signature also WRITES the
+           * seller's profile, in this transaction. Reading it alone is not enough:
+           * a logo replaced between that read and this commit would find no
+           * invoice using the old file (this one is not committed yet) and delete
+           * it. With the write, a concurrent image change either conflicts — and
+           * this transaction retries, copying the new image — or waits for this
+           * commit, after which it sees the old file is in use and keeps it.
+           * No timestamp moves; nothing visible changes.
+           */
+          if (invoice.sellerSnapshot.logo || invoice.sellerSnapshot.signature) {
+            await SellerProfile.updateOne(
+              { _id: seller._id },
+              { $inc: { 'billingDetails.invoiceImageUses': 1 } },
+              { session, timestamps: false },
+            );
+          }
+
+          const [created] = await Invoice.create([invoice], { session });
           return created;
         },
         { label: 'issue invoice' },

@@ -31,6 +31,9 @@ const PATHS = {
   productStatus: (id: string) => `/vendor/products/${id}/status`,
   productMedia: (id: string) => `/vendor/products/${id}/media`,
   categories: '/catalog/categories',
+  /** A seller asks for a new category; an administrator approves it first. */
+  requestCategory: '/vendor/categories',
+  categoryRequests: '/vendor/categories/requests',
 } as const;
 
 /* ========================================================================== *
@@ -79,6 +82,15 @@ export interface SellerProduct {
   b2b: SellerB2BConfig | null;
   status: string;
   updatedAt: string | null;
+}
+
+/**
+ * Why the platform team took a listing down — `GET /vendor/products/:id`,
+ * present only while it is SUSPENDED. Who did it is not sent to the seller.
+ */
+export interface SellerProductSuspension {
+  reason: string | null;
+  at: string;
 }
 
 /** One thing standing between a product and review — `validateForSubmission`. */
@@ -177,6 +189,77 @@ export const LIVE_STATUSES = ['PUBLISHED', 'APPROVED'];
  * demotes it to DRAFT.
  */
 export const SUBMITTABLE_STATUSES = ['DRAFT', 'REJECTED'];
+
+/* ========================================================================== *
+ * Unpublish and Delete — `client/src/features/vendor/productActions.js`
+ * ========================================================================== */
+
+/**
+ * Neither is a new operation. Both are the seller status change the API
+ * already has, `PATCH /vendor/products/:id/status`, and the server's product
+ * state machine decides whether it is allowed:
+ *
+ *   Unpublish  { status: 'DRAFT' }     PUBLISHED -> DRAFT
+ *   Delete     { status: 'ARCHIVED' }  -> ARCHIVED, which is final. The product
+ *                                       is kept, never erased.
+ *
+ * The lists only decide which buttons to SHOW. They copy the server's table,
+ * enforce nothing, and a refusal from the server is shown as it is. Same lists
+ * and same words as the website.
+ */
+
+/** Only a product on sale can be taken off sale. */
+export const UNPUBLISHABLE_STATUSES = ['PUBLISHED'];
+
+/**
+ * Every status with an edge to ARCHIVED. Not PENDING_REVIEW (withdraw it from
+ * review first) and not ARCHIVED (already deleted). SUSPENDED is included:
+ * archiving is final, so it can never put a suspended product back on sale.
+ */
+export const DELETABLE_STATUSES = ['DRAFT', 'APPROVED', 'PUBLISHED', 'REJECTED', 'SUSPENDED'];
+
+export type ProductAction = 'unpublish' | 'delete';
+
+interface NamedProduct {
+  name: string;
+  sku: string;
+}
+
+export const PRODUCT_ACTIONS: Record<
+  ProductAction,
+  {
+    status: 'DRAFT' | 'ARCHIVED';
+    title: string;
+    confirmLabel: string;
+    explain: (product: NamedProduct) => string;
+    done: (product: NamedProduct) => string;
+  }
+> = {
+  unpublish: {
+    status: 'DRAFT',
+    title: 'Unpublish this product?',
+    confirmLabel: 'Unpublish',
+    explain: (product) =>
+      `“${product.name}” comes off sale straight away on the retail and wholesale storefronts, and anyone who already has it in their cart can no longer buy it. It moves to Draft. To sell it again, submit it for review: it goes live only once it is approved. Orders already placed, your stock and the product’s history are kept.`,
+    done: (product) => `“${product.name}” is unpublished and back in Draft. Submit it for review when you want to sell it again.`,
+  },
+  delete: {
+    status: 'ARCHIVED',
+    title: 'Delete this product?',
+    confirmLabel: 'Delete product',
+    explain: (product) =>
+      `“${product.name}” is archived: it comes off sale everywhere and can no longer be edited, submitted or put back on sale. This cannot be undone. It is not erased: it stays in your list under Archived, and the orders, invoices, payments, stock records and history that refer to it are all kept. Its SKU, ${product.sku}, stays with the archived product.`,
+    done: (product) => `“${product.name}” is deleted. It is archived and kept for your records under Archived.`,
+  },
+};
+
+/** Which of the two actions this product's status allows. */
+export function availableProductActions(status: string): Record<ProductAction, boolean> {
+  return {
+    unpublish: UNPUBLISHABLE_STATUSES.includes(status),
+    delete: DELETABLE_STATUSES.includes(status),
+  };
+}
 
 /* ========================================================================== *
  * Money at the input — `client/src/lib/money.js` `toMinor` / `fromMinor`
@@ -303,7 +386,7 @@ export function useSellerProduct(productId: string | undefined) {
     queryKey: sellerProductKeys.detail(productId ?? ''),
     enabled: Boolean(productId),
     queryFn: ({ signal }) =>
-      api.get<{ product: SellerProduct; readiness: ReadinessIssue[] }>(
+      api.get<{ product: SellerProduct; readiness: ReadinessIssue[]; suspension?: SellerProductSuspension | null }>(
         PATHS.productById(productId!),
         { signal },
       ),
@@ -427,6 +510,22 @@ export function useWithdrawProduct() {
 }
 
 /**
+ * Unpublish or Delete from the product list: the same `PATCH …/status` as
+ * withdrawing, with the status the action names (`PRODUCT_ACTIONS`). The
+ * server decides whether it is allowed; its refusal comes back as an ApiError.
+ */
+export function useSetProductStatus() {
+  const invalidate = useInvalidateCatalogue();
+
+  return useMutation({
+    mutationFn: (input: { productId: string; status: 'DRAFT' | 'ARCHIVED' }) =>
+      api.patch<{ product: SellerProduct }>(PATHS.productStatus(input.productId), { status: input.status }),
+    retry: 0,
+    onSuccess: invalidate,
+  });
+}
+
+/**
  * Add an image. Multipart, field `file` — product media is public by design.
  *
  * The server accepts JPEG, PNG, WebP, AVIF and GIF, and checks the bytes
@@ -467,5 +566,38 @@ export function useDeleteProductMedia() {
       }),
     retry: 0,
     onSuccess: invalidate,
+  });
+}
+
+/* ========================================================================== *
+ * Asking for a category — the website's "+ Request New Category"
+ * ========================================================================== */
+
+const categoryRequestKey = ['vendor', 'category-requests'] as const;
+
+/**
+ * Send a request for a new category. It waits, switched off, until an
+ * administrator approves it, so the form's list does not change yet; a name the
+ * catalogue already has is refused (409 `CATEGORY_EXISTS`) with the existing
+ * one's id as the field error `existingCategoryId`.
+ */
+export function useRequestCategory() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    retry: 0,
+    mutationFn: (name: string) => api.post<{ category: SellerCategory }>(PATHS.requestCategory, { name }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: categoryRequestKey });
+    },
+  });
+}
+
+/** The seller's own requests still waiting for approval. */
+export function useCategoryRequests(enabled = true) {
+  return useQuery({
+    queryKey: categoryRequestKey,
+    queryFn: ({ signal }) => api.get<{ categories: SellerCategory[] }>(PATHS.categoryRequests, { signal }),
+    select: (data) => data.categories ?? [],
+    enabled,
   });
 }

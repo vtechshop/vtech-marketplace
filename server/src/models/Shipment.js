@@ -198,7 +198,7 @@ shipmentSchema.methods.toBuyerJSON = function toBuyerJSON() {
 shipmentSchema.methods.toSellerJSON = function toSellerJSON() {
   return {
     ...baseJSON(this),
-    buyerId: this.buyer?.toString?.() ?? String(this.buyer),
+    // No buyer account id: the delivery details are on the seller's own order.
     sellerNote: this.sellerNote,
     idempotencyKey: this.idempotencyKey,
   };

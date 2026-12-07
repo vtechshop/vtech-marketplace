@@ -10,6 +10,7 @@ import type { CounterInput } from '../../features/b2b/useB2B';
 import type { QuotationVersion } from '../../features/b2b/types';
 import { FormScreen, LoadError, Overline, fieldError } from './bits';
 import { CurrentTerms } from './QuotationTerms';
+import { ContactDetailsNotice, CONTACT_DETAILS_CODE } from './ContactDetailsNotice';
 
 /**
  * The forms of the procurement conversation — the phone's `RfqDialogs.jsx`.
@@ -126,6 +127,7 @@ export function CounterOfferForm({
             </View>
           ))}
 
+          <ContactDetailsNotice testID="counter-contact-warning" />
           <Input
             label="Message"
             value={message}
@@ -283,11 +285,14 @@ export function ReasonForm({
   isPending,
   error,
   testID,
+  contactWarning = false,
 }: {
   title: string;
   description?: string;
   confirmLabel: string;
   reasonLabel?: string;
+  /** The buyer's reason reaches the supplier before any order: warn about contact details. */
+  contactWarning?: boolean;
   onConfirm: (reason: string | undefined) => void;
   onCancel: () => void;
   isPending: boolean;
@@ -298,13 +303,16 @@ export function ReasonForm({
 
   return (
     <FormScreen title={title} testID={testID}>
-      {error && !fieldError(error, 'reason') ? <Alert tone="danger">{error.message}</Alert> : null}
+      {error && (!fieldError(error, 'reason') || error.code === CONTACT_DETAILS_CODE) ? (
+        <Alert tone="danger">{error.message}</Alert>
+      ) : null}
       <Card>
         {description ? (
           <AppText variant="small" color={colors.inkSoft} style={{ marginBottom: spacing.md }}>
             {description}
           </AppText>
         ) : null}
+        {contactWarning ? <ContactDetailsNotice testID={testID ? `${testID}-contact-warning` : undefined} /> : null}
         <Input
           label={reasonLabel}
           value={reason}

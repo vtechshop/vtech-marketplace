@@ -27,6 +27,8 @@ export const ADMIN_SECTIONS = [
   { to: '/admin/users', label: 'Users', group: 'marketplace', permission: PERMISSIONS.USER_READ_ANY },
   { to: '/admin/sellers', label: 'Sellers', group: 'marketplace', permission: PERMISSIONS.SELLER_APPROVE },
   { to: '/admin/products', label: 'Products', group: 'marketplace', permission: PERMISSIONS.PRODUCT_APPROVE },
+  // Every listing across sellers; one can be suspended or reinstated there.
+  { to: '/admin/listings', label: 'Listings', group: 'marketplace', permission: PERMISSIONS.PRODUCT_READ_ANY },
   // The tree sellers file products in. Its own permission, as on the server.
   { to: '/admin/categories', label: 'Categories', group: 'marketplace', permission: PERMISSIONS.CATEGORY_MANAGE },
   // The artwork at the top of the retail Home, on the website and the app.

@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { useMessages, useSendMessage, useMarkConversationRead } from '@/features/b2b/useB2B';
+import { ContactDetailsNotice, ContactDetailsErrors } from '@/features/b2b/ContactDetailsNotice';
 
 /**
  * The procurement thread, shared by both audiences.
@@ -120,7 +121,13 @@ export function ConversationPanel({ scope, conversationId }) {
           </ul>
         )}
 
-        {sendMessage.isError && <Alert tone="danger">{sendMessage.error.message}</Alert>}
+        {sendMessage.isError && (
+          <Alert tone="danger">
+            {sendMessage.error.message}
+            <ContactDetailsErrors error={sendMessage.error} />
+          </Alert>
+        )}
+        {scope === 'customer' && <ContactDetailsNotice />}
       </Card.Body>
 
       <Card.Footer>

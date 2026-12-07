@@ -50,6 +50,9 @@ export const authenticate = asyncHandler(async (req, _res, next) => {
     userId: user._id.toString(),
     roles: user.roles,
     permissions: resolvePermissions(user.roles),
+    // Which of the user's sign-ins this request came from. Identifies; grants
+    // nothing. Null for a token issued before session ids existed.
+    sessionId: typeof payload.sid === 'string' ? payload.sid : null,
   };
 
   /**
@@ -83,6 +86,7 @@ export const optionalAuthenticate = asyncHandler(async (req, _res, next) => {
         userId: user._id.toString(),
         roles: user.roles,
         permissions: resolvePermissions(user.roles),
+        sessionId: typeof payload.sid === 'string' ? payload.sid : null,
       };
       attachUserToContext(req.auth.userId);
     }

@@ -86,7 +86,7 @@ async function suspendedSeller({ reason = 'Repeated late dispatch' } = {}) {
    */
   await satisfyVerification(registered.body.data.seller.id, vendor.user.id);
 
-  const submitted = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
+  const submitted = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
   expect(submitted.status, `verification submit failed: ${JSON.stringify(submitted.body)}`).toBe(
     201,
   );
@@ -212,7 +212,7 @@ describe('a suspended seller can change nothing', () => {
   it('cannot resubmit for verification to escape the suspension', async () => {
     const { vendor } = await suspendedSeller();
 
-    const res = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({});
+    const res = await authed(vendor.token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
 
     expect(res.status).toBe(403);
     expect(res.body.message).toMatch(/suspended/i);

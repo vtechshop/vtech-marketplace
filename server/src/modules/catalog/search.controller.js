@@ -119,6 +119,19 @@ export const getCategoryTree = asyncHandler(async (req, res) => {
 });
 
 /**
+ * GET /catalog/categories/browse
+ *
+ * The Categories page, on the website and in the app: every category a shopper
+ * can buy something in, as a tree, each with its product count and a picture
+ * (its own, or a photo of a product in it). See `searchService.browseCategories`.
+ */
+export const browseCategories = asyncHandler(async (_req, res) => {
+  const categories = await searchService.browseCategories();
+
+  return sendSuccess(res, { message: 'Categories fetched', data: { categories } });
+});
+
+/**
  * GET /catalog/products/:productId/related
  *
  * Deterministic, derived from the catalogue rather than from behaviour. Subject

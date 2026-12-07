@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Dispute from '../models/Dispute.js';
 import Order from '../models/Order.js';
+import Quotation from '../models/Quotation.js';
 import Payment from '../models/Payment.js';
 import inventoryService from './inventory.service.js';
 import fulfillmentService from './fulfillment.service.js';
@@ -11,7 +12,13 @@ import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
-import { DISPUTE_OUTCOME, DISPUTE_STATUS, ORDER_STATUS, PAYMENT_TXN_STATUS } from '../constants/status.js';
+import {
+  CHANNELS,
+  DISPUTE_OUTCOME,
+  DISPUTE_STATUS,
+  ORDER_STATUS,
+  PAYMENT_TXN_STATUS,
+} from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
@@ -147,11 +154,71 @@ function assertNoEvidenceByReference(input) {
   }
 }
 
+/**
+ * Is this order one a B2B dispute may be opened on? (Security Fix 3)
+ *
+ * A dispute freezes the order and names ONE seller as the party to answer it.
+ * That is only meaningful for an order that came from one accepted quotation
+ * between this buyer and that seller. A retail order — single- or
+ * multi-seller, whatever roles the customer holds — never enters this flow:
+ * it has its own cancellation and refund routes, and freezing a shared retail
+ * order would halt fulfilment and settlement for sellers who are not party to
+ * the complaint.
+ *
+ * The order has already been found as the caller's own, so saying why it is
+ * refused reveals nothing about anybody else.
+ */
+async function disputableSeller(order, buyerId) {
+  if (order.channel !== CHANNELS.B2B) return null;
+
+  const sellers = (order.sellers ?? []).map(String);
+  if (sellers.length !== 1) return null;
+
+  const quotationId = order.b2b?.quotation;
+  if (!quotationId) return null;
+
+  // The quotation the order was converted from must tie THIS buyer to THIS
+  // seller, and point back at this order.
+  const quotation = await Quotation.findOne({
+    _id: quotationId,
+    buyer: buyerId,
+    seller: sellers[0],
+    order: order._id,
+  }).select('_id');
+
+  return quotation ? sellers[0] : null;
+}
+
+async function assertB2BDisputable(order, buyerId) {
+  const seller = await disputableSeller(order, buyerId);
+  if (!seller) {
+    throw ApiError.conflict(
+      'Disputes can only be raised on a wholesale (B2B) order placed from an accepted quotation. ' +
+        'For a retail order, use the order’s cancellation or refund options.',
+    );
+  }
+  return seller;
+}
+
+/**
+ * Whether the "Open a dispute" action applies to this order at all — the same
+ * rule `open` enforces, so a screen never offers what the server will refuse.
+ * The caller must already have loaded `order` as `buyerId`'s own.
+ */
+export async function isEligibleForDispute(order, buyerId) {
+  return Boolean(await disputableSeller(order, buyerId));
+}
+
 export async function open(orderId, buyerId, input, { req } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
+  // Ownership first: anybody else's order is simply not found.
   const order = await Order.findOne({ _id: orderId, user: buyerId });
   if (!order) throw ApiError.notFound('Order not found');
+
+  // Eligibility before anything else is read or written — including before an
+  // existing case is returned.
+  const eligibleSeller = await assertB2BDisputable(order, buyerId);
   assertNoEvidenceByReference(input);
 
   // An existing live case is the answer, not an error.
@@ -167,8 +234,9 @@ export async function open(orderId, buyerId, input, { req } = {}) {
     );
   }
 
-  const sellerId = order.sellers?.[0];
-  if (!sellerId) throw ApiError.internal('This order has no supplier recorded');
+  // The one seller the quotation ties to this order — never "the first of
+  // several".
+  const sellerId = eligibleSeller;
 
   let dispute;
   try {
@@ -710,6 +778,9 @@ export async function loadForAdmin(disputeId) {
  * document even if the response were then discarded.
  */
 export async function signEvidence(disputeId, { buyerId, sellerId, evidenceId } = {}) {
+  // Exactly one party, always (Security Fix 4). With neither, the seller
+  // branch used to run with `seller: undefined`, which the query drops.
+  if (Boolean(buyerId) === Boolean(sellerId)) throw ApiError.notFound('Evidence not found');
   const dispute = buyerId
     ? await getForBuyer(disputeId, buyerId)
     : await getForSeller(disputeId, sellerId);
@@ -739,14 +810,15 @@ export const EVIDENCE_FOLDER = FOLDERS.DISPUTE_EVIDENCE;
  * ========================================================================== */
 
 export async function getForBuyer(disputeId, buyerId) {
-  if (!mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
+  // No owner, no answer: an undefined owner would be dropped from the query.
+  if (!buyerId || !mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
   const dispute = await Dispute.findOne({ _id: disputeId, buyer: buyerId });
   if (!dispute) throw ApiError.notFound('Dispute not found');
   return dispute;
 }
 
 export async function getForSeller(disputeId, sellerId) {
-  if (!mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
+  if (!sellerId || !mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
   const dispute = await Dispute.findOne({ _id: disputeId, seller: sellerId });
   if (!dispute) throw ApiError.notFound('Dispute not found');
   return dispute;
@@ -786,6 +858,7 @@ async function paginate(filter, { page, limit }) {
 }
 
 export const disputeService = Object.freeze({
+  isEligibleForDispute,
   disputeStateMachine,
   DISPUTABLE_ORDER_STATES,
   EVIDENCE_FOLDER,

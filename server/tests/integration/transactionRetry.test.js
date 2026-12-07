@@ -190,7 +190,7 @@ describe('submitVerification survives a transaction retry', () => {
     expect(before.status).toBe('PENDING');
 
     const retry = failFirstTransaction();
-    const response = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
+    const response = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
     retry.restore();
 
     expect(retry.attempts, 'no retry was provoked').toBeGreaterThan(1);
@@ -208,7 +208,7 @@ describe('submitVerification survives a transaction retry', () => {
     const { vendor, sellerId } = await pendingSeller();
 
     const retry = failFirstTransaction();
-    await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
+    await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
     retry.restore();
 
     const rounds = await SellerVerification.find({ seller: sellerId });
@@ -220,9 +220,9 @@ describe('submitVerification survives a transaction retry', () => {
   it('still refuses a seller who is not in a submittable state', async () => {
     const { vendor, sellerId } = await pendingSeller();
 
-    await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
+    await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
 
-    const again = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
+    const again = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
     expect(again.status).toBe(400);
     expect(again.body.message).toMatch(/UNDER_REVIEW/);
 
@@ -233,7 +233,7 @@ describe('submitVerification survives a transaction retry', () => {
     const { vendor, sellerId } = await pendingSeller();
     await SellerDocument.deleteMany({ seller: sellerId });
 
-    const response = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({});
+    const response = await authed(vendor.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
 
     expect(response.status).toBe(400);
 
@@ -254,7 +254,7 @@ describe('reviewVerification survives a transaction retry', () => {
     const { vendor, sellerId } = await pendingSeller();
     const submitted = await authed(vendor.token)
       .post('/api/v1/vendor/verification/submit')
-      .send({});
+      .send({ acceptSellerTerms: true });
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
 
     const submission = await SellerVerification.findOne({ seller: sellerId }).sort({ round: -1 });

@@ -75,13 +75,28 @@ const checkoutSignature = (orderId, paymentId, secret = KEY_SECRET) =>
 const webhookSignature = (rawBody, secret = WEBHOOK_SECRET) =>
   crypto.createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
 
+/** Razorpay's documented idempotency-key alphabet: 10+ of [A-Za-z0-9_-]. */
+const RAZORPAY_IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{10,}$/;
+/** The gateway key for one of ours, computed here independently of the adapter. */
+const razorpayRefundKey = (key) => crypto.createHash('sha256').update(key, 'utf8').digest('hex');
+
+/**
+ * A Razorpay-backed Payment as the database holds it.
+ *
+ * The `pay_` id lives in `verification.reference` — that is where the
+ * verification, the webhook and the status lookup put it when the money is
+ * captured. This fixture used to carry a `providerReference` field the Payment
+ * model does not have, which is exactly why the refund adapter could read that
+ * non-existent field and still pass: the fixture agreed with the bug.
+ */
 const payment = (overrides = {}) => ({
   _id: '65f0c0ffee0c0ffee0c0ffe1',
   order: '65f0c0ffee0c0ffee0c0ffe2',
   amount: 49_900,
   currency: 'INR',
+  providerPaymentId: 'order_RZP123',
   providerOrderId: 'order_RZP123',
-  providerReference: 'pay_RZP456',
+  verification: { reference: 'pay_RZP456' },
   ...overrides,
 });
 
@@ -200,7 +215,9 @@ describe('verifyPayment', () => {
   it('accepts a valid signature and reports what the GATEWAY says', async () => {
     const signature = checkoutSignature('order_RZP123', 'pay_RZP456');
     mockFetch(async () =>
-      jsonResponse(200, { id: 'pay_RZP456', status: 'captured', amount: 49_900, currency: 'INR' }),
+      jsonResponse(200, {
+        id: 'pay_RZP456', order_id: 'order_RZP123', status: 'captured', amount: 49_900, currency: 'INR',
+      }),
     );
 
     const result = await razorpay.verifyPayment({
@@ -231,7 +248,9 @@ describe('verifyPayment', () => {
     });
 
     expect(result.verified).toBe(false);
-    expect(result.status).toBe(PROVIDER_OUTCOME.FAILED);
+    // Invalid EVIDENCE — the service changes nothing on it.
+    expect(result.rejected).toBe(true);
+    expect(result.failure).toMatchObject({ code: 'SIGNATURE_MISMATCH' });
   });
 
   it.each([
@@ -246,6 +265,7 @@ describe('verifyPayment', () => {
   ])('rejects %s', async (_label, providerPayload) => {
     const result = await razorpay.verifyPayment({ payment: payment(), providerPayload });
     expect(result.verified).toBe(false);
+    expect(result.rejected).toBe(true);
   });
 
   /**
@@ -272,7 +292,10 @@ describe('verifyPayment', () => {
     });
 
     expect(result.verified).toBe(false);
-    expect(result.failure).toMatch(/does not belong/i);
+    expect(result.rejected).toBe(true);
+    // `{ code, message }`, the one failure shape the service stores (B7).
+    expect(result.failure).toMatchObject({ code: 'ORDER_MISMATCH' });
+    expect(result.failure.message).toMatch(/does not belong/i);
     // Refused before the gateway was even asked.
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -285,7 +308,7 @@ describe('verifyPayment', () => {
   it('ignores an amount supplied by the browser', async () => {
     const signature = checkoutSignature('order_RZP123', 'pay_RZP456');
     mockFetch(async () =>
-      jsonResponse(200, { id: 'pay_RZP456', status: 'captured', amount: 100, currency: 'INR' }),
+      jsonResponse(200, { id: 'pay_RZP456', order_id: 'order_RZP123', status: 'captured', amount: 100, currency: 'INR' }),
     );
 
     const result = await razorpay.verifyPayment({
@@ -309,7 +332,9 @@ describe('verifyPayment', () => {
    */
   it('treats an authorised-but-uncaptured payment as pending, not paid', async () => {
     const signature = checkoutSignature('order_RZP123', 'pay_RZP456');
-    mockFetch(async () => jsonResponse(200, { id: 'pay_RZP456', status: 'authorized', amount: 49_900 }));
+    mockFetch(async () =>
+      jsonResponse(200, { id: 'pay_RZP456', order_id: 'order_RZP123', status: 'authorized', amount: 49_900 }),
+    );
 
     const result = await razorpay.verifyPayment({
       payment: payment(),
@@ -540,7 +565,11 @@ describe('parseWebhookEvent', () => {
     });
 
     expect(parsed.status).toBe(PROVIDER_OUTCOME.FAILED);
-    expect(parsed.failure).toBe('Card declined');
+    // `{ code, message }` (B7): a plain string used to reach the record as no
+    // code and no message.
+    expect(parsed.failure).toEqual({ code: 'DECLINED', message: 'Card declined' });
+    // One failed try inside Checkout, not the whole attempt (B6).
+    expect(parsed.attemptOnly).toBe(true);
   });
 
   /**
@@ -570,7 +599,14 @@ describe('parseWebhookEvent', () => {
  * ========================================================================== */
 
 describe('refund', () => {
-  it('passes the idempotency key to the gateway, unchanged', async () => {
+  /**
+   * Razorpay reads its refund idempotency key from `X-Refund-Idempotency` and
+   * accepts 10+ characters of letters, digits, `-` and `_`
+   * (https://razorpay.com/docs/api/refunds/create-normal/). The header used to
+   * be `X-Payment-Idempotency`, which Razorpay ignores — and the refund call is
+   * retried on a timeout, so an ignored key could refund twice.
+   */
+  it('sends the idempotency key in X-Refund-Idempotency, in a form Razorpay accepts', async () => {
     const fetchSpy = mockFetch(async () => jsonResponse(200, { id: 'rfnd_1', status: 'processed' }));
 
     await razorpay.refund({
@@ -582,8 +618,29 @@ describe('refund', () => {
 
     const [url, options] = fetchSpy.mock.calls[0];
     expect(url).toBe('https://api.razorpay.com/v1/payments/pay_RZP456/refund');
-    expect(options.headers['X-Payment-Idempotency']).toBe('refund-key-1');
+    expect(options.headers['X-Refund-Idempotency']).toBe(razorpayRefundKey('refund-key-1'));
+    expect(options.headers['X-Refund-Idempotency']).toMatch(RAZORPAY_IDEMPOTENCY_KEY);
+    expect(options.headers).not.toHaveProperty('X-Payment-Idempotency');
     expect(JSON.parse(options.body).amount).toBe(10_000);
+  });
+
+  it("turns the platform's own keys (which contain ':') into valid, distinct gateway keys", async () => {
+    const fetchSpy = mockFetch(async () => jsonResponse(200, { id: 'rfnd_1', status: 'processed' }));
+    const platformKeys = [
+      'order:65f0c0ffee0000000000aaaa:stock-shortfall',
+      'payment:65f0c0ffee0000000000bbbb:surplus-capture',
+      'order:65f0c0ffee0000000000aaaa:return',
+      'refund-k8',
+    ];
+
+    for (const idempotencyKey of platformKeys) {
+      await razorpay.refund({ payment: payment(), amount: 100, idempotencyKey });
+    }
+
+    const sent = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Refund-Idempotency']);
+    for (const key of sent) expect(key).toMatch(RAZORPAY_IDEMPOTENCY_KEY);
+    expect(new Set(sent).size).toBe(platformKeys.length);
+    expect(sent).toEqual(platformKeys.map(razorpayRefundKey));
   });
 
   /**
@@ -608,8 +665,8 @@ describe('refund', () => {
     });
 
     expect(fetchSpy).toHaveBeenCalledTimes(2);
-    const keys = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Payment-Idempotency']);
-    expect(keys).toEqual(['refund-key-stable', 'refund-key-stable']);
+    const keys = fetchSpy.mock.calls.map(([, options]) => options.headers['X-Refund-Idempotency']);
+    expect(keys).toEqual([razorpayRefundKey('refund-key-stable'), razorpayRefundKey('refund-key-stable')]);
     expect(result.providerRefundId).toBe('rfnd_1');
   });
 
@@ -626,11 +683,32 @@ describe('refund', () => {
   it('refuses when the payment has no gateway reference to refund against', async () => {
     await expect(
       razorpay.refund({
-        payment: payment({ providerReference: null, providerPaymentId: null }),
+        payment: payment({ verification: { reference: null } }),
         amount: 100,
         idempotencyKey: 'k',
       }),
     ).rejects.toThrow(/gateway reference/i);
+  });
+
+  /**
+   * THE BUG THE OLD FIXTURE HID (B4).
+   *
+   * For Razorpay `providerPaymentId` holds the ORDER id. Refunding against it
+   * POSTs to `/payments/order_.../refund`, which Razorpay refuses. With no
+   * captured `pay_` reference there is nothing valid to refund against — and
+   * the order id is never used in its place.
+   */
+  it('never refunds against the Razorpay ORDER id', async () => {
+    const fetchSpy = mockFetch(async () => jsonResponse(200, { id: 'rfnd_x', status: 'processed' }));
+
+    await expect(
+      razorpay.refund({
+        payment: payment({ verification: {} }),
+        amount: 100,
+        idempotencyKey: 'refund-key-order-id',
+      }),
+    ).rejects.toThrow(/gateway reference/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it('throws on a permanent rejection, carrying the gateway reason', async () => {
@@ -686,5 +764,8 @@ describe('no credential ever reaches a log or a telemetry event', () => {
      * redaction on the LOG path (asserted above) is what stops it being stored.
      */
     expect(error.message.length).toBeLessThanOrEqual(300);
+    // And now removed outright: a vendor echoing our key secret back cannot
+    // carry it into an API response (B7).
+    expect(error.message).not.toContain(KEY_SECRET);
   });
 });

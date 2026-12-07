@@ -15,12 +15,16 @@ import logger from '../config/logger.js';
  *  HOME BANNERS — what the storefront shows first, decided by an administrator
  * ==========================================================================
  *
- * ONE RULE FOR WHO SEES A BANNER, applied here and nowhere else, for the
- * website and the app alike: switched on, inside its window (if it has one),
- * and — when it links a product — that product visible on the storefront by
- * the catalogue's own rule (`buildBuyerVisibilityFilter`, retail). A banner
- * whose product is not visible is not shown at all: the artwork advertises that
- * product, and a shopper is never sent towards something they cannot buy.
+ * TWO LISTS, ONE RULE. Each banner belongs to one channel: B2C (the retail
+ * Home, website and app alike) or B2B (the Wholesale Home). A record from before
+ * channels existed has none and is read as B2C.
+ *
+ * Who sees a banner, applied here and nowhere else: switched on, inside its
+ * window (if it has one), and — when it links a product — that product visible
+ * IN THE BANNER'S CHANNEL by the catalogue's own rule
+ * (`buildBuyerVisibilityFilter`). A banner whose product is not visible is not
+ * shown at all: the artwork advertises that product, and a buyer is never sent
+ * towards something they cannot buy.
  *
  * A product link is checked when it is set, and again on every read, because a
  * product that was visible yesterday may be archived, or its seller suspended,
@@ -37,25 +41,45 @@ export const BANNER_STATUS = Object.freeze({
 
 const productField = (message) => ({ errors: [{ field: 'productId', message }] });
 
-/** The subset of these product ids a shopper may see on the retail storefront. */
-async function visibleProductIds(ids) {
+/** The two banner channels. */
+export const BANNER_CHANNELS = Object.freeze([CHANNELS.B2C, CHANNELS.B2B]);
+
+/** A banner's channel; a record from before channels existed is B2C. */
+const channelOf = (banner) => banner.channel ?? CHANNELS.B2C;
+
+/** The query for one channel's banners — B2C includes the records with no channel. */
+function channelFilter(channel) {
+  return channel === CHANNELS.B2B ? { channel: CHANNELS.B2B } : { channel: { $in: [CHANNELS.B2C, null] } };
+}
+
+function assertChannel(channel) {
+  if (!BANNER_CHANNELS.includes(channel)) {
+    throw ApiError.validation('Choose Retail (B2C) or Wholesale (B2B).', [{ field: 'channel', message: 'CHANNEL_INVALID' }]);
+  }
+  return channel;
+}
+
+/** The subset of these product ids a buyer may see in `channel`. */
+async function visibleProductIds(ids, channel = CHANNELS.B2C) {
   const wanted = [...new Set(ids.filter(Boolean).map(String))];
   if (wanted.length === 0) return new Set();
-  const filter = await buildBuyerVisibilityFilter({ channel: CHANNELS.B2C });
+  const filter = await buildBuyerVisibilityFilter({ channel });
   const found = await Product.find({ ...filter, _id: { $in: wanted } }).select('_id').lean();
   return new Set(found.map((product) => String(product._id)));
 }
 
-/** A product id an administrator wants to link: it must exist and be visible now. */
-async function assertLinkableProduct(productId) {
+/** A product id an administrator wants to link: it must exist and be visible now, in the banner's channel. */
+async function assertLinkableProduct(productId, channel = CHANNELS.B2C) {
   if (productId === null || productId === undefined) return null;
   if (!mongoose.isValidObjectId(productId)) {
     throw ApiError.validation('Choose a product from the storefront.', productField('PRODUCT_INVALID').errors);
   }
-  const visible = await visibleProductIds([productId]);
+  const visible = await visibleProductIds([productId], channel);
   if (!visible.has(String(productId))) {
     throw ApiError.validation(
-      'That product is not visible on the storefront, so a banner cannot link to it.',
+      channel === CHANNELS.B2B
+        ? 'That product is not visible in the wholesale catalogue, so a wholesale banner cannot link to it.'
+        : 'That product is not visible on the storefront, so a banner cannot link to it.',
       productField('PRODUCT_NOT_VISIBLE').errors,
     );
   }
@@ -80,9 +104,15 @@ const ORDER = { position: 1, createdAt: 1, _id: 1 };
 
 /* ------------------------------------------------------------ storefront */
 
-/** The banners a shopper sees, in order — the one answer both clients use. */
-export async function liveBanners({ now = new Date() } = {}) {
+/**
+ * The banners a buyer sees on one Home, in order. B2C is the retail Home's
+ * list — the one answer the website and the app both use; B2B is the Wholesale
+ * Home's.
+ */
+export async function liveBanners({ now = new Date(), channel = CHANNELS.B2C } = {}) {
+  assertChannel(channel);
   const candidates = await StorefrontBanner.find({
+    ...channelFilter(channel),
     isActive: true,
     $and: [
       { $or: [{ startAt: null }, { startAt: { $lte: now } }] },
@@ -92,7 +122,7 @@ export async function liveBanners({ now = new Date() } = {}) {
     .sort(ORDER)
     .lean();
 
-  const visible = await visibleProductIds(candidates.map((banner) => banner.product));
+  const visible = await visibleProductIds(candidates.map((banner) => banner.product), channel);
   return candidates
     .filter((banner) => !banner.product || visible.has(String(banner.product)))
     .map((banner) => ({
@@ -107,16 +137,22 @@ export async function liveBanners({ now = new Date() } = {}) {
 
 /* ----------------------------------------------------------------- admin */
 
-/** Every banner, with what a shopper would see of it right now. */
-export async function listForAdmin({ now = new Date() } = {}) {
-  const banners = await StorefrontBanner.find({}).sort(ORDER).lean();
+/** Every banner (or one channel's), with what a buyer would see of it right now. */
+export async function listForAdmin({ now = new Date(), channel } = {}) {
+  const banners = await StorefrontBanner.find(channel ? channelFilter(assertChannel(channel)) : {}).sort(ORDER).lean();
   const productIds = banners.map((banner) => banner.product).filter(Boolean);
-  const visible = await visibleProductIds(productIds);
+  const visible = {};
+  for (const each of BANNER_CHANNELS) {
+    visible[each] = await visibleProductIds(
+      banners.filter((banner) => channelOf(banner) === each).map((banner) => banner.product),
+      each,
+    );
+  }
   const products = productIds.length
     ? await Product.find({ _id: { $in: productIds } }).select('_id name sku').lean()
     : [];
   const byId = new Map(products.map((product) => [String(product._id), product]));
-  return banners.map((banner) => toAdminJSON(banner, { now, visible, byId }));
+  return banners.map((banner) => toAdminJSON(banner, { now, visible: visible[channelOf(banner)], byId }));
 }
 
 function toAdminJSON(banner, { now = new Date(), visible = new Set(), byId = new Map() } = {}) {
@@ -134,6 +170,7 @@ function toAdminJSON(banner, { now = new Date(), visible = new Set(), byId = new
           visible: visible.has(String(banner.product)),
         }
       : null,
+    channel: channelOf(banner),
     isActive: banner.isActive,
     position: banner.position,
     startAt: banner.startAt ?? null,
@@ -160,11 +197,18 @@ const snapshot = (banner) => ({
   name: banner.name,
   altText: banner.altText,
   product: banner.product ? String(banner.product) : null,
+  channel: channelOf(banner),
   isActive: banner.isActive,
   position: banner.position,
   startAt: banner.startAt ?? null,
   endAt: banner.endAt ?? null,
 });
+
+/** The position after the last banner of `channel`. */
+async function nextPosition(channel) {
+  const last = await StorefrontBanner.findOne(channelFilter(channel)).sort({ position: -1 }).select('position').lean();
+  return last ? last.position + 1 : 0;
+}
 
 /**
  * A new banner with an already-uploaded image. The image must be one this
@@ -175,17 +219,15 @@ export async function createBanner(fields, image, { actorId, req } = {}) {
   if (!image?.publicId || !isAssetInFolder(image.publicId, FOLDERS.STOREFRONT_BANNERS)) {
     throw ApiError.badRequest('The banner image was not stored by the platform.');
   }
-  const product = await assertLinkableProduct(fields.productId ?? null);
+  const channel = assertChannel(fields.channel ?? CHANNELS.B2C);
+  const product = await assertLinkableProduct(fields.productId ?? null, channel);
   const startAt = fields.startAt ?? null;
   const endAt = fields.endAt ?? null;
   assertWindow(startAt, endAt);
 
-  // At the end of the list unless a position is asked for.
+  // At the end of its channel's list unless a position is asked for.
   let position = fields.position;
-  if (position === undefined) {
-    const last = await StorefrontBanner.findOne({}).sort({ position: -1 }).select('position').lean();
-    position = last ? last.position + 1 : 0;
-  }
+  if (position === undefined) position = await nextPosition(channel);
 
   const banner = await StorefrontBanner.create({
     name: fields.name,
@@ -199,6 +241,7 @@ export async function createBanner(fields, image, { actorId, req } = {}) {
       bytes: image.bytes ?? null,
     },
     product,
+    channel,
     isActive: fields.isActive ?? true,
     position,
     startAt,
@@ -225,7 +268,14 @@ export async function updateBanner(bannerId, fields, { actorId, req } = {}) {
   const banner = await findOrThrow(bannerId);
   const before = snapshot(banner);
 
-  if (fields.productId !== undefined) banner.product = await assertLinkableProduct(fields.productId);
+  const channel = fields.channel !== undefined ? assertChannel(fields.channel) : channelOf(banner);
+  const moving = channel !== channelOf(banner);
+  if (fields.productId !== undefined) banner.product = await assertLinkableProduct(fields.productId, channel);
+  else if (moving && banner.product) banner.product = await assertLinkableProduct(String(banner.product), channel);
+  if (moving) {
+    banner.channel = channel;
+    if (fields.position === undefined) banner.position = await nextPosition(channel);
+  }
   for (const key of ['name', 'altText', 'isActive', 'position', 'startAt', 'endAt']) {
     if (fields[key] !== undefined) banner[key] = fields[key];
   }
@@ -307,15 +357,25 @@ export async function replaceImage(bannerId, image, { actorId, req } = {}) {
 }
 
 /**
- * Put every banner in the order given. The list must name each banner exactly
- * once — an order that left one out would leave it nowhere.
+ * Put one channel's banners in the order given. The list must name each banner
+ * of that channel exactly once — an order that left one out would leave it
+ * nowhere — and nothing from the other channel. Without a channel, it is the
+ * channel of the banners named (which must then all share one).
  */
-export async function reorder(bannerIds, { actorId, req } = {}) {
+export async function reorder(bannerIds, { actorId, req, channel } = {}) {
   const ids = bannerIds.map(String);
   if (new Set(ids).size !== ids.length) {
     throw ApiError.validation('Each banner may appear only once.', [{ field: 'bannerIds', message: 'DUPLICATE' }]);
   }
-  const existing = await StorefrontBanner.find({}).select('_id position').lean();
+  if (channel === undefined) {
+    const named = await StorefrontBanner.find({ _id: { $in: ids.filter((id) => mongoose.isValidObjectId(id)) } })
+      .select('channel')
+      .lean();
+    const channels = new Set(named.map(channelOf));
+    channel = channels.size === 1 ? [...channels][0] : CHANNELS.B2C;
+  }
+  assertChannel(channel);
+  const existing = await StorefrontBanner.find(channelFilter(channel)).select('_id position').lean();
   const known = new Set(existing.map((banner) => String(banner._id)));
   if (ids.length !== known.size || ids.some((id) => !known.has(id))) {
     throw ApiError.validation('The new order must list every banner exactly once.', [
@@ -344,9 +404,9 @@ export async function reorder(bannerIds, { actorId, req } = {}) {
     action: AUDIT_ACTIONS.STOREFRONT_BANNERS_REORDERED,
     resourceType: 'StorefrontBanner',
     resourceId: null,
-    message: 'Home banners reordered',
-    before: { order: before },
-    after: { order: ids },
+    message: `Home banners reordered (${channel})`,
+    before: { channel, order: before },
+    after: { channel, order: ids },
   }).catch(() => {});
 
   return listForAdmin();
@@ -385,6 +445,7 @@ export async function removeBannerImage(publicId) {
 
 export const storefrontBannerService = Object.freeze({
   BANNER_STATUS,
+  BANNER_CHANNELS,
   liveBanners,
   listForAdmin,
   createBanner,

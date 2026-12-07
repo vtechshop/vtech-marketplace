@@ -176,6 +176,21 @@ the only path, and it promotes the account if the email already exists.
 | `CLOUDINARY_API_SECRET` | — | Optional |
 | `CLOUDINARY_FOLDER` | `marketplace` | Root folder for all assets |
 | `MAX_UPLOAD_SIZE_MB` | `5` | Per file |
+| `NOTIFICATION_SWEEP_INTERVAL_MS` | unset: 1 minute in production, **off** elsewhere | Sends email and push. `0` is always off. See below |
+
+### Email and push delivery on a development machine
+
+The API sends waiting email and push notifications on a timer. Outside
+production that timer is **off unless you set `NOTIFICATION_SWEEP_INTERVAL_MS`**,
+and it is also off whenever `PAYMENT_SWEEP_INTERVAL_MS=0`.
+
+**If your `MONGODB_URI` points at a database anyone else uses** — a shared Atlas
+cluster, staging, production — **leave `NOTIFICATION_SWEEP_INTERVAL_MS` unset.**
+Turned on, your machine claims that database's waiting deliveries and, with the
+default mock provider, marks them sent: the real recipients never get them, and
+the real server never retries them. Set it (for example `60000`) only on a
+machine whose database is its own, or one you intend to deliver for. In-app
+notifications appear either way; only email and push wait for the timer.
 
 ### client/.env
 

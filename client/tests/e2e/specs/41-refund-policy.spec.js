@@ -1,12 +1,15 @@
 import { test, expect, settled } from '../fixtures.mjs';
+import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legalOperator.mjs';
+import { REFUND_TIMELINE } from '../../../src/config/business.js';
 
 /**
  * The Refund & Cancellation Policy page.
  *
  * Read before anybody buys, so it opens with no session from the foot of any
- * page. And it promises nothing the server does not do: no refund deadline, no
- * platform-wide return window, no fee — and, with no business details
- * configured (which is how this suite runs), no company, address or date.
+ * page. And it promises nothing the server does not do: no platform-wide
+ * return window, no fee. The one timeline it states — when a refund is
+ * initiated, and how long banks usually take — is the owner's commitment
+ * (`config/business.js` REFUND_TIMELINE), and it is stated exactly once.
  */
 
 const SECTIONS = [
@@ -37,6 +40,7 @@ const TITLE = 'Refund & Cancellation Policy';
 
 const main = (page) => page.locator('main');
 const legalLinks = (page) => page.locator('footer').getByRole('navigation', { name: 'Legal' });
+const helpLinks = (page) => page.locator('footer').getByRole('navigation', { name: 'Help' });
 const sideways = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -83,18 +87,20 @@ test.describe('the Refund & Cancellation Policy page', () => {
     page.expectClean();
   });
 
-  test('is reached from the footer of the storefront, beside the other legal links', async ({ page }) => {
+  test('is reached from the footer of the storefront, among the help links', async ({ page }) => {
     await page.goto('/');
     await settled(page);
 
-    await expect(legalLinks(page).getByRole('link')).toHaveText([
-      'Terms & Conditions',
-      'Privacy Policy',
-      'Refund & Cancellation',
+    await expect(helpLinks(page).getByRole('link')).toHaveText([
+      `About ${BUSINESS.brandName}`,
       'Contact Us',
+      'Shipping & Delivery',
+      'Refund & Cancellation',
+      'Delete your account',
     ]);
+    await expect(legalLinks(page).getByRole('link')).toHaveText(['Terms & Conditions', 'Privacy Policy', 'Seller Terms']);
 
-    const link = legalLinks(page).getByRole('link', { name: 'Refund & Cancellation' });
+    const link = helpLinks(page).getByRole('link', { name: 'Refund & Cancellation' });
     await expect(link).toHaveAttribute('href', '/refund-policy');
     await link.click();
 
@@ -130,23 +136,36 @@ test.describe('the Refund & Cancellation Policy page', () => {
     await page.goto('/dashboard');
     await settled(page);
 
-    await legalLinks(page).getByRole('link', { name: 'Refund & Cancellation' }).click();
+    await helpLinks(page).getByRole('link', { name: 'Refund & Cancellation' }).click();
 
     await expect(page).toHaveURL(/\/refund-policy$/);
     await expect(main(page).getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
   });
 
-  test('states no business detail that has not been supplied', async ({ page }) => {
+  test('names the operator with its published details, and nothing invented', async ({ page }) => {
     await page.goto('/refund-policy');
     await settled(page);
     const text = await main(page).innerText();
 
-    // No date, no address block, no contact line and no placeholder standing in for one.
-    await expect(main(page).getByText(/last updated/i)).toHaveCount(0);
-    await expect(main(page).locator('address')).toHaveCount(0);
-    await expect(main(page).locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
-    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx/i);
-    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
+    await expect(main(page).getByText(`Last updated: ${BUSINESS.refundPolicyLastUpdated}`)).toBeVisible();
+    await expectOperatorContact(main(page));
+    expectNothingInvented(text);
+  });
+
+  test('states the refund timeline the owner committed to, once', async ({ page }) => {
+    await page.goto('/refund-policy');
+    await settled(page);
+    const processing = main(page).locator('article section#refund-processing');
+
+    await expect(processing).toContainText(
+      `We initiate a refund within ${REFUND_TIMELINE.initiatedWithinBusinessDays} business days of the cancellation, or of the refund being approved.`,
+    );
+    await expect(processing).toContainText(
+      `banks usually credit it within ${REFUND_TIMELINE.bankCreditBusinessDays} business days`,
+    );
+    // Nowhere else on the page does a number of days appear.
+    const elsewhere = (await main(page).innerText()).replace(await processing.innerText(), '');
+    expect(elsewhere).not.toMatch(/within \d+|\d+[- ](business |working |calendar )?(days?|hours?)/i);
   });
 
   test('promises nothing the platform does not enforce', async ({ page }) => {
@@ -154,8 +173,7 @@ test.describe('the Refund & Cancellation Policy page', () => {
     await settled(page);
     const text = (await main(page).innerText()).toLowerCase();
 
-    // No deadline, no blanket guarantee, no fee or deduction.
-    expect(text).not.toMatch(/within \d+|\d+[- ](business |working |calendar )?(days?|hours?)/);
+    // No blanket guarantee, no fee or deduction. (The refund timeline is checked above.)
     expect(text).not.toMatch(/money[- ]back guarantee|100% refund|full refund guaranteed|free returns|no questions asked/);
     expect(text).not.toMatch(/restocking fee|processing fee|deduct/);
     // What it does say, because it is what the server does.
@@ -178,10 +196,11 @@ test.describe('the Refund & Cancellation Policy page', () => {
       const box = await main(page).locator('article').boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(8);
       expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
-      // All three legal links are on screen in the footer, inside its width.
+      // Every footer link is on screen, inside its width.
       await page.locator('footer').scrollIntoViewIfNeeded();
-      for (const name of ['Terms & Conditions', 'Privacy Policy', 'Refund & Cancellation']) {
-        const link = legalLinks(page).getByRole('link', { name });
+      const footerLinks = page.locator('footer nav a');
+      expect(await footerLinks.count()).toBe(8);
+      for (const link of await footerLinks.all()) {
         await expect(link).toBeVisible();
         const linkBox = await link.boundingBox();
         expect(linkBox.x + linkBox.width).toBeLessThanOrEqual(width);

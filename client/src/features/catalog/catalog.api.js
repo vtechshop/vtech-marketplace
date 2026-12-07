@@ -76,6 +76,11 @@ export function categoryTree(params = {}) {
   return api.get(ENDPOINTS.catalog.categoryTree, { params: toQuery(params) });
 }
 
+/** The Categories page: every category with something to buy, as a tree, with counts and pictures. */
+export function browseCategories() {
+  return api.get(ENDPOINTS.catalog.categoryBrowse).then((data) => data.categories ?? []);
+}
+
 export function discover(params = {}) {
   return api.get(ENDPOINTS.catalog.discover, { params: toQuery(params) });
 }

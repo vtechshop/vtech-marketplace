@@ -45,42 +45,32 @@
  * and nothing else — it never causes an expired placement to keep showing.
  */
 
-// Suggested crontab entry - every fifteen minutes:
-//   */15 * * * *  cd /srv/marketplace/server && node scripts/auction-housekeeping.js --json
+// Since Phase 1 Task 1 the API also runs this itself (`auctions.housekeeping`
+// in src/maintenance/index.js, every AUCTION_HOUSEKEEPING_INTERVAL_MS). The
+// Render cron is kept during the transition; overlapping is safe — every
+// transition is conditional, award and release are transactional, and every
+// notification is keyed per auction and recipient.
 
 import { pathToFileURL } from 'node:url';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
-import spaceAuctionService from '../src/services/spaceAuction.service.js';
+import { HOUSEKEEPING_DEFAULT_LIMIT, runAuctionHousekeeping } from '../src/maintenance/housekeeping.js';
 
 /** Per-pass bound. The same default the service itself uses. */
-export const DEFAULT_LIMIT = 200;
+export const DEFAULT_LIMIT = HOUSEKEEPING_DEFAULT_LIMIT;
 
 /**
- * One housekeeping pass.
+ * One housekeeping pass — the function the scheduler runs too.
+ *
+ * It registers the domain event subscribers before it runs. This process never
+ * loads `app.js`, and before it did this every event a cron pass emitted was
+ * dropped: the winner was never told they had won or that payment was due, and
+ * nobody heard that a placement went live or ended. The admin button, inside
+ * the API, always notified; now the cron does the same.
  *
  * Opens no connection and closes none: the caller owns that lifecycle, which is
  * what lets the tests drive this against the suite's own database.
  */
-export async function runAuctionHousekeeping({ limit = DEFAULT_LIMIT, now = new Date() } = {}) {
-  const result = await spaceAuctionService.runHousekeeping({ limit, now });
-
-  return {
-    action: 'SPACE_AUCTION_HOUSEKEEPING',
-    limit,
-    generated: result.generated.created,
-    generationSkipped: result.generated.existing,
-    opened: result.opened.opened,
-    closed: result.closed.closed,
-    awarded: result.awarded.awarded,
-    unsold: result.awarded.unsold,
-    paymentReminders: result.reminded.reminded,
-    expiredUnpaid: result.expired.expired,
-    reAwarded: result.expired.reAwarded,
-    wentLive: result.display.started,
-    retired: result.display.ended,
-    at: new Date().toISOString(),
-  };
-}
+export { runAuctionHousekeeping };
 
 /**
  * `--limit=50`.
@@ -110,7 +100,8 @@ async function main() {
 
     if (!argv.includes('--json')) {
       console.log(
-        `  generated ${result.generated} · opened ${result.opened} · closed ${result.closed} · ` +
+        `  generated ${result.generated} · opened ${result.opened} · ` +
+          `closing soon ${result.closingSoon} · closed ${result.closed} · ` +
           `awarded ${result.awarded} · unsold ${result.unsold} · ` +
           `expired ${result.expiredUnpaid} (re-awarded ${result.reAwarded}) · ` +
           `live ${result.wentLive} · retired ${result.retired}`,

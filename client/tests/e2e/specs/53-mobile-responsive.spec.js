@@ -345,7 +345,12 @@ test.describe('at 320, 360 and 390 pixels', () => {
     // Leave the stock as the other specs expect it.
     const request = await playwright.request.newContext();
     await restore(request, vendorToken, product);
-    if (helmet) await restore(request, vendorToken, helmet);
+    // The retail product and the wholesale helmet can be ONE item — the seeded
+    // helmet is sold on both channels. Its baseline is then the retail one, taken
+    // here before anything touched it; the helmet's own was taken after the
+    // customer test above had squeezed the same shelf to 20, and restoring that
+    // second would undo the first and leave nothing available to the specs after.
+    if (helmet && helmet.id !== product.id) await restore(request, vendorToken, helmet);
     await request.dispose();
   });
 

@@ -397,11 +397,17 @@ export function useSetChannels() {
   });
 }
 
+/**
+ * Submit the application for review. The seller accepts the Seller Terms with
+ * it: the server refuses a submission without `acceptSellerTerms: true`, and
+ * records the version accepted.
+ */
 export function useSubmitVerification() {
   const invalidate = useInvalidateSeller();
 
   return useMutation({
-    mutationFn: () => api.post<{ seller: SellerProfile }>(PATHS.submitVerification, {}),
+    mutationFn: () =>
+      api.post<{ seller: SellerProfile }>(PATHS.submitVerification, { acceptSellerTerms: true }),
     retry: 0,
     onSuccess: invalidate,
   });

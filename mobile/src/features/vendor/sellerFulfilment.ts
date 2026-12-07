@@ -43,9 +43,11 @@ const ROUTES = {
 /**
  * `Order.toSellerJSON()` — the order, and THIS seller's own lines within it.
  *
- * `totals` is the whole order's, as the buyer is charged; `sellerTotals` is
- * what this seller's lines come to. On a single-seller order they describe the
- * same goods.
+ * `sellerTotals` is what this seller's lines come to. `totals` is the whole
+ * order's on a single-seller order (`scope: 'ORDER'`); on an order shared with
+ * other sellers it is this seller's own lines too (`scope: 'SELLER'`, delivery
+ * and discount null), and the timeline notes, refund details and dispute id are
+ * null — the server does not send another seller's figures (Security Fix 4).
  */
 export type SellerOrder = Omit<OrderDTO, 'b2b' | 'fulfillment' | 'refundReason'> & {
   fulfillment: {

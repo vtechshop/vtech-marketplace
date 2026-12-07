@@ -308,6 +308,11 @@ export const updateSettingsSchema = z
         maxOrderAmount: z.number().int().min(1).nullable().optional(),
       })
       .optional(),
+    /**
+     * Phase 3.5. Only the switch itself: `enabledAt` is set by the server
+     * when it turns on, never taken from a request.
+     */
+    aiAutoApprove: z.object({ enabled: z.boolean() }).strict().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one setting to change',

@@ -31,6 +31,12 @@ import {
 import { ApiError } from '../../src/api/client';
 import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
 import { chooseShippingAddress } from '../../src/features/catalog/storefront';
+import {
+  MULTI_SELLER_CART,
+  isMultiSellerRefusal,
+  linesBySeller,
+  multiSellerMessage,
+} from '../../src/features/commerce/singleSellerCheckout';
 
 /**
  * ==========================================================================
@@ -63,6 +69,13 @@ import { chooseShippingAddress } from '../../src/features/catalog/storefront';
  * A REFUSAL IS SHOWN AS THE SERVER WORDED IT. Most often it is stock that ran
  * out after the screen loaded; the cart is read again (`usePlaceOrder`), so the
  * line that ran out is labelled here without leaving the screen.
+ *
+ * ONE SELLER PER ORDER — the website's rule and words. A cart spanning several
+ * sellers cannot be placed; the server refuses it before any order or stock
+ * hold exists. The summary says so (`blockedReason`), so this screen explains
+ * it up front, groups the items by seller, points to the cart, and does not
+ * offer "Place order". If the cart changed elsewhere, the refusal arrives on
+ * placement instead and the summary is read again.
  */
 
 /** The longest note `placeOrderSchema` accepts. */
@@ -147,12 +160,14 @@ export default function CheckoutScreen() {
   const lines = data?.lines ?? [];
   const totals = data?.totals;
   const sellerCount = data?.sellerCount ?? 0;
+  const mixedSellers = data?.blockedReason === MULTI_SELLER_CART;
+  const mixedMessage = multiSellerMessage(sellerCount);
   const stockByProduct = new Map(
     (cart.data?.cart?.lines ?? []).map((line) => [line.productId, line.availability]),
   );
 
   const onPlace = () => {
-    if (!addressId) return;
+    if (!addressId || mixedSellers) return;
 
     placeOrder.mutate(
       { shippingAddressId: addressId, note: note.trim() || undefined },
@@ -164,6 +179,11 @@ export default function CheckoutScreen() {
             pathname: '/checkout/payment',
             params: { orderId: result.order.id },
           });
+        },
+        onError: (refusal) => {
+          // A mixed cart (changed since this screen loaded): read the summary
+          // again so the screen explains it and groups the items.
+          if (isMultiSellerRefusal(refusal as ApiError)) void summary.refetch();
         },
       },
     );
@@ -183,6 +203,32 @@ export default function CheckoutScreen() {
     (f) => f.field.replace('body.', '') === 'quantity',
   );
   const noteError = (error?.fieldErrors ?? []).find((f) => f.field.replace('body.', '') === 'note');
+  const mixedRefusal = isMultiSellerRefusal(error);
+  // Once the summary shows the mixed cart, the notice below explains it; the refusal is not repeated.
+  const showPlaceError = Boolean(error) && !(mixedSellers && mixedRefusal);
+
+  const renderLine = (line: (typeof lines)[number]) => (
+    <View
+      key={line.productId}
+      style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
+      testID={`checkout-line-${line.productId}`}
+    >
+      <LineThumb uri={line.image} size={56} />
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <AppText variant="smallStrong" numberOfLines={2}>
+          {line.name}
+        </AppText>
+        <AppText variant="caption" color={colors.muted}>
+          {line.quantity} × {formatMoney(line.unitPrice)}
+          {(line.taxRateBasisPoints ?? 0) > 0 ? ` · ${formatRate(line.taxRateBasisPoints)} tax` : ''}
+        </AppText>
+        <StockBadge availability={stockByProduct.get(line.productId)} />
+      </View>
+      <AppText variant="smallStrong" style={{ fontVariant: ['tabular-nums'] }}>
+        {formatMoney(line.lineTotal)}
+      </AppText>
+    </View>
+  );
 
   return (
     <KeyboardScreen
@@ -207,12 +253,27 @@ export default function CheckoutScreen() {
           </AppText>
         </View>
 
-        {error ? (
+        {mixedSellers ? (
+          <Alert tone="warning" title={mixedMessage.title} testID="checkout-multi-seller">
+            <AppText variant="small" color={colors.inkSoft}>
+              {mixedMessage.body}
+            </AppText>
+            <Button
+              title="Go to cart"
+              size="sm"
+              fullWidth={false}
+              onPress={() => router.replace('/(tabs)/cart')}
+              testID="checkout-multi-seller-cart"
+            />
+          </Alert>
+        ) : null}
+
+        {showPlaceError && error ? (
           <Alert tone="danger" testID="checkout-place-error">
             <AppText variant="small" color={colors.inkSoft}>
               {error.message}
             </AppText>
-            {quantityRefused ? (
+            {quantityRefused || mixedRefusal ? (
               <Button
                 title="Review your cart"
                 variant="secondary"
@@ -304,30 +365,20 @@ export default function CheckoutScreen() {
             Items
           </AppText>
           <Divider />
-          <View style={{ gap: spacing.md }}>
-            {lines.map((line) => (
-              <View
-                key={line.productId}
-                style={{ flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md }}
-                testID={`checkout-line-${line.productId}`}
-              >
-                <LineThumb uri={line.image} size={56} />
-                <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                  <AppText variant="smallStrong" numberOfLines={2}>
-                    {line.name}
+          {mixedSellers ? (
+            <View style={{ gap: spacing.lg }}>
+              {linesBySeller(lines).map(({ group, lines: groupLines }) => (
+                <View key={group} style={{ gap: spacing.md }} testID={`checkout-seller-group-${group}`}>
+                  <AppText variant="caption" color={colors.muted} accessibilityRole="header">
+                    {`Seller ${group} · ${plural(groupLines.length, 'item', 'items')}`}
                   </AppText>
-                  <AppText variant="caption" color={colors.muted}>
-                    {line.quantity} × {formatMoney(line.unitPrice)}
-                    {(line.taxRateBasisPoints ?? 0) > 0 ? ` · ${formatRate(line.taxRateBasisPoints)} tax` : ''}
-                  </AppText>
-                  <StockBadge availability={stockByProduct.get(line.productId)} />
+                  {groupLines.map(renderLine)}
                 </View>
-                <AppText variant="smallStrong" style={{ fontVariant: ['tabular-nums'] }}>
-                  {formatMoney(line.lineTotal)}
-                </AppText>
-              </View>
-            ))}
-          </View>
+              ))}
+            </View>
+          ) : (
+            <View style={{ gap: spacing.md }}>{lines.map(renderLine)}</View>
+          )}
         </Card>
 
         {/* --------------------------------------------------------------- note */}
@@ -376,13 +427,14 @@ export default function CheckoutScreen() {
             loading={placeOrder.isPending}
             // An address is the one thing this screen needs before it can ask. The
             // list is the live one, so an address added a moment ago counts.
-            disabled={!addressId || addressList.length === 0 || placeOrder.isPending}
+            disabled={!addressId || addressList.length === 0 || placeOrder.isPending || mixedSellers}
             testID="place-order"
             accessibilityHint="Creates your order, then opens payment"
           />
           <AppText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
-            Your order is created and its stock reserved at this step; you pay on the next one. Nothing
-            is charged until the payment provider confirms it.
+            {mixedSellers
+              ? 'Each order can contain items from one seller only. Change your cart to continue.'
+              : 'Your order is created and its stock reserved at this step; you pay on the next one. Nothing is charged until the payment provider confirms it.'}
           </AppText>
         </View>
       </ScrollView>

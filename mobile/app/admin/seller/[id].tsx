@@ -15,7 +15,8 @@ import {
 } from '../../../src/components/admin';
 import { useReviewVerification, useVerification } from '../../../src/features/admin/core/useAdminCore';
 import type { ReviewDecision, VerificationDocument } from '../../../src/features/admin/core/types';
-import { PERMISSIONS } from '../../../src/features/admin/permissions';
+import { PERMISSIONS, useCan } from '../../../src/features/admin/permissions';
+import { useAdminSellerBilling } from '../../../src/features/vendor/useSellerBilling';
 import {
   Alert,
   AppText,
@@ -223,6 +224,8 @@ function Application({ verificationId }: { verificationId: string }) {
         </FieldGrid>
       </Card>
 
+      <SellerBillingPanel sellerId={seller.id} />
+
       <Card style={{ gap: spacing.md }} testID="admin-seller-documents">
         <View>
           <AppText variant="heading" accessibilityRole="header">
@@ -298,6 +301,76 @@ function Application({ verificationId }: { verificationId: string }) {
         testID="admin-seller-confirm"
       />
     </AdminScroll>
+  );
+}
+
+/**
+ * The seller's Billing & Invoice Details, READ-ONLY — the website's panel on
+ * the same review. Shown only with the permission the server checks for it;
+ * nothing here can change them. PAN arrives masked, the signature only as a
+ * link that expires in minutes.
+ */
+function SellerBillingPanel({ sellerId }: { sellerId: string }) {
+  const allowed = useCan(PERMISSIONS.SELLER_READ_ANY);
+  const query = useAdminSellerBilling(sellerId, allowed);
+  if (!allowed) return null;
+
+  const details = query.data?.billingDetails;
+  const address = details?.address;
+  return (
+    <Card style={{ gap: spacing.md }} testID="admin-seller-billing">
+      <View>
+        <AppText variant="heading" accessibilityRole="header">
+          Billing & invoice details
+        </AppText>
+        <AppText variant="small" color={colors.muted}>
+          Read-only. What this seller&apos;s invoices print.
+        </AppText>
+      </View>
+      {query.isPending ? <Loading /> : null}
+      {query.isError ? (
+        <QueryError title="Could not load the billing details" error={query.error} onRetry={() => query.refetch()} />
+      ) : null}
+      {query.data && !details ? (
+        <AppText variant="small" color={colors.muted}>
+          Not set up yet — invoices use the registration details.
+        </AppText>
+      ) : null}
+      {query.data ? (
+        <FieldGrid>
+          {details ? (
+            <>
+              <Field label="Legal name" value={details.legalBusinessName || '—'} />
+              <Field
+                label="Billing address"
+                value={
+                  [address?.line1, address?.line2, [address?.city, address?.state].filter(Boolean).join(', '), address?.pincode]
+                    .filter(Boolean)
+                    .join(', ') || '—'
+                }
+              />
+              <Field label="Invoice email" value={details.invoiceEmail || '—'} />
+              <Field label="Invoice phone" value={details.invoicePhone || '—'} />
+              <Field label="Authorised signatory" value={details.authorizedSignatoryName || '—'} />
+              <Field label="Logo" value={details.logo ? 'Added' : 'None'} />
+              <Field label="Signature" value={details.signature ? 'Added' : 'None'} testID="admin-seller-billing-signature" />
+            </>
+          ) : null}
+          <Field label="GSTIN (registration)" value={query.data.registration.gstNumber || '—'} />
+          <Field label="PAN (masked)" value={query.data.registration.panNumber || '—'} testID="admin-seller-billing-pan" />
+        </FieldGrid>
+      ) : null}
+      {details?.signature?.previewUrl ? (
+        <Button
+          title="View the signature (link expires in minutes)"
+          variant="secondary"
+          size="sm"
+          fullWidth={false}
+          onPress={() => void Linking.openURL(details.signature!.previewUrl as string)}
+          testID="admin-seller-billing-signature-view"
+        />
+      ) : null}
+    </Card>
   );
 }
 

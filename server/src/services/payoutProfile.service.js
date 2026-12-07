@@ -86,7 +86,20 @@ function fingerprintOf(accountNumber, ifsc) {
 }
 
 /** The owner's existing destination, or null. */
+/**
+ * Exactly one owner — a seller or an affiliate (Security Fix 4). With neither,
+ * this used to query `{ affiliate: null }`, which matches EVERY seller's
+ * profile; `upsert` would then have treated a stranger's destination as the
+ * caller's own.
+ */
+function assertOneOwner({ seller, affiliate }) {
+  if (Boolean(seller) === Boolean(affiliate)) {
+    throw ApiError.forbidden('A payout destination belongs to one seller or one affiliate.');
+  }
+}
+
 export async function getFor({ seller = null, affiliate = null } = {}) {
+  assertOneOwner({ seller, affiliate });
   const filter = seller ? { seller } : { affiliate };
   return PayoutProfile.findOne(filter);
 }
@@ -118,6 +131,9 @@ export async function upsert({
   actorId = null,
   req,
 } = {}) {
+  // Before anything is sent to the provider.
+  assertOneOwner({ seller, affiliate });
+
   if (!accountNumber || !/^\d{6,20}$/.test(String(accountNumber))) {
     throw ApiError.badRequest('Enter a valid bank account number.');
   }

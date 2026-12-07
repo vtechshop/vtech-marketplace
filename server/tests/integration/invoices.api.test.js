@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, addressInput } from '../helpers/factories.js';
+import { asLegacySharedOrder } from '../helpers/legacySharedOrder.js';
 import { CHANNELS, PRODUCT_STATUS, ORDER_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import Order from '../../src/models/Order.js';
@@ -106,7 +107,11 @@ async function sharedShipped() {
   const aliceProduct = await retailProduct(alice.seller);
   const bobProduct = await retailProduct(bob.seller);
   const customer = await registerAndLogin();
-  const orderId = await placeOrder(customer, [aliceProduct, bobProduct]);
+  // One seller per order at checkout now, so a shared order is one placed and
+  // paid before that rule: Alice's order through the real routes, rewritten as
+  // the old checkout wrote the combined basket (tests/helpers/legacySharedOrder.js).
+  const orderId = await placeOrder(customer, [aliceProduct]);
+  await asLegacySharedOrder(orderId, [{ product: bobProduct, quantity: 2 }]);
   await markShipped(orderId);
   return { alice, bob, aliceProduct, bobProduct, customer, orderId };
 }

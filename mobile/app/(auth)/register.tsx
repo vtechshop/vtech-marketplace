@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { api, ApiError } from '../../src/api/client';
 import { ENDPOINTS } from '../../src/api/endpoints';
+import { AFFILIATE_PROGRAMME_OPEN } from '../../src/features/affiliate/programme';
 import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
 
 /**
@@ -34,12 +35,17 @@ import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen,
  * out offered is the workspace, where the application can be finished.
  */
 
-/** `constants/roles.js` `REGISTRATION_ACCOUNT_TYPES`, with the website's words. */
+/**
+ * `constants/roles.js` `REGISTRATION_ACCOUNT_TYPES`, with the website's words.
+ * Affiliate is offered only while the programme is open (`affiliate/programme.ts`).
+ */
 const ACCOUNT_TYPES = [
   { value: 'CUSTOMER', label: 'Customer', detail: 'Shop and track your orders.' },
   { value: 'B2B_BUYER', label: 'Business buyer', detail: 'Buy at wholesale terms and request quotes.' },
   { value: 'VENDOR', label: 'Vendor', detail: 'Sell to both retail and business buyers.' },
-  { value: 'AFFILIATE', label: 'Affiliate', detail: 'Promote listings and earn commission.' },
+  ...(AFFILIATE_PROGRAMME_OPEN
+    ? [{ value: 'AFFILIATE', label: 'Affiliate', detail: 'Promote listings and earn commission.' }]
+    : []),
 ];
 
 /** `constants/seller.js` — the server's `SELLER_TYPES`, which `registerSellerSchema` validates against. */

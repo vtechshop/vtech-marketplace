@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { legal, hasContactDetails } from '@/config/legal';
+import { OperatorContact } from '@/components/legal/OperatorContact';
 
 /**
  * ==========================================================================
@@ -20,8 +21,9 @@ import { legal, hasContactDetails } from '@/config/legal';
  * (a delivery time, a refund in every case) these terms make none either.
  *
  * WHAT IS NOT KNOWN IS NOT INVENTED. The operator's name, address, contact
- * details and governing law come from `config/legal.js`, and are left out —
- * not filled with a placeholder — until somebody supplies them.
+ * details and governing law come from `config/legal.js` (VTech's published
+ * details, `config/business.js`), and one that is blank is left out — never
+ * filled with a placeholder.
  *
  * This is a working draft of the platform's own rules. It is not legal advice
  * and has not been reviewed by a lawyer.
@@ -55,7 +57,7 @@ const SECTIONS = [
         </P>
         <P>
           In these Terms, &ldquo;we&rdquo;, &ldquo;us&rdquo; and &ldquo;the platform&rdquo; mean{' '}
-          {OPERATOR}. &ldquo;You&rdquo; means anybody who visits or uses {env.APP_NAME}, with or
+          {legal.entityName ? `${OPERATOR}, which operates ${env.APP_NAME}` : OPERATOR}. &ldquo;You&rdquo; means anybody who visits or uses {env.APP_NAME}, with or
           without an account.
         </P>
       </>
@@ -179,10 +181,11 @@ const SECTIONS = [
           </li>
         </List>
         <P>
-          The platform charges a fee on sales. Money a seller earns from a delivered order is held
-          for a period set by the platform before it becomes payable, and is reduced if that order
-          is later cancelled or refunded. Payouts are made to the bank account the seller has
-          registered.
+          The platform charges a fee on sales, and money a seller earns from a delivered order is
+          held for a period before it becomes payable. The fee, the holding period and the other
+          rules for selling are set out in the <Link to="/seller-terms">Seller Terms</Link>, which
+          a seller accepts when applying. Earnings are reduced if an order is later cancelled or
+          refunded, and payouts are made to the bank account the seller has registered.
         </P>
         <P>
           Advertising on the platform — sponsored product campaigns and sponsored placements won
@@ -274,6 +277,10 @@ const SECTIONS = [
           address given with the order; please check it carefully, because it cannot be relied on
           to be changed after the order is confirmed.
         </P>
+        <P>
+          How delivery charges, delivery areas and delivery times work for retail and wholesale
+          orders is set out in the <Link to="/shipping-policy">Shipping &amp; Delivery Policy</Link>.
+        </P>
       </>
     ),
   },
@@ -314,11 +321,13 @@ const SECTIONS = [
           Some products are not returnable.
         </P>
         <P>
-          <Term>Refunds.</Term> Refunds are issued by the platform, not automatically. When a paid
-          order is cancelled, or a refund is otherwise approved, the amount is sent back through
-          the payment provider to the method used to pay, and is complete when the provider
-          confirms it; how long it then takes to reach you depends on the provider and your bank.
-          For an order paid in cash, the refund is returned by whoever collected the cash.
+          <Term>Refunds.</Term> Refunds are sent by the platform through the payment provider.
+          Cancelling a paid order in a way that qualifies for a refund starts the refund
+          automatically; any other refund is started once the platform approves it. The amount is
+          sent back to the method used to pay, and is complete when the provider confirms it. When
+          a refund is started, and how long it usually takes to reach you, are set out in the{' '}
+          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>. For an order paid in
+          cash, the refund is returned by whoever collected the cash.
         </P>
         <P>These Terms do not limit any right you have under applicable consumer law.</P>
       </>
@@ -476,21 +485,11 @@ const SECTIONS = [
     title: 'Contact Information',
     body: hasContactDetails ? (
       <>
-        <P>Questions about these Terms, an order or your account can be sent to:</P>
-        <address className="flex flex-col gap-1 text-[0.9375rem] not-italic leading-relaxed text-ink-soft">
-          {legal.entityName && <span className="font-semibold text-ink">{legal.entityName}</span>}
-          {legal.address && <span>{legal.address}</span>}
-          {legal.supportEmail && (
-            <span>
-              Email: <a href={`mailto:${legal.supportEmail}`}>{legal.supportEmail}</a>
-            </span>
-          )}
-          {legal.supportPhone && (
-            <span>
-              Phone: <a href={`tel:${legal.supportPhone.replace(/[^\d+]/g, '')}`}>{legal.supportPhone}</a>
-            </span>
-          )}
-        </address>
+        <P>
+          Questions about these Terms, a retail or wholesale order, or your account can be sent
+          to:
+        </P>
+        <OperatorContact />
       </>
     ) : (
       <P>

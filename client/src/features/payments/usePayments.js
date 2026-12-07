@@ -111,6 +111,19 @@ export function useInitiatePayment() {
     mutationFn: ({ orderId, method = 'UPI', idempotencyKey }) =>
       api.post(ENDPOINTS.customer.payments.base, { orderId, method, idempotencyKey }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+    /**
+     * A refusal can mean the order moved on — most sharply, a payment that
+     * expired here was captured by the gateway after all and has since paid
+     * for the order ("This order has already been paid for."). The refusal is
+     * still shown as the server worded it; the order is read again so the page
+     * shows where it now stands. The app does the same (useCommerce.ts).
+     * The attempts are read again too: a 409 means they are not what this page
+     * believed.
+     */
+    onError: (_error, variables) => {
+      queryClient.invalidateQueries({ queryKey: orderKeys.all });
+      queryClient.invalidateQueries({ queryKey: paymentKeys.forOrder(variables.orderId) });
+    },
   });
 }
 

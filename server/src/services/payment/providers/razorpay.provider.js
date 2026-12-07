@@ -1,7 +1,9 @@
 import crypto from 'node:crypto';
 import env from '../../../config/env.js';
+import logger from '../../../config/logger.js';
 import ApiError from '../../../utils/ApiError.js';
-import { PROVIDER_OUTCOME, REFUND_OUTCOME } from '../provider.contract.js';
+import { FAILURE } from '../../../constants/observability.js';
+import { PROVIDER_OUTCOME, REFUND_OUTCOME, normalizeFailure } from '../provider.contract.js';
 import {
   providerRequest,
   providerFailureMessage,
@@ -104,6 +106,97 @@ function authHeader() {
 }
 
 /**
+ * A Razorpay order id, as Razorpay issues them. Anything else stored in its
+ * place — nothing, an empty string, an id from another system — is refused
+ * rather than trusted (see `verifyPayment`).
+ */
+const ORDER_ID = /^order_\w+$/;
+/** A Razorpay payment id: the `pay_...` reference refunds are issued against. */
+const PAYMENT_ID = /^pay_\w+$/;
+
+const hasOrderId = (payment) => typeof payment?.providerOrderId === 'string' && ORDER_ID.test(payment.providerOrderId);
+
+/**
+ * REFUND IDEMPOTENCY, IN RAZORPAY'S TERMS
+ *
+ * Razorpay's "Create a normal refund" takes its idempotency key in
+ * `X-Refund-Idempotency` — https://razorpay.com/docs/api/refunds/create-normal/
+ * — and accepts a key of at least 10 characters made of letters, digits,
+ * hyphens and underscores only.
+ *
+ * This adapter used to send `X-Payment-Idempotency`, a header Razorpay does not
+ * read. The refund call is RETRIED on a timeout (`attempts: 2` below) on the
+ * strength of that key, so a slow first call followed by the retry could have
+ * refunded the customer twice.
+ *
+ * Our own keys do not fit Razorpay's alphabet: the platform's are
+ * `order:<id>:stock-shortfall`, `payment:<id>:surplus-capture`,
+ * `order:<id>:<suffix>`, and an admin's may be any 8+ characters. So the key
+ * sent is a SHA-256 of ours — 64 hex characters, always valid, always the same
+ * for the same refund, and different for different refunds. The platform's own
+ * key is untouched and is still what `payment.service.js` de-duplicates on.
+ */
+export const REFUND_IDEMPOTENCY_HEADER = 'X-Refund-Idempotency';
+
+export function gatewayRefundKey(idempotencyKey) {
+  return crypto.createHash('sha256').update(String(idempotencyKey), 'utf8').digest('hex');
+}
+
+/**
+ * Text from Razorpay, made safe to store or return.
+ *
+ * Vendor error descriptions are useful ("Card declined by bank") but the same
+ * field can echo parts of the request back. They are bounded, and any
+ * configured secret that appears in them is removed — a vendor echoing our key
+ * secret is a vendor bug, and it must not become ours by reaching a response or
+ * a stored record.
+ */
+function scrub(text) {
+  if (typeof text !== 'string') return null;
+  let safe = text;
+  for (const secret of [env.PAYMENT_KEY_SECRET, env.PAYMENT_WEBHOOK_SECRET]) {
+    if (typeof secret === 'string' && secret.length >= 8) safe = safe.split(secret).join('[redacted]');
+  }
+  safe = safe.trim();
+  return safe.length ? safe.slice(0, 300) : null;
+}
+
+/** The vendor's message, bounded and scrubbed, for a thrown error. */
+function failureMessage(body, fallback) {
+  return scrub(providerFailureMessage(body, fallback)) ?? fallback;
+}
+
+/** `{ code, message }` from a Razorpay error code and description. */
+function failureOf(code, message, fallbackCode) {
+  return normalizeFailure(
+    { code: typeof code === 'string' ? code : fallbackCode, message: scrub(message) },
+    fallbackCode,
+  );
+}
+
+/**
+ * A browser's checkout response that this adapter will not act on.
+ *
+ * `rejected` says the EVIDENCE was invalid. Nothing about the payment follows
+ * from it — the service changes nothing — so the status reported is not a
+ * verdict on the payment either.
+ */
+const rejected = (code, message) => ({
+  verified: false,
+  rejected: true,
+  status: PROVIDER_OUTCOME.FAILED,
+  failure: failureOf(code, message, code),
+});
+
+/** The gateway has not decided (authorised, pending, unreachable). */
+const unconfirmed = (code, message, status = PROVIDER_OUTCOME.PENDING) => ({
+  verified: false,
+  rejected: false,
+  status,
+  failure: failureOf(code, message, code),
+});
+
+/**
  * Constant-time HMAC comparison.
  *
  * `===` on a signature leaks how many leading bytes were correct through
@@ -200,6 +293,9 @@ function mapStatus(razorpayStatus) {
 const razorpayProvider = {
   name: 'razorpay',
 
+  /** See provider.contract.js: a closed attempt here proves nothing by itself. */
+  requiresGatewayConfirmedRecovery: true,
+
   supportsMethod(method) {
     return SUPPORTED_METHODS.has(method);
   },
@@ -249,11 +345,21 @@ const razorpayProvider = {
        * adapter deciding a business outcome, which the contract forbids.
        */
       throw ApiError.serviceUnavailable(
-        providerFailureMessage(response.body, 'The payment gateway could not open a payment.'),
+        failureMessage(response.body, 'The payment gateway could not open a payment.'),
       );
     }
 
     const created = response.body ?? {};
+
+    /**
+     * An answer without a Razorpay order id cannot be paid against, and an
+     * attempt recorded without one can never be verified (`verifyPayment`
+     * refuses it). Thrown, so the service closes the attempt and frees the
+     * stock now rather than leaving an unpayable attempt open.
+     */
+    if (typeof created.id !== 'string' || !ORDER_ID.test(created.id)) {
+      throw ApiError.serviceUnavailable('The payment gateway did not return an order to pay against.');
+    }
 
     return {
       /**
@@ -284,16 +390,30 @@ const razorpayProvider = {
   async verifyPayment({ payment, providerPayload }) {
     const { keySecret } = credentials();
 
+    /**
+     * FAIL CLOSED WITHOUT OUR OWN ORDER ID.
+     *
+     * The order id the signature is checked against comes from OUR record,
+     * never from the browser. This used to be skipped when the record had no
+     * order id (an attempt that never finished opening) — and with no expected
+     * order to bind to, any genuine signature for any payment of the same
+     * amount would have been accepted. With nothing of ours to compare, there
+     * is nothing to verify: refused, and the client's order id is NOT used in
+     * its place.
+     */
+    if (!hasOrderId(payment)) {
+      return rejected('NOT_INITIATED', 'This payment was never opened at the gateway.');
+    }
+
     const orderId = providerPayload?.razorpay_order_id;
     const paymentId = providerPayload?.razorpay_payment_id;
     const signature = providerPayload?.razorpay_signature;
 
-    if (!orderId || !paymentId || !signature) {
-      return {
-        verified: false,
-        status: PROVIDER_OUTCOME.FAILED,
-        failure: 'The payment response was incomplete.',
-      };
+    if (
+      typeof orderId !== 'string' || typeof paymentId !== 'string' || typeof signature !== 'string'
+      || !orderId || !paymentId || !signature
+    ) {
+      return rejected('INCOMPLETE_RESPONSE', 'The payment response was incomplete.');
     }
 
     /**
@@ -304,25 +424,23 @@ const razorpayProvider = {
      * one. The signature would verify perfectly — it is a real signature. What
      * makes it an attack is that it belongs to a different order.
      */
-    if (payment.providerOrderId && orderId !== payment.providerOrderId) {
-      return {
-        verified: false,
-        status: PROVIDER_OUTCOME.FAILED,
-        failure: 'The payment response does not belong to this payment.',
-      };
+    if (orderId !== payment.providerOrderId) {
+      return rejected('ORDER_MISMATCH', 'The payment response does not belong to this payment.');
     }
 
+    if (!PAYMENT_ID.test(paymentId)) {
+      return rejected('INCOMPLETE_RESPONSE', 'The payment response was incomplete.');
+    }
+
+    // Our order id, not the browser's — they are equal here, and the HMAC is
+    // computed over the value this server stored.
     const expected = crypto
       .createHmac('sha256', keySecret)
-      .update(`${orderId}|${paymentId}`)
+      .update(`${payment.providerOrderId}|${paymentId}`)
       .digest('hex');
 
     if (!signatureMatches(expected, signature)) {
-      return {
-        verified: false,
-        status: PROVIDER_OUTCOME.FAILED,
-        failure: 'The payment signature could not be verified.',
-      };
+      return rejected('SIGNATURE_MISMATCH', 'The payment signature could not be verified.');
     }
 
     /**
@@ -349,27 +467,179 @@ const razorpayProvider = {
        * webhook or a later verification settles it. Reporting FAILED here would
        * release stock for a payment that may have completed.
        */
-      return {
-        verified: false,
-        status: PROVIDER_OUTCOME.PENDING,
-        failure: providerFailureMessage(
-          response.body,
-          'The gateway could not confirm this payment yet.',
-        ),
-      };
+      return unconfirmed('PROVIDER_UNCONFIRMED', 'The gateway could not confirm this payment yet.');
     }
 
     const remote = response.body ?? {};
 
+    /**
+     * The gateway's record must describe the SAME payment, under OUR order.
+     * The signature already binds the two ids; this is the gateway saying so
+     * too, and it costs nothing to ask.
+     */
+    if (remote.id !== paymentId || remote.order_id !== payment.providerOrderId) {
+      return rejected('ORDER_MISMATCH', 'The payment response does not belong to this payment.');
+    }
+
+    const status = mapStatus(remote.status);
+
+    /**
+     * ONLY A CAPTURE IS VOUCHED FOR.
+     *
+     * `authorized` is a hold, not money. A `failed` payment is ONE attempt
+     * inside Razorpay Checkout — the customer may still pay with another card
+     * on the same order — so it does not close this attempt either; the
+     * expiry sweep asks the gateway about every payment on the order before
+     * anything is closed. A `refunded` payment has already gone back. None of
+     * these is the gateway saying this attempt is paid, so none is acted on.
+     */
+    if (remote.status !== 'captured') {
+      return unconfirmed(
+        remote.status === 'refunded' ? 'PAYMENT_REFUNDED' : (remote.error_code ?? 'PAYMENT_NOT_CAPTURED'),
+        remote.error_description ?? 'The gateway has not captured this payment.',
+        status === PROVIDER_OUTCOME.PAID ? PROVIDER_OUTCOME.PENDING : status,
+      );
+    }
+
     return {
-      verified: mapStatus(remote.status) === PROVIDER_OUTCOME.PAID,
-      status: mapStatus(remote.status),
+      verified: true,
+      rejected: false,
+      status: PROVIDER_OUTCOME.PAID,
       reference: remote.id,
       // From the GATEWAY, never from the browser. payment.service.js re-checks
-      // these against what it stored and fails the payment on a mismatch.
+      // these against what it stored and refuses to confirm on a mismatch.
       amount: Number.isInteger(remote.amount) ? remote.amount : undefined,
       currency: remote.currency,
-      failure: remote.error_description ?? undefined,
+    };
+  },
+
+  /**
+   * What became of an attempt — every payment Razorpay holds against OUR order.
+   *
+   * One Razorpay order can carry several payments: a declined card, then UPI.
+   * So the question is not "what happened to a payment" but "did anything on
+   * this order capture", asked with the order id THIS SERVER stored (never
+   * anything from a browser). The contract's optional lookup; the expiry sweep
+   * asks it before closing an attempt.
+   *
+   *   a capture       PAID, with the gateway's own amount and currency (the
+   *                   service re-checks them). Further captures are reported in
+   *                   `extraCaptures` — never applied twice.
+   *   authorised, or still processing
+   *                   PENDING + unresolved: money is in flight, so the sweep
+   *                   waits rather than expiring.
+   *   every payment failed
+   *                   FAILED — a terminal answer from the gateway itself.
+   *   no payment at all
+   *                   PENDING: nothing was paid, and the attempt expires as
+   *                   it always has.
+   *
+   * Throws on a timeout, an outage or an answer it cannot read, which the
+   * service treats as UNKNOWN — never as failed.
+   */
+  async getPaymentStatus({ payment }) {
+    if (!hasOrderId(payment)) {
+      throw new Error('This payment has no Razorpay order to look up.');
+    }
+
+    const response = await providerRequest({
+      url: `${API_BASE}/orders/${encodeURIComponent(payment.providerOrderId)}/payments`,
+      headers: { Authorization: authHeader() },
+      provider: 'razorpay',
+      operation: 'getPaymentStatus',
+      timeoutMs: TIMEOUT_MS,
+    });
+
+    if (response.outcome !== CALL_OUTCOME.SUCCESS) {
+      throw new Error(`The Razorpay status lookup did not succeed (${response.outcome}).`);
+    }
+
+    const items = response.body?.items;
+    if (!Array.isArray(items)) {
+      throw new Error('The Razorpay status lookup returned an unreadable answer.');
+    }
+
+    // Only payments the gateway files under OUR order count. A payment naming
+    // any other order is not evidence about this one.
+    const ours = items.filter((item) => item && item.order_id === payment.providerOrderId);
+    if (ours.length !== items.length) {
+      logger.warn('Razorpay listed a payment under another order; it was ignored', {
+        failure: FAILURE.PAYMENT,
+        paymentId: String(payment._id ?? ''),
+      });
+    }
+
+    const captured = ours
+      .filter((item) => item.status === 'captured' && typeof item.id === 'string')
+      .sort((a, b) => (Number(a.created_at) || 0) - (Number(b.created_at) || 0));
+
+    if (captured.length > 0) {
+      const [first, ...rest] = captured;
+      return {
+        status: PROVIDER_OUTCOME.PAID,
+        reference: first.id,
+        amount: Number.isInteger(first.amount) ? first.amount : undefined,
+        currency: first.currency,
+        extraCaptures: rest.map((item) => item.id),
+      };
+    }
+
+    // Anything not terminal is in flight: `authorized`, `created`, `pending` —
+    // and a state Razorpay adds later, which is waited on, never called failed.
+    const TERMINAL = new Set(['failed', 'refunded']);
+    if (ours.some((item) => !TERMINAL.has(item.status))) {
+      return { status: PROVIDER_OUTCOME.PENDING, unresolved: true };
+    }
+
+    if (ours.length > 0 && ours.every((item) => item.status === 'failed')) {
+      return { status: PROVIDER_OUTCOME.FAILED };
+    }
+
+    if (ours.some((item) => item.status === 'refunded')) {
+      // Captured once, then given back — and nothing else captured. Not a
+      // payment for this attempt; left for the sweep to wait on and an
+      // operator to see, never applied.
+      logger.warn('A Razorpay payment on this order was refunded before it settled anything', {
+        failure: FAILURE.PAYMENT,
+        paymentId: String(payment._id ?? ''),
+      });
+      return { status: PROVIDER_OUTCOME.PENDING, unresolved: true };
+    }
+
+    return { status: PROVIDER_OUTCOME.PENDING };
+  },
+
+  /**
+   * What Razorpay Standard Checkout needs to open for a live attempt.
+   *
+   * PUBLIC VALUES ONLY. `keyId` is Razorpay's publishable key id — the same
+   * value Razorpay's own documentation puts in the browser. The key secret and
+   * the webhook secret never appear here. Everything else comes from records
+   * this server owns: the order id it opened, the amount and currency it
+   * stored, the customer's own name and contact for prefill.
+   */
+  checkoutParams({ payment, order, customer }) {
+    const keyId = env.PAYMENT_KEY_ID;
+    if (!keyId || !hasOrderId(payment)) return null;
+
+    const prefill = {};
+    const name = [customer?.firstName, customer?.lastName]
+      .filter((part) => typeof part === 'string' && part.trim())
+      .join(' ')
+      .trim();
+    if (name) prefill.name = name.slice(0, 100);
+    if (typeof customer?.email === 'string' && customer.email) prefill.email = customer.email;
+    if (typeof customer?.phone === 'string' && customer.phone) prefill.contact = customer.phone;
+
+    return {
+      keyId,
+      orderId: payment.providerOrderId,
+      // Integer minor units, exactly as stored and as the order was opened.
+      amount: payment.amount,
+      currency: payment.currency,
+      name: env.PAYMENT_CHECKOUT_NAME,
+      description: order?.orderNumber ? `Order ${order.orderNumber}` : 'Order payment',
+      prefill,
     };
   },
 
@@ -453,12 +723,24 @@ const razorpayProvider = {
       };
     }
 
+    const status = mapStatus(entity.status);
+
     return {
       eventId: headers?.['x-razorpay-event-id'] ?? undefined,
       eventType: event.event,
       providerPaymentId: entity.order_id ?? entity.id,
-      status: mapStatus(entity.status),
+      status,
       reference: entity.id,
+      /**
+       * A FAILED payment is ONE try inside Razorpay Checkout, not the attempt.
+       *
+       * Razorpay lets the customer retry on the same order — a declined card,
+       * then UPI. Failing the whole attempt on the first decline released the
+       * stock while the customer was still paying. `attemptOnly` tells the
+       * service this failure is about one payment under the order; the expiry
+       * sweep decides the attempt, after asking about every payment on it.
+       */
+      attemptOnly: status === PROVIDER_OUTCOME.FAILED,
       /**
        * The amount the CALLBACK claims. `payment.service.js` compares it with
        * the stored amount and fails the payment on a mismatch — being signed
@@ -467,7 +749,10 @@ const razorpayProvider = {
        */
       amount: Number.isInteger(entity.amount) ? entity.amount : undefined,
       currency: entity.currency,
-      failure: entity.error_description ?? undefined,
+      failure:
+        status === PROVIDER_OUTCOME.FAILED
+          ? failureOf(entity.error_code, entity.error_description ?? 'The payment was declined.', 'DECLINED')
+          : undefined,
     };
   },
 
@@ -478,11 +763,11 @@ const razorpayProvider = {
    * refundable balance inside a transaction. This function never decides an
    * amount.
    *
-   * `idempotencyKey` is passed to Razorpay's `X-Payment-Idempotency` header. It
-   * is derived from our refund record and is identical on every retry, so a
-   * repeated call returns the ORIGINAL refund rather than issuing a second —
-   * which is the only thing standing between a timeout and paying a customer
-   * back twice.
+   * `idempotencyKey` reaches Razorpay as `X-Refund-Idempotency` (see
+   * `gatewayRefundKey`). It is derived from our refund record and is identical
+   * on every retry, so a repeated call returns the ORIGINAL refund rather than
+   * issuing a second — which is the only thing standing between a timeout and
+   * paying a customer back twice.
    */
   async refund({ payment, amount, reason, idempotencyKey }) {
     if (!idempotencyKey) {
@@ -491,9 +776,20 @@ const razorpayProvider = {
       throw ApiError.internal('A refund idempotency key is required.');
     }
 
-    const paymentId = payment.providerReference ?? payment.providerPaymentId;
+    /**
+     * REFUNDS ARE ISSUED AGAINST THE PAYMENT, NOT THE ORDER.
+     *
+     * Razorpay refunds `POST /payments/{pay_...}/refund`. The `pay_` id is the
+     * one the gateway reported when the money was captured, stored as
+     * `verification.reference` by the verification, the webhook or the status
+     * lookup that settled it. This used to read `providerReference` — a field
+     * the Payment model does not have — and fall back to `providerPaymentId`,
+     * which for Razorpay is the ORDER id: every refund was sent to
+     * `/payments/order_.../refund` and would have been refused.
+     */
+    const paymentId = payment.verification?.reference;
 
-    if (!paymentId) {
+    if (typeof paymentId !== 'string' || !PAYMENT_ID.test(paymentId)) {
       throw ApiError.internal('This payment has no gateway reference to refund against.');
     }
 
@@ -502,7 +798,7 @@ const razorpayProvider = {
       method: 'POST',
       headers: {
         Authorization: authHeader(),
-        'X-Payment-Idempotency': idempotencyKey,
+        [REFUND_IDEMPOTENCY_HEADER]: gatewayRefundKey(idempotencyKey),
       },
       body: {
         amount,
@@ -523,7 +819,7 @@ const razorpayProvider = {
 
     if (response.outcome !== CALL_OUTCOME.SUCCESS) {
       throw ApiError.serviceUnavailable(
-        providerFailureMessage(response.body, 'The gateway could not process the refund.'),
+        failureMessage(response.body, 'The gateway could not process the refund.'),
       );
     }
 

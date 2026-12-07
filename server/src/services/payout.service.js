@@ -1017,7 +1017,19 @@ export async function affiliateBalance(affiliateId) {
 }
 
 /** One payout, scoped to its owner. 404 for a stranger — never 403. */
+/**
+ * Exactly one payee — a seller or an affiliate — or the call is refused
+ * (Security Fix 4). With neither, the owner clause used to vanish and any
+ * payout matched; with both, it matched nobody's on purpose but said nothing.
+ */
+function assertOnePayee({ seller, affiliate }) {
+  if (Boolean(seller) === Boolean(affiliate)) {
+    throw ApiError.forbidden('Payouts are read for one seller or one affiliate.');
+  }
+}
+
 export async function getForPayee(payoutId, { seller = null, affiliate = null } = {}) {
+  if (Boolean(seller) === Boolean(affiliate)) throw ApiError.notFound('Payout not found');
   if (!mongoose.isValidObjectId(payoutId)) throw ApiError.notFound('Payout not found');
 
   const filter = { _id: payoutId };
@@ -1038,6 +1050,7 @@ export async function listForPayee(
   { seller = null, affiliate = null },
   { page = 1, limit = 20, status } = {},
 ) {
+  assertOnePayee({ seller, affiliate });
   const filter = {};
   if (seller) filter.seller = seller;
   if (affiliate) filter.affiliate = affiliate;

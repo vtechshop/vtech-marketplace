@@ -35,6 +35,18 @@ import {
 import { ApiError } from '../../src/api/client';
 import type { PaymentDTO } from '../../src/api/types';
 import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
+import { RazorpayPaymentPanel, UNRESOLVED_PAYMENT_MESSAGE } from '../../src/components/customer/RazorpayPaymentPanel';
+import { markAttemptFresh } from '../../src/features/payments/razorpayCheckout';
+import {
+  PAYMENT_RETRY_BLOCKED,
+  heldAttempt,
+  isRecoveryHeld,
+  needsRecoveryCheck,
+} from '../../src/features/payments/razorpayRetry';
+import {
+  useBoundedPoll,
+  useRazorpayCheckout,
+} from '../../src/features/payments/useRazorpayCheckout';
 
 /**
  * ==========================================================================
@@ -72,6 +84,18 @@ import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/Chec
  *
  * It is reachable for ANY order that is still waiting to be paid for — straight
  * from checkout, or later from the order — retail or wholesale.
+ *
+ * ---------------------------------------------------------------------------
+ * RAZORPAY: THE BUYER OPENS CHECKOUT; THE SERVER DECIDES
+ * ---------------------------------------------------------------------------
+ * A Razorpay attempt carries `payment.checkout`. "Pay now" opens native Checkout
+ * for a brand-new attempt, only on a tap. Its success callback goes to the server
+ * to verify; closing the window changes nothing. See
+ * `features/payments/razorpayCheckout.ts`.
+ *
+ * WHILE AN ATTEMPT IS UNRESOLVED, NOTHING HERE OFFERS ANOTHER WAY TO PAY: no
+ * reopen, no new attempt, no switch to cash on delivery. Only the server's record
+ * can lift that (`features/payments/razorpayRetry.ts`).
  */
 
 const PAYABLE_ORDER_STATUSES = ['PENDING', 'PAYMENT_PENDING'];
@@ -102,17 +126,27 @@ const isExpired = (payment: PaymentDTO) =>
   payment.status === 'FAILED' && payment.failure?.code === 'EXPIRED';
 
 function failureHeading(payment: PaymentDTO): string {
+  // Closed by the server because another payment for the order went through.
+  if (payment.failure?.code === 'SUPERSEDED') return 'This attempt was not needed';
   if (payment.status === 'CANCELLED') return 'Payment cancelled';
   if (payment.failure?.code === 'EXPIRED') return 'This payment attempt expired';
   return 'Payment failed';
 }
 
+/**
+ * The website's words. An expired attempt does not promise "nothing was
+ * charged": the gateway may take the money just after the window closed, and
+ * the server then matches it to the order or refunds it in full.
+ */
 function failureGuidance(payment: PaymentDTO): string {
+  if (payment.failure?.code === 'SUPERSEDED') {
+    return 'Another payment for this order went through, so this attempt was closed. If you are charged for this one as well, it is refunded in full automatically.';
+  }
   if (payment.status === 'CANCELLED') {
     return 'You cancelled this attempt. Your order is still waiting and nothing has been charged.';
   }
   if (payment.failure?.code === 'EXPIRED') {
-    return 'Payment attempts are held open for a limited time. Nothing was charged, and your order is still waiting — start a new attempt when you are ready.';
+    return 'Payment attempts are held open for a limited time, and this one closed before the payment was confirmed. Your order is still waiting — start a new attempt when you are ready. If your bank shows this payment as taken, it is matched to your order automatically, or refunded in full.';
   }
   return 'Nothing has been charged and your order is still waiting.';
 }
@@ -154,14 +188,33 @@ export default function PaymentScreen() {
   const [openedId, setOpenedId] = useState<string | null>(null);
   const attempts = useOrderPayments(orderId, payable);
   const inFlight = attempts.data?.find((attempt) => PAYMENT_IN_FLIGHT.includes(attempt.status));
-  const paymentId = openedId ?? inFlight?.id ?? null;
+  /**
+   * THE SERVER'S ANSWER TO "MAY THIS ORDER BE PAID AGAIN?" While it says no for a
+   * gateway payment, the unresolved attempt stays on screen instead of the choice
+   * of how to pay.
+   */
+  const recovery = order.data?.paymentRecovery ?? null;
+  const held = payable && isRecoveryHeld(recovery, attempts.data);
+  const blocker = held ? heldAttempt(attempts.data) : null;
+  const paymentId = openedId ?? inFlight?.id ?? blocker?.id ?? null;
 
-  const status = usePaymentStatus(paymentId ?? undefined, Boolean(paymentId));
+  const razorpayPoll = useBoundedPoll();
+  const status = usePaymentStatus(paymentId ?? undefined, Boolean(paymentId), razorpayPoll.active);
   const payment = status.data?.payment ?? null;
   const pending = Boolean(payment) && PAYMENT_IN_FLIGHT.includes(payment!.status);
+  const razorpay = useRazorpayCheckout({
+    payment,
+    refetch: status.refetch,
+    restartPoll: razorpayPoll.restart,
+  });
+
+  // For a gateway attempt, the decision is read again before anything new starts.
+  const preparing = useRef(false);
+  const [checkingAttempts, setCheckingAttempts] = useState(false);
+  const [startBlocked, setStartBlocked] = useState(false);
 
   // Choosing happens only while there is something to pay and nothing in flight.
-  const choosing = payable && !isCod && !paymentId && attempts.isFetched;
+  const choosing = payable && !isCod && !paymentId && attempts.isFetched && !held;
   const options = usePaymentOptions(orderId, choosing);
   const [method, setMethod] = useState<string | null>(null);
 
@@ -184,8 +237,13 @@ export default function PaymentScreen() {
   const settledStatus = payment && !pending ? payment.status : null;
   const queryClient = useQueryClient();
   const wholesale = item?.channel === 'B2B';
+  const settledRazorpay = razorpay.isRazorpay;
   useEffect(() => {
     if (!settledStatus) return;
+    // Whether a new payment may start is read from this list, so it must be current.
+    if (settledRazorpay && orderId) {
+      void queryClient.invalidateQueries({ queryKey: commerceKeys.orderPayments(orderId) });
+    }
     /**
      * EVERY order read is out of date now, not only this screen's: the Orders
      * list and the account screen's recent orders each hold their own copy,
@@ -207,7 +265,7 @@ export default function PaymentScreen() {
     if (settledStatus === 'PAID' && wholesale) {
       void queryClient.invalidateQueries({ queryKey: ['b2b'] });
     }
-  }, [settledStatus, wholesale, queryClient]);
+  }, [settledStatus, settledRazorpay, orderId, wholesale, queryClient]);
 
   if (!orderId) {
     return <ErrorState title="No order to pay for" message="Start again from your cart." />;
@@ -262,11 +320,47 @@ export default function PaymentScreen() {
   const viewOrder = () =>
     router.replace(item.channel === 'B2B' ? `/b2b/order/${item.id}` : `/order/${item.id}`);
 
-  const busy = initiate.isPending || confirmCod.isPending || cancel.isPending || checking;
-  const actionError = (initiate.error ?? confirmCod.error ?? cancel.error) as ApiError | null;
+  const busy =
+    initiate.isPending ||
+    confirmCod.isPending ||
+    cancel.isPending ||
+    checking ||
+    checkingAttempts ||
+    razorpay.busy;
+  const refusal = (initiate.error ?? confirmCod.error ?? cancel.error) as ApiError | null;
+  // A refusal the held panel below is already explaining is not said twice.
+  const actionError = refusal?.code === PAYMENT_RETRY_BLOCKED && held ? null : refusal;
 
-  const start = () => {
-    if (!method || busy) return;
+  const start = async () => {
+    if (!method || busy || preparing.current) return;
+    setStartBlocked(false);
+
+    /**
+     * AN ORDER WITH A GATEWAY ATTEMPT: ASK THE SERVER AGAIN FIRST, cash on
+     * delivery included, rather than acting on what this screen last read. The
+     * server enforces the same decision on the request itself, so this only
+     * spares the buyer a refusal. Any other order starts exactly as it always did.
+     */
+    if (needsRecoveryCheck(recovery, attempts.data)) {
+      preparing.current = true;
+      setCheckingAttempts(true);
+      let allowed = false;
+      try {
+        const [freshOrder, freshAttempts] = await Promise.all([order.refetch(), attempts.refetch()]);
+        allowed =
+          !freshOrder.isError &&
+          !freshAttempts.isError &&
+          !isRecoveryHeld(freshOrder.data?.paymentRecovery ?? null, freshAttempts.data);
+      } catch {
+        allowed = false;
+      }
+      preparing.current = false;
+      setCheckingAttempts(false);
+      if (!allowed) {
+        setStartBlocked(true);
+        return;
+      }
+    }
 
     // Cash on delivery opens no gateway attempt: the server confirms the order.
     if (method === 'COD') {
@@ -277,7 +371,13 @@ export default function PaymentScreen() {
     setCheckedAt(null);
     initiate.mutate(
       { orderId: item.id, method, idempotencyKey: idempotencyKey.current },
-      { onSuccess: (result) => setOpenedId(result.payment.paymentId) },
+      {
+        onSuccess: (result) => {
+          // "Created", not "reused": the only attempt Checkout may open for.
+          if (!result.payment.reused) markAttemptFresh(result.payment.paymentId);
+          setOpenedId(result.payment.paymentId);
+        },
+      },
     );
   };
 
@@ -288,9 +388,14 @@ export default function PaymentScreen() {
     setOpenedId(null);
     setMethod(null);
     setCheckedAt(null);
+    setStartBlocked(false);
     initiate.reset();
     cancel.reset();
     void attempts.refetch();
+    // The order may have moved on since this attempt ended — an expired attempt
+    // the gateway captured late pays for it. Asked again, it shows where it
+    // stands instead of offering to pay a paid order.
+    void order.refetch();
   };
 
   /** Ask the server what this attempt's status is now. Changes nothing. */
@@ -453,10 +558,49 @@ export default function PaymentScreen() {
     );
   }
 
+  const razorpayPanel = () => (
+    <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
+      {header}
+      <RazorpayPaymentPanel
+        payment={payment!}
+        state={razorpay.state}
+        usable={razorpay.usable}
+        canPay={razorpay.canPay}
+        polling={razorpayPoll.active}
+        busy={busy}
+        checking={checking}
+        checkedAt={checkedAt}
+        onPay={() => void razorpay.pay()}
+        onCheck={() => {
+          razorpay.recover();
+          void order.refetch();
+          void attempts.refetch();
+          void checkStatus();
+        }}
+        onRelease={razorpay.release}
+      />
+      {failure}
+      {toOrder}
+    </ScrollView>
+  );
+
+  /**
+   * A closed gateway attempt is a confirmed failure only when the SERVER'S
+   * decision says so, and only as read just now: while the order is being read
+   * again, the last answer is not relied on. Until then, and for any status this
+   * app does not know, it is not shown as failed, cancelled or uncharged.
+   */
+  const razorpayRetryClear = recovery?.retryEligible === true && !order.isFetching;
+  const razorpaySettled =
+    payment?.status === 'REFUNDED' ||
+    ((payment?.status === 'FAILED' || payment?.status === 'CANCELLED') && razorpayRetryClear);
+  if (razorpay.isRazorpay && payment && !pending && !razorpaySettled) return razorpayPanel();
+
   if (payment && !pending) {
     // FAILED, CANCELLED or REFUNDED. The server's own words for why, when it has them.
     const refunded = payment.status === 'REFUNDED';
     const expired = isExpired(payment);
+    const mayRetry = !razorpay.isRazorpay || razorpayRetryClear;
     // Three tones for three stories: a cancellation the buyer chose, a window
     // that simply closed, and a refusal.
     const tone = refunded || payment.status === 'CANCELLED' ? 'info' : expired ? 'warning' : 'danger';
@@ -474,7 +618,11 @@ export default function PaymentScreen() {
           testID="payment-outcome"
         >
           <AppText variant="small" color={colors.inkSoft}>
-            {refunded ? 'The amount has been returned to you.' : failureGuidance(payment)}
+            {refunded
+              ? 'The amount has been returned to you.'
+              : razorpay.isRazorpay
+                ? 'This attempt is closed and your order is still waiting. You can start a new payment.'
+                : failureGuidance(payment)}
           </AppText>
           {/* The server's own words for why, when it has them. */}
           {payment.failure?.message ? (
@@ -484,7 +632,15 @@ export default function PaymentScreen() {
           ) : null}
         </Alert>
         {failure}
-        {payable ? <Button title="Try again" onPress={tryAgain} testID="try-again" /> : null}
+        {/* A Razorpay callback the server has not answered yet may be a late
+            capture of this attempt, so a second payment is not offered beside it. */}
+        {razorpay.state.hold ? (
+          <Alert tone="info" title="Please don’t pay again yet" testID="razorpay-hold">
+            {UNRESOLVED_PAYMENT_MESSAGE}
+          </Alert>
+        ) : payable && mayRetry ? (
+          <Button title="Try again" onPress={tryAgain} testID="try-again" />
+        ) : null}
         {toOrder}
       </ScrollView>
     );
@@ -504,6 +660,8 @@ export default function PaymentScreen() {
         <Loading label="Opening payment…" />
       );
     }
+
+    if (razorpay.isRazorpay) return razorpayPanel();
 
     return (
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
@@ -595,6 +753,29 @@ export default function PaymentScreen() {
 
   if (!payable) return nothingToPay();
 
+  // Held by the server, with no attempt in the page of them this screen reads.
+  if (held) {
+    return (
+      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
+        {header}
+        <Alert tone="warning" title="Your payment is being verified" testID="razorpay-unresolved">
+          {UNRESOLVED_PAYMENT_MESSAGE}
+        </Alert>
+        <Button
+          title="Check payment status"
+          variant="secondary"
+          onPress={() => {
+            void order.refetch();
+            void attempts.refetch();
+          }}
+          loading={order.isFetching}
+          testID="check-payment"
+        />
+        {toOrder}
+      </ScrollView>
+    );
+  }
+
   /* ------------------------------------------------------------- how to pay */
 
   if (attempts.isPending || options.isPending) return <Loading label="Preparing payment…" />;
@@ -604,7 +785,13 @@ export default function PaymentScreen() {
     return (
       <ErrorState
         title="Could not load the payment methods"
-        message={`Nothing has been charged. Try again in a moment — your order is still waiting. (${error.message})`}
+        // If the order's attempts could not be read, whether anything was charged
+        // is exactly what is not known.
+        message={
+          attempts.isError
+            ? `We couldn’t check this order’s payments just now. Please try again in a moment before paying. (${error.message})`
+            : `Nothing has been charged. Try again in a moment — your order is still waiting. (${error.message})`
+        }
         onRetry={() => {
           void attempts.refetch();
           void options.refetch();
@@ -679,10 +866,16 @@ export default function PaymentScreen() {
 
       {failure}
 
+      {startBlocked ? (
+        <Alert tone="warning" title="We couldn’t check this order’s payments" testID="payment-start-blocked">
+          Please check your connection and try again before paying.
+        </Alert>
+      ) : null}
+
       <Button
         title="Continue"
-        onPress={start}
-        loading={initiate.isPending || confirmCod.isPending}
+        onPress={() => void start()}
+        loading={initiate.isPending || confirmCod.isPending || checkingAttempts}
         // Disabled while a request is out: a double tap here is two attempts.
         disabled={!method || busy}
         testID="pay-continue"

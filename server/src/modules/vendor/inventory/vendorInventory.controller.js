@@ -87,9 +87,10 @@ export const listInventory = asyncHandler(async (req, res) => {
 
 export const getInventory = asyncHandler(async (req, res) => {
   // Creates an empty record on first access rather than 404ing a product the
-  // seller has simply never stocked.
-  await inventoryService.ensureFor(req.validated.params.productId);
-  const inventory = await inventoryService.getForSeller(
+  // seller has simply never stocked — but only once the product is shown to be
+  // THIS seller's. A competitor's id, or one that does not exist, is the same
+  // 404 and writes nothing (Security Fix 4).
+  const inventory = await inventoryService.ensureForSeller(
     req.validated.params.productId,
     req.sellerId,
   );

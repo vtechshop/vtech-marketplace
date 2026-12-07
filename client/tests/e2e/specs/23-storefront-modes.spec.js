@@ -42,7 +42,7 @@ test.describe('retail: a customer storefront', () => {
     await open(page, '/');
 
     const main = header(page).locator('nav').first();
-    for (const name of ['Home', 'Products', 'Orders', 'Saved', 'Account']) {
+    for (const name of ['Home', 'Products', 'Categories', 'Orders', 'Saved', 'Account']) {
       await expect(main.getByRole('link', { name, exact: true })).toBeVisible();
     }
     // Workspace links are not in the shopping row.
@@ -72,7 +72,7 @@ test.describe('retail: a customer storefront', () => {
 
   test('the home page is a storefront: search, categories, products', async ({ page }) => {
     await open(page, '/');
-    await expect(page.getByRole('heading', { level: 1, name: 'Marketplace home' })).toBeAttached();
+    await expect(page.getByRole('heading', { level: 1, name: 'AgriMarket home' })).toBeAttached();
     await expect(page.getByRole('heading', { name: 'Shop by category' })).toBeVisible();
     await expect(page.locator('#main-content a[href^="/products/"]').first()).toBeVisible();
 
@@ -91,15 +91,18 @@ test.describe('B2B: a wholesale procurement portal', () => {
     await page.setViewportSize({ width: 1366, height: 900 });
     await open(page, '/b2b');
 
-    await expect(page.getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
-    await expect(page.locator('#main-content').getByRole('link', { name: 'Request a quote', exact: true })).toHaveAttribute(
+    // The old hero is gone: the page opens with the Home banners, under a heading only screen readers announce.
+    await expect(page.getByRole('heading', { level: 1, name: 'Wholesale home' })).toHaveCount(1);
+    await expect(page.getByText(/source in bulk/i)).toHaveCount(0);
+    // A business buyer still starts a request from the Home.
+    await expect(page.locator('#main-content').getByRole('link', { name: 'Start an RFQ' })).toHaveAttribute(
       'href',
       '/b2b/rfqs/new',
     );
     await expect(page.getByRole('heading', { name: 'Wholesale listings' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Wholesale categories' })).toBeVisible();
 
-    // The hero carries no search of its own; in B2B mode the header's searches wholesale.
+    // The Home carries no search of its own; in B2B mode the header's searches wholesale.
     await expect(page.locator('#main-content').getByRole('search')).toHaveCount(0);
     await page.locator('header #header-search').fill('Heavy Grinder');
     await page.locator('header').getByRole('button', { name: 'Search products', exact: true }).click();

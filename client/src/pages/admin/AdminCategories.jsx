@@ -10,16 +10,21 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
   useAdminCategories,
+  useApproveCategory,
   useCreateCategory,
+  useRejectCategory,
   useUpdateCategory,
 } from '@/features/admin/useAdminCategories';
 
 /**
  * Category administration — the tree every product is filed in.
  *
- * Sellers choose a category; they never create one. So until an administrator
- * builds the tree, nothing can be listed — and the endpoints for building it
- * existed with no screen in front of them.
+ * Sellers choose a category. A seller may ASK for a new one from the product
+ * form; it waits here, switched off, under "Waiting for approval", until an
+ * administrator approves it (it is switched on and the seller told) or rejects
+ * it with a reason (it is deleted and the seller told why). The server has
+ * already refused any name the tree has under another spelling. An
+ * administrator may rename a request (Edit) before approving it.
  *
  * WHAT THIS SCREEN DOES, AND WHAT IT DOES NOT
  * -------------------------------------------
@@ -82,6 +87,141 @@ function validate(form) {
   return errors;
 }
 
+const PENDING = 'PENDING';
+const awaitingApproval = (category) => category.approvalStatus === PENDING;
+
+function formatDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+/**
+ * The requests sellers have sent: who asked and when, and the two answers. A
+ * rejection needs a reason, because the seller is sent it.
+ */
+function PendingRequests({ requests, onEdit }) {
+  const approve = useApproveCategory();
+  const reject = useRejectCategory();
+  const [rejecting, setRejecting] = useState(null);
+  const [reason, setReason] = useState('');
+  const [outcome, setOutcome] = useState(null);
+  const [failure, setFailure] = useState(null);
+  const busy = approve.isPending || reject.isPending;
+
+  if (requests.length === 0 && !outcome) return null;
+
+  const doApprove = (category) => {
+    setFailure(null);
+    setOutcome(null);
+    approve.mutate(category.id, {
+      onSuccess: () => setOutcome(`“${category.name}” was approved. The seller has been told.`),
+      onError: (err) => setFailure({ id: category.id, message: err.message }),
+    });
+  };
+
+  const doReject = (category) => {
+    setFailure(null);
+    setOutcome(null);
+    reject.mutate(
+      { categoryId: category.id, reason: reason.trim() },
+      {
+        onSuccess: () => {
+          setOutcome(`“${category.name}” was rejected. The seller has been told why.`);
+          setRejecting(null);
+          setReason('');
+        },
+        onError: (err) => setFailure({ id: category.id, message: err.fieldErrors?.reason ?? err.message }),
+      },
+    );
+  };
+
+  return (
+    <Card data-testid="category-requests">
+      <Card.Header>
+        <h2 className="text-lg font-medium text-ink">Waiting for approval</h2>
+        <p className="mt-1 text-sm text-muted">
+          New categories sellers have asked for. Nobody can see or choose one until it is approved.
+        </p>
+      </Card.Header>
+      <Card.Body className="flex flex-col gap-3">
+        {outcome && <Alert tone="success">{outcome}</Alert>}
+        {requests.length === 0 ? (
+          <p className="text-sm text-muted">No requests are waiting.</p>
+        ) : (
+          <ul className="divide-y divide-border" aria-label="Category requests">
+            {requests.map((category) => (
+              <li key={category.id} className="flex flex-col gap-2 py-3" data-testid={`category-request-${category.slug}`}>
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-medium text-ink">{category.name}</p>
+                    <p className="text-xs text-muted">
+                      {category.requestedBy?.businessName ? `Asked by ${category.requestedBy.businessName}` : 'Asked by a seller'}
+                      {category.requestedBy?.at ? ` · ${formatDate(category.requestedBy.at)}` : ''}
+                    </p>
+                  </div>
+                  <Button size="sm" onClick={() => doApprove(category)} disabled={busy}>
+                    Approve
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => onEdit(category)} disabled={busy}>
+                    Edit
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setRejecting(category.id);
+                      setReason('');
+                      setFailure(null);
+                    }}
+                    disabled={busy}
+                  >
+                    Reject
+                  </Button>
+                </div>
+
+                {rejecting === category.id && (
+                  <form
+                    className="flex flex-col gap-2 sm:flex-row sm:items-end"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      doReject(category);
+                    }}
+                  >
+                    <div className="flex-1">
+                      <Input
+                        label="Reason (sent to the seller)"
+                        name="rejectReason"
+                        value={reason}
+                        maxLength={500}
+                        autoFocus
+                        placeholder="e.g. Please use “Hand Tools” instead."
+                        onChange={(event) => setReason(event.target.value)}
+                      />
+                    </div>
+                    <div className="flex gap-2">
+                      <Button type="button" variant="secondary" size="sm" onClick={() => setRejecting(null)} disabled={busy}>
+                        Cancel
+                      </Button>
+                      <Button type="submit" variant="danger" size="sm" disabled={busy || reason.trim().length < 3}>
+                        Reject request
+                      </Button>
+                    </div>
+                  </form>
+                )}
+
+                {failure?.id === category.id && <Alert tone="danger">{failure.message}</Alert>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card.Body>
+    </Card>
+  );
+}
+
 export function AdminCategories() {
   useDocumentTitle('Categories');
 
@@ -104,6 +244,7 @@ export function AdminCategories() {
     [data],
   );
   const editing = categories.find((category) => category.id === editingId) ?? null;
+  const requests = categories.filter(awaitingApproval);
   const saving = createCategory.isPending || updateCategory.isPending;
 
   /**
@@ -188,6 +329,9 @@ export function AdminCategories() {
           The tree every product is filed in. Sellers choose from it; only an administrator changes it.
         </p>
       </header>
+
+      {/* ------------------------------------------- sellers' requests */}
+      <PendingRequests requests={requests} onEdit={startEditing} />
 
       {/* ------------------------------------------------- add / edit */}
       <Card>
@@ -304,9 +448,13 @@ export function AdminCategories() {
                     >
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-medium text-ink">{category.name}</span>
-                        <Badge tone={category.isActive ? 'success' : 'neutral'}>
-                          {category.isActive ? 'Active' : 'Switched off'}
-                        </Badge>
+                        {awaitingApproval(category) ? (
+                          <Badge tone="warning">Waiting for approval</Badge>
+                        ) : (
+                          <Badge tone={category.isActive ? 'success' : 'neutral'}>
+                            {category.isActive ? 'Active' : 'Switched off'}
+                          </Badge>
+                        )}
                         {category.defaultTaxRateBasisPoints !== null &&
                           category.defaultTaxRateBasisPoints !== undefined && (
                             <Badge tone="neutral">Tax {toPercent(category.defaultTaxRateBasisPoints)}%</Badge>
@@ -321,14 +469,17 @@ export function AdminCategories() {
                     <Button variant="secondary" size="sm" onClick={() => startEditing(category)}>
                       Edit
                     </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={updateCategory.isPending}
-                      onClick={() => setActive(category, !category.isActive)}
-                    >
-                      {category.isActive ? 'Switch off' : 'Switch on'}
-                    </Button>
+                    {/* A request goes live by being approved, above — not switched on here. */}
+                    {!awaitingApproval(category) && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={updateCategory.isPending}
+                        onClick={() => setActive(category, !category.isActive)}
+                      >
+                        {category.isActive ? 'Switch off' : 'Switch on'}
+                      </Button>
+                    )}
                   </div>
 
                   {toggleError?.id === category.id && (

@@ -64,7 +64,7 @@ async function submittedSeller() {
   // The whole mandatory checklist, not one certificate — see the helper.
   await satisfyVerification(seller.seller.id, seller.user.id);
 
-  const submitted = await authed(seller.token).post(`${VENDOR}/verification/submit`).send({});
+  const submitted = await authed(seller.token).post(`${VENDOR}/verification/submit`).send({ acceptSellerTerms: true });
   if (submitted.status !== 201) {
     throw new Error(`submit failed: ${JSON.stringify(submitted.body)}`);
   }

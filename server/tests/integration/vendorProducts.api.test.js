@@ -550,6 +550,105 @@ describe('admin product review', () => {
   });
 });
 
+describe('approval time, for administrators only', () => {
+  async function submitted() {
+    const vendor = await approvedSeller();
+    const product = await createProduct(vendor.token);
+    await Product.updateOne(
+      { _id: product.id },
+      { $push: { media: { url: 'https://cdn.test/x.jpg', publicId: 'x', kind: 'IMAGE' } } },
+    );
+    await authed(vendor.token).post(`${VP}/${product.id}/submit`).send({});
+    const admin = await adminSession();
+    return { vendor, admin, productId: product.id };
+  }
+  const adminView = async (admin, productId) => (await authed(admin.token).get(`${ADMIN}/products/${productId}`)).body.data;
+  const approvalRows = (productId) =>
+    AuditLog.find({ resourceType: 'Product', resourceId: productId, action: 'PRODUCT_APPROVED' }).sort({ createdAt: 1 }).lean();
+
+  it('an approved product: the time of its PRODUCT_APPROVED audit row, and nothing about who approved it', async () => {
+    const { admin, productId } = await submitted();
+    expect((await adminView(admin, productId)).approvedAt).toBeNull();
+
+    await authed(admin.token).post(`${ADMIN}/products/${productId}/review`).send({ decision: 'APPROVED' });
+    const rows = await approvalRows(productId);
+    expect(rows).toHaveLength(1);
+
+    const view = await adminView(admin, productId);
+    expect(view.product.status).toBe(PRODUCT_STATUS.PUBLISHED);
+    expect(view.approvedAt).toBe(rows[0].createdAt.toISOString());
+    // Only the time: no actor, role or "how" anywhere in the response's new field.
+    expect(Object.keys(view)).not.toContain('approvedBy');
+    expect(typeof view.approvedAt).toBe('string');
+  });
+
+  it('reading it writes nothing and changes nothing', async () => {
+    const { admin, productId } = await submitted();
+    await authed(admin.token).post(`${ADMIN}/products/${productId}/review`).send({ decision: 'APPROVED' });
+    const auditsBefore = await AuditLog.countDocuments();
+    const productBefore = await Product.findById(productId).lean();
+
+    await adminView(admin, productId);
+    await adminView(admin, productId);
+
+    expect(await AuditLog.countDocuments()).toBe(auditsBefore);
+    expect(await Product.findById(productId).lean()).toEqual(productBefore);
+  });
+
+  it('pending, rejected and changes-requested products have no approval time', async () => {
+    const pending = await submitted();
+    expect((await adminView(pending.admin, pending.productId)).approvedAt).toBeNull();
+
+    const rejected = await submitted();
+    await authed(rejected.admin.token).post(`${ADMIN}/products/${rejected.productId}/review`).send({ decision: 'REJECTED', reviewNote: 'No.' });
+    expect((await adminView(rejected.admin, rejected.productId)).approvedAt).toBeNull();
+
+    const changes = await submitted();
+    await authed(changes.admin.token)
+      .post(`${ADMIN}/products/${changes.productId}/review`)
+      .send({ decision: 'CHANGES_REQUIRED', reviewNote: 'Add dimensions' });
+    expect((await adminView(changes.admin, changes.productId)).approvedAt).toBeNull();
+  });
+
+  it('a product approved before and no longer approved has none; approved again, it is the latest approval', async () => {
+    const { vendor, admin, productId } = await submitted();
+    await authed(admin.token).post(`${ADMIN}/products/${productId}/review`).send({ decision: 'APPROVED' });
+
+    // The seller edits the published listing: back to a draft, not approved now.
+    const edit = await authed(vendor.token).patch(`${VP}/${productId}`).send({ name: 'Edited after approval' });
+    expect(edit.status).toBe(200);
+    expect((await Product.findById(productId)).status).toBe(PRODUCT_STATUS.DRAFT);
+    expect((await adminView(admin, productId)).approvedAt).toBeNull();
+
+    await authed(vendor.token).post(`${VP}/${productId}/submit`).send({});
+    expect((await adminView(admin, productId)).approvedAt).toBeNull();
+
+    await authed(admin.token).post(`${ADMIN}/products/${productId}/review`).send({ decision: 'APPROVED' });
+    const rows = await approvalRows(productId);
+    expect(rows).toHaveLength(2);
+    expect((await adminView(admin, productId)).approvedAt).toBe(rows[1].createdAt.toISOString());
+  });
+
+  it('is never in what a seller, a shopper or a vendor on the admin route receives', async () => {
+    const { vendor, admin, productId } = await submitted();
+    await authed(admin.token).post(`${ADMIN}/products/${productId}/review`).send({ decision: 'APPROVED' });
+
+    for (const [who, res] of [
+      ['seller: one product', await authed(vendor.token).get(`${VP}/${productId}`)],
+      ['seller: their list', await authed(vendor.token).get(VP)],
+      ['storefront: product', await api().get(`/api/v1/catalog/products/${productId}`)],
+      ['storefront: list', await api().get('/api/v1/catalog/products')],
+    ]) {
+      expect(res.status, who).toBe(200);
+      expect(JSON.stringify(res.body), who).not.toContain('approvedAt');
+    }
+    // The admin route itself stays closed to a vendor.
+    const refused = await authed(vendor.token).get(`${ADMIN}/products/${productId}`);
+    expect(refused.status).toBe(403);
+    expect(JSON.stringify(refused.body)).not.toContain('approvedAt');
+  });
+});
+
 describe('a published product reaches the storefront without leaking B2B', () => {
   it('appears in the public catalog after approval, with b2b withheld', async () => {
     const vendor = await approvedSeller();

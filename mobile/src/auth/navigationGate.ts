@@ -28,6 +28,8 @@ export const PROTECTED_GROUPS = new Set([
   'b2b',
   'affiliate',
   'admin',
+  // "Ask AI": for signed-in shoppers; it reads their own orders.
+  'assistant',
 ]);
 
 type Params = Record<string, string | string[] | undefined>;

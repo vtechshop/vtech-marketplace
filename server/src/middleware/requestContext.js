@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { runWithContext, setContextValue } from '../observability/context.js';
+import { safeRequestUrl } from '../observability/safeUrl.js';
 
 /**
  * Correlation, first in the chain.
@@ -51,7 +52,8 @@ export function requestContext(req, res, next) {
     {
       requestId: req.id,
       method: req.method,
-      path: req.originalUrl,
+      // Without secret or personal query values (observability/safeUrl.js).
+      path: safeRequestUrl(req),
     },
     next,
   );

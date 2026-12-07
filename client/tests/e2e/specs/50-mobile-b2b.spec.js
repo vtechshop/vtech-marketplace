@@ -17,9 +17,10 @@ import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.
  *   the buyer   is led back by the bell, accepts, and the order exists at the
  *               quoted price
  *
- * EVERY STEP IS THE PERSON'S OWN, THROUGH THE PAGE. The only thing done over
- * the API is making sure the seeded buyer has a delivery address, exactly as
- * 28-rfq-conversation does. Accounts change by signing out with the header's
+ * EVERY STEP IS THE PERSON'S OWN, THROUGH THE PAGE. The only things done over
+ * the API are making sure the seeded buyer has a delivery address, exactly as
+ * 28-rfq-conversation does, and that the helmet has the stock this order needs
+ * (see `ensureHelmetStock`). Accounts change by signing out with the header's
  * own button first — see 20-cash-on-delivery for why.
  *
  * PHONE ONLY, AND WHICHEVER PHONE THE RUN IS — see 44-mobile-storefront.
@@ -50,6 +51,33 @@ async function ensureBuyerAddress(request) {
       line1: '12 Example Street', city: 'Chennai', state: 'Tamil Nadu', country: 'India', pincode: '600001',
     },
   });
+}
+
+/**
+ * At least QUANTITY helmets available to the order this spec creates.
+ *
+ * The helmet is shared with most wholesale specs, and the suite's database is
+ * shared by every project: by the time a phone project reaches this spec, earlier
+ * wholesale orders may still hold their stock for up to 30 minutes. Topped up
+ * through the seller's own inventory API, as `stockedRetailProduct` does — only
+ * when short and only upwards, so no spec after this one loses stock to it. The
+ * server's own stock check still decides the acceptance below.
+ */
+async function ensureHelmetStock(request) {
+  const buyerToken = await tokenFor(request, 'b2bBuyer');
+  const vendorToken = await tokenFor(request, 'vendor');
+  const listed = (await (await request.get(`${API}/customer/b2b/products?q=GuardPro&limit=10`, bearer(buyerToken))).json()).data;
+  const helmet = listed.find((entry) => entry.sku === 'AUD-A-HELM-01');
+  expect(helmet, 'the seeded GuardPro helmet').toBeTruthy();
+  const stock = await request.get(`${API}/vendor/inventory/${helmet.id}`, bearer(vendorToken));
+  expect(stock.status(), 'the seller API refused the stock read').toBe(200);
+  const { onHand, reserved } = (await stock.json()).data.inventory.buckets.ALL;
+  if (onHand - reserved >= QUANTITY) return;
+  const topUp = await request.post(`${API}/vendor/inventory/${helmet.id}/adjust`, {
+    ...bearer(vendorToken),
+    data: { setTo: reserved + QUANTITY, reason: 'E2E: wholesale stock for a quote on a phone' },
+  });
+  expect(topUp.status(), 'the seller API refused the stock top-up').toBe(200);
 }
 
 /** The page really is running as the device this project asks for. */
@@ -127,6 +155,7 @@ test.describe('wholesale on a phone', () => {
   }) => {
     test.setTimeout(240_000);
     await ensureBuyerAddress(request);
+    await ensureHelmetStock(request);
 
     // ------------------------------------------------------------------ BUYER
     await signIn('b2bBuyer');
@@ -147,11 +176,11 @@ test.describe('wholesale on a phone', () => {
     await settled(page);
     await expect(mode).toHaveAccessibleName(/shopping: wholesale/i);
     await expect(mode).toHaveAttribute('aria-expanded', 'false');
-    await expect(main(page).getByRole('heading', { level: 1, name: /source in bulk/i })).toBeVisible();
+    await expect(main(page).getByRole('heading', { level: 1, name: 'Wholesale home' })).toHaveCount(1);
     expect(await sideways(page), 'the wholesale home scrolls sideways').toBeLessThanOrEqual(1);
 
     // THE CATALOGUE, and the product found by typing into its search.
-    const toCatalogue = main(page).getByRole('link', { name: /wholesale catalogue/i }).first();
+    const toCatalogue = main(page).getByRole('link', { name: /view all listings/i }).first();
     await expectInsideTheScreen(page, toCatalogue, 'the way into the catalogue');
     await toCatalogue.tap();
     await expect(main(page).getByRole('heading', { name: /wholesale catalogue/i })).toBeVisible({ timeout: 20_000 });

@@ -35,9 +35,40 @@ import { geminiProvider } from './gemini.provider.js';
  */
 export const mockProvider = Object.freeze({
   name: 'mock',
+  /** Makes no network request, so it does not count against the daily request budget. */
+  metered: false,
   async review(input) {
     const images = input.imageIds?.length ?? 0;
     const considered = Math.min(images, input.maxImages ?? images);
+    const sent = Array.isArray(input.images) ? input.images.length : 0;
+
+    if (sent > 0) {
+      // Phase 3: answers for exactly the images it was handed, finding nothing.
+      return {
+        ok: true,
+        model: 'mock-reviewer',
+        imagesReviewed: sent,
+        imagesSkipped: Math.max(0, images - sent),
+        result: {
+          recommendation: AI_RECOMMENDATION.APPROVE,
+          confidence: 0.9,
+          reasons: [{ code: 'MOCK_REVIEW', message: 'Placeholder review: no problems were looked for.', field: null }],
+          flags: [],
+          imageReview: {
+            confidence: 0.9,
+            images: input.images.map((_, index) => ({
+              index: index + 1,
+              wrongItem: false,
+              textMismatch: false,
+              lowQuality: false,
+              contactDetails: false,
+              confidence: 0.9,
+              note: null,
+            })),
+          },
+        },
+      };
+    }
 
     if (images === 0) {
       return {

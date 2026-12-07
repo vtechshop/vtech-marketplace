@@ -13,6 +13,7 @@ import Shipment from '../../src/models/Shipment.js';
 import Payment from '../../src/models/Payment.js';
 import Inventory from '../../src/models/Inventory.js';
 import inventoryService from '../../src/services/inventory.service.js';
+import { asLegacySharedOrder } from '../helpers/legacySharedOrder.js';
 import { signResult } from '../../src/services/payment/providers/mock.provider.js';
 import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.js';
 
@@ -28,9 +29,11 @@ import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.j
  *
  * Every existing isolation test uses DISJOINT orders, so all of them passed
  * throughout. The shared fixture below therefore asserts the premise itself:
- * that a two-vendor basket really does produce one order with two sellers. If
- * checkout is ever changed to split per seller, this file should fail loudly
- * rather than quietly testing nothing.
+ * that the order really does carry two sellers.
+ *
+ * Checkout no longer creates such an order — a cart spanning two sellers is
+ * refused (singleSellerCheckout.api.test.js). The fixture therefore recreates
+ * one placed before that rule, which is what these protections still guard.
  *
  * Assertions read the DATABASE after the fact, because a handler that answers
  * 409 while still writing is exactly the failure being tested for.
@@ -133,7 +136,18 @@ async function sharedOrder() {
   const bobProduct = await retailProduct(bob.seller);
   const customer = await registerAndLogin();
 
-  const { orderId, paymentId } = await checkout(customer, [aliceProduct, bobProduct]);
+  /**
+   * A SHARED ORDER IS NOW ONE PLACED BEFORE THE ONE-SELLER RULE.
+   *
+   * Checkout refuses a cart spanning two sellers (domain/singleSellerOrder.js,
+   * proven in singleSellerCheckout.api.test.js), and a shared order cannot be
+   * paid for either. But orders written before that rule may still exist, and
+   * every protection below is for them. So the fixture builds one the way the
+   * old checkout did: Alice's order placed and paid through the real routes,
+   * then rewritten as the combined basket (tests/helpers/legacySharedOrder.js).
+   */
+  const { orderId, paymentId } = await checkout(customer, [aliceProduct]);
+  await asLegacySharedOrder(orderId, [{ product: bobProduct, quantity: 2 }]);
 
   const order = await Order.findById(orderId);
   /**

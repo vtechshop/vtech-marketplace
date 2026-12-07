@@ -46,6 +46,15 @@ const query = (data: unknown) => ({
   isRefetching: false,
   refetch: jest.fn(),
 });
+/** The Wholesale Home's banners (the B2B list) — none, unless a test sets some. */
+let mockBanners: unknown[] = [];
+const mockBannerChannels: string[] = [];
+jest.mock('../src/features/banners/useBanners', () => ({
+  useStorefrontBanners: (channel: string) => {
+    mockBannerChannels.push(channel);
+    return query(mockBanners);
+  },
+}));
 jest.mock('../src/features/b2b/useB2B', () => ({
   useRfqSummary: () => query({ action: 1, waiting: 0, negotiating: 0, accepted: 0 }),
   useRfqPage: () => query({ items: [] }),
@@ -84,8 +93,40 @@ const position = (order: string[], marker: string) => {
 
 beforeEach(() => {
   mockProducts = [];
+  mockBanners = [];
+  mockBannerChannels.length = 0;
   mockPush.mockClear();
   mockAuth.user = { roles: ['B2B_BUYER'], permissions: ['b2b:quote:request', 'b2b:catalog:read'] };
+});
+
+describe('the Wholesale Home banners', () => {
+  it('asks for the wholesale (B2B) list only, and shows it first — before the ways in', async () => {
+    mockBanners = [
+      { id: 'w1', imageUrl: 'https://cdn.example/w1.png', width: 1500, height: 500, altText: 'Bulk motors this week', productId: 'p7' },
+      { id: 'w2', imageUrl: 'https://cdn.example/w2.png', width: 1500, height: 500, altText: 'Steel offers', productId: null },
+    ];
+    await render(<B2BHome />);
+    expect(new Set(mockBannerChannels)).toEqual(new Set(['B2B']));
+    const banners = screen.getByTestId('b2b-banners');
+    expect(within(banners).getByTestId('home-banner-w1')).toBeTruthy();
+    // A wholesale banner's product opens the wholesale product page.
+    await fireEvent.press(within(banners).getByTestId('home-banner-w1-link'));
+    expect(mockPush).toHaveBeenCalledWith('/b2b/product/p7');
+    // Edge to edge: each banner is the full screen width, with no side margin.
+    const list = within(banners).getByTestId('home-banners-list');
+    const style = Object.assign({}, ...[list.props.style].flat(Infinity).filter(Boolean));
+    expect(list.props.getItemLayout(null, 1).offset).toBe(Dimensions.get('window').width);
+    expect(style.marginHorizontal ?? 0).toBe(0);
+    // First on the screen: the banners come before the ways in.
+    const order = drawnInOrder();
+    expect(position(order, 'b2b-banners')).toBeLessThan(position(order, 'b2b-browse-catalogue'));
+  });
+
+  it('no wholesale banners: nothing at the top, and no gap left for them', async () => {
+    await render(<B2BHome />);
+    expect(screen.queryByTestId('b2b-banners')).toBeNull();
+    expect(screen.getByTestId('b2b-browse-catalogue')).toBeTruthy();
+  });
 });
 
 describe('a business buyer', () => {

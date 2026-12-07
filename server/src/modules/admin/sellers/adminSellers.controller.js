@@ -2,6 +2,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendPaginated } from '../../../utils/ApiResponse.js';
 import ApiError from '../../../utils/ApiError.js';
 import sellerService from '../../../services/seller.service.js';
+import sellerBilling from '../../../services/sellerBilling.service.js';
 import SellerVerification from '../../../models/SellerVerification.js';
 import SellerDocument from '../../../models/SellerDocument.js';
 import { signPrivateUrl } from '../../../config/storage.js';
@@ -111,6 +112,12 @@ export const reviewVerification = asyncHandler(async (req, res) => {
       submission: submission.toJSONSafe(),
     },
   });
+});
+
+/** Read-only Billing & Invoice Details for the review screen. PAN masked; signature only as a short-lived preview. */
+export const getSellerBilling = asyncHandler(async (req, res) => {
+  const billing = await sellerBilling.getForAdmin(req.validated.params.sellerId);
+  return sendSuccess(res, { data: billing });
 });
 
 export const setSuspension = asyncHandler(async (req, res) => {

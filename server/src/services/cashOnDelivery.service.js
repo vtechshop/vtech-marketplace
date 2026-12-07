@@ -8,8 +8,10 @@ import fulfillmentService from './fulfillment.service.js';
 import settlementService from './settlement.service.js';
 import platformSettingsService from './platformSettings.service.js';
 import paymentService, { paymentStateMachine } from './payment.service.js';
+import paymentRecovery from './paymentRecovery.service.js';
 import { getProvider } from './payment/providers/index.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
+import { isSharedRetailOrder, SHARED_ORDER_PAYMENT_REASON } from '../domain/singleSellerOrder.js';
 import { DOMAIN_EVENTS, ORDER_EVENTS, emit } from '../domain/events.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
@@ -107,8 +109,12 @@ export const isCod = (order) => order?.payment?.method === PAYMENT_METHOD.COD;
  * the payment page's question and guards the confirmation, so the page can
  * never offer what the server would then refuse — and the server never trusts
  * the page's word that it may.
+ *
+ * `recoveryBlock` is why the order's online attempts rule out another way to pay
+ * (paymentRecovery.service.js). The caller works it out, because it may call the
+ * gateway and this function also runs inside a transaction.
  */
-export async function eligibility(order, { config } = {}) {
+export async function eligibility(order, { config, recoveryBlock = null } = {}) {
   const policy = config ?? (await platformSettingsService.codConfig());
 
   if (!policy.enabled) {
@@ -123,11 +129,25 @@ export async function eligibility(order, { config } = {}) {
   if ([PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(order.paymentStatus)) {
     return { eligible: false, reason: 'This order has already been paid for.' };
   }
+  // The same rule as online payment: a shared order cannot be delivered, so
+  // it must not be confirmed for cash either (domain/singleSellerOrder.js).
+  if (isSharedRetailOrder(order)) {
+    return { eligible: false, reason: SHARED_ORDER_PAYMENT_REASON };
+  }
   if (policy.maxOrderAmount !== null && order.totals.grandTotal > policy.maxOrderAmount) {
     return {
       eligible: false,
       reason: 'This order is above the limit for cash on delivery. Please pay online.',
       limit: policy.maxOrderAmount,
+    };
+  }
+
+  // An online payment that may have gone through: cash would be a second payment.
+  if (recoveryBlock) {
+    return {
+      eligible: false,
+      reason: paymentRecovery.PAYMENT_VERIFYING_MESSAGE,
+      code: paymentRecovery.RECOVERY_ERROR_CODE.UNRESOLVED,
     };
   }
 
@@ -164,14 +184,20 @@ export async function paymentOptions(orderId, userId) {
     online = [];
   }
 
-  const cod = await eligibility(order);
+  const { paymentRecovery: recovery, cancelBlocked } = await paymentRecovery.viewFor(order);
+  const recoveryBlock = cancelBlocked ? recovery.retryBlockReason : null;
+  const cod = await eligibility(order, { recoveryBlock });
 
   return {
     orderId: order._id.toString(),
     amount: order.totals.grandTotal,
     currency: order.currency,
     methods: [
-      ...online.map((method) => ({ method, available: true, reason: null })),
+      ...online.map((method) => ({
+        method,
+        available: !recoveryBlock,
+        reason: recoveryBlock ? paymentRecovery.PAYMENT_VERIFYING_MESSAGE : null,
+      })),
       { method: PAYMENT_METHOD.COD, available: cod.eligible, reason: cod.reason },
     ],
   };
@@ -195,8 +221,11 @@ export async function confirm(orderId, userId, { req } = {}) {
   // Ownership first, outside the transaction: another buyer's order is a 404.
   const owned = await orderService.getForCustomer(orderId, userId);
   const policy = await platformSettingsService.codConfig({ fresh: true });
+  // Outside the transaction: this may call the gateway. Re-checked inside it.
+  const recovery = isCod(owned) ? null : await paymentRecovery.assessAttempts(owned);
 
   const result = await withTransaction(async (session) => {
+    await paymentRecovery.lockOrder(owned._id, session);
     const order = await Order.findById(owned._id).session(session);
     if (!order) throw ApiError.notFound('Order not found');
 
@@ -205,8 +234,16 @@ export async function confirm(orderId, userId, { req } = {}) {
       return { order, payment: await Payment.findOne({ order: order._id, method: PAYMENT_METHOD.COD }).session(session), changed: false };
     }
 
-    const verdict = await eligibility(order, { config: policy });
-    if (!verdict.eligible) throw ApiError.conflict(verdict.reason);
+    const verdict = await eligibility(order, {
+      config: policy,
+      recoveryBlock: recovery?.blockReason ?? null,
+    });
+    if (!verdict.eligible) {
+      throw ApiError.conflict(verdict.reason, verdict.code ? { code: verdict.code } : {});
+    }
+    if (recovery && !(await paymentRecovery.attemptsUnchanged(order._id, recovery.fingerprint, session))) {
+      throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+    }
 
     /**
      * STOCK, THROUGH THE EXISTING INVENTORY OPERATIONS ONLY.

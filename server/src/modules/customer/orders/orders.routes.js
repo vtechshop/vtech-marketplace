@@ -109,8 +109,12 @@ router.post(
 
 // Person 2's payment module owns the schema; this route reuses it rather than
 // declaring a second copy that could accept a field the other rejects.
+// The SAME permission `POST /customer/payments` requires. This route opens the
+// same attempt through the same service; it used to need only the router-wide
+// ORDER_READ_OWN, so the two doors to one action were guarded differently.
 router.post(
   '/:orderId/payment/initiate',
+  authorize(PERMISSIONS.PAYMENT_INITIATE),
   validate({ params: orderIdSchema, body: initiateForOrderSchema }),
   ordersController.initiatePayment,
 );
