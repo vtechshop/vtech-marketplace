@@ -1,6 +1,10 @@
 import mongoose from 'mongoose';
 import Order from '../../models/Order.js';
+import Category from '../../models/Category.js';
 import searchService from '../search.service.js';
+import { summarise as summariseReviews } from '../review.service.js';
+import { getProduct as getStorefrontProduct } from '../../modules/catalog/catalog.service.js';
+import escapeRegex from '../../utils/escapeRegex.js';
 import { CUSTOMER_CANCELLABLE } from '../order.service.js';
 import { formatMoney } from '../../utils/money.js';
 import { POLICY_TEXT } from './policyText.generated.js';
@@ -16,7 +20,9 @@ import { POLICY_TEXT } from './policyText.generated.js';
  * never see more than the person asking could see for themselves.
  *
  * WHAT IS SENT ON, AND WHAT IS NOT. A product is its name, brand, price, stock
- * band, category and the seller's own delivery and return terms. An order is
+ * band, category and the seller's own delivery and return terms; asked about one
+ * product, also what its own page shows — description, features, specifications,
+ * warranty and its rating from shoppers' reviews. An order is
  * its number, status, dates, total and the names and quantities of its items.
  * No address, phone number, payment reference, provider id, seller contact or
  * internal note ever leaves through here — the Privacy Policy says so.
@@ -27,7 +33,23 @@ import { POLICY_TEXT } from './policyText.generated.js';
  */
 
 /** How much the assistant sees at once. Enough to answer, not a way to dump the catalogue. */
-export const TOOL_LIMITS = Object.freeze({ products: 6, orders: 10, query: 120 });
+export const TOOL_LIMITS = Object.freeze({
+  products: 6,
+  orders: 10,
+  query: 120,
+  /** One product's details: enough to answer from, not the whole page. */
+  description: 1_500,
+  features: 12,
+  specifications: 30,
+});
+
+/** The lists a shopper can ask for, as on the storefront. */
+export const PRODUCT_LISTS = Object.freeze({
+  top_deals: 'discount',
+  new_arrivals: 'newest',
+  lowest_price: 'price_asc',
+  highest_price: 'price_desc',
+});
 
 export const POLICY_KEYS = Object.freeze(Object.keys(POLICY_TEXT));
 
@@ -43,6 +65,7 @@ function productFact(product) {
     brand: product.brand ?? null,
     price: money(price),
     mrp: b2c.mrp && price && b2c.mrp > price ? money(b2c.mrp) : null,
+    discountPercent: b2c.mrp && price && b2c.mrp > price ? Math.round(((b2c.mrp - price) / b2c.mrp) * 100) : null,
     unit: b2c.unit ?? null,
     stock: product.availability?.availabilityBand ?? null,
     delivery: b2c.deliveryAvailable
@@ -170,6 +193,138 @@ const searchProducts = {
   },
 };
 
+/** A genuine reduction, as the Home page's "Today's deals" counts one: below its MRP. */
+const isDeal = (product) => {
+  const b2c = product.b2c ?? {};
+  const price = b2c.offerPrice ?? b2c.retailPrice ?? null;
+  return Boolean(b2c.mrp && price && price < b2c.mrp);
+};
+
+/** A live category by the name the person used — exact first, then the closest containing it. */
+async function categoryByName(name) {
+  const wanted = text(name, 80);
+  if (!wanted) return null;
+  const exact = await Category.findOne({ isActive: true, name: new RegExp(`^${escapeRegex(wanted)}$`, 'i') })
+    .select('_id name')
+    .lean();
+  if (exact) return exact;
+  return Category.findOne({ isActive: true, name: new RegExp(escapeRegex(wanted), 'i') })
+    .sort({ depth: 1, position: 1 })
+    .select('_id name')
+    .lean();
+}
+
+const listProducts = {
+  declaration: {
+    name: 'list_products',
+    description:
+      'A list from the live catalogue, as the storefront shows it: top_deals (the biggest discounts off MRP, like ' +
+      "the Home page's Today's deals), new_arrivals (newest first), lowest_price or highest_price — optionally " +
+      'within one category or a price range. Use it for "top deals", "offers", "best discounts", "what is new", ' +
+      '"cheapest", with or without a kind of item. Returns at most ' +
+      TOOL_LIMITS.products +
+      ' products.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        list: { type: 'STRING', enum: Object.keys(PRODUCT_LISTS), description: 'Which list.' },
+        category: { type: 'STRING', description: 'Only this category, by the name the person used (optional).' },
+        maxPriceRupees: { type: 'NUMBER', description: 'Only products at or below this price, in rupees.' },
+        minPriceRupees: { type: 'NUMBER', description: 'Only products at or above this price, in rupees.' },
+      },
+      required: ['list'],
+    },
+  },
+  async run(args) {
+    const list = Object.hasOwn(PRODUCT_LISTS, args?.list) ? args.list : 'top_deals';
+    let category = null;
+    if (text(args?.category, 80)) {
+      category = await categoryByName(args.category);
+      if (!category) return { data: { list, categoryFound: false, products: [] } };
+    }
+    const result = await searchService.searchProducts({
+      category: category ? String(category._id) : undefined,
+      minPrice: rupeesToMinor(args?.minPriceRupees),
+      maxPrice: rupeesToMinor(args?.maxPriceRupees),
+      sort: PRODUCT_LISTS[list],
+      page: 1,
+      // Deals keep only genuine reductions, so ask for more than are shown.
+      limit: list === 'top_deals' ? TOOL_LIMITS.products * 2 : TOOL_LIMITS.products,
+    });
+    const items = (result.items ?? []).filter((product) => list !== 'top_deals' || isDeal(product));
+    const shown = items.slice(0, TOOL_LIMITS.products);
+    return {
+      data: { list, category: category?.name ?? null, products: shown.map(productFact) },
+      products: shown.map(productCard),
+    };
+  },
+};
+
+const getProductDetails = {
+  declaration: {
+    name: 'get_product_details',
+    description:
+      "Everything one product's own page shows: description, features, specifications, warranty, price and " +
+      'discount, stock, delivery and returns, and its rating from shoppers\' reviews. Use it for any question about ' +
+      'one particular product — what it is, what it does, its size, material, specifications, warranty, whether ' +
+      'it is good. Give productId when a product came from an earlier lookup; otherwise its name.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        productId: { type: 'STRING', description: 'The id of a product an earlier lookup returned.' },
+        name: { type: 'STRING', description: 'The product’s name, as the person gave it, when there is no id.' },
+      },
+    },
+  },
+  async run(args) {
+    let productId = text(args?.productId, 40);
+    if (!mongoose.isValidObjectId(productId)) {
+      const name = text(args?.name, TOOL_LIMITS.query);
+      if (!name) return { data: { found: false } };
+      const match = await searchService.searchProducts({ q: name, sort: 'relevance', page: 1, limit: 1 });
+      productId = match.items?.[0]?.id ?? null;
+      if (!productId) return { data: { found: false, name } };
+    }
+
+    // The storefront's own read: an unpublished product, or one whose seller may
+    // no longer sell, is "not found" here exactly as on its page.
+    let product;
+    try {
+      product = await getStorefrontProduct(productId);
+    } catch (error) {
+      if (error?.statusCode === 404 || error?.status === 404) return { data: { found: false } };
+      throw error;
+    }
+
+    const [category, reviews] = await Promise.all([
+      product.category ? Category.findById(product.category).select('name').lean() : null,
+      summariseReviews(product.id),
+    ]);
+    const description = text(product.description, TOOL_LIMITS.description);
+    return {
+      data: {
+        found: true,
+        product: {
+          ...productFact(product),
+          category: category?.name ?? null,
+          summary: product.shortDescription ?? null,
+          description: description || null,
+          descriptionShortened: (product.description ?? '').trim().length > TOOL_LIMITS.description,
+          features: (product.features ?? []).slice(0, TOOL_LIMITS.features),
+          specifications: (product.specifications ?? [])
+            .slice(0, TOOL_LIMITS.specifications)
+            .map((spec) => `${spec.key}: ${spec.value}`),
+          warranty: product.warranty
+            ? `${product.warranty.months} months${product.warranty.coverage ? ` — ${product.warranty.coverage}` : ''}`
+            : 'None stated',
+          rating: reviews.count ? { average: reviews.average, reviews: reviews.count } : 'No reviews yet',
+        },
+      },
+      products: [productCard(product)],
+    };
+  },
+};
+
 const listCategories = {
   declaration: {
     name: 'list_categories',
@@ -256,7 +411,15 @@ const readPolicy = {
   },
 };
 
-export const TOOLS = Object.freeze([searchProducts, listCategories, listMyOrders, getMyOrder, readPolicy]);
+export const TOOLS = Object.freeze([
+  searchProducts,
+  getProductDetails,
+  listProducts,
+  listCategories,
+  listMyOrders,
+  getMyOrder,
+  readPolicy,
+]);
 
 export const TOOL_DECLARATIONS = Object.freeze(TOOLS.map((tool) => tool.declaration));
 
@@ -273,4 +436,4 @@ export async function runTool(name, args, context) {
   }
 }
 
-export default { TOOLS, TOOL_DECLARATIONS, TOOL_LIMITS, POLICY_KEYS, runTool };
+export default { TOOLS, TOOL_DECLARATIONS, TOOL_LIMITS, PRODUCT_LISTS, POLICY_KEYS, runTool };
