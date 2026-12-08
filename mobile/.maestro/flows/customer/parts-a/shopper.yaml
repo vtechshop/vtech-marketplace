@@ -1,0 +1,135 @@
+# ==========================================================================
+#  PART (customer A) — be signed in as this run's throwaway shopper
+# ==========================================================================
+#
+#   - runFlow: parts-a/shopper.yaml
+#
+# The discovery-and-basket flows need an account whose cart and saved list are
+# theirs alone: they clear the cart, count saved items and read review
+# eligibility, and none of that may touch a seeded account another flow is
+# using. So each run has its own shopper:
+#
+#     maestro.<RUN_ID>.shopper@example.test      password: ${PASSWORD}
+#
+# It is made through the app's own screens. Sign-in is tried first; only if the
+# server refuses it ("Invalid email or password" - the account does not exist
+# yet) is the account registered, with the app's own registration form. So a
+# flow that uses this can be run on its own, in any order, with any RUN_ID.
+#
+# No token is set, no storage is touched, no API is called from here.
+#
+# LEAVES: signed in as the shopper, on Profile, at the top. `output.shopperEmail`
+# holds the address.
+appId: host.exp.exponent
+---
+- evalScript: ${output.shopperEmail = 'maestro.' + RUN_ID + '.shopper@example.test'}
+
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible: "You are not signed in|Welcome back, .*|Saved items(, [0-9]+)?"
+    timeout: 90000
+# The tab keeps its scroll position; the account's own panel is at the top.
+- scrollUntilVisible:
+    element: "You are not signed in|Welcome back, .*"
+    direction: UP
+    timeout: 60000
+
+# Somebody else: sign them out with the button at the foot of the screen.
+- runFlow:
+    when:
+      visible:
+        id: "profile-account"
+      notVisible: ${output.shopperEmail}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "sign-out"
+          direction: DOWN
+          timeout: 60000
+      - tapOn:
+          id: "sign-out"
+      - extendedWaitUntil:
+          visible: "You are not signed in"
+          timeout: 30000
+
+# Nobody: sign in - and register first if the account is not there yet.
+- runFlow:
+    when:
+      visible: "You are not signed in"
+    commands:
+      - runFlow:
+          file: ../../common/open.yaml
+          env:
+            ROUTE: /login
+      - extendedWaitUntil:
+          visible:
+            id: "login-submit"
+          timeout: 30000
+      - tapOn:
+          id: "login-email"
+      - eraseText: 80
+      - inputText: ${output.shopperEmail}
+      - tapOn:
+          id: "login-password"
+      - inputText: ${PASSWORD}
+      - hideKeyboard
+      - tapOn:
+          id: "login-submit"
+      # Either the storefront (signed in) or the form's own refusal.
+      - extendedWaitUntil:
+          visible:
+            id: "login-error|home"
+          timeout: 45000
+      - runFlow:
+          when:
+            visible:
+              id: "login-error"
+          commands:
+            - runFlow:
+                file: ../../common/open.yaml
+                env:
+                  ROUTE: /register
+            - extendedWaitUntil:
+                visible:
+                  id: "register-firstName"
+                timeout: 30000
+            - tapOn:
+                id: "register-firstName"
+            - inputText: "Maestro"
+            - tapOn:
+                id: "register-lastName"
+            - inputText: "Shopper"
+            - tapOn:
+                id: "register-email"
+            - inputText: ${output.shopperEmail}
+            - tapOn:
+                id: "register-password"
+            - inputText: ${PASSWORD}
+            - hideKeyboard
+            - scrollUntilVisible:
+                element:
+                  id: "register-submit"
+                direction: DOWN
+                timeout: 30000
+            - tapOn:
+                id: "register-submit"
+            # A new customer is signed in and taken to the storefront.
+            - extendedWaitUntil:
+                visible:
+                  id: "home"
+                timeout: 45000
+      - runFlow:
+          file: ../../common/open.yaml
+          env:
+            ROUTE: /profile
+
+# Signed in, as the shopper, by the app's own account of it.
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- assertVisible: ${output.shopperEmail}
+- assertVisible: "Welcome back, Maestro"

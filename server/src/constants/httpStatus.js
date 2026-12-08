@@ -33,4 +33,6 @@ export const ERROR_CODES = Object.freeze({
   UPLOAD_FAILED: 'UPLOAD_FAILED',
   SERVICE_UNAVAILABLE: 'SERVICE_UNAVAILABLE',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  /** A buyer's negotiation text held an email address or phone number (Security Fix 5). */
+  CONTACT_DETAILS_NOT_ALLOWED: 'CONTACT_DETAILS_NOT_ALLOWED',
 });

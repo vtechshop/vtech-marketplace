@@ -4,6 +4,8 @@ import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as ordersController from './orders.controller.js';
+import * as invoices from '../../invoices/invoices.controller.js';
+import { orderInvoiceParamsSchema, pdfQuerySchema } from '../../invoices/invoices.validation.js';
 import {
   placeOrderSchema,
   orderIdSchema,
@@ -39,6 +41,23 @@ router
   .post(validate({ body: placeOrderSchema }), ordersController.placeOrder);
 
 router.get('/:orderId', validate({ params: orderIdSchema }), ordersController.getOrder);
+
+/**
+ * The order's invoices — one per seller, issued the first time they are asked
+ * for once the order has shipped. The order is looked up as THIS customer's
+ * (getForCustomer), and each invoice under that order (invoice.service.js).
+ */
+router.get('/:orderId/invoices', validate({ params: orderIdSchema }), invoices.listCustomerInvoices);
+router.get(
+  '/:orderId/invoices/:invoiceId/pdf',
+  validate({ params: orderInvoiceParamsSchema, query: pdfQuerySchema }),
+  invoices.customerInvoicePdf,
+);
+router.get(
+  '/:orderId/invoices/:invoiceId/link',
+  validate({ params: orderInvoiceParamsSchema }),
+  invoices.customerInvoiceLink,
+);
 
 router.post(
   '/:orderId/cancel',
@@ -90,8 +109,12 @@ router.post(
 
 // Person 2's payment module owns the schema; this route reuses it rather than
 // declaring a second copy that could accept a field the other rejects.
+// The SAME permission `POST /customer/payments` requires. This route opens the
+// same attempt through the same service; it used to need only the router-wide
+// ORDER_READ_OWN, so the two doors to one action were guarded differently.
 router.post(
   '/:orderId/payment/initiate',
+  authorize(PERMISSIONS.PAYMENT_INITIATE),
   validate({ params: orderIdSchema, body: initiateForOrderSchema }),
   ordersController.initiatePayment,
 );

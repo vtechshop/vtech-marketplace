@@ -1,0 +1,148 @@
+# ==========================================================================
+#  ADMIN — Notification delivery: health, filter, retry, "Send what is due"
+# ==========================================================================
+#
+# PROVES
+#   - HEALTH: the screen states what it found — "Everything is delivering",
+#     "n deliver(ies) need attention" (with why), and/or "Email is not
+#     configured" — and never the failed-check state
+#   - the list loads: delivery rows (status, channel, masked destination,
+#     attempts) or "No deliveries"
+#   - FILTER: "Filter by status" is sent to the server ("Sent", "Not sent"):
+#     matching rows or "No deliveries", not an error. Under "Sent" no row
+#     offers "Try again" (a sent message has nothing to retry)
+#   - "SEND WHAT IS DUE" runs the delivery sweep -> "Delivery sweep complete"
+#   - RETRY, when a delivery that is not Sent exists: "Try again" on it queues
+#     another attempt -> "Delivery queued for another attempt". (An "unknown
+#     outcome" delivery asks first; the flow confirms.) With no such delivery
+#     this block is skipped — the mock email provider may have sent everything.
+#   - there is no control that marks a message sent
+#
+# ENVIRONMENT  the isolated stack sets EMAIL_PROVIDER=mock and leaves
+#   EMAIL_FROM unset, so "Email is not configured" is expected there and email
+#   deliveries are recorded as "Not sent".
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  a delivery sweep was run; at most one delivery re-queued.
+#   Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - notification delivery health, filter, sweep, retry
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/notification-delivery
+- extendedWaitUntil:
+    visible:
+      id: "deliveries-status"
+    timeout: 45000
+- scrollUntilVisible:
+    element: "Why a message did or did not reach somebody\\. In-app notifications always arrive; this is about email\\."
+    direction: UP
+    timeout: 30000
+
+# ------------------------------------------------ health
+- extendedWaitUntil:
+    visible: "Everything is delivering|[0-9]+ deliver\\(ies\\) need attention|Email is not configured"
+    timeout: 45000
+- assertNotVisible:
+    id: "deliveries-health-error"
+- assertNotVisible: "Mark as sent|Mark sent"
+- takeScreenshot: admin-22-delivery-health
+
+# ------------------------------------------------ send what is due
+- tapOn:
+    id: "deliveries-process"
+- extendedWaitUntil:
+    visible:
+      id: "deliveries-process-done"
+    timeout: 60000
+- assertVisible: "Delivery sweep complete"
+- assertNotVisible:
+    id: "deliveries-process-error"
+- takeScreenshot: admin-22-delivery-sweep-complete
+
+# ------------------------------------------------ the list
+- scrollUntilVisible:
+    element:
+      id: "deliveries-status"
+    direction: DOWN
+    timeout: 45000
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "deliveries-error"
+- assertVisible:
+    id: "deliveries-status"
+    text: "Filter by status: All deliveries"
+
+# ------------------------------------------------ filter
+- tapOn:
+    id: "deliveries-status"
+- tapOn:
+    id: "deliveries-status-option-SENT"
+- assertVisible:
+    id: "deliveries-status"
+    text: "Filter by status: Sent"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "deliveries-error"
+- assertNotVisible:
+    id: "delivery-retry-[0-9a-f]{24}"
+- assertNotVisible: "Not sent|Queued|Retrying|Needs checking"
+- takeScreenshot: admin-22-delivery-filter-sent
+
+- tapOn:
+    id: "deliveries-status"
+- tapOn:
+    id: "deliveries-status-option-SKIPPED"
+- assertVisible:
+    id: "deliveries-status"
+    text: "Filter by status: Not sent"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "deliveries-error"
+- takeScreenshot: admin-22-delivery-filter-not-sent
+
+- tapOn:
+    id: "deliveries-status"
+- tapOn:
+    id: "deliveries-status-option-none"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+
+# ------------------------------------------------ retry, where there is one to retry
+- runFlow:
+    when:
+      visible:
+        id: "delivery-retry-[0-9a-f]{24}"
+    commands:
+      - tapOn:
+          id: "delivery-retry-[0-9a-f]{24}"
+          index: 0
+      # Only an unknown outcome asks first.
+      - runFlow:
+          when:
+            visible: "Try this delivery again\\?"
+          commands:
+            - assertVisible: "The provider did not confirm\\. It may have been delivered . retrying could send it twice\\."
+            - tapOn:
+                id: "delivery-retry-confirm-confirm"
+      - scrollUntilVisible:
+          element:
+            id: "delivery-retry-done"
+          direction: UP
+          timeout: 45000
+      - assertVisible: "Delivery queued for another attempt"
+      - assertNotVisible:
+          id: "delivery-retry-error"
+      - takeScreenshot: admin-22-delivery-retry-queued

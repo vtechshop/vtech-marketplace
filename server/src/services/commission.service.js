@@ -448,6 +448,17 @@ export async function promotePayable({ limit = 200, holdDays = env.AFFILIATE_HOL
     if (claim.modifiedCount > 0) {
       promoted += 1;
       touched.add(commission.affiliate.toString());
+
+      /**
+       * "Your commission is ready to withdraw." The subscriber and template
+       * always existed (notification.subscribers.js); nothing emitted the event.
+       * After the conditional update, so only the run that actually moved the
+       * row announces it — and the notification is keyed per commission, so a
+       * repeated or overlapping run (scheduler and cron together) still gives
+       * the affiliate one.
+       */
+      // eslint-disable-next-line no-await-in-loop
+      await emit(DOMAIN_EVENTS.COMMISSION_PAYABLE, { commissionId: commission._id });
     }
   }
 

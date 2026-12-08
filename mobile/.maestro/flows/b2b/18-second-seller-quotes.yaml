@@ -1,0 +1,43 @@
+# ==========================================================================
+#  WHOLESALE 18 — the second supplier quotes
+# ==========================================================================
+#
+# PROVES: supplier B sees the request for THEIR product (and supplier A's
+# requests are not in this inbox), and sends a quotation for it.
+#
+# PRECONDITIONS: 17.
+# LEAVES BEHIND: quotation v1 from supplier B — 10 x 6,400.00, lead time 5 days.
+appId: host.exp.exponent
+name: Wholesale 18 - the second supplier sends a quotation
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_B_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "RivalTech Hammer Drill"
+      STAGE: "New request"
+      TAG: "Maestro reject ${RUN_ID}"
+- runFlow:
+    file: sub/seller-send-quotation.yaml
+    env:
+      PRICE: "6400"
+      SHOWN: "6,400.00"
+      LEAD: "5"
+      PAYTERMS: "Net thirty ${RUN_ID}"
+      MESSAGE: "Quote from B ${RUN_ID}"
+- takeScreenshot: b2b-18-supplier-b-quoted
+
+# Another supplier's requests are not here.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/rfqs
+- extendedWaitUntil:
+    visible: "RFQ .*, RivalTech Hammer Drill, .*"
+    timeout: 60000
+- assertNotVisible: "RFQ .*, ProDrill .*"
+- assertNotVisible: "RFQ .*, CutMaster .*"
+- takeScreenshot: b2b-18-supplier-b-inbox

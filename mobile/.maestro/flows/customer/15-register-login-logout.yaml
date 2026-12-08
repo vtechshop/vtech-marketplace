@@ -1,0 +1,173 @@
+# ==========================================================================
+#  CUSTOMER 15 — a NEW customer registers, signs out, and signs in again
+# ==========================================================================
+#
+# PROVES
+#   - Profile (signed out) -> "Create an account" -> the form -> a new CUSTOMER
+#     account is created, signed in, and taken to the storefront.
+#   - Profile then shows that account: its name, its email, the role
+#     "Customer" (and not Administrator), an unverified email, and a new
+#     account's empty panels (no orders, nothing saved, nothing in the cart).
+#   - Sign out ends the session.
+#   - Signing in again as that account: a wrong password is refused with the
+#     server's message, the right one is accepted, and Profile is that account
+#     again.
+#
+# THE ACCOUNT   maestro.<RUN_ID>.new@example.test, password ${PASSWORD} (from
+#   the command line - never written here). A fresh address every run, so the
+#   flow can be re-run; it is NOT the shopper the other flows use.
+#
+# PRECONDITIONS  that address is not registered yet (a new RUN_ID).
+# LEAVES BEHIND  that one customer account. Signed in as it at the end.
+appId: host.exp.exponent
+name: Customer 15 - Register a new customer, sign out, sign in again
+---
+- evalScript: ${output.newEmail = 'maestro.' + RUN_ID + '.new@example.test'}
+- evalScript: ${output.newLastName = 'Runner' + RUN_ID}
+
+# Ends on Profile, signed out.
+- runFlow: ../common/sign-out.yaml
+
+# ----------------------------------------------------------------- register
+- tapOn:
+    id: "profile-register"
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 30000
+- tapOn:
+    id: "register-firstName"
+- inputText: "Maestro"
+- tapOn:
+    id: "register-lastName"
+- inputText: ${output.newLastName}
+- tapOn:
+    id: "register-email"
+- inputText: ${output.newEmail}
+- tapOn:
+    id: "register-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+- assertVisible:
+    id: "register-role"
+    text: "Account type: Customer"
+- takeScreenshot: customer-15-register-filled
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-submit"
+
+# Signed in, and on the storefront.
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+- assertNotVisible:
+    id: "register-error"
+- takeScreenshot: customer-15-registered-home
+
+# ----------------------------------------------------------------- it is that account, a customer
+- tapOn: ".*, Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
+    direction: UP
+    timeout: 30000
+- assertVisible: ${output.newEmail}
+- assertVisible: ${'Maestro ' + output.newLastName}
+- assertVisible: "Customer"
+- assertNotVisible: "Administrator"
+- assertNotVisible: "Vendor"
+- assertVisible: "Email not verified"
+- takeScreenshot: customer-15-new-account-profile
+
+# A new account's panels say there is nothing yet - they are not blank.
+- scrollUntilVisible:
+    element: "No orders yet"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-start-shopping"
+    text: "Start shopping"
+- scrollUntilVisible:
+    element: "Nothing saved yet"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Nothing in your cart yet"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- sign out
+- scrollUntilVisible:
+    element:
+      id: "sign-out"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "sign-out"
+- extendedWaitUntil:
+    visible: "You are not signed in"
+    timeout: 30000
+- assertNotVisible:
+    id: "profile-account"
+- takeScreenshot: customer-15-signed-out
+
+# ----------------------------------------------------------------- sign in again: wrong password first
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- tapOn:
+    id: "login-email"
+- inputText: ${output.newEmail}
+- tapOn:
+    id: "login-password"
+# Not a password anybody has.
+- inputText: ${'wrong' + RUN_ID}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- extendedWaitUntil:
+    visible:
+      id: "login-error"
+    timeout: 30000
+- assertVisible: "Invalid email or password"
+- assertVisible:
+    id: "login-submit"
+- takeScreenshot: customer-15-wrong-password
+
+# ----------------------------------------------------------------- the right password
+- tapOn:
+    id: "login-password"
+- eraseText: 30
+- inputText: ${PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: "login-submit"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+- tapOn: ".*, Profile"
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "profile-name"
+      text: "Maestro .*"
+    direction: UP
+    timeout: 30000
+- assertVisible: ${output.newEmail}
+- takeScreenshot: customer-15-signed-in-again

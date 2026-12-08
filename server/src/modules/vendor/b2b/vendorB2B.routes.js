@@ -5,6 +5,8 @@ import { requireSellerContext } from '../../../middleware/sellerContext.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorB2B.controller.js';
 import * as orders from './vendorOrders.controller.js';
+import * as invoices from '../../invoices/invoices.controller.js';
+import { pdfQuerySchema } from '../../invoices/invoices.validation.js';
 import {
   rfqIdSchema,
   listRfqSchema,
@@ -227,6 +229,30 @@ router.get(
   authorize(PERMISSIONS.B2B_ORDER_MANAGE),
   validate({ params: orderIdSchema }),
   orders.getOrder,
+);
+
+/**
+ * The calling seller's own invoice on an order: only this seller's lines, under
+ * this seller's name. The seller is the session's (req.sellerId), never the
+ * request's, and the order must include them (fulfillment getForSeller).
+ */
+router.get(
+  '/orders/:orderId/invoice',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE),
+  validate({ params: orderIdSchema }),
+  invoices.sellerInvoice,
+);
+router.get(
+  '/orders/:orderId/invoice/pdf',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE),
+  validate({ params: orderIdSchema, query: pdfQuerySchema }),
+  invoices.sellerInvoicePdf,
+);
+router.get(
+  '/orders/:orderId/invoice/link',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE),
+  validate({ params: orderIdSchema }),
+  invoices.sellerInvoiceLink,
 );
 
 router.post(

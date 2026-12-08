@@ -1,0 +1,26 @@
+# ==========================================================================
+#  WHOLESALE 26 — the supplier quotes the second request
+# ==========================================================================
+#
+# PRECONDITIONS: 25. LEAVES BEHIND: quotation v1 — 20 x 4,900.00.
+appId: host.exp.exponent
+name: Wholesale 26 - supplier quotes the second request
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "ProDrill 12V Compact Drill"
+      STAGE: "New request"
+      TAG: "Maestro second ${RUN_ID}"
+- runFlow:
+    file: sub/seller-send-quotation.yaml
+    env:
+      PRICE: "4900"
+      SHOWN: "4,900.00"
+      LEAD: "5"
+      PAYTERMS: "In advance ${RUN_ID}"
+      MESSAGE: "Second quote ${RUN_ID}"

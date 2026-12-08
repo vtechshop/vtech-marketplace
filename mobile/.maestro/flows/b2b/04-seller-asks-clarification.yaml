@@ -1,0 +1,112 @@
+# ==========================================================================
+#  WHOLESALE 04 — the supplier's inbox: read the request, ask, and message
+# ==========================================================================
+#
+# PROVES: the request reaches the RIGHT supplier's inbox (reached from the
+# seller hub) as a "New request" needing their action, with the buyer's
+# quantity, target and requirements; the buyer's message is in the thread; the
+# supplier can ask a clarification, which moves the request to "Question
+# sent"; and can message the buyer.
+#
+# PRECONDITIONS: 03 (this run's "Maestro main" request).
+# LEAVES BEHIND: one open question and one supplier message on that request.
+#
+# NOT ASSERTABLE ON A DEVICE: the inbox row's "● 1 new message" line — it is
+# inside the row's single accessible card, so it has no node of its own. The
+# buyer-side unread count, which is a row label, is asserted in 05.
+appId: host.exp.exponent
+name: Wholesale 04 - supplier reads the request, asks a question, messages
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+# ---------------------------------------------------------------- hub -> inbox
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-rfqs"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "hub-rfqs"
+- extendedWaitUntil:
+    visible: "RFQ .*, ProDrill 18V Cordless Drill, New request"
+    timeout: 60000
+- assertVisible:
+    id: "vendor-rfq-view-action"
+- takeScreenshot: b2b-04-supplier-inbox
+
+# ---------------------------------------------------------------- the request
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "ProDrill 18V Cordless Drill"
+      STAGE: "New request"
+      TAG: "Maestro main ${RUN_ID}"
+- scrollUntilVisible:
+    element: "Buyer hello ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Buyer.s target: .*6,500.00 per unit"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "rfq-send-quotation"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-04-new-request
+- scrollUntilVisible:
+    element:
+      id: "rfq-reject-request"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "rfq-ask"
+
+# ---------------------------------------------------------------- ask
+- tapOn:
+    id: "rfq-ask"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-question"
+    timeout: 30000
+- tapOn:
+    id: "rfq-question"
+- inputText: "Which chuck size do you need ${RUN_ID}"
+- hideKeyboard
+- tapOn:
+    id: "rfq-question-submit"
+- extendedWaitUntil:
+    visible: "Question sent"
+    timeout: 60000
+- assertVisible: "Waiting for the buyer.s answer"
+- takeScreenshot: b2b-04-question-sent
+
+# ---------------------------------------------------------------- message the buyer
+- scrollUntilVisible:
+    element:
+      id: "rfq-message-input"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-message-input"
+- inputText: "Seller hello ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-message-send"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-message-send"
+- extendedWaitUntil:
+    visible: "Seller hello ${RUN_ID}"
+    timeout: 30000
+- takeScreenshot: b2b-04-supplier-message

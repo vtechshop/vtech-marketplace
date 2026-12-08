@@ -576,13 +576,28 @@ export async function activeReferralFor(customerId) {
 }
 
 /** Retire referrals whose window has closed. Housekeeping, not the rule. */
-export async function expireLapsedReferrals({ limit = 200 } = {}) {
-  const result = await Referral.updateMany(
-    { status: REFERRAL_STATUS.ACTIVE, expiresAt: { $lt: new Date() } },
-    { $set: { status: REFERRAL_STATUS.EXPIRED } },
-    { limit },
+export async function expireLapsedReferrals({ limit = 200, now = new Date() } = {}) {
+  /**
+   * BOUNDED. `updateMany` has no `limit` option — it used to be passed one,
+   * which Mongoose ignores, so a backlog would be retired in one unbounded
+   * write. The batch is chosen first, then updated only where each row is
+   * still ACTIVE and still lapsed, so a referral renewed in between is left
+   * alone and two overlapping runs retire each row once.
+   *
+   * Housekeeping only: `activeReferralFor` already ignores an expired window
+   * at read time, so a run that never happens costs a label, not a commission.
+   */
+  const lapsed = { status: REFERRAL_STATUS.ACTIVE, expiresAt: { $lt: now } };
+  const ids = (await Referral.find(lapsed).sort({ expiresAt: 1 }).limit(limit).select('_id').lean()).map(
+    (row) => row._id,
   );
-  return { expired: result.modifiedCount ?? 0 };
+  if (ids.length === 0) return { expired: 0, examined: 0 };
+
+  const result = await Referral.updateMany(
+    { _id: { $in: ids }, ...lapsed },
+    { $set: { status: REFERRAL_STATUS.EXPIRED } },
+  );
+  return { expired: result.modifiedCount ?? 0, examined: ids.length };
 }
 
 /* ========================================================================== *

@@ -96,7 +96,7 @@ const statusOf = async (productId) => (await Product.findById(productId)).status
  * -------------------------------------------------------------------------- */
 
 describe('a product that may be edited', () => {
-  for (const status of [PRODUCT_STATUS.DRAFT, PRODUCT_STATUS.REJECTED, PRODUCT_STATUS.SUSPENDED]) {
+  for (const status of [PRODUCT_STATUS.DRAFT, PRODUCT_STATUS.REJECTED]) {
     it(`${status}: an image can be added, and the status does not move`, async () => {
       const { token, seller } = await approvedSeller();
       const product = await productIn(seller, status);
@@ -201,6 +201,61 @@ describe('a product that is live', () => {
     // And it must be submitted again to come back.
     const log = await AuditLog.findOne({ resourceId: product._id, action: AUDIT_ACTIONS.ATTACHMENT_UPLOADED });
     expect(log.message).toMatch(/re-review/i);
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * A suspended product: the seller's correction goes to DRAFT, never live
+ * -------------------------------------------------------------------------- */
+
+/**
+ * The platform team can reinstate a SUSPENDED listing straight back to
+ * PUBLISHED, so a changed image must never sit on it. An image change is a
+ * correction like any edit: the product moves to DRAFT in the same write, and
+ * must be submitted and reviewed again.
+ */
+describe('a product that is suspended', () => {
+  it('adding an image returns it to DRAFT, as an ordinary edit does, and the change is audited as a correction', async () => {
+    const { token, seller } = await approvedSeller();
+    const product = await productIn(seller, PRODUCT_STATUS.SUSPENDED);
+
+    const twin = await productIn(seller, PRODUCT_STATUS.SUSPENDED);
+    expect((await authed(token).patch(`${VENDOR}/${twin.id}`).send({ shortDescription: 'Changed' })).status).toBe(200);
+    expect(await statusOf(twin.id)).toBe(PRODUCT_STATUS.DRAFT);
+
+    const res = await upload(token, product.id);
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.product.status).toBe(PRODUCT_STATUS.DRAFT);
+    const after = await Product.findById(product.id);
+    expect(after.status).toBe(PRODUCT_STATUS.DRAFT);
+    expect(after.publishedAt).toBeNull();
+    expect(after.media).toHaveLength(2);
+    const correction = await AuditLog.findOne({ resourceId: product._id, action: AUDIT_ACTIONS.PRODUCT_UPDATED, 'before.status': 'SUSPENDED' });
+    expect(correction.after).toMatchObject({ status: 'DRAFT' });
+  });
+
+  it('removing an image returns it to DRAFT too', async () => {
+    const { token, seller } = await approvedSeller();
+    const product = await productIn(seller, PRODUCT_STATUS.SUSPENDED);
+
+    const res = await remove(token, product.id);
+
+    expect(res.status).toBe(200);
+    expect(await statusOf(product.id)).toBe(PRODUCT_STATUS.DRAFT);
+    expect(await mediaIds(product.id)).toEqual([]);
+  });
+
+  it('another seller can neither add to it nor remove from it, and it stays suspended', async () => {
+    const owner = await approvedSeller();
+    const other = await approvedSeller();
+    const product = await productIn(owner.seller, PRODUCT_STATUS.SUSPENDED);
+
+    expect((await upload(other.token, product.id)).status).toBe(404);
+    expect((await remove(other.token, product.id)).status).toBe(404);
+    expect(uploadAsset).not.toHaveBeenCalled();
+    expect(await statusOf(product.id)).toBe(PRODUCT_STATUS.SUSPENDED);
+    expect(await mediaIds(product.id)).toEqual([EXISTING.publicId]);
   });
 });
 

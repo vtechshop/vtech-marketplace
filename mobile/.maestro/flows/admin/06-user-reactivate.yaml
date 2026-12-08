@@ -1,0 +1,85 @@
+# ==========================================================================
+#  ADMIN — reactivate the suspended account, and it can sign in again
+# ==========================================================================
+#
+# PROVES
+#   - the suspended throwaway is listed under the Status filter "Suspended",
+#     and is NOT listed under "Active"
+#   - Reactivate (one tap; ending a suspension is not asked about twice)
+#     returns it to Active: the row offers Suspend again, and it leaves the
+#     "Suspended" filter
+#   - THE EFFECT: the account signs in again with the same password and
+#     reaches its Profile
+#
+# PRECONDITIONS  05-user-suspend.yaml ran in this run (same RUN_ID): the
+#   account maestro.${RUN_ID}.adm@example.test exists and is SUSPENDED.
+# LEAVES BEHIND  that account ACTIVE, role CUSTOMER; an audit entry "Account
+#   reactivated". The phone is signed in as the throwaway.
+appId: host.exp.exponent
+name: Admin - reactivate the throwaway account, sign-in works again
+---
+- evalScript: ${output.tEmail = 'maestro.' + RUN_ID + '.adm@example.test'}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: helpers/find-user.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "Suspended"
+
+# ------------------------------------------------ the status filter agrees
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-ACTIVE"
+- extendedWaitUntil:
+    visible: "No accounts match"
+    timeout: 30000
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-SUSPENDED"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-.*-reactivate"
+    timeout: 30000
+- assertVisible:
+    text: ${output.tEmail}
+    below:
+      id: "admin-users-role"
+- takeScreenshot: admin-06-suspended-filter-lists-it
+
+# ------------------------------------------------ reactivate
+- tapOn:
+    id: "admin-user-.*-reactivate"
+# It is Active now, so it leaves the list that shows only suspended accounts.
+- extendedWaitUntil:
+    visible: "No accounts match"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-users-reactivate-error"
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-none"
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-.*-suspend"
+    timeout: 30000
+- assertVisible: "Active"
+- assertNotVisible: "Suspended"
+- assertNotVisible:
+    id: "admin-user-.*-reactivate"
+- takeScreenshot: admin-06-user-active-again
+
+# ------------------------------------------------ the effect: it signs in
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.tEmail}
+- assertVisible: "Maestro Drill"
+- assertVisible: "Customer"
+- takeScreenshot: admin-06-reactivated-account-signed-in

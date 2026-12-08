@@ -1,0 +1,60 @@
+# ==========================================================================
+#  SELLER 05 — the administrator's seller-verification queue
+# ==========================================================================
+#
+# PROVES   Admin console → "Seller verification" opens, says how many
+#          applications are waiting, and draws either the applications or an
+#          honest "Nothing to review" — never a blank screen or a spinner that
+#          does not end.
+# NEEDS    the seeded administrator.
+# SEED     leaves the queue EMPTY: both approved sellers and the rejected one
+#          were decided by the seed, and the pending one never submitted (it
+#          has no document, and cannot get one here — uploads answer 503).
+#          The queue has an application only if optional/05 was run.
+# LEAVES   nothing changed. READ ONLY.
+#
+# BLOCKED BY ENVIRONMENT — approve / reject / request changes
+#   The decision buttons live on the application screen, and that screen cannot
+#   load here for ANY application that has a document: the server mints a
+#   signed link per document (adminSellers.controller.js `getVerification`),
+#   media storage is not configured, and the request answers 503. Every
+#   submitted application has at least one document, so no decision can be made
+#   in this environment. optional/06 asserts that refusal is shown cleanly, and
+#   carries the decision steps for an environment where storage is configured.
+appId: host.exp.exponent
+name: Seller 05 - admin seller verification queue
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/sellers
+- extendedWaitUntil:
+    visible: "[0-9]+ applications? awaiting review, oldest first\\."
+    timeout: 60000
+- assertVisible: "Seller verification"
+# One or the other, and nothing in between.
+- extendedWaitUntil:
+    visible: "Nothing to review|.*, round [0-9]+, submitted .*"
+    timeout: 30000
+- runFlow:
+    when:
+      visible: "0 applications awaiting review, oldest first\\."
+    commands:
+      - assertVisible: "Nothing to review"
+      - assertVisible: "The queue is empty\\."
+      - assertNotVisible:
+          id: "admin-seller-[0-9a-f]{24}"
+- runFlow:
+    when:
+      notVisible: "0 applications awaiting review, oldest first\\."
+    commands:
+      - assertVisible:
+          id: "admin-seller-[0-9a-f]{24}"
+          index: 0
+      - assertNotVisible: "Nothing to review"
+- takeScreenshot: 05-admin-seller-queue

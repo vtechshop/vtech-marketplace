@@ -1,0 +1,93 @@
+# ==========================================================================
+#  ACCESS — without the business-buyer role, wholesale is browse-only
+# ==========================================================================
+#
+# PROVES  signed in as an account holding only CUSTOMER:
+#   - /b2b/rfq/new (create a request for quotation), by route, shows "You need
+#     a business buyer account — You can browse the wholesale catalogue with
+#     this account, but requesting quotes and negotiating with suppliers are
+#     business buyer features." and NO request form: no product line, no
+#     "Send request"
+#   - /b2b/rfqs shows the same notice and a way to the catalogue, and neither
+#     "New request" nor any request
+#   - the way to become a business buyer is offered (and deliberately NOT
+#     pressed here)
+#   - Profile lists no Wholesale workspace row
+#
+# WHAT THE SERVER ANSWERS cannot be seen on the phone: the guard reads the
+# session's permissions (b2b:quote:request) and the screen never sends the
+# request. By the server code, POST /customer/b2b/rfqs without that permission
+# is 403 "You do not have permission to perform this action" (authorize).
+#
+# THE ACCOUNT is a throwaway registered here as a plain customer —
+#   maestro.${RUN_ID}.rb@example.test — so the result does not depend on
+#   whether another flow has upgraded a seeded customer to a business buyer.
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  that throwaway account (CUSTOMER). The phone is signed in as it.
+appId: host.exp.exponent
+name: Access - no business-buyer role, RFQ creation is guarded
+---
+- evalScript: ${output.rbEmail = 'maestro.' + RUN_ID + '.rb@example.test'}
+- runFlow:
+    file: ../admin/helpers/register-throwaway.yaml
+    env:
+      EMAIL: ${output.rbEmail}
+      LAST: Browse
+- assertVisible: "Customer"
+- assertNotVisible: "Business buyer"
+
+# ------------------------------------------------ create a request, by route
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfq/new
+- extendedWaitUntil:
+    visible: "You need a business buyer account"
+    timeout: 45000
+- assertVisible: "You can browse the wholesale catalogue with this account, but requesting quotes and negotiating with suppliers are business buyer features\\."
+- assertVisible:
+    id: "become-business-buyer"
+- assertNotVisible:
+    id: "create-rfq"
+- assertNotVisible:
+    id: "rfq-submit"
+- assertNotVisible:
+    id: "rfq-line-.*"
+- takeScreenshot: rbac-07-rfq-new-browse-only
+
+# ------------------------------------------------ the requests list, by route
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs
+- extendedWaitUntil:
+    visible:
+      id: "rfqs-browse-catalogue"
+    timeout: 45000
+- assertVisible: "You need a business buyer account"
+- assertNotVisible:
+    id: "rfqs-new"
+- assertNotVisible:
+    id: "rfqs-compare"
+- assertNotVisible: "Could not load your requests"
+- takeScreenshot: rbac-07-rfqs-browse-only
+
+# ------------------------------------------------ Profile
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-account"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "profile-sell"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "profile-workspace-B2B_BUYER"
+- assertNotVisible: "Wholesale"

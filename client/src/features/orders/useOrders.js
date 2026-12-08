@@ -143,6 +143,8 @@ export function useCancelOrder() {
     mutationFn: ({ orderId, reason }) =>
       api.post(ENDPOINTS.customer.orders.cancel(orderId), { reason }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
+    // Refused: the order is not what this page believed. Read it again.
+    onError: () => queryClient.invalidateQueries({ queryKey: orderKeys.all }),
   });
 }
 

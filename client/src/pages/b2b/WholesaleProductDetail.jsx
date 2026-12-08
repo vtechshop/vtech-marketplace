@@ -7,6 +7,7 @@ import { Alert } from '@/components/ui/Alert';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useOpenConversation, useWholesaleProduct } from '@/features/b2b/useB2B';
+import { BecomeBusinessBuyer } from '@/features/b2b/BecomeBusinessBuyer';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
 import { ProductReviews } from '@/features/reviews/ProductReviews';
@@ -268,6 +269,7 @@ export function WholesaleProductDetail() {
                   You can compare wholesale terms with this account. Requesting a quote needs a
                   business buyer account.
                 </Alert>
+                <BecomeBusinessBuyer />
                 <a
                   href="#supplier"
                   className="inline-flex h-12 w-fit items-center justify-center rounded-full border border-border-strong bg-surface px-5 text-[0.9375rem] font-semibold text-ink no-underline transition-colors hover:border-ink/35 hover:no-underline"

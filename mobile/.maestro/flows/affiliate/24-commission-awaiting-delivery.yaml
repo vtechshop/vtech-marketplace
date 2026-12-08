@@ -1,0 +1,205 @@
+# ==========================================================================
+#  AFFILIATE 24 — the referral converted: statistics, commissions list, detail
+# ==========================================================================
+#
+# PROVES, for the seeded active affiliate, after the referred order was paid:
+#   - STATISTICS: "Recent referrals" shows a customer as "Converted" (by an
+#     opaque suffix, never a name); the newest of "Recent commissions" is
+#     "Awaiting delivery"; the "Awaiting delivery" figure is not ₹0.00
+#   - COMMISSION DETAIL, opened from the dashboard: status, the sentence that
+#     explains it, and THE CALCULATION — goods value, rate, commission, "You
+#     earn". The arithmetic is checked from the screen's own figures:
+#     You earn = goods value × rate, rounded half-up to the paisa. And the
+#     HISTORY: one entry, "Awaiting delivery", noted "Order <number> paid".
+#   - COMMISSIONS LIST with its STATUS FILTER (the server's): "Awaiting
+#     delivery" keeps the row, "Reversed" answers "Nothing with that status",
+#     "All" brings it back; a row opens its detail
+#   - no customer anywhere: the buyer's name is on none of these screens
+#
+# PAGING — NOT AUTOMATABLE HERE: the list asks for the next page of 20 as its
+# end is reached. This affiliate has a handful of commissions, so there is no
+# second page to reach; making 21 would need 21 delivered orders.
+#
+# PRECONDITIONS
+#   Flow 23 in this run (cash recorded on the referred order). Run 23 → 24
+#   back to back: "newest commission" is taken to be this run's.
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 24 - converted referral, pending commission, list filter and detail
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow: lib/affiliate-home.yaml
+
+# ---------------------------------------------------------------- statistics
+- scrollUntilVisible:
+    element:
+      text: 'Awaiting delivery: ₹[0-9,]+\.[0-9]{2}\. Confirmed once the goods arrive'
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: 'Awaiting delivery: ₹0\.00\. Confirmed once the goods arrive'
+- takeScreenshot: affiliate-24-earnings-awaiting-delivery
+- scrollUntilVisible:
+    element:
+      text: "Converted"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Recent referrals"
+- assertNotVisible: ".*Maestro Ref.*"
+- takeScreenshot: affiliate-24-referral-converted
+- scrollUntilVisible:
+    element:
+      id: "recent-commission-.*"
+      text: 'Commission on .+, ₹[0-9,]+\.[0-9]{2}, Awaiting delivery'
+      index: 0
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: ".*Maestro Ref.*"
+- takeScreenshot: affiliate-24-recent-commissions
+# The newest one is the first in the list.
+- tapOn:
+    id: "recent-commission-.*"
+    index: 0
+
+# -------------------------------------------------------------------- detail
+- extendedWaitUntil:
+    visible:
+      id: "commission-order-number"
+    timeout: 30000
+- assertVisible:
+    text: "Awaiting delivery"
+    childOf:
+      id: "commission-status"
+- assertVisible: 'The order is paid for\. This is confirmed once the goods are delivered\.'
+- assertVisible: ".* · B2C"
+- scrollUntilVisible:
+    element:
+      id: "commission-net-amount"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "How this was calculated"
+- assertVisible: "Goods value on the order"
+- assertVisible: "Your rate"
+- assertVisible: "Commission"
+- assertVisible: "You earn"
+# The three figures, off the screen: paise, basis points, paise.
+- copyTextFrom:
+    text: '₹[0-9,]+\.[0-9]{2}'
+    childOf:
+      id: "commission-calculation"
+    index: 0
+- evalScript: ${output.basis = parseInt(maestro.copiedText.split('₹').join('').split(',').join('').split('.').join('').trim(), 10)}
+- copyTextFrom:
+    text: '[0-9.]+%'
+    childOf:
+      id: "commission-calculation"
+- evalScript: ${output.rateBp = Math.round(parseFloat(maestro.copiedText) * 100)}
+- copyTextFrom:
+    id: "commission-net-amount"
+- evalScript: ${output.net = parseInt(maestro.copiedText.split('₹').join('').split(',').join('').split('.').join('').trim(), 10)}
+- assertTrue: ${output.basis > 0 && output.rateBp > 0 && output.net == Math.floor((output.basis * output.rateBp + 5000) / 10000)}
+- assertNotVisible: "Reversed"
+- takeScreenshot: affiliate-24-detail-calculation
+- scrollUntilVisible:
+    element:
+      text: 'Order .+ paid'
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "History"
+- assertVisible:
+    text: "Awaiting delivery"
+    childOf:
+      id: "commission-history"
+- assertNotVisible:
+    text: "Approved"
+    childOf:
+      id: "commission-history"
+- assertNotVisible: ".*Maestro Ref.*"
+- takeScreenshot: affiliate-24-detail-history
+- back
+
+# ------------------------------------------------------- the list, and filter
+- scrollUntilVisible:
+    element:
+      id: "affiliate-all-commissions"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "affiliate-all-commissions"
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+      text: "Filter by status: All"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: 'Commission on .+, ₹[0-9,]+\.[0-9]{2}, Awaiting delivery\. Opens the detail\.'
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: affiliate-24-list-all
+
+- scrollUntilVisible:
+    element:
+      id: "commission-status-filter"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "commission-status-filter"
+- tapOn:
+    id: "commission-status-filter-option-PENDING"
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+      text: "Filter by status: Awaiting delivery"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: 'Commission on .+, Awaiting delivery\. Opens the detail\.'
+    timeout: 30000
+- assertNotVisible: 'Commission on .+, (Approved|Cleared|Paid|Reversed)\. Opens the detail\.'
+- takeScreenshot: affiliate-24-list-filter-awaiting-delivery
+
+- tapOn:
+    id: "commission-status-filter"
+- tapOn:
+    id: "commission-status-filter-option-REVERSED"
+- extendedWaitUntil:
+    visible: "Nothing with that status"
+    timeout: 30000
+- assertVisible: 'Try a different filter\.'
+- assertNotVisible: 'Commission on .+ Opens the detail\.'
+- takeScreenshot: affiliate-24-list-filter-empty
+
+- tapOn:
+    id: "commission-status-filter"
+- tapOn:
+    id: "commission-status-filter-option-none"
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+      text: "Filter by status: All"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "commission-.*"
+      text: 'Commission on .+ Opens the detail\.'
+      index: 0
+    timeout: 30000
+# A row opens its detail.
+- tapOn:
+    id: "commission-.*"
+    text: 'Commission on .+ Opens the detail\.'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "commission-order-number"
+    timeout: 30000
+- assertVisible: "How this was calculated"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+    timeout: 30000

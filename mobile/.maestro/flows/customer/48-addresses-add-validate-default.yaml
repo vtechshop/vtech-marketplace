@@ -1,0 +1,288 @@
+# ==========================================================================
+#  CUSTOMER 48 — addresses: add with the full form, validation, a second, make default
+# ==========================================================================
+#
+# PROVES  · Reached from the hub ("Addresses"); a new account sees "No addresses yet".
+#         · The full form: label, type (a sheet of choices), recipient, phone,
+#           two address lines, landmark, city, state, PIN, country (India filled in).
+#         · VALIDATION as typed: a bad phone -> "Enter a valid contact number";
+#           a PIN that starts with 0 -> "Enter a valid 6-digit PIN code"; Save
+#           unavailable until both are right.
+#         · Saved: the card shows every field, and the FIRST address is the
+#           Default without being asked.
+#         · A second address is added (not default) and "Make default" moves
+#           the Default to it; the other gets the Make default button.
+#         · Cancel on the form adds nothing.
+#
+# NEEDS   customer/46 (the throwaway account, no addresses, shared password).
+# LEAVES  two addresses on the throwaway: "Alpha <RUN_ID>" (Work) and
+#         "Bravo <RUN_ID>" (Home, DEFAULT). customer/49 and 50 use them.
+appId: host.exp.exponent
+name: Customer 48 - addresses - add, validation, make default
+---
+- evalScript: ${output.acct = ('maestro.' + RUN_ID + '.acct@example.test').toLowerCase()}
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${output.acct}
+- scrollUntilVisible:
+    element:
+      id: "profile-addresses"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-addresses"
+- extendedWaitUntil:
+    visible: "No addresses yet"
+    timeout: 60000
+- assertVisible: "Where your orders are sent\\. The default is preselected at checkout\\."
+- takeScreenshot: customer-48-01-no-addresses
+- tapOn: "Add an address"
+
+# ----------------------------------------------------------------- the form, with two mistakes
+- extendedWaitUntil:
+    visible:
+      id: "address-label"
+    timeout: 30000
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-label
+      VALUE: ${'Alpha ' + RUN_ID}
+- tapOn:
+    id: "address-type"
+- extendedWaitUntil:
+    visible:
+      id: "address-type-option-WORK"
+    timeout: 15000
+- assertVisible:
+    id: "address-type-option-HOME"
+    selected: true
+- tapOn:
+    id: "address-type-option-WORK"
+- assertVisible:
+    id: "address-type"
+    text: "Address type: Work"
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-name
+      VALUE: Maestro Receiver
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-phone
+      VALUE: "12345"
+- assertVisible: "Enter a valid contact number"
+- takeScreenshot: customer-48-02-phone-error
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-line1
+      VALUE: 12 Test Street
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-line2
+      VALUE: Block B
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-landmark
+      VALUE: Clock Tower
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-city
+      VALUE: Chennai
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-state
+      VALUE: Tamil Nadu
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-pincode
+      VALUE: "012345"
+- assertVisible: "Enter a valid 6-digit PIN code"
+- scrollUntilVisible:
+    element:
+      id: "address-country"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "address-country"
+    text: "India"
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "save-address"
+    text: "Save address"
+    enabled: false
+- assertVisible:
+    id: "address-default"
+    text: "Make this my default address"
+- takeScreenshot: customer-48-03-pin-error-save-unavailable
+
+# ----------------------------------------------------------------- put right
+- runFlow:
+    file: parts-b/retype-up.yaml
+    env:
+      FIELD: address-pincode
+      VALUE: "600001"
+- assertNotVisible: "Enter a valid 6-digit PIN code"
+- runFlow:
+    file: parts-b/retype-up.yaml
+    env:
+      FIELD: address-phone
+      VALUE: "+91 98400 22222"
+- assertNotVisible: "Enter a valid contact number"
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "save-address"
+    enabled: true
+- tapOn:
+    id: "save-address"
+
+# ----------------------------------------------------------------- saved, and default by being first
+- extendedWaitUntil:
+    visible: ${'Alpha ' + RUN_ID}
+    timeout: 30000
+- assertVisible:
+    text: "Work"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+- assertVisible:
+    text: "Default"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+- assertVisible: "Maestro Receiver"
+- assertVisible: "12 Test Street, Block B"
+- assertVisible: "Near Clock Tower"
+- assertVisible: "Chennai, Tamil Nadu 600001"
+- assertVisible: "India"
+- assertVisible: "Phone \\+91 98400 22222"
+- assertNotVisible:
+    id: "address-default-[0-9a-f]{24}"
+- takeScreenshot: customer-48-04-first-address-default
+
+# ----------------------------------------------------------------- Cancel adds nothing
+- scrollUntilVisible:
+    element:
+      id: "add-address"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "add-address"
+    text: "Add another address"
+- tapOn:
+    id: "add-address"
+- extendedWaitUntil:
+    visible:
+      id: "address-label"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "cancel-address"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "cancel-address"
+- extendedWaitUntil:
+    visible:
+      id: "add-address"
+    timeout: 30000
+
+# ----------------------------------------------------------------- a second address
+- tapOn:
+    id: "add-address"
+- extendedWaitUntil:
+    visible:
+      id: "address-label"
+    timeout: 30000
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-label
+      VALUE: ${'Bravo ' + RUN_ID}
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-name
+      VALUE: Second Receiver
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-phone
+      VALUE: "9840033333"
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-line1
+      VALUE: 99 Mount Road
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-city
+      VALUE: Chennai
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-state
+      VALUE: Tamil Nadu
+- runFlow:
+    file: parts-b/type.yaml
+    env:
+      FIELD: address-pincode
+      VALUE: "600002"
+- scrollUntilVisible:
+    element:
+      id: "save-address"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "save-address"
+- extendedWaitUntil:
+    visible:
+      id: "address-default-[0-9a-f]{24}"
+    timeout: 30000
+# Not default: it is the one with the Make default button.
+- assertVisible:
+    id: "address-default-[0-9a-f]{24}"
+    text: "Make default"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Bravo ' + RUN_ID}
+
+# ----------------------------------------------------------------- make it the default
+- tapOn:
+    id: "address-default-[0-9a-f]{24}"
+- extendedWaitUntil:
+    visible:
+      text: "Default"
+      childOf:
+        id: "address-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${'Bravo ' + RUN_ID}
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "address-default-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "address-default-[0-9a-f]{24}"
+    childOf:
+      id: "address-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${'Alpha ' + RUN_ID}
+- takeScreenshot: customer-48-05-default-moved

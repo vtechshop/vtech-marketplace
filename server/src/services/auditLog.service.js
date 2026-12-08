@@ -159,6 +159,7 @@ export async function recordAudit({
   message,
   session,
   skipUnchanged = true,
+  access,
 } = {}) {
   if (!action) throw new TypeError("recordAudit requires an action");
   if (!resourceType) throw new TypeError("recordAudit requires a resourceType");
@@ -222,6 +223,7 @@ export async function recordAudit({
       before: recordedBefore,
       after: recordedAfter,
       message,
+      ...(access ? { access } : {}),
       metadata: {
         ip: req?.ip ?? null,
         userAgent: req?.get?.("user-agent") ?? null,
@@ -336,6 +338,21 @@ export function toAdminAuditJSON(entry) {
     requestId: entry.metadata?.requestId ?? null,
     ip: entry.metadata?.ip ?? null,
     userAgent: entry.metadata?.userAgent ?? null,
+    // Ids, counts and category names only (Security Fix 5).
+    access: entry.access
+      ? {
+          scope: entry.access.scope,
+          categories: entry.access.categories ?? [],
+          permission: entry.access.permission ?? null,
+          route: entry.access.route ?? null,
+          method: entry.access.method ?? null,
+          subjectUser: entry.access.subjectUser?.toString?.() ?? null,
+          subjectSeller: entry.access.subjectSeller?.toString?.() ?? null,
+          documentIds: (entry.access.documentIds ?? []).map((id) => id.toString()),
+          resultCount: entry.access.resultCount ?? null,
+          filters: entry.access.filters ?? [],
+        }
+      : null,
     at: entry.createdAt,
   };
 }

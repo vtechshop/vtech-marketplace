@@ -1,0 +1,141 @@
+# ==========================================================================
+#  WHOLESALE 19 — compare the quotation with the published terms, then REJECT
+# ==========================================================================
+#
+# PROVES: the quotation is the buyer's move; the comparison page (from the
+# request, and listed under Compare on the wholesale home) sets the quoted
+# price, total, lead time and payment terms beside the supplier's PUBLISHED
+# terms for the quantity asked; a quotation on the Quotations list leads back
+# to its request; and rejecting, with a reason, closes the request as "Quote
+# rejected" with nothing left to accept.
+#
+# COMPARISON IS PER REQUEST. A request goes to exactly one supplier (the server
+# derives it from the product and refuses a request spanning two), so there is
+# no screen that puts two suppliers' quotations side by side; what is compared
+# is this request's quotation against the listing's published terms.
+#
+# PRECONDITIONS: 18. LEAVES BEHIND: that request closed, rejected by the buyer.
+appId: host.exp.exponent
+name: Wholesale 19 - buyer compares the quotation, then rejects it
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# Compare, from the wholesale home.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- scrollUntilVisible:
+    element:
+      id: "b2b-compare"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "b2b-compare"
+- extendedWaitUntil:
+    visible: "Open RFQ .*, Quote received"
+    timeout: 60000
+- takeScreenshot: b2b-19-compare-list
+
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Quote received"
+      PRODUCT: "RivalTech Hammer Drill"
+      TAG: "Maestro reject ${RUN_ID}"
+- scrollUntilVisible:
+    element:
+      id: "rfq-compare"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "rfq-compare"
+
+# ---------------------------------------------------------------- the comparison
+- extendedWaitUntil:
+    visible: "1 quotation for RFQ-.*"
+    timeout: 60000
+- assertVisible: "Quoted unit prices"
+- assertVisible: ".*6,400.00 . 10 . RivalTech Hammer Drill"
+- assertVisible: "Lowest total"
+- scrollUntilVisible:
+    element: "Net thirty ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "5 days"
+- takeScreenshot: b2b-19-comparison
+- scrollUntilVisible:
+    element: "RivalTech Hammer Drill, published wholesale terms"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-19-published-terms
+- back
+
+# ---------------------------------------------------------------- quotations list -> its request
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/quotations
+- extendedWaitUntil:
+    visible: "Quotation .*, (Received|Opened)"
+    timeout: 60000
+- takeScreenshot: b2b-19-quotations-list
+- tapOn:
+    text: "Quotation .*, (Received|Opened)"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "rfq-attention"
+    timeout: 60000
+
+# ---------------------------------------------------------------- reject
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Quote received"
+      PRODUCT: "RivalTech Hammer Drill"
+      TAG: "Maestro reject ${RUN_ID}"
+- scrollUntilVisible:
+    element:
+      id: "reject-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "reject-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "reject-quotation-form-reason"
+    timeout: 30000
+- assertVisible: "The supplier will be told you are not going ahead with RivalTech Hammer Drill. This closes the request."
+- tapOn:
+    id: "reject-quotation-form-reason"
+- inputText: "Price too high ${RUN_ID}"
+- hideKeyboard
+- takeScreenshot: b2b-19-reject-form
+- tapOn:
+    id: "reject-quotation-form-confirm"
+
+- extendedWaitUntil:
+    visible: "Quote rejected"
+    timeout: 60000
+- assertVisible: "You declined the quotation."
+- scrollUntilVisible:
+    element: "Last quotation"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "accept-quotation"
+- assertNotVisible:
+    id: "reject-quotation"
+- takeScreenshot: b2b-19-rejected
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs?view=rejected
+- extendedWaitUntil:
+    visible: "Open RFQ .*, Quote rejected"
+    timeout: 60000

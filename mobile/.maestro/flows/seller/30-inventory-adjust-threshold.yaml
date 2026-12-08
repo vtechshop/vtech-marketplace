@@ -1,0 +1,239 @@
+# ==========================================================================
+#  SELLER 30 — inventory: adjust, set exact, the refusals, the low-stock level
+# ==========================================================================
+#
+# PROVES   for "GuardPro Vented Helmet" (seeded with 3 on hand):
+#            - a fraction is not a quantity ("Enter a whole number"), and an
+#              exact count cannot be negative — said, and Save stays off
+#            - removing more than there is reaches the SERVER, which refuses
+#              in its own words: "Stock cannot go below zero"
+#            - "Set exact count" 12, with a reason → the list shows 12
+#            - "Add / remove": +3 then −3 → 15, then 12 again
+#            - the low-stock level: set to 20 → "Low-stock warning saved.";
+#              the list now badges the product "Low stock", "Show low stock
+#              only" finds it, and the header counts it as running low
+# NEEDS    seed: SKU AUD-A-HELM-02, 3 on hand, low-stock level 0. No live
+#          order holding its stock (nothing else in the suite buys it).
+# LEAVES   12 on hand, low-stock level 20. 31 puts both back (3 and 0).
+#
+# NOTE     the brief says "reason required". It is not: the server's schema
+#          has `reason` optional (vendorInventory.controller.js) and the app
+#          says "Recorded in the audit trail. Optional." One adjustment here
+#          is saved without a reason to prove that; see the report.
+# NOT SHOWN: the seed has no product at or under a low-stock level (every
+#          level is 0, which turns the warning off), so "Nothing is running
+#          low" is the starting state only on a fresh database.
+appId: host.exp.exponent
+name: Seller 30 - inventory adjust, set exact, refusals, low-stock level
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- takeScreenshot: 30-adjust-panel
+
+# ----------------------------------------------------------------- not a quantity
+- assertVisible:
+    id: "inventory-adjust-save"
+    enabled: false
+- tapOn:
+    id: "inventory-adjust-value"
+- inputText: "1.5"
+- hideKeyboard
+- assertVisible: "Enter a whole number"
+- assertVisible:
+    id: "inventory-adjust-save"
+    enabled: false
+
+# ----------------------------------------------------------------- more than there is
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: inventory-adjust-value
+      VALUE: "-9999"
+- assertNotVisible: "Enter a whole number"
+- tapOn:
+    id: "inventory-adjust-save"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-adjust-refused"
+    timeout: 30000
+- assertVisible: "Stock cannot go below zero"
+- takeScreenshot: 30-removal-refused
+
+# ----------------------------------------------------------------- an exact count
+- tapOn:
+    id: "inventory-mode-set"
+# What was typed for a removal is not a count.
+- extendedWaitUntil:
+    visible: "The count cannot be below zero"
+    timeout: 15000
+- assertVisible:
+    id: "inventory-adjust-save"
+    enabled: false
+- runFlow:
+    file: parts/retype.yaml
+    env:
+      FIELD: inventory-adjust-value
+      VALUE: "12"
+- assertVisible: "Cannot go below reserved"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: inventory-adjust-reason
+      VALUE: ${'Maestro count ' + RUN_ID}
+- tapOn:
+    id: "inventory-adjust-save"
+# Saved: back on the list, with the server's figures.
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+        - text: "12"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: 30-set-to-12
+
+# ----------------------------------------------------------------- add, then remove
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- assertVisible: "Use a negative number to remove stock"
+- tapOn:
+    id: "inventory-adjust-value"
+- inputText: "3"
+- hideKeyboard
+# No reason given: the server takes it without one.
+- tapOn:
+    id: "inventory-adjust-save"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+        - text: "15"
+    direction: DOWN
+    timeout: 90000
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- tapOn:
+    id: "inventory-adjust-value"
+- inputText: "-3"
+- hideKeyboard
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: inventory-adjust-reason
+      VALUE: ${'Maestro removal ' + RUN_ID}
+- tapOn:
+    id: "inventory-adjust-save"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+        - text: "12"
+    direction: DOWN
+    timeout: 90000
+
+# ----------------------------------------------------------------- the low-stock level
+- runFlow:
+    file: parts/open-stock-adjust.yaml
+    env:
+      PRODUCT: GuardPro Vented Helmet
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "0 turns the warning off"
+- assertVisible:
+    id: "inventory-threshold-save"
+    enabled: false
+- tapOn:
+    id: "inventory-threshold"
+- inputText: "20"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "inventory-threshold-save"
+- scrollUntilVisible:
+    element:
+      id: "inventory-threshold-saved"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Low-stock warning saved\\."
+- takeScreenshot: 30-threshold-saved
+- scrollUntilVisible:
+    element:
+      id: "inventory-adjust-cancel"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "inventory-adjust-cancel"
+
+# ----------------------------------------------------------------- the list says so
+- extendedWaitUntil:
+    visible:
+      id: "inventory-low-stock-toggle"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "inventory-low-stock-toggle"
+      text: "Show low stock only"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "inventory-low-stock-toggle"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-low-stock-toggle"
+      text: "Showing low stock"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "inventory-[0-9a-f]{24}"
+      containsDescendants:
+        - text: "GuardPro Vented Helmet"
+        - text: "Low stock"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "inventory-total"
+      text: ".* running low"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: 30-low-stock-only
+# And off again: everything is listed.
+- tapOn:
+    id: "inventory-low-stock-toggle"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-low-stock-toggle"
+      text: "Show low stock only"
+    timeout: 15000

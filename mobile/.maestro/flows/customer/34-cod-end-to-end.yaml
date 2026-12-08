@@ -1,0 +1,235 @@
+# ==========================================================================
+#  CUSTOMER 34 — cash on delivery, end to end
+# ==========================================================================
+#
+# PROVES  · With cash on delivery switched on, the Payment screen offers it
+#           beside UPI and Card — because the SERVER listed it (payment-options).
+#         · Choosing it and pressing Continue confirms the order with NO gateway
+#           step: "Order confirmed", "Due on delivery", the amount due, and none
+#           of the gateway controls (check status / cancel payment).
+#         · The order page shows it: status Confirmed, the "Cash on delivery"
+#           notice with the amount due in cash, payment method "Cash on
+#           Delivery", payment status "Due on delivery".
+#         · TRACKING: Pending and Payment Pending completed, Confirmed current
+#           (with the server note), Processing not reached; no "Payment
+#           Verified" stop, because none was recorded. The full history lists
+#           the three updates the order recorded.
+#         · A confirmed order can no longer be cancelled by the buyer: the
+#           server sends canCancel=false and no Cancel button is drawn.
+#
+# NEEDS   customer/33 (or seller/00) — cash on delivery ON. The seeded customer,
+#         its seeded address, and the seeded gloves in stock.
+#         One GripSafe Cut-Resistant Gloves = 399.00 + 5% tax 19.95 = 418.95.
+# LEAVES  one CONFIRMED cash-on-delivery order (418.95) and, for the buyer, an
+#         "Order confirmed — pay on delivery" notification (customer/55 opens it).
+appId: host.exp.exponent
+name: Customer 34 - cash on delivery end to end
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GripSafe Cut-Resistant Gloves"
+- runFlow: parts-b/place-order.yaml
+
+# ----------------------------------------------------------------- how to pay
+- assertVisible: "You are about to pay [^0-9]*418\\.95\\."
+- copyTextFrom:
+    text: "Order .* [^0-9]*418\\.95"
+- evalScript: ${output.orderNumber = maestro.copiedText.split(' ')[1]}
+- scrollUntilVisible:
+    element:
+      id: "method-COD"
+    direction: DOWN
+    timeout: 30000
+# Offered: it is a control the buyer can choose. (When the server refuses it,
+# the card is not a control and carries the server reason instead — customer/35.)
+- assertVisible:
+    id: "method-COD"
+    text: "Pay by Cash on Delivery"
+    selected: false
+- assertNotVisible: "Cash on delivery is not available right now\\."
+- assertVisible:
+    id: "method-UPI"
+- assertVisible:
+    id: "method-CARD"
+- tapOn:
+    id: "method-COD"
+- assertVisible:
+    id: "method-COD"
+    selected: true
+- takeScreenshot: customer-34-01-cod-chosen
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "pay-continue"
+
+# ----------------------------------------------------------------- confirmed, nothing charged
+- extendedWaitUntil:
+    visible:
+      id: "cod-notice"
+    timeout: 60000
+- assertVisible: "Order confirmed"
+- assertVisible: ${'Order ' + output.orderNumber + ' is confirmed. You pay in cash when it is delivered.'}
+- assertVisible:
+    text: "Due on delivery"
+    rightOf: "Payment status"
+- assertVisible:
+    text: "Cash on Delivery"
+    rightOf: "Payment method"
+- assertVisible: "Amount due on delivery"
+- assertVisible:
+    id: "cod-amount"
+    text: "[^0-9]*418\\.95"
+- assertVisible: "Please keep the amount ready\\. The payment is recorded when the cash is collected.*nothing on this screen can mark it paid\\."
+# No gateway, so none of its controls.
+- assertNotVisible:
+    id: "pay-continue"
+- assertNotVisible:
+    id: "check-payment"
+- assertNotVisible:
+    id: "cancel-payment"
+- assertNotVisible: "Waiting for your payment to be confirmed.*"
+- takeScreenshot: customer-34-02-cod-confirmed
+- scrollUntilVisible:
+    element:
+      id: "view-order"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "view-order"
+
+# ----------------------------------------------------------------- the order shows it
+- extendedWaitUntil:
+    visible:
+      text: "Confirmed"
+      childOf:
+        id: "order-status"
+    timeout: 60000
+- assertVisible: ${output.orderNumber}
+- assertVisible: "Payment: Pending"
+- assertVisible:
+    id: "order-cod-due"
+- assertVisible: "[^0-9]*418\\.95 is due in cash when this order is delivered\\."
+- assertNotVisible:
+    id: "order-awaiting-payment"
+- assertNotVisible:
+    id: "pay-now"
+- takeScreenshot: customer-34-03-order-cod
+
+# ----------------------------------------------------------------- tracking
+- scrollUntilVisible:
+    element:
+      id: "order-current-status"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Order Tracking"
+- assertVisible:
+    text: "Confirmed"
+    childOf:
+      id: "order-current-status"
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-CONFIRMED"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-PENDING"
+    text: "Pending . completed.*Order placed"
+- assertVisible:
+    id: "tracking-step-PAYMENT_PENDING"
+    text: "Payment Pending . completed.*Awaiting payment"
+- assertVisible:
+    id: "tracking-step-CONFIRMED"
+    text: "Confirmed . current status.*Confirmed for cash on delivery"
+# No online payment was verified, so that stop is not on this road.
+- assertNotVisible:
+    id: "tracking-step-PAYMENT_VERIFIED"
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-PROCESSING"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-PROCESSING"
+    text: "Processing . not reached yet"
+- takeScreenshot: customer-34-04-tracking
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-DELIVERED"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-DELIVERED"
+    text: "Delivered . not reached yet"
+
+# The full history: every update the order recorded.
+- scrollUntilVisible:
+    element:
+      id: "order-history-toggle"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-history-toggle"
+    text: "Full status history, 3 updates"
+- tapOn:
+    id: "order-history-toggle"
+- scrollUntilVisible:
+    element:
+      text: ".*Confirmed for cash on delivery"
+      childOf:
+        id: "order-history"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: ".*Order placed"
+    childOf:
+      id: "order-history"
+- assertVisible:
+    text: ".*Awaiting payment"
+    childOf:
+      id: "order-history"
+- takeScreenshot: customer-34-05-history
+
+# ----------------------------------------------------------------- items and payment summary
+- scrollUntilVisible:
+    element:
+      id: "order-line-.*"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "GripSafe Cut-Resistant Gloves"
+- scrollUntilVisible:
+    element:
+      id: "order-payment-status"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-total"
+    text: "[^0-9]*418\\.95"
+- assertVisible:
+    text: "Cash on Delivery"
+    rightOf: "Payment method"
+- assertVisible:
+    id: "order-payment-status"
+    text: "Due on delivery"
+- takeScreenshot: customer-34-06-payment-summary
+
+# ----------------------------------------------------------------- no cancel once confirmed
+- scrollUntilVisible:
+    element: "\\+91 98400 11111"
+    direction: DOWN
+    timeout: 30000
+# To the very end of the page: the action buttons, when there are any, are the
+# last things on it.
+- scroll
+- assertVisible: "\\+91 98400 11111"
+- assertNotVisible:
+    id: "cancel-order"
+- assertNotVisible:
+    id: "confirm-delivery"

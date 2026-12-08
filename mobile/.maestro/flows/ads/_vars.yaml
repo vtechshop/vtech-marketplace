@@ -1,0 +1,41 @@
+# ==========================================================================
+#  ADS — the names this run uses (helper; never run on its own)
+# ==========================================================================
+#
+#   - runFlow: _vars.yaml
+#
+# Every ads flow starts with this. It only computes strings — it touches
+# nothing on the device and nothing on the server.
+#
+#   output.adName      "Maestro Ad <RUN_ID>"        the PRODUCT campaign
+#   output.catAdName   "Maestro Cat Ad <RUN_ID>"    the CATEGORY campaign
+#   output.spaceName   "Maestro Space <RUN_ID>"     the sponsored space this run creates
+#   output.spaceKey    "MAESTRO_<RUN_ID>"           its key (capitals, digits, underscores)
+#   output.startDate / output.endDate               today and today + 30 days, YYYY-MM-DD
+#   output.period1..3  "YYYY-MM"                    the three months an auction is generated for
+#   output.month1..3   "November 2026"              the same months as the seller screens name them
+#   output.auction1..3 "Open Maestro Space <RUN_ID>, <month>"   the seller's link to each auction
+#
+# THE MONTHS are the server's own rule (spaceAuction.service.js `upcomingPeriods`),
+# restated: the next three Asia/Kolkata months, counted from next month, leaving
+# out any month whose bidding (which closes 7 days before the month begins) has
+# already closed. 19800000 ms is the +05:30 offset; 604800000 ms is the 7 days.
+# If an administrator has changed "bid close lead days" in settings, these will
+# be wrong — the flows assume the default of 7.
+#
+# RUN_ID is assumed to be letters, digits, "-" or "_" (it is used inside text
+# selectors, which are regular expressions).
+appId: host.exp.exponent
+---
+- evalScript: ${output.adName = 'Maestro Ad ' + RUN_ID}
+- evalScript: ${output.catAdName = 'Maestro Cat Ad ' + RUN_ID}
+- evalScript: ${output.adLink = 'Open ' + output.adName}
+- evalScript: ${output.catAdLink = 'Open ' + output.catAdName}
+- evalScript: ${output.spaceName = 'Maestro Space ' + RUN_ID}
+- evalScript: ${output.spaceKey = 'MAESTRO_' + String(RUN_ID).toUpperCase().replace(/[^A-Z0-9]/g, '_')}
+- evalScript: ${output.startDate = new Date().toISOString().slice(0, 10)}
+- evalScript: ${output.endDate = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10)}
+- evalScript: ${var now = Date.now(); var ist = new Date(now + 19800000); var names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']; var p = []; var l = []; for (var o = 1; p.length < 3 && o < 28; o++) { var t = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth() + o, 1)); if (t.getTime() - 19800000 - 604800000 > now) { var m = t.getUTCMonth() + 1; p.push(t.getUTCFullYear() + '-' + (m < 10 ? '0' + m :'' + m)); l.push(names[m - 1] + ' ' + t.getUTCFullYear()); } } output.period1 = p[0]; output.month1 = l[0]; output.period2 = p[1]; output.month2 = l[1]; output.period3 = p[2]; output.month3 = l[2]}
+- evalScript: ${output.auction1 = 'Open ' + output.spaceName + ', ' + output.month1}
+- evalScript: ${output.auction2 = 'Open ' + output.spaceName + ', ' + output.month2}
+- evalScript: ${output.auction3 = 'Open ' + output.spaceName + ', ' + output.month3}

@@ -1,0 +1,177 @@
+# ==========================================================================
+#  AFFILIATE 32 — a payout is requested and paid; payout history
+# ==========================================================================
+#
+# PROVES
+#   - "Request ₹…" → "Yes, pay me" → "Payout requested (<number>)."
+#   - the money moved once: "Available now" is ₹0.00, "Paid to date" is not,
+#     and the request button reads "Request ₹0.00" and cannot be pressed
+#     (which is why "There is nothing payable to pay out yet." cannot be
+#     provoked from the screen)
+#   - PAYOUT HISTORY lists it: the amount, "Paid", its number, how many
+#     commissions it covered and the date
+#   - the commission it paid now reads "Paid" in the commissions list
+#     (status filter "Paid"), and its history ends "Paid"
+#
+# WHAT A SUCCESS NEEDS — all of it
+#   - an ACTIVE affiliate                                  (seed)
+#   - a PAYABLE commission of at least the minimum payout, ₹100 as seeded:
+#     the referred order of flow 22 (₹5,999 × 5% ≈ ₹300), delivered (25), and
+#     the 15-day return window treated as closed — COORDINATOR STEP "promote"
+#   - a VERIFIED destination                               (flow 30)
+#   - the destination NOT inside its cooling period: it was changed minutes
+#     ago and the period is 24 hours, and neither the app nor the website has
+#     a control for it — COORDINATOR STEP "cooling-off" sets it to 0 as the
+#     administrator, and should set it back to 24 after this flow
+#   - the payout provider answering: the mock pays at once, so the payout is
+#     PAID as soon as it is requested
+#
+# PRECONDITIONS
+#   Flow 31 in this run, then the "cooling-off 0" coordinator step.
+#
+# LEAVES BEHIND
+#   One PAID affiliate payout to "Maestro Payee <RUN_ID>" ••••9012; the
+#   commission(s) it covered PAID. Flow 33 finds it in the console.
+#   Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 32 - payout requested and paid, payout history
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate/payouts
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 60000
+- assertNotVisible:
+    id: "payout-available"
+    text: '₹0\.00'
+- copyTextFrom:
+    id: "payout-available"
+# The amount, with what a selector would otherwise read as a wildcard escaped.
+- evalScript: ${output.amountRe = maestro.copiedText.split('.').join('[.]')}
+
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "payout-request"
+- extendedWaitUntil:
+    visible: 'Request this payout\?'
+    timeout: 15000
+- tapOn:
+    id: "payout-confirm-confirm"
+- scrollUntilVisible:
+    element:
+      id: "payout-request-success"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: 'Payout requested \(.+\)\.'
+- assertNotVisible:
+    id: "payout-request-error"
+- takeScreenshot: affiliate-32-payout-requested
+
+# Nothing left to ask for.
+- extendedWaitUntil:
+    visible:
+      id: "payout-request"
+      text: 'Request ₹0\.00'
+      enabled: false
+    timeout: 30000
+
+# History: this payout, paid.
+- scrollUntilVisible:
+    element:
+      text: "Payout history"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: '.+ · [0-9]+ commissions? · .+'
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: ${output.amountRe}
+    childOf:
+      id: "payout-history"
+- assertVisible:
+    text: "Paid"
+    childOf:
+      id: "payout-history"
+- assertNotVisible: "No payouts yet"
+- takeScreenshot: affiliate-32-payout-history
+
+# The figures.
+- scrollUntilVisible:
+    element:
+      id: "payout-available"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "payout-available"
+    text: '₹0\.00'
+- scrollUntilVisible:
+    element:
+      id: "payout-paid"
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: "payout-paid"
+    text: '₹0\.00'
+- assertVisible: 'Everything we have sent you\.'
+- takeScreenshot: affiliate-32-balances-after
+
+# The commission it paid.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate/commissions
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+    timeout: 30000
+- tapOn:
+    id: "commission-status-filter"
+- tapOn:
+    id: "commission-status-filter-option-PAID"
+- extendedWaitUntil:
+    visible:
+      id: "commission-.*"
+      text: 'Commission on .+, Paid\. Opens the detail\.'
+      index: 0
+    timeout: 30000
+- takeScreenshot: affiliate-32-commissions-paid
+- tapOn:
+    id: "commission-.*"
+    text: 'Commission on .+, Paid\. Opens the detail\.'
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "commission-order-number"
+    timeout: 30000
+- assertVisible:
+    text: "Paid"
+    childOf:
+      id: "commission-status"
+- assertVisible: 'Settled and paid\.'
+- scrollUntilVisible:
+    element:
+      text: "History"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Cleared"
+      childOf:
+        id: "commission-history"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Return window of [0-9]+ days closed'
+- takeScreenshot: affiliate-32-commission-history-paid

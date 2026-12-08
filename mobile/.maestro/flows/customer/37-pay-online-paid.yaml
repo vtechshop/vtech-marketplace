@@ -1,0 +1,164 @@
+# ==========================================================================
+#  CUSTOMER 37 — online payment, part 2 of 2: the gateway confirms, the app shows paid
+# ==========================================================================
+#
+# PROVES  · The app shows "Payment received" BY ITS OWN POLLING. This flow does
+#           not navigate, tap or refresh before the verdict: the phone was left
+#           on the waiting screen by customer/36, the gateway confirmed to the
+#           SERVER (signed webhook), and the screen found out by asking.
+#         · The paid screen: Paid, the order number, the gateway reference, and
+#           no payment controls left.
+#         · The order page: Confirmed, Payment: Verified, nothing left to pay,
+#           tracking with Payment Verified completed and Confirmed current, the
+#           four recorded updates, payment status Verified, and no Cancel
+#           button (the server no longer allows it).
+#
+# NEEDS   customer/36 immediately before, the phone untouched on the waiting
+#         screen, and then the coordinator having run:
+#           PASSWORD=… node <scratch>/t-customer-b/gateway.mjs success
+# LEAVES  one CONFIRMED, paid order (helmet, 733.95) and a "Payment received"
+#         notification for the buyer (customer/55), a "New order" one for the
+#         seller (customer/56).
+#
+# IF THE PHONE IS NOT ON THE PAYMENT SCREEN this flow fails at its first step,
+# as it should: it has no way of its own to reach "that" order, and reaching it
+# by navigation would prove nothing about polling.
+appId: host.exp.exponent
+name: Customer 37 - online payment 2/2 - paid by the app's own polling
+---
+# The poll is every 3 seconds; the first step waits for what it brings.
+- extendedWaitUntil:
+    visible: "Payment received"
+    timeout: 45000
+- assertVisible: "Paid"
+- assertVisible: "Order .* is confirmed \\(reference maestro_ref_[0-9]+\\)\\."
+- assertVisible: "Order .* [^0-9]*733\\.95"
+- copyTextFrom:
+    text: "Order .* [^0-9]*733\\.95"
+- evalScript: ${output.orderNumber = maestro.copiedText.split(' ')[1]}
+# Settled: nothing left to press about the payment.
+- assertNotVisible: "Waiting for your payment to be confirmed.*"
+- assertNotVisible:
+    id: "check-payment"
+- assertNotVisible:
+    id: "cancel-payment"
+- assertNotVisible:
+    id: "pay-continue"
+- assertNotVisible:
+    id: "try-again"
+- assertVisible: "Keep shopping"
+- takeScreenshot: customer-37-01-payment-received
+- tapOn:
+    id: "view-order"
+
+# ----------------------------------------------------------------- the order
+- extendedWaitUntil:
+    visible:
+      text: "Confirmed"
+      childOf:
+        id: "order-status"
+    timeout: 60000
+- assertVisible: ${output.orderNumber}
+- assertVisible: "Payment: Verified"
+- assertNotVisible:
+    id: "order-awaiting-payment"
+- assertNotVisible:
+    id: "pay-now"
+- assertNotVisible:
+    id: "order-payment-failed"
+- assertNotVisible:
+    id: "order-cod-due"
+- takeScreenshot: customer-37-02-order-confirmed
+
+# ----------------------------------------------------------------- tracking
+- scrollUntilVisible:
+    element:
+      id: "order-current-status"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: "Confirmed"
+    childOf:
+      id: "order-current-status"
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-CONFIRMED"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-PAYMENT_PENDING"
+    text: "Payment Pending . completed.*Awaiting payment"
+- assertVisible:
+    id: "tracking-step-PAYMENT_VERIFIED"
+    text: "Payment Verified . completed.*Payment verified"
+- assertVisible:
+    id: "tracking-step-CONFIRMED"
+    text: "Confirmed . current status.*Payment received"
+- scrollUntilVisible:
+    element:
+      id: "tracking-step-PROCESSING"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "tracking-step-PROCESSING"
+    text: "Processing . not reached yet"
+- takeScreenshot: customer-37-03-tracking
+- scrollUntilVisible:
+    element:
+      id: "order-history-toggle"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-history-toggle"
+    text: "Full status history, 4 updates"
+- tapOn:
+    id: "order-history-toggle"
+- scrollUntilVisible:
+    element:
+      text: ".*Payment received"
+      childOf:
+        id: "order-history"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    text: ".*Payment verified"
+    childOf:
+      id: "order-history"
+- takeScreenshot: customer-37-04-history
+# The toggle closes it again.
+- scrollUntilVisible:
+    element:
+      id: "order-history-toggle"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "order-history-toggle"
+- assertNotVisible:
+    id: "order-history"
+
+# ----------------------------------------------------------------- payment summary
+- scrollUntilVisible:
+    element:
+      id: "order-payment-status"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "order-total"
+    text: "[^0-9]*733\\.95"
+- assertVisible:
+    id: "order-payment-status"
+    text: "Verified"
+- assertNotVisible:
+    id: "order-refunded"
+
+# ----------------------------------------------------------------- paid, so not cancellable here
+- scrollUntilVisible:
+    element: "\\+91 98400 11111"
+    direction: DOWN
+    timeout: 30000
+- scroll
+- assertVisible: "\\+91 98400 11111"
+- assertNotVisible:
+    id: "cancel-order"
+- assertNotVisible:
+    id: "confirm-delivery"

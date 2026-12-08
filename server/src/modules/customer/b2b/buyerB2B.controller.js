@@ -4,7 +4,8 @@ import rfqService from '../../../services/rfq.service.js';
 import quotationService from '../../../services/quotation.service.js';
 import conversationService from '../../../services/conversation.service.js';
 import rfqThreadService, { AUDIENCE } from '../../../services/rfqThread.service.js';
-import { QUOTE_STATUS } from '../../../constants/status.js';
+import businessBuyerService from '../../../services/businessBuyer.service.js';
+import { QUOTE_STATUS, RFQ_STATUS } from '../../../constants/status.js';
 
 /**
  * Buyer-side B2B procurement. Person 1.
@@ -28,9 +29,13 @@ import { QUOTE_STATUS } from '../../../constants/status.js';
 export const createRfq = asyncHandler(async (req, res) => {
   const rfq = await rfqService.create(req.auth.userId, req.validated.body, { req });
 
-  // Open the thread alongside the request, so the buyer can ask a question
-  // without a second click. Best-effort: a chat failure must not lose the RFQ.
-  await conversationService.openForRfq(rfq._id, req.auth.userId).catch(() => {});
+  // Open the thread alongside a SENT request, so the buyer can ask a question
+  // without a second click. Never for a draft: the supplier is a participant,
+  // so a thread would put the unsent request in their inbox (Security Fix 3).
+  // Best-effort: a chat failure must not lose the RFQ.
+  if (rfq.status !== RFQ_STATUS.DRAFT) {
+    await conversationService.openForRfq(rfq._id, req.auth.userId).catch(() => {});
+  }
 
   return sendCreated(res, {
     message: req.validated.body.submit ? 'Request sent to the supplier' : 'Draft saved',
@@ -86,6 +91,8 @@ export const getRfq = asyncHandler(async (req, res) => {
 
 export const submitRfq = asyncHandler(async (req, res) => {
   const rfq = await rfqService.submit(req.validated.params.rfqId, req.auth.userId, { req });
+  // Now it has been sent, it gets the thread a request sent directly gets.
+  await conversationService.openForRfq(rfq._id, req.auth.userId).catch(() => {});
   return sendSuccess(res, { message: 'Request sent', data: { rfq: rfq.toBuyerJSON() } });
 });
 
@@ -319,4 +326,27 @@ export const signAttachment = asyncHandler(async (req, res) => {
     req.validated.params,
   );
   return sendSuccess(res, { message: 'Attachment link created', data: { asset } });
+});
+
+/* ========================================================================== *
+ * Becoming a business buyer
+ * ========================================================================== */
+
+/**
+ * POST /customer/b2b/register
+ *
+ * Adds the business buyer role to the SIGNED-IN account. No body is read and no
+ * id is accepted: the account is `req.auth.userId`, which only `authenticate`
+ * can set. Answers 200 either way — the first call adds the role, any later one
+ * finds it already there — so a double click or a retried request is harmless.
+ */
+export const registerBuyer = asyncHandler(async (req, res) => {
+  const { user, changed } = await businessBuyerService.registerBusinessBuyer(req.auth.userId, { req });
+
+  return sendSuccess(res, {
+    message: changed
+      ? 'Business buyer access added to your account.'
+      : 'This account already has business buyer access.',
+    data: { user: user.toPublicJSON(), changed },
+  });
 });

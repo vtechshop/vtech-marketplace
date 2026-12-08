@@ -1,0 +1,154 @@
+# ==========================================================================
+#  CUSTOMER 41 — cancel an in-flight attempt; a later visit RESUMES, never doubles
+# ==========================================================================
+#
+# PROVES  · "Cancel payment" on a waiting attempt: status Cancelled, "Payment
+#           cancelled", "You cancelled this attempt. Your order is still waiting
+#           and nothing has been charged.", the server reason, and Try again.
+#         · The order afterwards: still Payment Pending, "The last payment did
+#           not go through", the stock no longer reserved, Pay now offered.
+#         · Pay now -> "how to pay" again (nothing in flight). A new Card
+#           attempt is opened, the buyer LEAVES to the order, and Pay now then
+#           RESUMES that same attempt — no method choice, no second attempt.
+#         · That one is cancelled too.
+#
+# NEEDS   the seeded customer, its address, the seeded gloves (418.95).
+# LEAVES  one order waiting for payment (gloves, 418.95) with two CANCELLED
+#         attempts and nothing in flight. customer/42 reads it, customer/43
+#         cancels an unpaid order.
+appId: host.exp.exponent
+name: Customer 41 - cancel an in-flight payment, resume, cancel again
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+- runFlow:
+    file: parts-b/cart-one.yaml
+    env:
+      PRODUCT: "GripSafe Cut-Resistant Gloves"
+- runFlow: parts-b/place-order.yaml
+- runFlow:
+    file: parts-b/open-attempt.yaml
+    env:
+      METHOD: UPI
+
+# ----------------------------------------------------------------- cancel it
+- scrollUntilVisible:
+    element:
+      id: "cancel-payment"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "cancel-payment"
+- extendedWaitUntil:
+    visible:
+      id: "payment-outcome"
+    timeout: 45000
+- assertVisible:
+    text: "Cancelled"
+    childOf:
+      id: "payment-status"
+- assertVisible: "Payment cancelled"
+- assertVisible: "You cancelled this attempt\\. Your order is still waiting and nothing has been charged\\."
+- assertVisible: "Cancelled by the customer\\."
+- assertNotVisible: "Payment failed"
+- assertVisible:
+    id: "try-again"
+- takeScreenshot: customer-41-01-payment-cancelled
+- tapOn:
+    id: "back-to-order"
+
+# ----------------------------------------------------------------- the order says where it stands
+- extendedWaitUntil:
+    visible:
+      id: "order-payment-failed"
+    timeout: 60000
+- assertVisible:
+    text: "Payment Pending"
+    childOf:
+      id: "order-status"
+- assertVisible: "Payment: Failed"
+- assertVisible: "The last payment did not go through"
+- assertVisible: "You can try again from the payment page\\. If your bank shows a payment for this order, it is matched to the order automatically, or refunded in full\\."
+- assertVisible: "This order is held until payment is completed\\. [^0-9]*418\\.95 is still to be paid\\."
+- scrollUntilVisible:
+    element:
+      id: "order-stock-not-reserved"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: customer-41-02-order-after-cancel
+- scrollUntilVisible:
+    element:
+      id: "pay-now"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "pay-now"
+
+# ----------------------------------------------------------------- nothing in flight: choose again
+- extendedWaitUntil:
+    visible: "You are about to pay [^0-9]*418\\.95\\."
+    timeout: 60000
+- runFlow:
+    file: parts-b/open-attempt.yaml
+    env:
+      METHOD: CARD
+- assertVisible:
+    text: "Credit / Debit Card"
+    rightOf: "Method"
+
+# ----------------------------------------------------------------- leave, come back: RESUMED
+- scrollUntilVisible:
+    element:
+      id: "back-to-order"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "back-to-order"
+- extendedWaitUntil:
+    visible:
+      id: "pay-now"
+    timeout: 60000
+- tapOn:
+    id: "pay-now"
+- extendedWaitUntil:
+    visible: "Waiting for your payment to be confirmed.*"
+    timeout: 60000
+- assertNotVisible: "You are about to pay .*"
+- assertNotVisible:
+    id: "pay-continue"
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "payment-status"
+- assertVisible:
+    text: "Credit / Debit Card"
+    rightOf: "Method"
+- takeScreenshot: customer-41-03-resumed
+- scrollUntilVisible:
+    element:
+      id: "cancel-payment"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "cancel-payment"
+# SUSPECTED APP DEFECT (reported, not worked around): a RESUMED attempt is known
+# to the screen only through the order's list of in-flight attempts
+# (app/checkout/payment.tsx `paymentId = openedId ?? inFlight?.id`). Cancelling
+# refreshes that list, the attempt is no longer in flight, and the screen may
+# fall straight back to "how to pay" without ever saying the attempt was
+# cancelled. The correct behaviour is asserted here: the cancellation is said.
+- extendedWaitUntil:
+    visible: "Payment cancelled"
+    timeout: 45000
+- assertVisible:
+    text: "Cancelled"
+    childOf:
+      id: "payment-status"
+- tapOn:
+    id: "back-to-order"
+- extendedWaitUntil:
+    visible:
+      id: "order-status"
+    timeout: 60000

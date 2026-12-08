@@ -1,0 +1,18 @@
+# CUSTOMER (part) — replace what is in the field whose testID is FIELD with VALUE.
+#
+#   - runFlow: {file: parts-b/retype.yaml, env: {FIELD: address-city, VALUE: Madurai}}
+#
+# Scrolls DOWN to reach the field (retype-up.yaml scrolls UP). Up to 60
+# characters are erased before typing.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: ${FIELD}
+- eraseText: 60
+- inputText: ${VALUE}
+- hideKeyboard

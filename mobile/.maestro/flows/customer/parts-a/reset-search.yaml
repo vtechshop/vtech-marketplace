@@ -1,0 +1,68 @@
+# ==========================================================================
+#  PART (customer A) — the catalogue with nothing applied
+# ==========================================================================
+#
+#   - runFlow: parts-a/reset-search.yaml
+#
+# The Search tab stays mounted, so it still holds whatever the last flow typed,
+# sorted by and filtered on. This puts it back the way a person would: "Clear
+# all" if a filter is on, the search box emptied, and the order set to
+# Relevance - all with the screen's own controls.
+#
+# LEAVES: the Search tab, no term, no filter, sorted by Relevance, results shown.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /search
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 90000
+
+# "Clear all" is only there when a filter is applied; it also empties the box.
+- runFlow:
+    when:
+      visible:
+        id: "filter-clear-all"
+    commands:
+      - tapOn:
+          id: "filter-clear-all"
+      - extendedWaitUntil:
+          notVisible:
+            id: "filter-clear-all"
+          timeout: 15000
+
+- tapOn:
+    id: "search-input"
+- eraseText: 60
+- hideKeyboard
+
+- runFlow:
+    when:
+      notVisible:
+        id: "search-sort"
+        text: "Sort by: Relevance"
+    commands:
+      - tapOn:
+          id: "search-sort"
+      - extendedWaitUntil:
+          visible:
+            id: "search-sort-option-relevance"
+          timeout: 15000
+      - tapOn:
+          id: "search-sort-option-relevance"
+      - extendedWaitUntil:
+          visible:
+            id: "search-sort"
+            text: "Sort by: Relevance"
+          timeout: 15000
+
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- assertNotVisible:
+    id: "filter-clear-all"

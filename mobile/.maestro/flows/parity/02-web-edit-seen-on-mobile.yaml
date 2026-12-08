@@ -1,0 +1,60 @@
+# ==========================================================================
+#  PARITY, WEB -> MOBILE — an edit made on the website reaches the phone
+# ==========================================================================
+#
+# PRECONDITION (done on the WEBSITE after flow 01): the seller renamed the
+# product to "Parity Web Drill ${RUN_ID} edited" and gave it the short
+# description "Edited on the website".
+#
+# The phone is REFRESHED — the list is pulled down, which asks the server
+# again — and must then show the edit. Nothing here relies on what the app had
+# cached from flow 01.
+appId: host.exp.exponent
+name: Parity web to mobile - product edited on the website
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 60000
+- tapOn:
+    id: "vendor-product-search"
+- eraseText: 60
+- inputText: ${'Parity Web Drill ' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: ${'Parity Web Drill ' + RUN_ID + '.*'}
+    timeout: 60000
+# Pull to refresh: the list asks the server again.
+- swipe:
+    start: 50%, 45%
+    end: 50%, 85%
+- extendedWaitUntil:
+    visible: ${'Parity Web Drill ' + RUN_ID + ' edited'}
+    timeout: 60000
+- takeScreenshot: parity-02-list-after-web-edit
+
+- tapOn:
+    id: "vendor-product-edit-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: ${'Parity Web Drill ' + RUN_ID + ' edited'}
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-edit-short-description"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "product-edit-short-description"
+    text: "Edited on the website"
+- takeScreenshot: parity-02-editor-after-web-edit

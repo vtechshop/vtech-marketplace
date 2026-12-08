@@ -21,10 +21,26 @@ import mongoose from 'mongoose';
  * move has to rewrite descendants, which the service does in a transaction —
  * the right trade when reads outnumber writes by orders of magnitude.
  *
- * Categories are curated by admins, not created by vendors. A vendor picks from
- * the tree; letting sellers invent their own would produce fourteen spellings
- * of "Mobile Accessories" within a month and make faceted browsing useless.
+ * Categories are curated by admins. A seller may REQUEST a new one from the
+ * product form, but it waits, switched off, until an administrator approves it
+ * (`approvalStatus`), and a name like one that already exists is refused — so
+ * sellers cannot produce fourteen spellings of "Mobile Accessories" within a
+ * month and make faceted browsing useless.
  */
+
+/**
+ * Whether a category has been accepted into the tree.
+ *
+ * APPROVED is every category an administrator created, and every category that
+ * existed before requests did (the default). PENDING is a seller's request: it
+ * is created with `isActive: false`, so every read that offers categories —
+ * the storefront, the seller's picker, product filing — already passes it over.
+ * A rejected request is deleted rather than kept, so its name is free again.
+ */
+export const CATEGORY_APPROVAL = Object.freeze({
+  PENDING: 'PENDING',
+  APPROVED: 'APPROVED',
+});
 
 const { Schema } = mongoose;
 
@@ -68,6 +84,19 @@ const categorySchema = new Schema(
      * category as a starting value. Integer, never a percentage float.
      */
     defaultTaxRateBasisPoints: { type: Number, min: 0, max: 10_000, default: 0 },
+
+    approvalStatus: {
+      type: String,
+      enum: Object.values(CATEGORY_APPROVAL),
+      default: CATEGORY_APPROVAL.APPROVED,
+    },
+    /** Who asked for it, when a seller did. Null for an administrator's own. */
+    requestedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    requestedBySeller: { type: Schema.Types.ObjectId, ref: 'SellerProfile', default: null },
+    requestedAt: { type: Date, default: null },
+    /** The administrator who approved a seller's request, and when. */
+    approvedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    approvedAt: { type: Date, default: null },
   },
   { timestamps: true },
 );
@@ -105,6 +134,7 @@ categorySchema.methods.toPublicJSON = function toPublicJSON() {
     isActive: this.isActive,
     position: this.position,
     defaultTaxRateBasisPoints: this.defaultTaxRateBasisPoints,
+    approvalStatus: this.approvalStatus ?? CATEGORY_APPROVAL.APPROVED,
   };
 };
 

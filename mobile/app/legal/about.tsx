@@ -1,0 +1,24 @@
+import React from 'react';
+import { LegalDocument } from '../../src/components/legal/LegalDocument';
+import { APP_NAME } from '../../src/features/legal/config';
+import { ABOUT_SECTIONS } from '../../src/features/legal/content/about';
+
+/**
+ * ABOUT — `pages/About.jsx`.
+ *
+ * A public screen: it opens without an account. The words are the website's,
+ * held in `features/legal/content/about.ts`.
+ */
+export default function About() {
+  return (
+    <LegalDocument
+      eyebrow="About"
+      title={`About ${APP_NAME}`}
+      description={`The marketplace, and the business behind it.`}
+      sections={ABOUT_SECTIONS}
+      numbered={false}
+      contents={false}
+      testID="legal-about"
+    />
+  );
+}

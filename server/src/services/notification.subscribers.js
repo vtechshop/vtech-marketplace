@@ -606,7 +606,7 @@ export function registerNotificationSubscribers() {
      * Catalogue
      * ==================================================================== */
 
-    ...['PRODUCT_APPROVED', 'PRODUCT_REJECTED', 'PRODUCT_SUSPENDED'].map((type) =>
+    ...['PRODUCT_APPROVED', 'PRODUCT_REJECTED', 'PRODUCT_SUSPENDED', 'PRODUCT_REINSTATED'].map((type) =>
       on(DOMAIN_EVENTS[type], async ({ productId, reason }) => {
         const product = await Product.findById(productId).select('name seller').catch(() => null);
         if (!product) return;
@@ -626,6 +626,43 @@ export function registerNotificationSubscribers() {
             reason: reason ?? 'No further detail was given.',
             productId: product._id.toString(),
           },
+        });
+      }),
+    ),
+
+    /* ---- A seller's category request ----------------------------------- */
+
+    /** The approval queue grew. Administrators only. */
+    on(DOMAIN_EVENTS.CATEGORY_REQUESTED, async ({ categoryId, categoryName, sellerId }) => {
+      const seller = sellerId ? await sellerUser(sellerId) : null;
+
+      await notifyAdmins({
+        type: 'ADMIN_CATEGORY_AWAITING_REVIEW',
+        scope: 'category',
+        scopeId: categoryId,
+        sourceEvent: DOMAIN_EVENTS.CATEGORY_REQUESTED,
+        data: { categoryName, businessName: seller?.businessName ?? 'A seller' },
+      });
+    }),
+
+    /**
+     * The seller hears the answer. The payload carries the name: a rejected
+     * request no longer exists to be read.
+     */
+    ...['CATEGORY_APPROVED', 'CATEGORY_REJECTED'].map((type) =>
+      on(DOMAIN_EVENTS[type], async ({ categoryId, categoryName, sellerId, reason }) => {
+        if (!sellerId) return;
+        const seller = await sellerUser(sellerId);
+        if (!seller?.user) return;
+
+        await notify({
+          type,
+          recipientId: seller.user,
+          recipientType: RECIPIENT_TYPE.VENDOR,
+          scope: 'category',
+          scopeId: categoryId,
+          sourceEvent: DOMAIN_EVENTS[type],
+          data: { categoryName, reason: reason ?? 'No further detail was given.' },
         });
       }),
     ),

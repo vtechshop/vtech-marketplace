@@ -2,13 +2,20 @@ import mongoose from 'mongoose';
 import Product from '../models/Product.js';
 import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
+import escapeRegex from '../utils/escapeRegex.js';
 import sellerVisibilityService from './sellerVisibility.service.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
-import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import AuditLog, { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import categoryService from './category.service.js';
+import productAiReview from './productAiReview.service.js';
+import { PERMISSIONS } from '../constants/permissions.js';
+import { systemActorCan, systemActorRole } from '../constants/systemActors.js';
+
+/** What Mongoose reports when a guarded save (`doc.$where`) finds the document has moved on. */
+const STALE_PRODUCT_WRITE = Object.freeze(['DocumentNotFoundError', 'VersionError']);
 import {
   CHANNELS,
   CHANNEL_VALUES,
@@ -422,7 +429,17 @@ export const productStateMachine = createStateMachine('Product', {
     PRODUCT_STATUS.DRAFT,
   ],
   [PRODUCT_STATUS.REJECTED]: [PRODUCT_STATUS.DRAFT, PRODUCT_STATUS.ARCHIVED],
-  [PRODUCT_STATUS.SUSPENDED]: [PRODUCT_STATUS.PUBLISHED, PRODUCT_STATUS.ARCHIVED],
+  /**
+   * SUSPENDED -> PUBLISHED is the platform team's reinstatement only (admin-only
+   * in transitionStatus). SUSPENDED -> DRAFT is the seller correcting the
+   * listing: it happens only as part of an edit (`returnToDraftIfLive`), and the
+   * corrected draft must be submitted and reviewed again before it is sold.
+   */
+  [PRODUCT_STATUS.SUSPENDED]: [
+    PRODUCT_STATUS.PUBLISHED,
+    PRODUCT_STATUS.ARCHIVED,
+    PRODUCT_STATUS.DRAFT,
+  ],
   [PRODUCT_STATUS.ARCHIVED]: [],
 });
 
@@ -937,22 +954,100 @@ function assertEditable(product) {
       'This product is under review. Withdraw it to DRAFT before editing.',
     );
   }
+  // SUSPENDED is editable: the edit takes it to DRAFT (`returnToDraftIfLive`),
+  // so the platform team can no longer reinstate it unreviewed.
   return product;
 }
 
+/** Statuses an edit takes back to DRAFT. */
+const RETURNS_TO_DRAFT_ON_EDIT = Object.freeze([
+  PRODUCT_STATUS.PUBLISHED,
+  PRODUCT_STATUS.APPROVED,
+  PRODUCT_STATUS.SUSPENDED,
+]);
+
 /**
- * A published product that is edited must be re-reviewed.
+ * A reviewed product that is edited must be reviewed again.
  *
  * Otherwise a seller could pass review with a modest description and then
  * rewrite the listing afterwards, which is the loophole §4 exists to close.
+ *
+ * A SUSPENDED product goes the same way: the seller's correction lands in a
+ * DRAFT, never on the suspended listing the platform team could reinstate as
+ * it stands. Nothing here moves a product towards buyers.
+ *
+ * The save that follows applies only if the product is STILL in the status it
+ * was read in (`$where`), so an administrator suspending or reinstating it
+ * meanwhile is not silently overwritten — the edit gets a 409 instead.
+ *
+ * @returns {string|null} the status it left, or null when it stays as it was
  */
-function demoteIfPublished(product) {
-  if (product.status === PRODUCT_STATUS.PUBLISHED || product.status === PRODUCT_STATUS.APPROVED) {
-    product.status = PRODUCT_STATUS.DRAFT;
-    product.publishedAt = null;
-    return true;
+function returnToDraftIfLive(product) {
+  if (!RETURNS_TO_DRAFT_ON_EDIT.includes(product.status)) return null;
+  const previous = product.status;
+  // The new edge is checked against the table; PUBLISHED/APPROVED keep the
+  // edit-demotion they always had (APPROVED -> DRAFT is not a table edge).
+  if (previous === PRODUCT_STATUS.SUSPENDED) productStateMachine.assertTransition(previous, PRODUCT_STATUS.DRAFT);
+  product.status = PRODUCT_STATUS.DRAFT;
+  product.publishedAt = null;
+  product.$where = { status: previous };
+  return previous;
+}
+
+/** Save a seller's edit; a status changed underneath it is a conflict. */
+async function saveEdit(product) {
+  try {
+    await product.save();
+  } catch (error) {
+    if (STALE_PRODUCT_WRITE.includes(error?.name)) {
+      throw ApiError.conflict('This product changed while the request was being handled. Reload it and try again.');
+    }
+    throw error;
   }
-  return false;
+}
+
+/**
+ * A suspended listing corrected by its seller: its own audit row, beside the
+ * edit's, so the status change is findable as one. The PRODUCT_SUSPENDED row
+ * (who, when, why) is never touched — audit rows are append-only.
+ */
+async function auditSuspendedCorrection(product, sellerId, req) {
+  await recordAudit({
+    req,
+    actor: req?.auth?.userId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.PRODUCT_UPDATED,
+    resourceType: 'Product',
+    resourceId: product._id,
+    before: { status: PRODUCT_STATUS.SUSPENDED },
+    after: { status: PRODUCT_STATUS.DRAFT },
+    message: 'Suspended listing corrected by the seller; returned to draft. It must be submitted and reviewed again.',
+  });
+}
+
+/** The edit's audit message for the status it left. */
+function draftMessage(from, what) {
+  if (!from) return undefined;
+  return from === PRODUCT_STATUS.SUSPENDED
+    ? `Suspended listing corrected (${what}); returned to draft for review`
+    : `Returned to draft for re-review after ${what}`;
+}
+
+/**
+ * The latest suspension of a product — reason and time — from its
+ * PRODUCT_SUSPENDED audit row. What the seller is shown about why it was
+ * taken down; who did it is not included.
+ */
+export async function latestSuspension(productId) {
+  const row = await AuditLog.findOne({
+    resourceType: 'Product',
+    resourceId: productId,
+    action: AUDIT_ACTIONS.PRODUCT_SUSPENDED,
+  })
+    .sort({ createdAt: -1, _id: -1 })
+    .select('message createdAt')
+    .lean();
+  return row ? { reason: row.message ?? null, at: row.createdAt } : null;
 }
 
 /** Fields a seller may set directly. Status is deliberately absent. */
@@ -1075,8 +1170,8 @@ export async function update(productId, patch, sellerId, { req } = {}) {
     product.subcategory = patch.subcategory || null;
   }
 
-  const demoted = demoteIfPublished(product);
-  await product.save();
+  const leftStatus = returnToDraftIfLive(product);
+  await saveEdit(product);
 
   await recordAudit({
     req,
@@ -1087,8 +1182,9 @@ export async function update(productId, patch, sellerId, { req } = {}) {
     resourceId: product._id,
     before,
     after: toContractShape(product),
-    message: demoted ? 'Returned to draft for re-review after edit' : undefined,
+    message: draftMessage(leftStatus, 'edit'),
   });
+  if (leftStatus === PRODUCT_STATUS.SUSPENDED) await auditSuspendedCorrection(product, sellerId, req);
 
   return toContractShape(product);
 }
@@ -1135,8 +1231,8 @@ export async function addMedia(productId, asset, sellerId, { alt, position, req 
     visibility: 'PUBLIC',
   });
 
-  const demoted = demoteIfPublished(product);
-  await product.save();
+  const leftStatus = returnToDraftIfLive(product);
+  await saveEdit(product);
 
   await recordAudit({
     req,
@@ -1146,8 +1242,9 @@ export async function addMedia(productId, asset, sellerId, { alt, position, req 
     resourceType: 'Product',
     resourceId: product._id,
     after: { publicId: asset.publicId, bytes: asset.bytes },
-    message: demoted ? 'Returned to draft for re-review after image change' : undefined,
+    message: draftMessage(leftStatus, 'image change'),
   });
+  if (leftStatus === PRODUCT_STATUS.SUSPENDED) await auditSuspendedCorrection(product, sellerId, req);
 
   return toContractShape(product);
 }
@@ -1167,8 +1264,8 @@ export async function removeMedia(productId, publicId, sellerId, { req } = {}) {
 
   product.media.splice(index, 1);
 
-  const demoted = demoteIfPublished(product);
-  await product.save();
+  const leftStatus = returnToDraftIfLive(product);
+  await saveEdit(product);
 
   await recordAudit({
     req,
@@ -1178,8 +1275,13 @@ export async function removeMedia(productId, publicId, sellerId, { req } = {}) {
     resourceType: 'Product',
     resourceId: product._id,
     before: { publicId },
-    message: demoted ? 'Image removed; returned to draft for re-review' : 'Image removed',
+    message: leftStatus
+      ? (leftStatus === PRODUCT_STATUS.SUSPENDED
+        ? draftMessage(leftStatus, 'image removed')
+        : 'Image removed; returned to draft for re-review')
+      : 'Image removed',
   });
+  if (leftStatus === PRODUCT_STATUS.SUSPENDED) await auditSuspendedCorrection(product, sellerId, req);
 
   return toContractShape(product);
 }
@@ -1229,8 +1331,8 @@ export async function configureChannel(productId, channel, config, sellerId, { r
     product[key] = config;
   }
 
-  const demoted = demoteIfPublished(product);
-  await product.save();
+  const leftStatus = returnToDraftIfLive(product);
+  await saveEdit(product);
 
   // The other channel's configuration must be byte-identical. The schema does
   // not enforce this; nothing but discipline would, so it is asserted.
@@ -1249,8 +1351,9 @@ export async function configureChannel(productId, channel, config, sellerId, { r
     resourceId: product._id,
     before,
     after: toContractShape(product),
-    message: demoted ? 'Returned to draft for re-review after channel change' : undefined,
+    message: draftMessage(leftStatus, 'channel change'),
   });
+  if (leftStatus === PRODUCT_STATUS.SUSPENDED) await auditSuspendedCorrection(product, sellerId, req);
 
   return toContractShape(product);
 }
@@ -1279,12 +1382,21 @@ export async function setB2BConfig(productId, config, sellerId, options = {}) {
 export async function transitionStatus(
   productId,
   nextStatus,
-  { sellerId, adminUserId, note, req } = {},
+  { sellerId, adminUserId, systemActor, note, req, session, afterCommit } = {},
 ) {
-  const isAdmin = Boolean(adminUserId);
+  /**
+   * Phase 3.5. A SYSTEM actor (`constants/systemActors.js`) may act with the
+   * permissions it carries — recognised by identity, so nothing from a request
+   * can pose as one. Only one holding PRODUCT_APPROVE is treated as the
+   * platform team here; anything else passed as a system actor is refused.
+   */
+  if (systemActor !== undefined && !systemActorCan(systemActor, PERMISSIONS.PRODUCT_APPROVE)) {
+    throw ApiError.forbidden('This actor may not change a product’s status');
+  }
+  const isAdmin = Boolean(adminUserId) || systemActor !== undefined;
 
   const product = isAdmin
-    ? await Product.findById(productId)
+    ? await Product.findById(productId).session(session ?? null)
     : await getDocumentForSeller(productId, sellerId);
 
   if (!product) throw ApiError.notFound('Product not found');
@@ -1302,6 +1414,21 @@ export async function transitionStatus(
     throw ApiError.forbidden('Only the platform team can approve or publish a product');
   }
 
+  /**
+   * A suspended listing reaches DRAFT only through a correction (an edit), not
+   * by asking for the status. Archiving it stays open to the seller.
+   */
+  if (
+    !isAdmin
+    && product.status === PRODUCT_STATUS.SUSPENDED
+    && nextStatus === PRODUCT_STATUS.DRAFT
+  ) {
+    throw ApiError.badRequest(
+      'This listing was suspended by the platform team. Edit it to correct the problem — saving a change returns it to draft — and then submit it for review.',
+      { errors: [{ field: 'status', message: 'CORRECT_BY_EDITING' }] },
+    );
+  }
+
   productStateMachine.assertTransition(product.status, nextStatus);
 
   const previous = product.status;
@@ -1310,7 +1437,23 @@ export async function transitionStatus(
   if (nextStatus === PRODUCT_STATUS.ARCHIVED) product.archivedAt = new Date();
   if (nextStatus === PRODUCT_STATUS.DRAFT) product.publishedAt = null;
 
-  await product.save();
+  /**
+   * The write applies only if the product is STILL in the status this
+   * transition was checked from. Without it, two decisions racing — an
+   * administrator and the auto-approver, two administrators, a seller
+   * withdrawing — could each read the same status and the later save would
+   * silently overwrite the earlier one. The loser gets a conflict instead.
+   * (The same guard quotations and RFQs use.)
+   */
+  product.$where = { status: previous };
+  try {
+    await product.save({ session: session ?? undefined });
+  } catch (error) {
+    if (STALE_PRODUCT_WRITE.includes(error?.name)) {
+      throw ApiError.conflict('This product changed while the request was being handled. Reload it and try again.');
+    }
+    throw error;
+  }
 
   const ACTION_BY_STATUS = {
     [PRODUCT_STATUS.PENDING_REVIEW]: AUDIT_ACTIONS.PRODUCT_SUBMITTED,
@@ -1318,18 +1461,26 @@ export async function transitionStatus(
     [PRODUCT_STATUS.REJECTED]: AUDIT_ACTIONS.PRODUCT_REJECTED,
     [PRODUCT_STATUS.PUBLISHED]: AUDIT_ACTIONS.PRODUCT_PUBLISHED,
     [PRODUCT_STATUS.ARCHIVED]: AUDIT_ACTIONS.PRODUCT_ARCHIVED,
+    [PRODUCT_STATUS.SUSPENDED]: AUDIT_ACTIONS.PRODUCT_SUSPENDED,
   };
+  // Back on sale after a suspension is a reinstatement, not a first publication.
+  const reinstated = previous === PRODUCT_STATUS.SUSPENDED && nextStatus === PRODUCT_STATUS.PUBLISHED;
 
   await recordAudit({
     req,
-    actor: adminUserId ?? req?.auth?.userId,
+    // A system actor is recorded the system way: no user, and its name as the role.
+    actor: systemActor ? null : (adminUserId ?? req?.auth?.userId),
+    ...(systemActor ? { actorRoles: [systemActorRole(systemActor)] } : {}),
     seller: product.seller,
-    action: ACTION_BY_STATUS[nextStatus] ?? AUDIT_ACTIONS.PRODUCT_UPDATED,
+    action: reinstated
+      ? AUDIT_ACTIONS.PRODUCT_REINSTATED
+      : (ACTION_BY_STATUS[nextStatus] ?? AUDIT_ACTIONS.PRODUCT_UPDATED),
     resourceType: 'Product',
     resourceId: product._id,
     before: { status: previous },
     after: { status: nextStatus },
     message: note ?? undefined,
+    session,
   });
 
   /**
@@ -1342,8 +1493,14 @@ export async function transitionStatus(
     [PRODUCT_STATUS.SUSPENDED]: DOMAIN_EVENTS.PRODUCT_SUSPENDED,
   };
 
-  if (NOTIFIABLE[nextStatus]) {
-    await emit(NOTIFIABLE[nextStatus], { productId: product._id, reason: note });
+  // "Approved" would be the wrong thing to tell a seller whose listing was reinstated.
+  const event = reinstated ? DOMAIN_EVENTS.PRODUCT_REINSTATED : NOTIFIABLE[nextStatus];
+  if (event) {
+    const send = () => emit(event, { productId: product._id, reason: note });
+    // Inside a transaction the seller is told only once it has committed: an
+    // "approved" message for a decision that was rolled back would be false.
+    if (Array.isArray(afterCommit)) afterCommit.push(send);
+    else await send();
   }
 
   return toContractShape(product);
@@ -1366,7 +1523,13 @@ export async function submitForApproval(productId, sellerId, { req } = {}) {
     throw ApiError.validation('This product is not ready to submit', problems);
   }
 
-  return transitionStatus(productId, PRODUCT_STATUS.PENDING_REVIEW, { sellerId, req });
+  const submitted = await transitionStatus(productId, PRODUCT_STATUS.PENDING_REVIEW, { sellerId, req });
+
+  // An ADVISORY AI review for the administrator, when one is configured. It
+  // never throws and never changes the product; the response is unchanged.
+  await productAiReview.enqueueReview(productId, { req });
+
+  return submitted;
 }
 
 /** Business-readiness checks (§13). Returns a field-keyed problem list. */
@@ -1414,6 +1577,25 @@ export function validateForSubmission(product) {
  * Requires PRODUCT_APPROVE, which the permission matrix grants only to ADMIN —
  * VENDOR does not hold it, and a test asserts that.
  */
+/**
+ * THE approval: PENDING_REVIEW → APPROVED → PUBLISHED, through the state
+ * machine and its audit rows, inside the caller's transaction (`session`).
+ * Both ways a product is approved come through here — an administrator's
+ * decision (`reviewProduct`) and Phase 3.5's AI auto-approval (with the
+ * AI_AUTO_APPROVE system actor) — so there is one publishing path, not two.
+ *
+ * Notifications are pushed to `afterCommit`; the caller sends them once the
+ * transaction has committed.
+ */
+export async function approveAndPublish(productId, { adminUserId, systemActor, note, req, session, afterCommit } = {}) {
+  if (!adminUserId && !systemActorCan(systemActor, PERMISSIONS.PRODUCT_APPROVE)) {
+    throw ApiError.forbidden('Only the platform team can approve or publish a product');
+  }
+  const actor = { adminUserId, systemActor, note, req, session, afterCommit };
+  await transitionStatus(productId, PRODUCT_STATUS.APPROVED, actor);
+  return transitionStatus(productId, PRODUCT_STATUS.PUBLISHED, actor);
+}
+
 export async function reviewProduct(
   productId,
   { decision, reviewNote },
@@ -1432,18 +1614,13 @@ export async function reviewProduct(
   }
 
   if (decision === 'APPROVED') {
-    return withTransaction(async () => {
-      await transitionStatus(productId, PRODUCT_STATUS.APPROVED, {
-        adminUserId,
-        note: reviewNote,
-        req,
-      });
-      return transitionStatus(productId, PRODUCT_STATUS.PUBLISHED, {
-        adminUserId,
-        note: reviewNote,
-        req,
-      });
+    const { published, afterCommit } = await withTransaction(async (session) => {
+      const pending = [];
+      const result = await approveAndPublish(productId, { adminUserId, note: reviewNote, req, session, afterCommit: pending });
+      return { published: result, afterCommit: pending };
     }, { label: 'approveProduct' });
+    for (const send of afterCommit) await send();
+    return published;
   }
 
   if (decision === 'REJECTED') {
@@ -1480,6 +1657,179 @@ export async function listPendingReview({ page = 1, limit = 20 } = {}) {
   ]);
 
   return { items: docs, total, page, limit };
+}
+
+/* ========================================================================== *
+ * Admin — every listing, and taking ONE down (Task 5)
+ * ========================================================================== */
+
+/**
+ * Every product, across sellers, for the platform team: paginated, searchable
+ * by name, SKU, brand or the seller's business name, and filterable by status,
+ * channel and seller. Newest change first. Read only.
+ */
+export async function listForAdmin({ page = 1, limit = 20, q, status, channel, sellerId } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (channel) filter.channels = channel;
+  if (sellerId) filter.seller = sellerId;
+
+  const term = q?.trim();
+  if (term) {
+    const pattern = new RegExp(escapeRegex(term), 'i');
+    const sellers = await SellerProfile.find({ businessName: pattern }).select('_id').limit(200).lean();
+    filter.$or = [
+      { name: pattern },
+      { sku: pattern },
+      { brand: pattern },
+      ...(sellers.length > 0 ? [{ seller: { $in: sellers.map((entry) => entry._id) } }] : []),
+    ];
+  }
+
+  const [docs, total] = await Promise.all([
+    Product.find(filter)
+      .sort({ updatedAt: -1, _id: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate('seller', 'businessName sellerType status sellingChannels'),
+    Product.countDocuments(filter),
+  ]);
+
+  return { items: docs, total, page, limit };
+}
+
+/**
+ * Whether a suspended listing may go back on sale NOW, by the rules that put it
+ * there: the seller is still approved and still enabled for every channel the
+ * listing is in, and the listing is still complete (the checks a submission
+ * passes). Its content is the content that was reviewed — any edit by the
+ * seller takes it out of SUSPENDED to DRAFT (`returnToDraftIfLive`), so a
+ * listing still SUSPENDED is unchanged since. Returns the reasons it may not.
+ */
+export function reinstatementProblemsFor(product, seller) {
+  const problems = [];
+
+  if (!seller) {
+    problems.push({ field: 'seller', message: 'The seller no longer exists.' });
+  } else {
+    if (seller.status !== SELLER_STATUS.APPROVED) {
+      problems.push({
+        field: 'seller',
+        message: `The seller's account is ${seller.status}. Reinstate the seller before this listing.`,
+      });
+    }
+    for (const channel of product.channels ?? []) {
+      if (!(seller.sellingChannels ?? []).includes(channel)) {
+        problems.push({
+          field: 'channels',
+          message: `The seller is no longer enabled for ${channel === CHANNELS.B2C ? 'retail' : 'wholesale'} selling.`,
+        });
+      }
+    }
+  }
+
+  return [...problems, ...validateForSubmission(product)];
+}
+
+/** The same, reading the seller as it stands now. */
+async function reinstatementProblems(product) {
+  const seller = await SellerProfile.findById(product.seller).select('status sellingChannels').lean();
+  return reinstatementProblemsFor(product, seller);
+}
+
+/**
+ * Take ONE live listing down: PUBLISHED -> SUSPENDED, with the reason the
+ * seller is told. The seller's account is not touched — that is SELLER_SUSPEND.
+ *
+ * Through `transitionStatus`, the one place a status moves: the state machine
+ * decides what may be suspended, only an administrator may, the write is
+ * conditional on the status it was checked from (a race gets a 409), and it is
+ * audited (PRODUCT_SUSPENDED, with the reason) and notified to the seller.
+ *
+ * Already SUSPENDED: nothing is written, audited or sent again (`changed: false`).
+ * Anything other than PUBLISHED: refused — only a live listing can be taken down.
+ */
+export async function suspendByAdmin(productId, { adminUserId, reason, req } = {}) {
+  if (!adminUserId) throw ApiError.forbidden('Only the platform team can suspend a product');
+  if (!mongoose.isValidObjectId(productId)) throw ApiError.notFound('Product not found');
+
+  const product = await Product.findById(productId).select('status');
+  if (!product) throw ApiError.notFound('Product not found');
+
+  if (product.status === PRODUCT_STATUS.SUSPENDED) {
+    return { product: toContractShape(await Product.findById(productId)), changed: false };
+  }
+  if (product.status !== PRODUCT_STATUS.PUBLISHED) {
+    throw ApiError.conflict(
+      `This product is ${product.status}. Only a live (published) listing can be suspended.`,
+      { errors: [{ field: 'status', message: 'NOT_PUBLISHED' }] },
+    );
+  }
+
+  /**
+   * The status and its PRODUCT_SUSPENDED row commit together, or neither does.
+   * That row is the record AI auto-approval reads to send a once-suspended
+   * listing to a person (`productAiAutoApprove` PREVIOUSLY_SUSPENDED); outside
+   * a transaction a failed audit write is only logged, which would leave a
+   * suspension with no record of it. The seller is told after the commit.
+   */
+  const { suspended, afterCommit } = await withTransaction(async (session) => {
+    const pending = [];
+    const result = await transitionStatus(productId, PRODUCT_STATUS.SUSPENDED, {
+      adminUserId,
+      note: reason,
+      req,
+      session,
+      afterCommit: pending,
+    });
+    return { suspended: result, afterCommit: pending };
+  }, { label: 'suspendProduct' });
+  for (const send of afterCommit) await send();
+  return { product: suspended, changed: true };
+}
+
+/**
+ * Put a suspended listing back on sale: SUSPENDED -> PUBLISHED, only if
+ * `reinstatementProblems` finds nothing. It is published exactly as it was
+ * reviewed; nothing about its approval, the seller's verification or the AI
+ * review is bypassed — a listing that never passed them was never PUBLISHED,
+ * and so was never SUSPENDED.
+ *
+ * Already PUBLISHED: nothing changes (`changed: false`). Anything other than
+ * SUSPENDED — rejected, draft, archived — is refused: they were not taken down,
+ * and publishing them would skip review.
+ */
+export async function reinstateByAdmin(productId, { adminUserId, note, req } = {}) {
+  if (!adminUserId) throw ApiError.forbidden('Only the platform team can reinstate a product');
+  if (!mongoose.isValidObjectId(productId)) throw ApiError.notFound('Product not found');
+
+  const product = await Product.findById(productId);
+  if (!product) throw ApiError.notFound('Product not found');
+
+  if (product.status === PRODUCT_STATUS.PUBLISHED) {
+    return { product: toContractShape(product), changed: false };
+  }
+  if (product.status !== PRODUCT_STATUS.SUSPENDED) {
+    throw ApiError.conflict(
+      `This product is ${product.status}. Only a suspended listing can be reinstated.`,
+      { errors: [{ field: 'status', message: 'NOT_SUSPENDED' }] },
+    );
+  }
+
+  const problems = await reinstatementProblems(product);
+  if (problems.length > 0) {
+    throw ApiError.conflict(
+      `This listing cannot be reinstated yet: ${problems.map((problem) => problem.message).join(' ')}`,
+      { errors: problems },
+    );
+  }
+
+  const reinstated = await transitionStatus(productId, PRODUCT_STATUS.PUBLISHED, {
+    adminUserId,
+    note,
+    req,
+  });
+  return { product: reinstated, changed: true };
 }
 
 /* ========================================================================== *
@@ -1541,8 +1891,15 @@ export const productService = Object.freeze({
   transitionStatus,
   submitForApproval,
   reviewProduct,
+  approveAndPublish,
   validateForSubmission,
   listPendingReview,
+  // Admin: every listing, and one taken down / put back (Task 5).
+  listForAdmin,
+  suspendByAdmin,
+  reinstateByAdmin,
+  reinstatementProblemsFor,
+  latestSuspension,
 });
 
 export default productService;

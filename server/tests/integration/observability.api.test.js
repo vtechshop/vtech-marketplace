@@ -215,8 +215,14 @@ describe('failures become telemetry events', () => {
     logger.error('Something went wrong', { failure: FAILURE.UNEXPECTED }, error);
 
     const [event] = capturedEvents();
-    expect(event.error).toBe(error);
+    // Security Fix 5: a sanitised COPY, never the thrown object itself — but
+    // still an Error, with the same name, message and stack frames to group on.
+    expect(event.error).not.toBe(error);
+    expect(event.error).toBeInstanceOf(Error);
+    expect(event.error.name).toBe('TypeError');
+    expect(event.error.message).toBe(error.message);
     expect(event.error.stack).toContain('TypeError');
+    expect(event.error.stack.split('\n').slice(1)).toEqual(error.stack.split('\n').slice(1));
   });
 
   /**

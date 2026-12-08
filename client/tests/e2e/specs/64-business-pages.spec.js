@@ -1,0 +1,124 @@
+import { test, expect, settled } from '../fixtures.mjs';
+import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legalOperator.mjs';
+import { SELLER_TERMS } from '../../../src/config/business.js';
+
+/**
+ * The pages added with the AgriMarket identity: Shipping & Delivery, Seller
+ * Terms, About, and Delete your account.
+ *
+ * Each is public — read before an account exists, or after the app is gone —
+ * each prints VTech's published details and nothing invented, and each states
+ * only what the platform does: the owner's figures where the owner gave them
+ * (10% fee, 7-day hold), and no promise where none was made (no delivery
+ * date, no deletion deadline).
+ */
+
+const main = (page) => page.locator('main');
+const section = (page, id) => main(page).locator(`article section#${id}`);
+const sideways = (page) =>
+  page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+
+const PAGES = [
+  { path: '/shipping-policy', heading: 'Shipping & Delivery Policy', lastUpdated: BUSINESS.shippingPolicyLastUpdated },
+  { path: '/seller-terms', heading: 'Seller Terms', lastUpdated: BUSINESS.sellerTermsLastUpdated },
+  { path: '/about', heading: `About ${BUSINESS.brandName}`, lastUpdated: null },
+  { path: '/account-deletion', heading: 'Delete your account', lastUpdated: null },
+];
+
+for (const { path, heading, lastUpdated } of PAGES) {
+  test.describe(`${path}`, () => {
+    test('opens with no session, and prints the operator’s published details', async ({ page }) => {
+      await page.goto(path);
+      await settled(page);
+
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(main(page).getByRole('heading', { level: 1 })).toHaveCount(1);
+      await expect(main(page).getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await expect(page).toHaveTitle(new RegExp(heading));
+      await expect(main(page).getByText('Page not found')).toHaveCount(0);
+      if (lastUpdated) await expect(main(page).getByText(`Last updated: ${lastUpdated}`)).toBeVisible();
+
+      await expectOperatorContact(main(page));
+      expectNothingInvented(await main(page).innerText());
+      page.expectClean();
+    });
+
+    test('is reached from the footer', async ({ page }) => {
+      await page.goto('/');
+      await settled(page);
+
+      await page.locator('footer').locator(`a[href="${path}"]`).click();
+      await expect(page).toHaveURL(new RegExp(`${path}$`));
+      await expect(main(page).getByRole('heading', { level: 1, name: heading })).toBeVisible();
+    });
+
+    test('does not scroll sideways on a phone', async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.goto(path);
+      await settled(page);
+      await expect(main(page).getByRole('heading', { level: 1 })).toBeVisible();
+      expect(await sideways(page)).toBe(0);
+    });
+  });
+}
+
+test.describe('the Shipping & Delivery Policy', () => {
+  test('says each seller delivers on their own terms, and promises no date or coverage', async ({ page }) => {
+    await page.goto('/shipping-policy');
+    await settled(page);
+    const text = await main(page).innerText();
+
+    await expect(section(page, 'overview')).toContainText('each seller dispatches and delivers the products they sell');
+    await expect(section(page, 'retail-charges')).toContainText('the highest charge among those products');
+    // Serviceable PIN codes are recorded but not checked at checkout, and the page says so.
+    await expect(section(page, 'delivery-areas')).toContainText(
+      'does not currently check your delivery address against them',
+    );
+    await expect(section(page, 'wholesale').getByRole('link', { name: 'Wholesale orders' })).toHaveAttribute(
+      'href',
+      '/b2b/orders',
+    );
+    expect(text.toLowerCase()).not.toMatch(/guaranteed delivery|free shipping on all|within \d+ (business |working )?days/);
+  });
+});
+
+test.describe('the Seller Terms', () => {
+  test('state the fee and the holding period the platform applies', async ({ page }) => {
+    await page.goto('/seller-terms');
+    await settled(page);
+
+    await expect(section(page, 'fees')).toContainText(`a fee of ${SELLER_TERMS.commissionPercent}% on each order`);
+    await expect(section(page, 'fees')).toContainText('Delivery charges paid by buyers are not currently included in your earnings.');
+    await expect(section(page, 'payouts')).toContainText(`held for ${SELLER_TERMS.holdDays} days from delivery`);
+    await expect(section(page, 'introduction')).toContainText(
+      `${BUSINESS.operatorName}, which operates ${BUSINESS.brandName}`,
+    );
+    await expect(section(page, 'introduction')).toContainText('You accept these Seller Terms when you submit your seller application');
+  });
+});
+
+test.describe('Delete your account', () => {
+  test('opens a written-out request to the support address, and says what is kept', async ({ page }) => {
+    await page.goto('/account-deletion');
+    await settled(page);
+
+    const button = main(page).getByTestId('account-deletion-email');
+    await expect(button).toHaveText('Email a deletion request');
+    const href = await button.getAttribute('href');
+    expect(href.startsWith(`mailto:${BUSINESS.supportEmail}?subject=`)).toBe(true);
+    expect(decodeURIComponent(href)).toContain(`Please delete my ${BUSINESS.brandName} account.`);
+
+    await expect(section(page, 'what-is-deleted')).toContainText('removed or anonymised');
+    await expect(section(page, 'what-is-kept')).toContainText('as applicable tax and other legal retention requirements require');
+    // No deadline for acting on a request: none has been set.
+    expect((await main(page).innerText()).toLowerCase()).not.toMatch(/within \d+|\d+ (business |working )?days/);
+  });
+
+  test('is also reached from the Privacy Policy', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+
+    await section(page, 'deletion').getByRole('link', { name: 'Delete your account' }).click();
+    await expect(page).toHaveURL(/\/account-deletion$/);
+  });
+});

@@ -1,0 +1,148 @@
+# ==========================================================================
+#  WHOLESALE 07 — the buyer reads the quotation and counters
+# ==========================================================================
+#
+# PROVES: the quotation arrives as the buyer's move ("Quote received") with
+# the supplier's price, lead time, terms and message; the counter-offer form
+# starts from the terms on the table, refuses an empty price at the field, and
+# sends a counter (6,600.00) with a message — after which the buyer can no
+# longer accept (their own offer is the latest) but can still reject, and the
+# request is listed under Negotiating.
+#
+# PRECONDITIONS: 06. LEAVES BEHIND: counter-offer v2 from the buyer.
+appId: host.exp.exponent
+name: Wholesale 07 - buyer reads the quotation and sends a counter-offer
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Quote received"
+      PRODUCT: "ProDrill 18V Cordless Drill"
+      TAG: "Maestro main ${RUN_ID}"
+
+# ---------------------------------------------------------------- what is on the table
+- scrollUntilVisible:
+    element: "Supplier.s quotation.*v1"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Current quotation"
+- scrollUntilVisible:
+    element:
+      id: "quotation-total"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: ".*6,800.00 / .*"
+- takeScreenshot: b2b-07-quote-received
+- scrollUntilVisible:
+    element: "7 days"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Half in advance ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Published volume pricing"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: ".*Best price ${RUN_ID}.*"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "counter-quotation"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "accept-quotation"
+- takeScreenshot: b2b-07-quote-actions
+
+# ---------------------------------------------------------------- counter
+- tapOn:
+    id: "counter-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "counter-price-.*"
+    timeout: 30000
+- assertVisible:
+    id: "counter-quantity-.*"
+    text: "12"
+- assertVisible:
+    id: "counter-price-.*"
+    text: "6800.00"
+
+# An empty price is refused at the field.
+- tapOn:
+    id: "counter-price-.*"
+- eraseText: 12
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "counter-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "counter-submit"
+- scrollUntilVisible:
+    element: "Enter a price above zero."
+    direction: UP
+    timeout: 60000
+
+- scrollUntilVisible:
+    element:
+      id: "counter-price-.*"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "counter-price-.*"
+- inputText: "6600"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "counter-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "counter-message"
+- inputText: "Counter ${RUN_ID}"
+- hideKeyboard
+- takeScreenshot: b2b-07-counter-form
+- scrollUntilVisible:
+    element:
+      id: "counter-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "counter-submit"
+
+# ---------------------------------------------------------------- with the supplier
+- extendedWaitUntil:
+    visible: "Counter-offer sent"
+    timeout: 60000
+- assertVisible: "Your counter-offer.*v2"
+- scrollUntilVisible:
+    element: "Your counter-offer is with the supplier. You can accept once they reply."
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "reject-quotation"
+- assertNotVisible:
+    id: "accept-quotation"
+- assertNotVisible:
+    id: "counter-quotation"
+- takeScreenshot: b2b-07-counter-sent
+
+# Listed under Negotiating.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs?view=negotiating
+- extendedWaitUntil:
+    visible: "Open RFQ .*, Counter-offer sent"
+    timeout: 60000
+- takeScreenshot: b2b-07-negotiating-list

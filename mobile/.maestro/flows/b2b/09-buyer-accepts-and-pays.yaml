@@ -1,0 +1,61 @@
+# ==========================================================================
+#  WHOLESALE 09 — the buyer accepts: a B2B order is created, and paid for
+# ==========================================================================
+#
+# *** COORDINATOR: THIS FLOW NEEDS THE GATEWAY. Start
+#     `node <scratch>/t-b2b/gateway.mjs` (PASSWORD in the environment) just
+#     before this flow, or run it with `--delay 0` once the phone shows
+#     "Waiting for your payment to be confirmed…". See sub/pay-online.yaml. ***
+#
+# PROVES: the supplier's revised terms are the buyer's move ("Supplier
+# replied"); accepting asks for the delivery address and creates the order at
+# the agreed price; the request closes at "Order created"; payment is online
+# (cash on delivery is refused for wholesale, with the server's reason); the
+# app cannot settle the payment itself; and once the gateway's signed
+# confirmation arrives the order is Confirmed and paid.
+#
+# PRECONDITIONS: 08.
+# LEAVES BEHIND: the buyer's newest wholesale order — 12 x ProDrill 18V at
+# 6,700.00 — paid and Confirmed.
+appId: host.exp.exponent
+name: Wholesale 09 - buyer accepts the quotation, the order is created and paid
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: sub/buyer-open-newest-rfq.yaml
+    env:
+      STAGE: "Supplier replied"
+      PRODUCT: "ProDrill 18V Cordless Drill"
+      TAG: "Maestro main ${RUN_ID}"
+- scrollUntilVisible:
+    element: "Supplier.s quotation.*v3"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "quotation-total"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: ".*6,700.00 / .*"
+- takeScreenshot: b2b-09-supplier-replied
+
+- runFlow: sub/buyer-accept.yaml
+- assertVisible: "Order created"
+- takeScreenshot: b2b-09-order-created
+
+- tapOn:
+    id: "rfq-continue-to-payment"
+- runFlow: sub/pay-online.yaml
+
+# The paid order, as the buyer's wholesale orders list shows it.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/orders
+- extendedWaitUntil:
+    visible: "Open .*, Confirmed"
+    timeout: 60000
+- takeScreenshot: b2b-09-orders-list

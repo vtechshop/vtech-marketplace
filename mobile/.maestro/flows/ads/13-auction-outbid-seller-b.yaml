@@ -1,0 +1,110 @@
+# ==========================================================================
+#  ADS 13 — seller B outbids seller A
+# ==========================================================================
+#
+# PROVES   A second seller sees the leading AMOUNT and the minimum next bid, and
+#          nothing about who leads; a bid under the minimum is refused in the
+#          server's words; a bid that clears it is accepted and B is "leading".
+# NEEDS    Flow 12 (${VENDOR_EMAIL} leading with 500.00).
+# LEAVES   ${VENDOR_B_EMAIL} leading with 700.00; A's 500.00 is outbid.
+appId: host.exp.exponent
+name: Ads 13 - seller B outbids seller A
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_B_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-auctions
+- extendedWaitUntil:
+    visible:
+      id: "auctions-tab-open"
+    timeout: 60000
+- tapOn:
+    id: "auctions-tab-open"
+- scrollUntilVisible:
+    element:
+      text: ${output.auction1}
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    text: ${output.auction1}
+- extendedWaitUntil:
+    visible:
+      id: "auction-name"
+    timeout: 30000
+
+# ------------------------------------------------------------ what a rival is shown
+- assertVisible:
+    id: "highest-bid"
+    text: ".*500\\.00"
+- assertVisible:
+    id: "minimum-next-bid"
+    text: ".*600\\.00"
+- assertVisible:
+    id: "your-highest-bid"
+    text: "None yet"
+# No standing: this seller has not bid. And no rival is named anywhere.
+- assertNotVisible:
+    id: "auction-standing"
+- assertNotVisible: ".*Audit Vendor A.*"
+- takeScreenshot: ads-13-rival-view
+
+# ------------------------------------------------------------ under the minimum: refused
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-amount"
+- inputText: "550"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-submit"
+- extendedWaitUntil:
+    visible: "A bid must be at least 60000 paise\\."
+    timeout: 30000
+- takeScreenshot: ads-13-bid-below-increment
+
+# ------------------------------------------------------------ clears it: leading
+- tapOn:
+    id: "bid-amount"
+- eraseText: 12
+- inputText: "700"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "bid-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "bid-submit"
+- scrollUntilVisible:
+    element:
+      id: "bid-placed"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Bid of .*700\\.00 placed\\. You can bid again if somebody outbids you\\."
+- scrollUntilVisible:
+    element:
+      id: "auction-standing"
+    direction: UP
+    timeout: 60000
+- assertVisible: "You.re leading"
+- assertVisible:
+    id: "highest-bid"
+    text: ".*700\\.00"
+- assertVisible:
+    id: "minimum-next-bid"
+    text: ".*800\\.00"
+- assertVisible: "2 bids so far\\. Bidders are not named.*"
+- takeScreenshot: ads-13-seller-b-leading

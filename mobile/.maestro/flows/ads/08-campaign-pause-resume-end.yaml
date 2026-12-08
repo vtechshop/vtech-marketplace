@@ -1,0 +1,306 @@
+# ==========================================================================
+#  ADS 08 — a seller reads a running campaign, pauses, resumes and ends it
+# ==========================================================================
+#
+# PROVES   A running campaign reads "Running" + "Live now"; its Budget and
+#          Performance cards show the server's figures after a real impression
+#          and a real click (spent is no longer zero); History lists every step
+#          so far; Pause -> "Paused" (not live, Resume offered); Resume ->
+#          "Running" again; End asks first ("Cancel" keeps it running), and
+#          confirmed it becomes "Ended — You ended it." with no actions left;
+#          the Ended filter finds it; and the storefront no longer carries a
+#          sponsored card.
+# NEEDS    Flow 06 (campaign RUNNING) and flow 07 (one click, some impressions).
+# LEAVES   "Maestro Ad ${RUN_ID}" ENDED. Nothing of this run is being served.
+appId: host.exp.exponent
+name: Ads 08 - seller reads performance, pauses, resumes and ends a campaign
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter"
+    timeout: 60000
+- tapOn:
+    id: "campaign-status-filter"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter-option-ACTIVE"
+    timeout: 30000
+- tapOn:
+    id: "campaign-status-filter-option-ACTIVE"
+- scrollUntilVisible:
+    element:
+      text: ${output.adLink}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-08-list-running
+- tapOn:
+    text: ${output.adLink}
+- extendedWaitUntil:
+    visible:
+      id: "campaign-pause"
+    timeout: 30000
+
+# ------------------------------------------------------------ running, and live
+- assertVisible:
+    text: "Running"
+    childOf:
+      id: "campaign-status"
+- assertVisible:
+    id: "campaign-live"
+- assertVisible: "Running now\\. Clicks are being charged against the budget\\."
+- assertNotVisible:
+    id: "campaign-submit"
+- assertNotVisible:
+    id: "campaign-resume"
+- takeScreenshot: ads-08-campaign-running
+
+# ------------------------------------------------------------ budget and performance
+- scrollUntilVisible:
+    element:
+      id: "campaign-remaining"
+    direction: DOWN
+    timeout: 60000
+# Something was spent (clicks of 25.00 each) out of the 1,000.00 budget.
+- assertVisible:
+    id: "campaign-spent"
+    text: ".*[1-9][0-9,]*\\.00 of .*1,000\\.00"
+- assertNotVisible:
+    id: "campaign-remaining"
+    text: ".*1,000\\.00"
+- scrollUntilVisible:
+    element:
+      id: "campaign-report-spend"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-impressions"
+    text: "[1-9][0-9]*"
+- assertVisible:
+    id: "campaign-clicks"
+    text: "[1-9][0-9]*"
+- assertVisible:
+    id: "campaign-ctr"
+    text: "[0-9.]+%"
+- assertVisible:
+    id: "campaign-report-spend"
+    text: ".*[1-9][0-9,]*\\.00"
+- takeScreenshot: ads-08-budget-and-performance
+# A campaign that is no longer a draft has no editor.
+- scrollUntilVisible:
+    element:
+      id: "campaign-targeting"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "campaign-edit-save"
+
+# ------------------------------------------------------------ history so far
+- scrollUntilVisible:
+    element: "Created"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Submitted for review"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Approved"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Schedule has started"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-08-history-running
+
+# ------------------------------------------------------------ pause
+- scrollUntilVisible:
+    element:
+      id: "campaign-pause"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-pause"
+- extendedWaitUntil:
+    visible:
+      text: "Paused"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertNotVisible:
+    id: "campaign-live"
+- assertVisible: "Not serving\\. Nothing is being spent while it is paused\\."
+- assertVisible:
+    id: "campaign-resume"
+- assertNotVisible:
+    id: "campaign-pause"
+- assertNotVisible:
+    id: "campaign-action-error"
+- takeScreenshot: ads-08-campaign-paused
+
+# ------------------------------------------------------------ resume
+- tapOn:
+    id: "campaign-resume"
+- extendedWaitUntil:
+    visible:
+      text: "Running"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible:
+    id: "campaign-live"
+- assertVisible:
+    id: "campaign-pause"
+- assertNotVisible:
+    id: "campaign-action-error"
+- takeScreenshot: ads-08-campaign-resumed
+
+# ------------------------------------------------------------ end: asked first
+- tapOn:
+    id: "campaign-end"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-end-confirm"
+    timeout: 30000
+- assertVisible: "End this campaign\\?"
+- assertVisible: "It stops serving immediately and cannot be restarted\\. Whatever budget is left is simply not spent\\."
+- takeScreenshot: ads-08-end-confirm
+- tapOn:
+    id: "campaign-end-confirm-cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "campaign-end-confirm"
+    timeout: 30000
+- assertVisible:
+    text: "Running"
+    childOf:
+      id: "campaign-status"
+
+- tapOn:
+    id: "campaign-end"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-end-confirm-confirm"
+    timeout: 30000
+- tapOn:
+    id: "campaign-end-confirm-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Ended"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible: "Finished\\. It can no longer serve or spend\\."
+- assertVisible:
+    id: "campaign-end-reason"
+    text: "You ended it\\."
+- assertNotVisible:
+    id: "campaign-live"
+- assertNotVisible:
+    id: "campaign-pause"
+- assertNotVisible:
+    id: "campaign-resume"
+- assertNotVisible:
+    id: "campaign-end"
+- assertNotVisible:
+    id: "campaign-action-error"
+- takeScreenshot: ads-08-campaign-ended
+- scrollUntilVisible:
+    element: "Resumed"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Ended"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-08-history-ended
+
+# ------------------------------------------------------------ the Ended filter
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- scrollUntilVisible:
+    element:
+      id: "campaign-status-filter"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-status-filter"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter-option-ENDED"
+    timeout: 30000
+- tapOn:
+    id: "campaign-status-filter-option-ENDED"
+- scrollUntilVisible:
+    element:
+      text: ${output.adLink}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-08-list-ended
+
+# ------------------------------------------------------------ nothing is served any more
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- scrollUntilVisible:
+    element:
+      id: "home-search"
+    direction: UP
+    timeout: 90000
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+- extendedWaitUntil:
+    visible:
+      id: "home-search"
+    timeout: 60000
+- extendedWaitUntil:
+    notVisible:
+      id: "product-card-.*"
+      text: "GuardPro Safety Helmet, .*, sponsored"
+    timeout: 60000
+- takeScreenshot: ads-08-home-without-sponsored
+
+# Search puts placements at the very top of its results: the count line is
+# there, and no placement above or beside it.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search
+- scrollUntilVisible:
+    element:
+      id: "search-input"
+    direction: UP
+    timeout: 90000
+- tapOn:
+    id: "search-input"
+- eraseText: 40
+- inputText: "GuardPro"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: "GuardPro Safety Helmet, .*"
+    timeout: 60000
+- assertVisible:
+    id: "search-count"
+- assertNotVisible:
+    id: "product-card-.*"
+    text: ".*, sponsored"
+- assertNotVisible: "Paid placement by the seller\\..*"
+- takeScreenshot: ads-08-search-without-sponsored

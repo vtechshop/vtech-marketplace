@@ -3,6 +3,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiResponse.js';
 import fulfillmentService from '../../../services/fulfillment.service.js';
 import disputeService from '../../../services/dispute.service.js';
+import paymentRecoveryService from '../../../services/paymentRecovery.service.js';
 import { CHANNELS } from '../../../constants/status.js';
 
 /**
@@ -76,16 +77,33 @@ export const getOrder = asyncHandler(async (req, res) => {
 
   const shipments = await fulfillmentService.listShipments(order._id, { buyerId: req.auth.userId });
 
+  /**
+   * "Open a dispute" has only ever been offered on an order that never had one.
+   *
+   * That used to be read from `order.dispute` — which was set when a dispute
+   * opened and never cleared, so it happened to mean "has ever been disputed".
+   * The link now means what it says, a dispute IN PROGRESS, and is cleared when
+   * the dispute closes. So the question this button actually asks is asked of
+   * the disputes themselves, and the answer is the same one as before: a closed
+   * dispute does not put the button back.
+   */
+  const disputedBefore = await disputeService.hasDisputeFor(order._id);
+  // Security Fix 3: only a single-seller order from this buyer's accepted
+  // quotation can be disputed — the rule `disputeService.open` enforces.
+  const eligible = await disputeService.isEligibleForDispute(order, req.auth.userId);
+  const { paymentRecovery, cancelBlocked } = await paymentRecoveryService.viewFor(order);
+
   return sendSuccess(res, {
     message: 'Order fetched',
     data: {
       order: order.toCustomerJSON(),
       shipments: shipments.map((shipment) => shipment.toBuyerJSON()),
-      canCancel: fulfillmentService.BUYER_CANCELLABLE.includes(order.status),
+      canCancel: fulfillmentService.BUYER_CANCELLABLE.includes(order.status) && !cancelBlocked,
+      paymentRecovery,
       canConfirmDelivery: ['SHIPPED', 'IN_TRANSIT'].includes(order.status),
       canRequestRefund: fulfillmentService.REFUNDABLE_STATES.includes(order.status),
       canDispute:
-        fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !order.dispute,
+        eligible && fulfillmentService.DISPUTABLE_STATES.includes(order.status) && !disputedBefore,
     },
   });
 });

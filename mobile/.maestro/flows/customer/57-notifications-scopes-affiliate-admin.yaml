@@ -1,0 +1,112 @@
+# ==========================================================================
+#  CUSTOMER 57 — the Affiliate and Platform inboxes, and their tap-through
+# ==========================================================================
+#
+# PROVES  · An affiliate's switch is Shopping / Affiliate (no Selling, no
+#           Platform). "You are in the affiliate programme" carries the link
+#           `/affiliate`, which opens the affiliate home.
+#         · An administrator's switch is Shopping / Platform. "A seller is
+#           awaiting review" carries `/admin/sellers`, which opens Seller
+#           verification in the console.
+#         With customer/55 (Shopping) and customer/56 (Selling) that is one
+#         real tap-through for each of the four scopes.
+#
+# NEEDS   the seed: the ACTIVE affiliate (its activation notified it) and the
+#         administrator (each seller's verification submission notified it).
+#         The inbox shows the newest 30 of a scope.
+# LEAVES  one notification read in each of the two inboxes. The administrator
+#         is left signed in.
+appId: host.exp.exponent
+name: Customer 57 - affiliate and platform notification scopes
+---
+# ----------------------------------------------------------------- affiliate
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-affiliate"
+    timeout: 60000
+- assertVisible:
+    id: "notifications-scope-customer"
+    selected: true
+- assertVisible:
+    id: "notifications-scope-affiliate"
+    text: "Affiliate"
+- assertNotVisible:
+    id: "notifications-scope-vendor"
+- assertNotVisible:
+    id: "notifications-scope-admin"
+- tapOn:
+    id: "notifications-scope-affiliate"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-affiliate"
+      selected: true
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "notification-.*"
+      text: "You are in the affiliate programme(, unread)?"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: customer-57-01-affiliate-scope
+- tapOn:
+    id: "notification-.*"
+    text: "You are in the affiliate programme(, unread)?"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-status"
+    timeout: 60000
+- takeScreenshot: customer-57-02-affiliate-home
+
+# ----------------------------------------------------------------- administrator
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-admin"
+    timeout: 60000
+- assertVisible:
+    id: "notifications-scope-admin"
+    text: "Platform"
+- assertNotVisible:
+    id: "notifications-scope-vendor"
+- assertNotVisible:
+    id: "notifications-scope-affiliate"
+- tapOn:
+    id: "notifications-scope-admin"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-admin"
+      selected: true
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "notification-.*"
+      text: "A seller is awaiting review(, unread)?"
+    direction: DOWN
+    timeout: 90000
+- takeScreenshot: customer-57-03-platform-scope
+- tapOn:
+    id: "notification-.*"
+    text: "A seller is awaiting review(, unread)?"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "admin-sellers"
+    timeout: 60000
+- assertVisible: "Seller verification"
+- takeScreenshot: customer-57-04-admin-sellers

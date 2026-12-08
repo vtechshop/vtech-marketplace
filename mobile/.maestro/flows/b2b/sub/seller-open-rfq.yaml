@@ -1,0 +1,43 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the supplier opens a request from their inbox
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow:
+#       file: sub/seller-open-rfq.yaml
+#       env:
+#         PRODUCT: "RivalTech Hammer Drill"
+#         STAGE: "New request"                       where it stands, in the SUPPLIER's words
+#         TAG: "Maestro reject ${RUN_ID}"
+#
+# The supplier's row says its number, its product and its stage
+# ("RFQ RFQ-…, RivalTech Hammer Drill, New request"). The newest such row is
+# opened, and the page must then carry this run's TAG in the buyer's request —
+# so a request left by an earlier run is never acted on by mistake.
+#
+# PRECONDITION: the supplier of PRODUCT is signed in.
+# LEAVES BEHIND: the request's page, scrolled down to the buyer's request.
+# Callers scroll back UP to the button they want.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/rfqs
+- extendedWaitUntil:
+    visible: ${'RFQ .*, ' + PRODUCT + ', ' + STAGE}
+    timeout: 60000
+- tapOn:
+    text: ${'RFQ .*, ' + PRODUCT + ', ' + STAGE}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "rfq-number"
+    timeout: 60000
+- assertVisible: ${STAGE}
+- assertVisible: ${PRODUCT}
+- scrollUntilVisible:
+    element: ${'.*' + TAG + '.*'}
+    direction: DOWN
+    timeout: 90000

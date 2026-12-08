@@ -56,6 +56,10 @@ export const getMyProduct = asyncHandler(async (req, res) => {
     message: 'Product fetched',
     data: {
       product,
+      // Why the platform team took it down, so the seller knows what to correct.
+      suspension: product.status === 'SUSPENDED'
+        ? await productService.latestSuspension(req.validated.params.productId)
+        : null,
       readiness: productService.validateForSubmission(
         await productService.getDocumentForSeller(req.validated.params.productId, req.sellerId),
       ),

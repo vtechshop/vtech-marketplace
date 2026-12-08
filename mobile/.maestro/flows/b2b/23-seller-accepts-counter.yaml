@@ -1,0 +1,60 @@
+# ==========================================================================
+#  WHOLESALE 23 — the supplier ACCEPTS the buyer's counter-offer
+# ==========================================================================
+#
+# PROVES: the supplier can agree to the buyer's terms outright; the app says
+# what that does and does not do (it becomes the supplier's final offer; the
+# ORDER is created only when the buyer confirms it), asks before doing it, and
+# then shows the request waiting on the buyer at "Counter-offer accepted".
+#
+# PRECONDITIONS: 22. LEAVES BEHIND: the supplier's final offer — 5 x 5,700.00.
+appId: host.exp.exponent
+name: Wholesale 23 - supplier accepts the buyer's counter-offer
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: sub/seller-open-rfq.yaml
+    env:
+      PRODUCT: "CutMaster 1200W Heavy Grinder"
+      STAGE: "Counter-offer received"
+      TAG: "Maestro moq ${RUN_ID}"
+- scrollUntilVisible:
+    element:
+      id: "rfq-current-unit-price"
+      text: ".*5,700.00.*"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "rfq-accept-counter"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-23-counter-received
+- tapOn:
+    id: "rfq-accept-counter"
+- extendedWaitUntil:
+    visible: "Accept the counter-offer\\?"
+    timeout: 30000
+- takeScreenshot: b2b-23-accept-counter-question
+- tapOn:
+    id: "rfq-accept-counter-dialog-confirm"
+
+- extendedWaitUntil:
+    notVisible:
+      id: "rfq-accept-counter"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Counter-offer accepted"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "You agreed to the buyer.s price. The order is created when the buyer confirms it."
+    direction: DOWN
+    timeout: 60000
+# A final offer cannot be revised.
+- assertNotVisible:
+    id: "rfq-revise"
+- takeScreenshot: b2b-23-counter-accepted

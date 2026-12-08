@@ -57,9 +57,41 @@ function isExpectedFailure(url, status) {
   return EXPECTED_FAILURES.some((e) => e.url.test(url) && e.status === status);
 }
 
+/**
+ * WebKit's report of an XMLHttpRequest that a navigation cancelled.
+ *
+ * When a test moves to the next page while the app's own requests are still in
+ * flight, WebKit logs each one as
+ *
+ *   XMLHttpRequest cannot load http://host/path due to access control checks.
+ *
+ * and Playwright delivers that line as a page error, split at its first colon:
+ * `name` is "XMLHttpRequest cannot load http", `message` is the rest. It is the
+ * same event the `requestfailed` recorder below already sets aside as
+ * `ERR_ABORTED` (Chromium) or "Load request cancelled" (WebKit).
+ *
+ * THE WORDING ALONE IS NOT ENOUGH. A genuine CORS failure in WebKit is reported
+ * in exactly these words, so this answers true only when the URL in the line is
+ * on the APPLICATION'S OWN ORIGIN — a same-origin request is never subject to an
+ * access-control check, so there it can only be a cancellation. For any other
+ * origin, any other browser and any other message it answers false, and the
+ * error is recorded as before.
+ */
+export function isWebKitSameOriginAbort(error, { browserName, appOrigin }) {
+  if (browserName !== 'webkit' || !appOrigin) return false;
+  const scheme = /^XMLHttpRequest cannot load (https?)$/.exec(error?.name ?? '');
+  const rest = /^\/(\/?[^\s/][^\s]*) due to access control checks\.$/.exec(error?.message ?? '');
+  if (!scheme || !rest) return false;
+  try {
+    return new URL(`${scheme[1]}://${rest[1].replace(/^\//, '')}`).origin === new URL(appOrigin).origin;
+  } catch {
+    return false;
+  }
+}
+
 export const test = base.extend({
   /** A page that records console errors and failed API responses. */
-  page: async ({ page }, use) => {
+  page: async ({ page, browserName, baseURL }, use) => {
     const consoleErrors = [];
     const networkFailures = [];
 
@@ -71,13 +103,16 @@ export const test = base.extend({
     });
 
     page.on('pageerror', (error) => {
+      // WebKit only, and only for the application's own origin — see the helper.
+      if (isWebKitSameOriginAbort(error, { browserName, appOrigin: baseURL })) return;
       consoleErrors.push(`uncaught: ${error.message}`);
     });
 
     page.on('requestfailed', (request) => {
       const failure = request.failure()?.errorText ?? 'unknown';
-      // A navigation the test itself aborted is not a failure.
-      if (/ERR_ABORTED/.test(failure)) return;
+      // A navigation the test itself aborted is not a failure. Chromium calls
+      // it `net::ERR_ABORTED`; WebKit calls the same thing "Load request cancelled".
+      if (/ERR_ABORTED|^Load request cancelled$/.test(failure)) return;
       networkFailures.push(`${request.method()} ${request.url()} — ${failure}`);
     });
 
@@ -195,4 +230,59 @@ export async function settled(page) {
     .first()
     .waitFor({ state: 'hidden', timeout: 10_000 })
     .catch(() => {});
+}
+
+/**
+ * A retail product to buy, chosen by what it IS rather than where it is listed.
+ *
+ * Specs that add to the cart used to open whichever card came first in
+ * `/products`. That order shifts as the run goes on, and the first card was at
+ * times the seed's deliberately scarce two-unit listing, already bought out by
+ * an earlier spec — so a later spec found "Add to cart" disabled. The answer
+ * depended on which specs ran before it.
+ *
+ * This picks the seeded vendor's published, retail, stock-tracked product with
+ * the lowest SKU, and makes sure at least `quantity` units are available,
+ * topping the shelf up through the seller's own inventory API if an earlier
+ * spec has sold it down. Only ever upwards, and only when short: a spec never
+ * takes stock away from the ones after it.
+ *
+ * Returns `{ id, name }`; open it with `productCard(page, product)`.
+ */
+export async function stockedRetailProduct(request, { quantity = 5 } = {}) {
+  const api = `${API_URL}/api/v1`;
+  const login = await request.post(`${api}/auth/login`, {
+    data: { email: ACCOUNTS.vendor, password: PASSWORD },
+  });
+  expect(login.status(), 'the seeded vendor could not sign in over the API').toBe(200);
+  const auth = { headers: { Authorization: `Bearer ${(await login.json()).data.accessToken}` } };
+
+  const rows = (await (await request.get(`${api}/vendor/inventory?limit=100`, auth)).json()).data;
+  const candidates = rows
+    .filter(
+      (row) =>
+        row.product?.status === 'PUBLISHED' &&
+        row.product.channels.includes('B2C') &&
+        row.mode === 'SHARED' &&
+        row.trackInventory,
+    )
+    .sort((a, b) => a.product.sku.localeCompare(b.product.sku));
+  expect(candidates.length, 'the seeded vendor has no published, stock-tracked retail product').toBeGreaterThan(0);
+  const [row] = candidates;
+
+  const { onHand, reserved } = row.buckets.ALL;
+  if (onHand - reserved < quantity) {
+    const topUp = await request.post(`${api}/vendor/inventory/${row.product.id}/adjust`, {
+      ...auth,
+      data: { setTo: reserved + quantity, reason: 'E2E: stock for a purchase flow' },
+    });
+    expect(topUp.status(), 'the seller API refused the stock top-up').toBe(200);
+  }
+
+  return { id: row.product.id, name: row.product.name };
+}
+
+/** That product's card in a listing — the link a shopper taps. */
+export function productCard(page, product) {
+  return page.locator(`#main-content a[href="/products/${product.id}"]`).filter({ hasText: /\S/ }).first();
 }

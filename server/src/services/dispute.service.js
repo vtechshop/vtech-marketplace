@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Dispute from '../models/Dispute.js';
 import Order from '../models/Order.js';
+import Quotation from '../models/Quotation.js';
+import Payment from '../models/Payment.js';
 import inventoryService from './inventory.service.js';
 import fulfillmentService from './fulfillment.service.js';
 import ApiError from '../utils/ApiError.js';
@@ -10,7 +12,13 @@ import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
-import { DISPUTE_OUTCOME, DISPUTE_STATUS, ORDER_STATUS } from '../constants/status.js';
+import {
+  CHANNELS,
+  DISPUTE_OUTCOME,
+  DISPUTE_STATUS,
+  ORDER_STATUS,
+  PAYMENT_TXN_STATUS,
+} from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 
@@ -146,11 +154,71 @@ function assertNoEvidenceByReference(input) {
   }
 }
 
+/**
+ * Is this order one a B2B dispute may be opened on? (Security Fix 3)
+ *
+ * A dispute freezes the order and names ONE seller as the party to answer it.
+ * That is only meaningful for an order that came from one accepted quotation
+ * between this buyer and that seller. A retail order — single- or
+ * multi-seller, whatever roles the customer holds — never enters this flow:
+ * it has its own cancellation and refund routes, and freezing a shared retail
+ * order would halt fulfilment and settlement for sellers who are not party to
+ * the complaint.
+ *
+ * The order has already been found as the caller's own, so saying why it is
+ * refused reveals nothing about anybody else.
+ */
+async function disputableSeller(order, buyerId) {
+  if (order.channel !== CHANNELS.B2B) return null;
+
+  const sellers = (order.sellers ?? []).map(String);
+  if (sellers.length !== 1) return null;
+
+  const quotationId = order.b2b?.quotation;
+  if (!quotationId) return null;
+
+  // The quotation the order was converted from must tie THIS buyer to THIS
+  // seller, and point back at this order.
+  const quotation = await Quotation.findOne({
+    _id: quotationId,
+    buyer: buyerId,
+    seller: sellers[0],
+    order: order._id,
+  }).select('_id');
+
+  return quotation ? sellers[0] : null;
+}
+
+async function assertB2BDisputable(order, buyerId) {
+  const seller = await disputableSeller(order, buyerId);
+  if (!seller) {
+    throw ApiError.conflict(
+      'Disputes can only be raised on a wholesale (B2B) order placed from an accepted quotation. ' +
+        'For a retail order, use the order’s cancellation or refund options.',
+    );
+  }
+  return seller;
+}
+
+/**
+ * Whether the "Open a dispute" action applies to this order at all — the same
+ * rule `open` enforces, so a screen never offers what the server will refuse.
+ * The caller must already have loaded `order` as `buyerId`'s own.
+ */
+export async function isEligibleForDispute(order, buyerId) {
+  return Boolean(await disputableSeller(order, buyerId));
+}
+
 export async function open(orderId, buyerId, input, { req } = {}) {
   if (!mongoose.isValidObjectId(orderId)) throw ApiError.notFound('Order not found');
 
+  // Ownership first: anybody else's order is simply not found.
   const order = await Order.findOne({ _id: orderId, user: buyerId });
   if (!order) throw ApiError.notFound('Order not found');
+
+  // Eligibility before anything else is read or written — including before an
+  // existing case is returned.
+  const eligibleSeller = await assertB2BDisputable(order, buyerId);
   assertNoEvidenceByReference(input);
 
   // An existing live case is the answer, not an error.
@@ -166,8 +234,9 @@ export async function open(orderId, buyerId, input, { req } = {}) {
     );
   }
 
-  const sellerId = order.sellers?.[0];
-  if (!sellerId) throw ApiError.internal('This order has no supplier recorded');
+  // The one seller the quotation ties to this order — never "the first of
+  // several".
+  const sellerId = eligibleSeller;
 
   let dispute;
   try {
@@ -337,7 +406,7 @@ export async function withdraw(disputeId, buyerId, { reason, req } = {}) {
     live.closedAt = new Date();
     await live.save({ session });
 
-    await restoreOrder(live, { session, actorId: buyerId, note: 'Dispute withdrawn' });
+    await releaseOrder(live, { session, actorId: buyerId, note: 'Dispute withdrawn' });
   }, { label: 'dispute.withdraw' });
 
   Object.assign(dispute, await Dispute.findById(dispute._id));
@@ -355,26 +424,78 @@ export async function withdraw(disputeId, buyerId, { reason, req } = {}) {
 }
 
 /**
- * Put a disputed order back where it was.
+ * Release an order from its dispute, once the dispute is closed.
  *
- * `statusBeforeDispute` is read rather than assumed. Guessing DELIVERED would
- * be wrong for an order that was still in transit when the case opened, and an
- * order in the wrong state is a fulfilment bug that shows up weeks later.
+ * A dispute freezes its order at DISPUTED and remembers where it stood. When
+ * the dispute closes — withdrawn, or decided either way — the order has to
+ * leave DISPUTED again, and there are exactly two places it can go:
+ *
+ *   REFUNDED          when nothing is left to refund. The buyer has all their
+ *                     money back, so the order is over. It does NOT go back to
+ *                     SHIPPED, IN_TRANSIT or DELIVERED: a fully refunded order
+ *                     that could still be "confirmed delivered" would be an
+ *                     order nobody paid for being fulfilled.
+ *
+ *   where it stood    in every other case — withdrawn, decided for the seller,
+ *                     or settled with a partial allowance. `statusBeforeDispute`
+ *                     is read rather than assumed: guessing DELIVERED would be
+ *                     wrong for an order that was still in transit when the
+ *                     case opened.
+ *
+ * "NOTHING LEFT TO REFUND" IS READ FROM THE PAYMENT, never from the outcome's
+ * name. A partial award that happens to return everything still refundable is a
+ * full refund; a "buyer favoured" decision on money that has not actually come
+ * back yet is not. The Payment is the authority on what was paid and returned.
+ *
+ * IT DOES NOT FAIL QUIETLY. This used to return without a word when the state
+ * machine refused the move, which is how an order disputed while SHIPPED stayed
+ * DISPUTED for ever with its dispute long closed. An illegal move now throws,
+ * inside the caller's transaction — so the dispute is not recorded as closed
+ * unless its order is released with it.
+ *
+ * THE LINK GOES WITH IT. `order.dispute` is what marks an order as having a
+ * dispute in progress: the order pages announce it and hold fulfilment on it.
+ * Left set, a closed dispute kept announcing itself. The Dispute row still names
+ * the order, so nothing about the history is lost.
  */
-async function restoreOrder(dispute, { session, actorId, note }) {
+async function releaseOrder(dispute, { session, actorId, note }) {
   const order = await Order.findById(dispute.order).session(session);
-  if (!order || order.status !== ORDER_STATUS.DISPUTED) return;
+  if (!order) return;
 
-  const target = order.statusBeforeDispute ?? ORDER_STATUS.DELIVERED;
-  if (!orderStateMachine.can(ORDER_STATUS.DISPUTED, target)) return;
+  const isTheirs = order.dispute?.toString() === dispute._id.toString();
+
+  // Not frozen: already released, by an earlier attempt at this same closure.
+  // Only the link can still be standing.
+  if (order.status !== ORDER_STATUS.DISPUTED) {
+    if (isTheirs) {
+      order.dispute = null;
+      await order.save({ session });
+    }
+    return;
+  }
+
+  const payment = await Payment.findOne({
+    order: order._id,
+    status: { $in: [PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED] },
+  })
+    .sort({ createdAt: -1 })
+    .session(session);
+  const fullyRefunded = Boolean(payment) && payment.refundableAmount === 0;
+
+  const target = fullyRefunded
+    ? ORDER_STATUS.REFUNDED
+    : (order.statusBeforeDispute ?? ORDER_STATUS.DELIVERED);
+
+  orderStateMachine.assertTransition(ORDER_STATUS.DISPUTED, target);
 
   order.status = target;
   order.statusBeforeDispute = null;
+  order.dispute = null;
   order.statusHistory.push({
     status: target,
     at: new Date(),
     by: actorId ?? null,
-    note: note ?? 'Dispute closed',
+    note: fullyRefunded ? `${note ?? 'Dispute closed'} — refunded in full` : (note ?? 'Dispute closed'),
   });
   await order.save({ session });
 }
@@ -490,35 +611,55 @@ export async function resolve(
 
   const now = new Date();
 
-  const claim = await Dispute.updateOne(
-    { _id: dispute._id, status: { $in: Dispute.LIVE } },
-    {
-      $set: {
-        status: target,
-        closedAt: now,
-        resolution: {
-          outcome,
-          note: note ?? null,
-          ...(refunded > 0 && { refundAmount: refunded }),
-          decidedBy: decidedBy ?? null,
-          decidedAt: now,
-        },
-      },
-      $push: {
-        statusHistory: {
+  /**
+   * The decision and the order's release are ONE transaction.
+   *
+   * They used to be two: the claim was written, and the order was put back in a
+   * separate step whose failure was swallowed. So a dispute could read RESOLVED
+   * while its order was still DISPUTED, and nothing said so. Now either both
+   * happen or neither does — if the order cannot be released, the dispute is not
+   * recorded as decided, and the administrator is told.
+   *
+   * The refund above stays outside, as the header explains: it is a call to a
+   * payment provider, and it is idempotent on the dispute, so deciding again
+   * after a failure here asks for the same refund and moves no more money.
+   */
+  const claimed = await withTransaction(async (session) => {
+    const claim = await Dispute.updateOne(
+      { _id: dispute._id, status: { $in: Dispute.LIVE } },
+      {
+        $set: {
           status: target,
-          at: now,
-          by: decidedBy ?? null,
-          byType: 'ADMIN',
-          note: note ?? null,
+          closedAt: now,
+          resolution: {
+            outcome,
+            note: note ?? null,
+            ...(refunded > 0 && { refundAmount: refunded }),
+            decidedBy: decidedBy ?? null,
+            decidedAt: now,
+          },
+        },
+        $push: {
+          statusHistory: {
+            status: target,
+            at: now,
+            by: decidedBy ?? null,
+            byType: 'ADMIN',
+            note: note ?? null,
+          },
         },
       },
-    },
-  );
+      { session },
+    );
+    if (claim.matchedCount === 0) return false;
+
+    await releaseOrder(dispute, { session, actorId: decidedBy, note: `Dispute ${outcome}` });
+    return true;
+  }, { label: 'dispute.resolve' });
 
   const settled = await Dispute.findById(disputeId);
 
-  if (claim.matchedCount === 0) {
+  if (!claimed) {
     // Lost the race. The winner's decision stands, and the refund we asked for
     // was the same idempotent one they asked for — so no money moved twice.
     return { dispute: settled, changed: false, alreadyResolved: true };
@@ -537,14 +678,6 @@ export async function resolve(
       })
       .catch(() => {});
   }
-
-  await withTransaction(async (session) => {
-    await restoreOrder(settled, {
-      session,
-      actorId: decidedBy,
-      note: `Dispute ${outcome}`,
-    });
-  }, { label: 'dispute.resolve.restore' }).catch(() => {});
 
   await recordAudit({
     req,
@@ -645,6 +778,9 @@ export async function loadForAdmin(disputeId) {
  * document even if the response were then discarded.
  */
 export async function signEvidence(disputeId, { buyerId, sellerId, evidenceId } = {}) {
+  // Exactly one party, always (Security Fix 4). With neither, the seller
+  // branch used to run with `seller: undefined`, which the query drops.
+  if (Boolean(buyerId) === Boolean(sellerId)) throw ApiError.notFound('Evidence not found');
   const dispute = buyerId
     ? await getForBuyer(disputeId, buyerId)
     : await getForSeller(disputeId, sellerId);
@@ -674,17 +810,28 @@ export const EVIDENCE_FOLDER = FOLDERS.DISPUTE_EVIDENCE;
  * ========================================================================== */
 
 export async function getForBuyer(disputeId, buyerId) {
-  if (!mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
+  // No owner, no answer: an undefined owner would be dropped from the query.
+  if (!buyerId || !mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
   const dispute = await Dispute.findOne({ _id: disputeId, buyer: buyerId });
   if (!dispute) throw ApiError.notFound('Dispute not found');
   return dispute;
 }
 
 export async function getForSeller(disputeId, sellerId) {
-  if (!mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
+  if (!sellerId || !mongoose.isValidObjectId(disputeId)) throw ApiError.notFound('Dispute not found');
   const dispute = await Dispute.findOne({ _id: disputeId, seller: sellerId });
   if (!dispute) throw ApiError.notFound('Dispute not found');
   return dispute;
+}
+
+/**
+ * Whether an order has ever had a dispute — live or long closed.
+ *
+ * For deciding what to OFFER (the buyer order page's "Open a dispute"), not what
+ * is allowed: `open` above makes that decision for itself.
+ */
+export async function hasDisputeFor(orderId) {
+  return Boolean(await Dispute.exists({ order: orderId }));
 }
 
 export async function listForBuyer(buyerId, { page = 1, limit = 20, status } = {}) {
@@ -711,6 +858,7 @@ async function paginate(filter, { page, limit }) {
 }
 
 export const disputeService = Object.freeze({
+  isEligibleForDispute,
   disputeStateMachine,
   DISPUTABLE_ORDER_STATES,
   EVIDENCE_FOLDER,
@@ -727,6 +875,7 @@ export const disputeService = Object.freeze({
   getForSeller,
   listForBuyer,
   listForSeller,
+  hasDisputeFor,
 });
 
 export default disputeService;

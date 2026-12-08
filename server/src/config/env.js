@@ -160,6 +160,10 @@ const envSchema = z.object({
   // here would stop every developer booting.
   PAYMENT_KEY_ID: z.string().min(8).optional(),
   PAYMENT_KEY_SECRET: z.string().min(8).optional(),
+  // The business name a gateway's own checkout shows the customer (Razorpay
+  // Standard Checkout's `name`). Public, and sent to the client with the
+  // checkout details; never a credential.
+  PAYMENT_CHECKOUT_NAME: z.string().trim().min(1).max(100).default('Marketplace'),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
   /**
@@ -199,6 +203,44 @@ const envSchema = z.object({
   MONEY_RECONCILIATION_LOOKBACK_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   /** Orders examined per run. The next run takes the next batch. */
   MONEY_RECONCILIATION_BATCH_SIZE: z.coerce.number().int().min(1).max(1000).default(100),
+
+  /*
+   * --- Scheduled housekeeping (Phase 1, Task 1) ----------------------------
+   *
+   * Sweeps that existed as idempotent service functions but ran only when
+   * somebody happened to trigger them (an admin button, a seller opening a
+   * page, another order being placed) or only from a Render cron. Each is its
+   * own job in `src/maintenance/index.js`, each has its own interval here, and
+   * every one of them is OFF wherever `PAYMENT_SWEEP_INTERVAL_MS=0` — the
+   * switch a machine pointed at a shared cluster already sets so that it does
+   * not write to somebody else's data. `0` turns one off on its own.
+   */
+
+  /** Seller earnings whose hold window has closed: HELD -> PAYABLE (ms). */
+  SETTLEMENT_RELEASE_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(900_000),
+  /** Stock holds past their expiry, returned to the shelf (ms). */
+  RESERVATION_RELEASE_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(300_000),
+  /** Sponsored-ad campaigns: start what is due, end what has elapsed (ms). */
+  ADS_HOUSEKEEPING_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(600_000),
+  /** Sponsored-space auctions and bookings: the whole monthly lifecycle (ms). */
+  AUCTION_HOUSEKEEPING_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(900_000),
+  /**
+   * Affiliate commissions past their return window: APPROVED -> PAYABLE.
+   *
+   * Runs on a UTC CLOCK, not from boot: at AFFILIATE_PROMOTE_AT_UTC and then
+   * every AFFILIATE_PROMOTE_INTERVAL_MS after it. The defaults — daily at
+   * 02:00 UTC — are the Render cron's own schedule, so moving the sweep in
+   * here changes nothing an affiliate can see. A shorter cadence is a business
+   * decision, not a tuning knob.
+   */
+  AFFILIATE_PROMOTE_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(86_400_000),
+  AFFILIATE_PROMOTE_AT_UTC: z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'AFFILIATE_PROMOTE_AT_UTC must be HH:MM in 24-hour UTC')
+    .default('02:00'),
+  /** Referrals whose attribution window has closed: ACTIVE -> EXPIRED (ms). */
+  REFERRAL_EXPIRY_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(86_400_000),
 
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
@@ -244,6 +286,17 @@ const envSchema = z.object({
   // enough that a slow provider is not double-sent to; short enough that a
   // crashed worker's work is recovered within one sweep.
   NOTIFICATION_LEASE_MINUTES: z.coerce.number().int().min(1).max(120).default(5),
+  // How often the in-process scheduler sends due email and push deliveries
+  // and recovers ones a crashed worker left behind, in milliseconds.
+  //
+  // DELIBERATELY NO DEFAULT HERE. Left unset, it means one minute in
+  // production and OFF everywhere else (see notificationSweepIntervalMs in
+  // maintenance/index.js): a developer's machine pointed at a shared database
+  // must not claim that database's deliveries and mark them sent through the
+  // mock provider, so real recipients never get them. Set it to turn the job
+  // on outside production; `0` (or an empty value) always turns it off. It is
+  // also off wherever PAYMENT_SWEEP_INTERVAL_MS is 0.
+  NOTIFICATION_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).optional(),
 
   // --- Push notifications (Phase P) -------------------------------------
   // Which service carries a push. `mock` is deterministic for development and
@@ -292,6 +345,61 @@ const envSchema = z.object({
   // How many sponsored slots a listing page may carry. A hard ceiling, so a
   // configuration mistake cannot turn a catalogue page into an ad board.
   ADS_MAX_SLOTS: z.coerce.number().int().min(1).max(10).default(3),
+
+  // --- Seller product AI review -------------------------------------------
+  // An ADVISORY review of a product a seller submits, read by administrators.
+  // It never approves, rejects or publishes anything. `off` (the default)
+  // queues nothing; `mock` is deterministic, makes no network request, and is
+  // for development and tests; `gemini` is the real reviewer.
+  AI_REVIEW_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
+  // Server-side only. Never referenced by the web or mobile app, and never
+  // logged: the redaction list matches `api_key` in a key's name.
+  GEMINI_API_KEY: z.string().min(16).optional(),
+  GEMINI_MODEL: z.string().min(1).default('gemini-3.6-flash'),
+  // How long one review may take before it is abandoned and retried.
+  AI_REVIEW_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(20_000),
+  // How many of a product's images a review may look at. Never more than 4.
+  AI_REVIEW_MAX_IMAGES: z.coerce.number().int().min(0).max(4).default(4),
+  // Phase 3. Whether product images are fetched from Cloudinary and sent with
+  // the text. `off` (the default) is exactly the text-only Phase 2 review.
+  AI_REVIEW_IMAGES: z.enum(['off', 'on']).default('off'),
+  // How long one review may take when images are sent with it.
+  AI_REVIEW_IMAGE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(120_000).default(30_000),
+  // Sign image delivery URLs, for a Cloudinary account with Strict
+  // Transformations on. Uses CLOUDINARY_API_SECRET, server-side only.
+  AI_REVIEW_IMAGE_SIGNED_URLS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // Real provider REQUESTS that may be made in one UTC day, across every
+  // worker. A slot is reserved before each request; with none left, work waits
+  // QUEUED for the next day. Separate from the review limits below, which
+  // count reviews (a review can make up to three requests).
+  AI_REVIEW_DAILY_REQUEST_LIMIT: z.coerce.number().int().min(0).max(100_000).default(1_000),
+  // Phase 3.5. The deployment's master switch for AI auto-approval. While
+  // false (the default) nothing is ever approved automatically, whatever the
+  // admin setting says; true only ALLOWS an administrator to turn it on.
+  AI_AUTO_APPROVE_ALLOWED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // How often the background worker looks for due reviews. 0 turns it off.
+  AI_REVIEW_INTERVAL_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
+  // Reviews that may BEGIN in one UTC day, overall and per seller. Over budget,
+  // work waits QUEUED for the next day rather than failing.
+  AI_REVIEW_DAILY_LIMIT: z.coerce.number().int().min(0).max(100_000).default(500),
+  AI_REVIEW_PER_SELLER_DAILY_LIMIT: z.coerce.number().int().min(0).max(10_000).default(50),
+
+  // --- "Ask AI", the shoppers' support assistant ----------------------------
+  // Answers a signed-in customer from the live catalogue, the published policy
+  // pages and that customer's own orders. `off` (the default) answers nothing
+  // and sends nothing anywhere; `mock` is deterministic and offline, for
+  // development and tests; `gemini` uses GEMINI_API_KEY and GEMINI_MODEL above.
+  AI_ASSISTANT_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
+  // Questions one person may ask in one UTC day. 0 lets nobody ask.
+  AI_ASSISTANT_DAILY_LIMIT: z.coerce.number().int().min(0).max(1_000).default(30),
+  // How long one call to the model may take before the answer is abandoned.
+  AI_ASSISTANT_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(20_000),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -345,6 +453,14 @@ const env = Object.freeze({
       parsed.data.CLOUDINARY_API_KEY &&
       parsed.data.CLOUDINARY_API_SECRET,
   ),
+  /** Whether submitted products are queued for an AI review at all. */
+  aiReviewEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off',
+  /** Whether reviews go to the real reviewer (Gemini, with its key). */
+  aiReviewLive: parsed.data.AI_REVIEW_PROVIDER === 'gemini' && Boolean(parsed.data.GEMINI_API_KEY),
+  /** Whether reviews fetch and send product images (Phase 3). */
+  aiReviewImagesEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off' && parsed.data.AI_REVIEW_IMAGES === 'on',
+  /** Whether "Ask AI" answers at all. */
+  aiAssistantEnabled: parsed.data.AI_ASSISTANT_PROVIDER !== 'off',
 });
 
 /**
@@ -366,5 +482,8 @@ const env = Object.freeze({
  * development and nothing in the test suite.
  */
 enforceProductionSafety(env);
+
+/** The schema itself, so a test can check a field's rules without anyone's `.env`. */
+export { envSchema };
 
 export default env;

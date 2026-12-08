@@ -51,6 +51,16 @@ export function apiEnvironment(mongoUri) {
     LOG_LEVEL: 'error',
     MONGODB_URI: mongoUri,
     MONGODB_DB_NAME: 'e2e',
+    /**
+     * The payment-expiry sweep, pinned ON — every five seconds — rather than
+     * left to whatever the machine's own server configuration says (the API
+     * runs from the server folder, so anything not set here comes from there).
+     * A developer pointed at a shared database rightly turns it off; this stack
+     * owns its in-memory database, and its specs expect an expired attempt to
+     * be closed the way production closes one. Five seconds only shortens the
+     * wait: what expires, and when, is the server's rule as ever.
+     */
+    PAYMENT_SWEEP_INTERVAL_MS: '5000',
     JWT_ACCESS_SECRET: secret(),
     JWT_REFRESH_SECRET: secret(),
     JWT_ACCESS_EXPIRES_IN: '30m',
@@ -72,23 +82,48 @@ export function apiEnvironment(mongoUri) {
     PAYMENT_WEBHOOK_SECRET: 'e2e-payment-webhook-secret-value-32chars',
     PAYOUT_PROVIDER: 'mock',
     EMAIL_PROVIDER: 'mock',
-    /**
-     * EMAIL_FROM is deliberately NOT set.
-     *
-     * Setting it looks like an improvement — the mock transport would really
-     * be exercised instead of short-circuiting — and it was tried. It turns
-     * email delivery on for every notification the whole suite produces, and
-     * the extra background work was enough to tip two timing-sensitive specs
-     * (a seven-viewport layout measurement, and a page cleanliness check) into
-     * failing on a full run while passing in isolation.
-     *
-     * The browser suite is not where the email pipeline is tested; the server
-     * suite drives it directly, with its own EMAIL_FROM. Without a sender the
-     * deployment records deliveries as skipped, which is the honest production
-     * behaviour anyway.
-     */
     PUSH_PROVIDER: 'mock',
+    /**
+     * PINNED, NOT INHERITED. The API runs from the server folder, where
+     * `dotenv.config()` fills in every variable not set here from the
+     * developer's own `server/.env` — which may hold real provider settings.
+     * Each value below is set so that file can never decide them:
+     *
+     * - AI review off: no product submitted here is ever sent to Gemini.
+     * - Cloudinary empty: media storage reads as not configured, which is what
+     *   the upload specs (07, 63, 64) expect; nothing is uploaded anywhere.
+     * - EMAIL_FROM: a test-only sender. It has to be pinned to something:
+     *   left unset, a sender in `server/.env` would be used, and an empty value
+     *   is refused by the config schema (it must be an email address when set),
+     *   so the API would not boot. A reserved `.test` address (RFC 2606) can
+     *   never be a real sender.
+     *
+     *   With a sender set, email delivery is ON for the notifications the suite
+     *   produces, but it goes to the `mock` transport pinned above: an
+     *   in-process stand-in that records each message as sent under a made-up
+     *   reference and opens no network connection. Payment, payout and push are
+     *   on their mocks too, so no message or money leaves this process.
+     *
+     *   History: the sender used to be left unset (deliveries recorded as
+     *   skipped), because the extra background work once tipped two
+     *   timing-sensitive specs into failing on a full run. The full run with
+     *   this sender pinned (2026-10-31: 512 passed, 0 failed, 16 skipped by
+     *   design) did not reproduce that. If those specs start failing only on
+     *   full runs, look here first; do not fix it by unpinning the sender.
+     */
+    AI_REVIEW_PROVIDER: 'off',
+    CLOUDINARY_CLOUD_NAME: '',
+    CLOUDINARY_API_KEY: '',
+    CLOUDINARY_API_SECRET: '',
+    EMAIL_FROM: 'no-reply@e2e-stack.test',
+    // "Ask AI": the offline stand-in, which chooses its lookup from plain words
+    // and answers from what it found. Production refuses it at boot.
+    AI_ASSISTANT_PROVIDER: 'mock',
     ADS_PLACEMENT_SECRET: 'e2e-ads-placement-secret-value-32chars!!',
+    // Lets the admin AI auto-approval switch be turned on in the browser suite.
+    // It approves nothing here: auto-approval needs a Gemini review, and this
+    // stack never runs Gemini. A value already set in the shell wins.
+    AI_AUTO_APPROVE_ALLOWED: process.env.AI_AUTO_APPROVE_ALLOWED ?? 'true',
   };
 }
 

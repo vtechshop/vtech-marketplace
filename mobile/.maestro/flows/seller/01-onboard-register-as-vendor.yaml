@@ -1,0 +1,288 @@
+# ==========================================================================
+#  SELLER 01 — a new account registers as a seller from the Register screen
+# ==========================================================================
+#
+# PROVES   Register → account type "Vendor" → business name + seller type →
+#          the account is created, the seller profile is created PENDING, and
+#          the app lands on the onboarding screen (not the seller workspace):
+#            - status "Pending", no channels chosen, no documents
+#            - selling channels can be chosen and read back from the server
+#            - "Submit for review" cannot be pressed with no document, and the
+#              screen says why
+#            - the seller workspace and its screens stay closed: /vendor hands
+#              over to onboarding, and the catalogue shows the server's refusal
+#            - Profile now lists the "Seller console"
+# NEEDS    nothing seeded. Registration open (the default).
+# LEAVES   a throwaway PENDING seller  maestro.<RUN_ID>.s1@example.test
+#          ("Maestro Reg <RUN_ID>", channels Retail and Wholesale), signed in.
+#
+# NOT AUTOMATABLE HERE
+#   - Uploading a verification document. "Choose a photo of the document" opens
+#     Android's own photo picker and "Photograph the document" the camera; both
+#     leave the app and depend on what is on the phone. The buttons are asserted
+#     present and are NOT tapped, so the 503 the upload route answers in this
+#     environment ("Media storage is not configured…") cannot be reached from a
+#     flow. See the report.
+#   - The server's own refusal of a submission without a document ("Upload at
+#     least one verification document before submitting"): the app disables the
+#     button first, so the request is never sent. What the app says instead is
+#     asserted.
+appId: host.exp.exponent
+name: Seller 01 - register as a vendor, lands on pending onboarding
+---
+- runFlow: ../common/sign-out.yaml
+
+# ----------------------------------------------------------------- register
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /register
+- extendedWaitUntil:
+    visible:
+      id: "register-submit"
+    timeout: 60000
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-firstName
+      VALUE: Maestro
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-lastName
+      VALUE: Seller
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-email
+      VALUE: ${'maestro.' + RUN_ID + '.s1@example.test'}
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-password
+      VALUE: ${PASSWORD}
+
+# Account type: Vendor. The business fields appear only then.
+- assertNotVisible:
+    id: "register-businessName"
+- scrollUntilVisible:
+    element:
+      id: "register-role"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-role"
+- extendedWaitUntil:
+    visible:
+      id: "register-role-option-VENDOR"
+    timeout: 15000
+- takeScreenshot: 01-account-type-sheet
+- tapOn:
+    id: "register-role-option-VENDOR"
+- extendedWaitUntil:
+    visible: "Sell to both retail and business buyers\\."
+    timeout: 15000
+
+# A vendor needs a business name before the form can be sent.
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-submit"
+    enabled: false
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-businessName
+      VALUE: ${'Maestro Reg ' + RUN_ID}
+- scrollUntilVisible:
+    element:
+      id: "register-sellerType"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-sellerType"
+- extendedWaitUntil:
+    visible:
+      id: "register-sellerType-option-WHOLESALER"
+    timeout: 15000
+- tapOn:
+    id: "register-sellerType-option-WHOLESALER"
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+      enabled: true
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: 01-register-vendor-form
+- tapOn:
+    id: "register-submit"
+
+# ----------------------------------------------------------------- onboarding
+# /vendor is where the form sends a new seller; it hands over to onboarding
+# because the account is not approved.
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertNotVisible:
+    id: "register-error"
+- assertVisible: ${'Maestro Reg ' + RUN_ID}
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "seller-status"
+- assertVisible: "Wholesaler"
+# Not approved: no way into the dashboard is offered.
+- assertNotVisible:
+    id: "seller-go-dashboard"
+- assertNotVisible:
+    id: "hub-area-catalogue"
+- takeScreenshot: 01-onboarding-pending
+
+# ----------------------------------------------------------------- channels
+- scrollUntilVisible:
+    element:
+      id: "seller-channel-B2C-B2B"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Selling channels"
+- assertVisible: "Currently selling:.*Not chosen yet"
+- tapOn:
+    id: "seller-channel-B2C"
+- extendedWaitUntil:
+    visible: "Currently selling:.*Retail"
+    timeout: 30000
+- assertNotVisible: "Currently selling:.*Wholesale.*"
+- tapOn:
+    id: "seller-channel-B2C-B2B"
+- extendedWaitUntil:
+    visible: "Currently selling:.*Retail and Wholesale"
+    timeout: 30000
+- assertNotVisible:
+    id: "seller-action-error"
+- takeScreenshot: 01-channels-both
+
+# ----------------------------------------------------------------- documents
+- scrollUntilVisible:
+    element:
+      id: "seller-document-upload-library"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Verification documents"
+- assertVisible: "No documents uploaded yet\\."
+- assertVisible:
+    id: "seller-documents-uploaded"
+    text: "0"
+# The type is chosen before the picture: every type the server accepts is offered.
+- scrollUntilVisible:
+    element:
+      id: "seller-document-type"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "seller-document-type"
+- extendedWaitUntil:
+    visible:
+      id: "seller-document-type-option-PAN_CARD"
+    timeout: 15000
+- assertVisible:
+    id: "seller-document-type-option-GST_CERTIFICATE"
+- assertVisible:
+    id: "seller-document-type-option-BANK_PROOF"
+- tapOn:
+    id: "seller-document-type-option-PAN_CARD"
+- extendedWaitUntil:
+    visible:
+      id: "seller-document-type"
+      text: "Document type: PAN card"
+    timeout: 15000
+# The two ways to supply a picture. Present; not tapped (they leave the app).
+- scrollUntilVisible:
+    element:
+      id: "seller-document-upload-camera"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "seller-document-upload-library"
+    text: "Choose a photo of the document"
+- assertVisible:
+    id: "seller-document-upload-camera"
+    text: "Photograph the document"
+- takeScreenshot: 01-documents-empty
+
+# ----------------------------------------------------------------- submission
+- scrollUntilVisible:
+    element:
+      id: "seller-submit-verification"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Upload at least one document first\\."
+- assertVisible:
+    id: "seller-submit-verification"
+    text: "Submit for review"
+    enabled: false
+# Nothing has been reviewed, so there is no history to show.
+- assertNotVisible:
+    id: "seller-review-history"
+- takeScreenshot: 01-submit-blocked
+
+# ----------------------------------------------------------------- the workspace is closed
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertNotVisible:
+    id: "hub-area-catalogue"
+- assertNotVisible:
+    id: "seller-home-header"
+
+# A seller screen opened directly asks the server, and shows what it answered.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-error"
+    timeout: 60000
+- assertVisible: "Could not load your products"
+- assertVisible: "Your seller account is still under review"
+- assertNotVisible:
+    id: "vendor-product-[0-9a-f]{24}"
+- takeScreenshot: 01-pending-catalogue-refused
+
+# ----------------------------------------------------------------- profile
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-VENDOR"
+    direction: DOWN
+    timeout: 60000
+# Already a seller: the invitation to become one is gone.
+- assertNotVisible:
+    id: "profile-sell"
+- takeScreenshot: 01-profile-seller-console
+- tapOn:
+    id: "profile-workspace-VENDOR"
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "seller-status"

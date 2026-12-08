@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { Input, Select } from '@/components/ui/Input';
 import { Badge } from '@/components/ui/Badge';
 import { Alert } from '@/components/ui/Alert';
+import { PAYMENT_VERIFYING_MESSAGE, isPaymentBeingVerified } from '@/features/payments/paymentRecovery';
 import { Modal, ConfirmDialog } from '@/components/ui/Modal';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -13,6 +14,9 @@ import { formatMoney } from '@/lib/money';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { FulfillmentTimeline, ShipmentCard } from '@/features/b2b/FulfillmentTimeline';
 import { DISPUTE_REASON_OPTIONS } from '@/features/b2b/disputeDisplay';
+import { useOrderInvoices } from '@/features/orders/useInvoices';
+import { InvoicesCard } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 import {
   useB2BOrder,
   useCancelB2BOrder,
@@ -41,6 +45,8 @@ export function B2BOrderDetail() {
 
   const cancelOrder = useCancelB2BOrder('customer');
   const confirmDelivery = useConfirmDelivery('customer');
+  // The supplier's invoice, once the order has shipped; asked again as the status moves.
+  const invoices = useOrderInvoices(orderId, { enabled: Boolean(data?.order), status: data?.order?.status });
 
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [showRefund, setShowRefund] = useState(false);
@@ -66,7 +72,8 @@ export function B2BOrderDetail() {
     );
   }
 
-  const { order, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute } = data;
+  const { order, shipments, canCancel, canConfirmDelivery, canRequestRefund, canDispute, paymentRecovery } = data;
+  const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
   const busy = cancelOrder.isPending || confirmDelivery.isPending;
   const failure = cancelOrder.error ?? confirmDelivery.error;
 
@@ -94,7 +101,7 @@ export function B2BOrderDetail() {
         <div className="flex flex-wrap gap-2">
           {order.paymentStatus !== 'VERIFIED' && order.status === 'PAYMENT_PENDING' && (
             <Link to={`/orders/${order.id}/pay`}>
-              <Button>Pay now</Button>
+              <Button>{paymentVerifying ? 'Check payment status' : 'Pay now'}</Button>
             </Link>
           )}
           {canConfirmDelivery && (
@@ -126,6 +133,12 @@ export function B2BOrderDetail() {
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
 
+      {paymentVerifying && (
+        <Alert tone="warning" title="Your payment is being verified">
+          <p>{PAYMENT_VERIFYING_MESSAGE}</p>
+        </Alert>
+      )}
+
       {order.disputeId && (
         <Alert tone="danger" title="This order is in dispute">
           <p>The supplier has been notified. Fulfilment is paused until it is settled.</p>
@@ -152,7 +165,7 @@ export function B2BOrderDetail() {
         </Alert>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[2fr_1fr]">
         <div className="flex flex-col gap-6">
           <Card>
             <Card.Header title="What you ordered" />
@@ -238,6 +251,11 @@ export function B2BOrderDetail() {
             </Card>
           )}
 
+          <InvoicesCard
+            query={invoices}
+            linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(order.id, invoice.id)}
+          />
+
           <Card>
             <Card.Header title="Delivering to" />
             <Card.Body className="text-sm text-ink">
@@ -257,7 +275,11 @@ export function B2BOrderDetail() {
         open={confirmCancel}
         onCancel={() => setConfirmCancel(false)}
         onConfirm={async () => {
-          await cancelOrder.mutateAsync({ orderId: order.id });
+          try {
+            await cancelOrder.mutateAsync({ orderId: order.id });
+          } catch {
+            // Refused (a payment is still being verified): said in the alert above.
+          }
           setConfirmCancel(false);
         }}
         title="Cancel this order?"

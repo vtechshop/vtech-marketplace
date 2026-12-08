@@ -1,0 +1,199 @@
+# ==========================================================================
+#  CUSTOMER 27 — Terms, Privacy Policy, Refund & Cancellation Policy
+# ==========================================================================
+#
+# PROVES, for each of the three pages
+#   - It opens (whoever is or is not signed in) with its heading, the "Legal"
+#     label and its one-line description.
+#   - "On this page" lists the sections, numbered, starting with the first.
+#   - Tapping an entry in "On this page" scrolls to that section: the section
+#     was not on screen before the tap and is after it, under its numbered
+#     heading. (Terms: an early section and the last; the others: the last.)
+#   - The page can be left: "Back to the storefront" at its foot (Terms), the
+#     arrow in its header (Privacy), the phone's back button (Refund policy).
+#
+# PRECONDITIONS  none. Does not change who is signed in.
+# LEAVES BEHIND  nothing.
+#
+# NOT AUTOMATABLE  the links INSIDE the paragraphs (to another policy, to
+#   "Your orders") are spans of a paragraph's text, not elements of their own,
+#   so they cannot be addressed one by one; flow 28 taps one by its position.
+#   "Last updated" is printed only when the business has supplied a date, which
+#   this build has not been checked for - it is asserted only if present.
+appId: host.exp.exponent
+name: Customer 27 - Legal pages and their contents navigation
+---
+# ================================================================= Terms
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/terms
+- extendedWaitUntil:
+    visible:
+      id: "legal-terms"
+    timeout: 60000
+- assertVisible: "Terms & Conditions"
+- assertVisible: "Legal"
+- assertVisible: "The rules for buying, selling and promoting on Marketplace."
+- runFlow:
+    when:
+      visible:
+        id: "legal-last-updated"
+    commands:
+      - assertVisible: "Last updated: .+"
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-eligibility"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "On this page"
+- assertVisible:
+    id: "legal-contents-introduction"
+    text: '1\. Introduction'
+- assertVisible:
+    id: "legal-contents-acceptance"
+    text: '2\. Acceptance of Terms'
+- assertVisible:
+    id: "legal-contents-eligibility"
+    text: '3\. Eligibility'
+- takeScreenshot: customer-27-terms-top
+
+# An early section.
+- assertNotVisible:
+    id: "legal-section-eligibility"
+- tapOn:
+    id: "legal-contents-eligibility"
+- extendedWaitUntil:
+    visible:
+      text: '3\. Eligibility'
+      childOf:
+        id: "legal-section-eligibility"
+    timeout: 20000
+- takeScreenshot: customer-27-terms-jump-eligibility
+
+# Back up to the contents, and on to the last section.
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-contact"
+    direction: UP
+    timeout: 90000
+- assertVisible:
+    id: "legal-contents-contact"
+    text: '20\. Contact Information'
+- assertNotVisible:
+    id: "legal-section-contact"
+- tapOn:
+    id: "legal-contents-contact"
+- extendedWaitUntil:
+    visible:
+      text: '20\. Contact Information'
+      childOf:
+        id: "legal-section-contact"
+    timeout: 20000
+- takeScreenshot: customer-27-terms-jump-last
+
+# The foot of the page leads back to the storefront.
+- scrollUntilVisible:
+    element:
+      id: "legal-back-to-storefront"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "legal-back-to-storefront"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+
+# ================================================================= Privacy Policy
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/privacy
+- extendedWaitUntil:
+    visible:
+      id: "legal-privacy"
+    timeout: 60000
+- assertVisible: "Privacy Policy"
+- assertVisible: "What personal information Marketplace handles, and why."
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-introduction"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "On this page"
+- assertVisible:
+    id: "legal-contents-introduction"
+    text: '1\. Introduction'
+- takeScreenshot: customer-27-privacy-top
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-contact"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "legal-contents-contact"
+    text: '20\. Contact / Privacy Requests'
+- assertNotVisible:
+    id: "legal-section-contact"
+- tapOn:
+    id: "legal-contents-contact"
+- extendedWaitUntil:
+    visible:
+      text: '20\. Contact / Privacy Requests'
+      childOf:
+        id: "legal-section-contact"
+    timeout: 20000
+- takeScreenshot: customer-27-privacy-jump-last
+- tapOn:
+    id: "workspace-back"
+- extendedWaitUntil:
+    notVisible:
+      id: "legal-privacy"
+    timeout: 30000
+
+# ================================================================= Refund & Cancellation Policy
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/refund-policy
+- extendedWaitUntil:
+    visible:
+      id: "legal-refund-policy"
+    timeout: 60000
+- assertVisible: "Refund & Cancellation Policy"
+- assertVisible: "When an order on Marketplace can be cancelled, returned or refunded."
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-overview"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "On this page"
+- assertVisible:
+    id: "legal-contents-overview"
+    text: '1\. Overview'
+- takeScreenshot: customer-27-refund-top
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-contact"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "legal-contents-contact"
+    text: '20\. Contact / Support'
+- assertNotVisible:
+    id: "legal-section-contact"
+- tapOn:
+    id: "legal-contents-contact"
+- extendedWaitUntil:
+    visible:
+      text: '20\. Contact / Support'
+      childOf:
+        id: "legal-section-contact"
+    timeout: 20000
+- takeScreenshot: customer-27-refund-jump-last
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: "legal-refund-policy"
+    timeout: 30000

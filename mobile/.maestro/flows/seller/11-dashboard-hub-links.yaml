@@ -1,0 +1,363 @@
+# ==========================================================================
+#  SELLER 11 — every way out of the dashboard opens its screen
+# ==========================================================================
+#
+# PROVES   each link on the seller dashboard is tapped, lands on the screen it
+#          names (identified by something only that screen has), shows no load
+#          error, and Back returns to the dashboard:
+#            header   Add product · Account settings (→ and "Go to dashboard")
+#            balance  the payout balance card → Earnings
+#            tiles    Products · Low stock · Orders
+#            hub      Your products · Add a product · Inventory · Retail orders ·
+#                     Quotation requests · Wholesale orders · Disputes ·
+#                     Sponsored ads · Sponsored placements · Placement auctions ·
+#                     My bids · Earnings and payouts · Payouts ·
+#                     Selling channels · Documents
+#          This is the area's NAVIGATION flow: nothing is opened by route after
+#          the dashboard itself.
+# NEEDS    seed: audit.vendor.a@example.com, approved.
+# LEAVES   nothing changed. Nothing is saved on any screen it opens.
+#
+# What the wholesale, dispute and advertising screens DO is other areas' work;
+# here they only have to open.
+appId: host.exp.exponent
+name: Seller 11 - every dashboard link opens its screen
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 60000
+
+# ----------------------------------------------------------------- header
+- tapOn:
+    id: "hub-add-product"
+- extendedWaitUntil:
+    visible:
+      id: "product-name"
+    timeout: 30000
+- assertVisible: "Saves as a draft\\. You add images, wholesale terms and submit for review next\\."
+- back
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 30000
+
+- tapOn:
+    id: "hub-account-settings"
+- extendedWaitUntil:
+    visible:
+      id: "seller-go-dashboard"
+    timeout: 30000
+- assertVisible:
+    text: "Approved seller"
+    childOf:
+      id: "seller-status"
+- takeScreenshot: 11-account-settings
+# The account screen's own way back.
+- tapOn:
+    id: "seller-go-dashboard"
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 30000
+
+# ----------------------------------------------------------------- balance card
+- scrollUntilVisible:
+    element:
+      id: "hub-balance"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-balance"
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 30000
+- assertNotVisible:
+    id: "vendor-earnings-error"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "hub-balance"
+    timeout: 30000
+
+# ----------------------------------------------------------------- tiles
+- scrollUntilVisible:
+    element:
+      id: "tile-products"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "tile-products"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-add"
+    timeout: 30000
+- back
+- scrollUntilVisible:
+    element:
+      id: "tile-low-stock"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "tile-low-stock"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-low-stock-toggle"
+    timeout: 30000
+- back
+- scrollUntilVisible:
+    element:
+      id: "tile-orders"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "tile-orders"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-orders-channel-B2C"
+    timeout: 30000
+- back
+
+# ----------------------------------------------------------------- Catalogue
+- scrollUntilVisible:
+    element:
+      id: "hub-products"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-products"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-total"
+    timeout: 30000
+- assertVisible:
+    id: "vendor-product-search"
+- assertNotVisible:
+    id: "vendor-product-error"
+- takeScreenshot: 11-your-products
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-product-new"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-product-new"
+- extendedWaitUntil:
+    visible:
+      id: "product-sku"
+    timeout: 30000
+- back
+
+# ----------------------------------------------------------------- Stock
+- scrollUntilVisible:
+    element:
+      id: "hub-inventory"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-inventory"
+- extendedWaitUntil:
+    visible:
+      id: "inventory-total"
+    timeout: 30000
+- assertNotVisible:
+    id: "inventory-error"
+- takeScreenshot: 11-inventory
+- back
+
+# ----------------------------------------------------------------- Retail
+- scrollUntilVisible:
+    element:
+      id: "hub-retail-orders"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-retail-orders"
+- extendedWaitUntil:
+    visible: "Orders placed from the storefront\\. Payment is verified before an order reaches you\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "vendor-orders-error"
+- takeScreenshot: 11-retail-orders
+- back
+
+# ----------------------------------------------------------------- Wholesale
+- scrollUntilVisible:
+    element:
+      id: "hub-rfqs"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-rfqs"
+- extendedWaitUntil:
+    visible: "Requests from business buyers, your quotations and every negotiation.*"
+    timeout: 30000
+- assertNotVisible: "Could not load your requests"
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-wholesale-orders"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-wholesale-orders"
+- extendedWaitUntil:
+    visible: "Orders from accepted quotations\\. Payment is verified before an order reaches you\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "vendor-orders-error"
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-disputes"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-disputes"
+- extendedWaitUntil:
+    visible: "Complaints raised by buyers against your orders\\."
+    timeout: 30000
+- assertNotVisible: "Could not load disputes"
+- back
+
+# ----------------------------------------------------------------- Advertising
+- scrollUntilVisible:
+    element:
+      id: "hub-campaigns"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-campaigns"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 30000
+- assertNotVisible: "Could not load your campaigns"
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-bookings"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-bookings"
+- extendedWaitUntil:
+    visible: "The placements you have won\\. Each runs for one month.*"
+    timeout: 30000
+- assertNotVisible: "Could not load your placements"
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-auctions"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-auctions"
+- extendedWaitUntil:
+    visible: "Bid for a sponsored space for one month\\..*"
+    timeout: 30000
+- assertVisible:
+    id: "auctions-tab-.*"
+    index: 0
+- assertNotVisible: "Could not load the auctions"
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-ad-bids"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-ad-bids"
+- extendedWaitUntil:
+    visible: "Bid for a sponsored space for one month\\..*"
+    timeout: 30000
+- back
+
+# ----------------------------------------------------------------- Earnings
+- scrollUntilVisible:
+    element:
+      id: "hub-settlements"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-settlements"
+- extendedWaitUntil:
+    visible:
+      id: "balance-available"
+    timeout: 30000
+- assertVisible: "Ready to pay out to your bank\\."
+- takeScreenshot: 11-earnings
+- back
+
+- scrollUntilVisible:
+    element:
+      id: "hub-payouts"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-payouts"
+- extendedWaitUntil:
+    visible: "Where your money goes, and everything we have sent you\\."
+    timeout: 30000
+- assertNotVisible:
+    id: "vendor-payouts-error"
+- takeScreenshot: 11-payouts
+- back
+
+# ----------------------------------------------------------------- Account
+- scrollUntilVisible:
+    element:
+      id: "hub-channels"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "hub-channels"
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Currently selling:.*Retail and Wholesale"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "seller-channel-B2C-B2B"
+- back
+
+- extendedWaitUntil:
+    visible:
+      id: "hub-documents"
+    timeout: 30000
+- tapOn:
+    id: "hub-documents"
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 30000
+- scrollUntilVisible:
+    element: "Verification documents"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Stored privately\\. Only you and our review team can open them\\."
+- takeScreenshot: 11-account-documents
+- back
+- extendedWaitUntil:
+    visible:
+      id: "hub-documents"
+    timeout: 30000

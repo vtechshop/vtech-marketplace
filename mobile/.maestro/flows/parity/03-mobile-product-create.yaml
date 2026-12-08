@@ -1,0 +1,83 @@
+# ==========================================================================
+#  PARITY, MOBILE -> WEB — a product made on the phone
+# ==========================================================================
+#
+# The seller creates "Parity Mobile Saw ${RUN_ID}" on the phone, through the
+# app's own form: SKU PAR-M-${RUN_ID}, brand PhoneBrand, MRP 2500, selling
+# price 2100. The app must land on that product's editor as a draft.
+#
+# AFTERWARDS (on the WEBSITE): the seller's product list and editor there must
+# show the same product with the same values.
+appId: host.exp.exponent
+name: Parity mobile to web - product created on the phone
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/product/new
+- extendedWaitUntil:
+    visible:
+      id: "product-name"
+    timeout: 60000
+- tapOn:
+    id: "product-name"
+- inputText: ${'Parity Mobile Saw ' + RUN_ID}
+- tapOn:
+    id: "product-sku"
+- inputText: ${'PAR-M-' + RUN_ID}
+- tapOn:
+    id: "product-brand"
+- inputText: "PhoneBrand"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-category"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-category"
+- tapOn:
+    id: "product-category-option-.*"
+    text: ".*Cordless Drills"
+- scrollUntilVisible:
+    element:
+      id: "product-mrp"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-mrp"
+- inputText: "2500"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-retail-price"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-retail-price"
+- inputText: "2100"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: parity-03-form-filled
+- tapOn:
+    id: "product-save"
+# Saved: the app is on the new product's editor, and it is a draft.
+- extendedWaitUntil:
+    visible:
+      id: "product-title"
+      text: ${'Parity Mobile Saw ' + RUN_ID}
+    timeout: 60000
+- assertVisible:
+    id: "product-status"
+    text: "Draft"
+- assertNotVisible:
+    id: "product-save-error"
+- takeScreenshot: parity-03-created

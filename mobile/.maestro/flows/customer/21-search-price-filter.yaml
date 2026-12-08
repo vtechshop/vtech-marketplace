@@ -1,0 +1,191 @@
+# ==========================================================================
+#  CUSTOMER 21 — filtering the catalogue by price
+# ==========================================================================
+#
+# PROVES
+#   - A maximum below the minimum is refused in the sheet ("Must not be below
+#     the minimum") and "Show results" cannot be pressed.
+#   - A range (₹500 - ₹1,000) is applied and shown as one chip; sorted low to
+#     high the first price is not below ₹500, and sorted high to low it is not
+#     above ₹1,000 - read from the cards, so the range is really the server's.
+#   - A minimum alone reads "Over ...", a maximum alone reads "Under ...".
+#   - The price chip's own tap removes the range.
+#
+# PRECONDITIONS  the demo seed has products between ₹500 and ₹1,000 (the three
+#   helmets). Signed in or out; does not change who is.
+# LEAVES BEHIND  nothing. The Search tab is left clean.
+appId: host.exp.exponent
+name: Customer 21 - Price range filter
+---
+- runFlow: parts-a/reset-search.yaml
+
+# ----------------------------------------------------------------- an impossible range
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-min-price"
+    timeout: 30000
+- tapOn:
+    id: "filter-min-price"
+- inputText: "1000"
+- hideKeyboard
+- tapOn:
+    id: "filter-max-price"
+- inputText: "500"
+- hideKeyboard
+- assertVisible: "Must not be below the minimum"
+- assertVisible:
+    id: "filters-apply"
+    enabled: false
+- takeScreenshot: customer-21-invalid-range
+
+# ----------------------------------------------------------------- ₹500 to ₹1,000
+- tapOn:
+    id: "filter-min-price"
+- eraseText: 8
+- inputText: "500"
+- hideKeyboard
+- tapOn:
+    id: "filter-max-price"
+- eraseText: 8
+- inputText: "1000"
+- hideKeyboard
+- assertNotVisible: "Must not be below the minimum"
+- assertVisible:
+    id: "filters-apply"
+    enabled: true
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-price"
+      text: "Remove filter: ₹500.00 . ₹1,000.00"
+    timeout: 30000
+- assertVisible:
+    id: "search-filters"
+    text: 'Filters \(1\)'
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+      text: "Showing [0-9]+ of [0-9]+ products?"
+    timeout: 45000
+- takeScreenshot: customer-21-range-applied
+
+# Low to high: nothing cheaper than the minimum comes first.
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-price_asc"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Price: low to high"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${var t = maestro.copiedText; output.lowest = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- assertTrue:
+    condition: ${output.lowest >= 500 && output.lowest <= 1000}
+    label: "The cheapest product shown is inside 500 - 1000"
+
+# High to low: nothing dearer than the maximum comes first.
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-price_desc"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Price: high to low"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "search-count"
+    timeout: 45000
+- copyTextFrom:
+    id: "product-card-.*"
+    text: "(?!.*, sponsored).*"
+    index: 0
+- evalScript: ${var t = maestro.copiedText; output.highest = parseFloat(t.substring(t.lastIndexOf(', ') + 2).replace(/[^0-9.]/g, ''))}
+- assertTrue:
+    condition: ${output.highest >= 500 && output.highest <= 1000}
+    label: "The dearest product shown is inside 500 - 1000"
+- takeScreenshot: customer-21-range-sorted
+
+# ----------------------------------------------------------------- a minimum alone
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-max-price"
+    timeout: 30000
+- tapOn:
+    id: "filter-max-price"
+- eraseText: 8
+- hideKeyboard
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-min"
+      text: "Remove filter: Over ₹500.00"
+    timeout: 30000
+- assertNotVisible:
+    id: "filter-chip-price"
+
+# ----------------------------------------------------------------- a maximum alone
+- tapOn:
+    id: "search-filters"
+- extendedWaitUntil:
+    visible:
+      id: "filter-min-price"
+    timeout: 30000
+- tapOn:
+    id: "filter-min-price"
+- eraseText: 8
+- hideKeyboard
+- tapOn:
+    id: "filter-max-price"
+- inputText: "1000"
+- hideKeyboard
+- tapOn:
+    id: "filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-max"
+      text: "Remove filter: Under ₹1,000.00"
+    timeout: 30000
+- assertNotVisible:
+    id: "filter-chip-min"
+- takeScreenshot: customer-21-under-chip
+
+# ----------------------------------------------------------------- the chip takes it off
+- tapOn:
+    id: "filter-chip-max"
+- extendedWaitUntil:
+    notVisible:
+      id: "filter-chip-max"
+    timeout: 15000
+- assertNotVisible:
+    id: "filter-clear-all"
+- assertVisible:
+    id: "search-filters"
+    text: "Filters"
+
+# ----------------------------------------------------------------- back to Relevance
+- tapOn:
+    id: "search-sort"
+- tapOn:
+    id: "search-sort-option-relevance"
+- extendedWaitUntil:
+    visible:
+      id: "search-sort"
+      text: "Sort by: Relevance"
+    timeout: 15000

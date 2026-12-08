@@ -1,0 +1,30 @@
+# CUSTOMER (part) - the cart is empty, by the app's own "Clear cart" and its confirm.
+#
+#   - runFlow: parts-b/empty-cart.yaml
+#
+# NEEDS somebody signed in. LEAVES the phone on the (empty) Cart tab.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible: "Your cart is empty|Subtotal"
+    timeout: 60000
+- runFlow:
+    when:
+      visible:
+        id: "cart-clear"
+    commands:
+      - tapOn:
+          id: "cart-clear"
+      - extendedWaitUntil:
+          visible:
+            id: "cart-clear-dialog-confirm"
+          timeout: 15000
+      - tapOn:
+          id: "cart-clear-dialog-confirm"
+- extendedWaitUntil:
+    visible: "Your cart is empty"
+    timeout: 30000

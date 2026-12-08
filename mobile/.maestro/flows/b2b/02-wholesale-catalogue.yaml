@@ -1,0 +1,206 @@
+# ==========================================================================
+#  WHOLESALE 02 — the wholesale catalogue: search, category, filters, sort
+# ==========================================================================
+#
+# PROVES, as the seeded business buyer and reached from the wholesale home:
+#   - search (server-side) narrows the catalogue and an empty result says so
+#   - a category (server-side) narrows it, and shows as a removable chip
+#   - the client-side filters (brand, MOQ) are offered because every match is
+#     on one page, narrow what is shown, and say "n of m listings"
+#   - each sort order puts a different, known listing first
+#   - LAST: the card's own "Request a quote" opens the request form with that
+#     product chosen
+#
+# NUMBERS: other areas' flows may publish wholesale listings during a run, so
+# totals are matched as numbers and the assertions rest on which SEEDED
+# listings are present or absent.
+# PAGING: the seed has 7 wholesale listings and a page holds 60, so the pager
+# is never drawn here — not exercisable on this stack.
+#
+# PRECONDITIONS: seed only. LEAVES BEHIND: nothing (no request is sent).
+appId: host.exp.exponent
+name: Wholesale 02 - catalogue search, category, filters and sort
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- home -> catalogue
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- extendedWaitUntil:
+    visible:
+      id: "b2b-browse-catalogue"
+    timeout: 60000
+- assertVisible:
+    id: "b2b-request-quote"
+- takeScreenshot: b2b-02-wholesale-home
+- tapOn:
+    id: "b2b-browse-catalogue"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-count"
+    timeout: 60000
+- assertVisible: "All wholesale listings"
+- assertVisible:
+    id: "wholesale-count"
+    text: "[0-9]+ listings"
+- takeScreenshot: b2b-02-catalogue
+
+# ---------------------------------------------------------------- search
+- tapOn:
+    id: "wholesale-search"
+- inputText: "RivalTech"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Results for .RivalTech."
+    timeout: 30000
+- extendedWaitUntil:
+    visible: "RivalTech .*, wholesale .*"
+    timeout: 30000
+- assertNotVisible: "ProDrill .*, wholesale .*"
+- assertNotVisible: "CutMaster .*, wholesale .*"
+
+# Nothing matches: said plainly, with the way back.
+- tapOn:
+    id: "wholesale-search"
+- eraseText: 30
+- inputText: "zzqqnothing"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "No wholesale products found"
+    timeout: 30000
+- assertVisible: "Nothing offered for wholesale matches .zzqqnothing.\\."
+- tapOn: "Clear search and filters"
+- extendedWaitUntil:
+    visible: "All wholesale listings"
+    timeout: 30000
+
+# ---------------------------------------------------------------- category (server-side)
+- tapOn:
+    id: "wholesale-filters"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-filters-apply"
+    timeout: 30000
+- tapOn:
+    id: "wholesale-filter-category"
+- tapOn: "Cordless Drills"
+- tapOn:
+    id: "wholesale-filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-chip-category"
+    timeout: 30000
+- assertVisible: "Cordless Drills"
+- assertNotVisible: "No wholesale products found"
+
+# ---------------------------------------------------------------- brand (client-side, within the category)
+- tapOn:
+    id: "wholesale-filters"
+- scrollUntilVisible:
+    element:
+      id: "wholesale-filter-brand"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "wholesale-filter-brand"
+- tapOn:
+    id: "wholesale-filter-brand-option-RivalTech"
+- tapOn:
+    id: "wholesale-filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-chip-brand"
+    timeout: 30000
+- assertVisible:
+    id: "wholesale-count"
+    text: "[0-9]+ of [0-9]+ listings"
+- assertVisible: "RivalTech Hammer Drill, wholesale .*"
+- assertNotVisible: "ProDrill .*, wholesale .*"
+- takeScreenshot: b2b-02-category-and-brand
+
+# "Clear all" takes every filter off.
+- tapOn:
+    id: "wholesale-clear-all"
+- extendedWaitUntil:
+    notVisible:
+      id: "wholesale-chip-category"
+    timeout: 30000
+- assertVisible: "All wholesale listings"
+
+# ---------------------------------------------------------------- MOQ (client-side)
+# Only the heavy grinder has a minimum of five or fewer.
+- tapOn:
+    id: "wholesale-filters"
+- scrollUntilVisible:
+    element:
+      id: "wholesale-filter-moq"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "wholesale-filter-moq"
+- tapOn:
+    id: "wholesale-filter-moq-option-5"
+- tapOn:
+    id: "wholesale-filters-apply"
+- extendedWaitUntil:
+    visible:
+      id: "wholesale-chip-moq"
+    timeout: 30000
+- assertVisible: "CutMaster 1200W Heavy Grinder, wholesale .*"
+- assertNotVisible: "ProDrill .*, wholesale .*"
+- assertNotVisible: "RivalTech .*, wholesale .*"
+# Removing the chip removes the filter.
+- tapOn:
+    id: "wholesale-chip-moq"
+- extendedWaitUntil:
+    notVisible:
+      id: "wholesale-chip-moq"
+    timeout: 30000
+
+# ---------------------------------------------------------------- sort (client-side)
+# Lowest minimum first: the grinder (5). Cheapest first: the cut-resistant gloves.
+- tapOn:
+    id: "wholesale-sort"
+- tapOn:
+    id: "wholesale-sort-option-moq_asc"
+- extendedWaitUntil:
+    visible: "CutMaster 1200W Heavy Grinder, wholesale .*"
+    timeout: 30000
+- assertNotVisible: "GripSafe Cut-Resistant Gloves, wholesale .*"
+- tapOn:
+    id: "wholesale-sort"
+- tapOn:
+    id: "wholesale-sort-option-price_asc"
+- extendedWaitUntil:
+    visible: "GripSafe Cut-Resistant Gloves, wholesale .*"
+    timeout: 30000
+- assertNotVisible: "CutMaster 1200W Heavy Grinder, wholesale .*"
+- takeScreenshot: b2b-02-sorted-by-price
+
+# ---------------------------------------------------------------- the card's own action (last)
+# The button sits inside the listing's card. Nothing is sent: the form opens
+# with the product chosen, and the flow steps back out.
+- tapOn:
+    id: "wholesale-search"
+- inputText: "CutMaster 1200W"
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "Results for .CutMaster 1200W."
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "GripSafe Cut-Resistant Gloves, wholesale .*"
+    timeout: 30000
+- tapOn:
+    id: "request-quote-.*"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-change"
+    timeout: 60000
+- assertVisible: "CutMaster 1200W Heavy Grinder"
+- assertVisible: ".*Minimum order 5 .*"
+- back

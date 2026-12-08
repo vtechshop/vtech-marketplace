@@ -124,18 +124,30 @@ what breaks if nothing does:
 | `inventory.releaseExpired` | opportunistically on **every order placement** (bounded to 20) | stock stays held longer on a quiet platform; self-heals on the next order |
 | `settlement.releaseDueEntries` | admin sweep endpoint, **and per-payee inside `requestPayout`** | nothing — a payout releases its own due entries first |
 | `commission.promotePayable` | **the `marketplace-affiliate-housekeeping` cron in `server/render.yaml`**, daily at 02:00 UTC, running `npm run housekeeping:affiliate` | **affiliates can never be paid.** APPROVED -> PAYABLE is the only edge into PAYABLE, and a payout claims only PAYABLE rows, so every payout request answers "There is nothing payable to pay out yet" for ever |
-| `notificationDelivery.processDue` | `POST /api/v1/admin/notification-deliveries/process` | **email is never sent.** In-app notifications are unaffected |
-| `notificationDelivery.recoverStale` | `processDue` also claims expired leases | nothing |
+| `notificationDelivery.processDue` | **the in-process scheduler** (`notifications.deliver` in `server/src/maintenance/index.js`), every `NOTIFICATION_SWEEP_INTERVAL_MS` (unset: one minute in production, off elsewhere); also `POST /api/v1/admin/notification-deliveries/process` by hand | **email and push are never sent.** In-app notifications are unaffected |
+| `notificationDelivery.recoverStale` | the same scheduled job, just before each `processDue` | a crashed send still goes out (`processDue` claims expired leases), but sits as PROCESSING in the admin screen until then |
 | `payment.expireStaleAttempts` | nothing | a stale attempt holds stock until the inventory sweep releases it |
 | `quotation.expireLapsed` | nothing | nothing — expiry is enforced **at accept time**, not by the label |
 | `rfq.expireOverdue` | nothing | a cosmetic status only |
 | `sponsorship.expireElapsed` | nothing | nothing — `isServable(now)` is re-checked at serve time |
 
-**The one thing an operator must STILL arrange: a periodic call to
-`POST /api/v1/admin/notification-deliveries/process`.** (The affiliate
-commission sweep above no longer needs arranging - the blueprint declares it.
-Delete that cron service and affiliate payouts stop working, so if you drive
-it from a different scheduler, drive it from something.)
+**Email and push delivery no longer needs an external cron.** The API process
+sends due deliveries and recovers crashed ones itself, every
+`NOTIFICATION_SWEEP_INTERVAL_MS` (unset: one minute in production; off on any
+non-production machine unless set, so a developer pointed at a shared database
+cannot take its deliveries). It is safe on several
+instances at once: each delivery is claimed with one conditional update, and a
+retried send carries the same provider idempotency key. It is OFF wherever
+`PAYMENT_SWEEP_INTERVAL_MS=0`, and `NOTIFICATION_SWEEP_INTERVAL_MS=0` turns it
+off on its own. **If you turn it off, something else must call the endpoint
+below, or no email or push is ever sent.** (The affiliate commission sweep
+above needs no arranging either - the blueprint declares it. Delete that cron
+service and affiliate payouts stop working, so if you drive it from a
+different scheduler, drive it from something.)
+
+The endpoint stays, for an administrator draining a backlog by hand (the admin
+screen's button) or for a deployment that drives delivery from outside the
+process:
 
 ```
 POST  https://<api-host>/api/v1/admin/notification-deliveries/process
@@ -146,8 +158,10 @@ POST  https://<api-host>/api/v1/admin/notification-deliveries/process
 ```
 
 Requires the `NOTIFICATION_MANAGE` permission; an unauthenticated call is 401.
-The path is pinned by a regression spec so it cannot drift away from this
-document again.
+An admin access token expires after `JWT_ACCESS_EXPIRES_IN` (15 minutes by
+default), so an unattended cron cannot hold one for long - another reason the
+in-process job is the default. The path is pinned by a regression spec so it
+cannot drift away from this document again.
 
 **Every minute** is the right cadence, and it follows from the existing retry
 schedule rather than being a guess: `NOTIFICATION_RETRY_MINUTES` defaults to
@@ -257,9 +271,11 @@ default password.
 2. `npm run migrate` against the target cluster — safe either side of the code
    deploy, no backfill. Then `npm run migrate:status` to confirm 0 pending.
 3. Verify `GET /health` returns 200 and `database.readyState === 1`.
-4. Arrange the periodic call to
-   `POST /api/v1/admin/notification-deliveries/process` (§4). **Without it no
-   email is ever sent, silently.**
+4. Confirm the boot log's `Maintenance scheduler started` line lists
+   `notifications.deliver` (§4). **If it does not, no email or push is ever
+   sent, silently** — either leave `PAYMENT_SWEEP_INTERVAL_MS` and
+   `NOTIFICATION_SWEEP_INTERVAL_MS` non-zero, or arrange your own periodic call
+   to `POST /api/v1/admin/notification-deliveries/process`.
 5. Create the first Super Admin with `npm run create-admin` (§8).
 6. Confirm the boot log carries **no** `[config]` warnings you did not expect —
    each one names a rail that is refusing to operate.

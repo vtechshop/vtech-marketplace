@@ -1,12 +1,13 @@
 import { test, expect, settled } from '../fixtures.mjs';
+import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legalOperator.mjs';
 
 /**
  * The Terms & Conditions page.
  *
  * A legal page is read before anybody has an account, so it has to open with
  * no session, from the foot of any page. And it must say nothing the platform
- * cannot back up: with no business details configured — which is how this
- * suite runs — it names no company, prints no address and shows no date.
+ * cannot back up: the business details it prints are VTech's published ones
+ * (`config/business.js`), and nothing beyond them.
  */
 
 const SECTIONS = [
@@ -100,19 +101,29 @@ test.describe('the Terms & Conditions page', () => {
     await expect(main(page).getByRole('heading', { level: 1, name: 'Terms & Conditions' })).toBeVisible();
   });
 
-  test('states no business detail that has not been supplied', async ({ page }) => {
+  test('names the operator with its published details, and nothing invented', async ({ page }) => {
     await page.goto('/terms');
     await settled(page);
     const text = await main(page).innerText();
 
-    // No date, no address block, no contact line and no placeholder standing in for one.
-    await expect(main(page).getByText(/last updated/i)).toHaveCount(0);
-    await expect(main(page).locator('address')).toHaveCount(0);
-    await expect(main(page).locator('a[href^="mailto:"], a[href^="tel:"]')).toHaveCount(0);
-    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx/i);
-    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
-    // It still says who "we" are, without naming a company it cannot name.
-    expect(text).toMatch(/the operator of /);
+    // Who "we" are: VTech, which runs the AgriMarket brand.
+    expect(text).toContain(`${BUSINESS.operatorName}, which operates ${BUSINESS.brandName}`);
+    await expect(main(page).getByText(`Last updated: ${BUSINESS.termsLastUpdated}`)).toBeVisible();
+    await expectOperatorContact(main(page));
+    // The governing law is VTech's own clause.
+    expect(text).toContain(BUSINESS.governingLaw);
+    expectNothingInvented(text);
+  });
+
+  test('links the Seller Terms and the Shipping & Delivery Policy', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+
+    await expect(main(page).getByRole('link', { name: 'Seller Terms', exact: true })).toHaveAttribute('href', '/seller-terms');
+    await expect(main(page).getByRole('link', { name: 'Shipping & Delivery Policy' })).toHaveAttribute(
+      'href',
+      '/shipping-policy',
+    );
   });
 
   test('makes no promise the platform does not keep', async ({ page }) => {

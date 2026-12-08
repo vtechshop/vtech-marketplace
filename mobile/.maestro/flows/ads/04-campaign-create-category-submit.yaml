@@ -1,0 +1,221 @@
+# ==========================================================================
+#  ADS 04 — a seller creates a CATEGORY campaign and submits it for review
+# ==========================================================================
+#
+# PROVES   "Advertise: A category of my products" swaps the product picker for
+#          the category picker; a category in which this seller has no published
+#          product is refused in the server's words; "Change" lets another be
+#          chosen; the saved draft opens, and "Submit for review" moves it to
+#          "In review", where it can no longer be edited or submitted again.
+# NEEDS    Seed state: the category tree (Industrial Supplies > Safety Equipment >
+#          Hand Protection) and ${VENDOR_EMAIL}'s published gloves in Hand Protection.
+#          The seller has no product filed directly under "Industrial Supplies".
+# LEAVES   A campaign "Maestro Cat Ad ${RUN_ID}" IN REVIEW, for flow 06 to decline.
+appId: host.exp.exponent
+name: Ads 04 - seller creates a category campaign and submits it
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 60000
+- tapOn:
+    id: "campaign-new"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-target-type"
+    timeout: 30000
+
+- tapOn:
+    id: "campaign-name"
+- inputText: ${output.catAdName}
+- hideKeyboard
+
+# ------------------------------------------------------------ the target type
+- tapOn:
+    id: "campaign-target-type"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-target-type-option-CATEGORY"
+    timeout: 30000
+- takeScreenshot: ads-04-target-type-sheet
+- tapOn:
+    id: "campaign-target-type-option-CATEGORY"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-search"
+    timeout: 30000
+- assertNotVisible:
+    id: "campaign-product-search"
+
+# ------------------------------------------------------------ a category the seller sells nothing in
+- tapOn:
+    id: "campaign-category-search"
+- inputText: "Industrial Supplies"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-option-.*"
+      text: "Industrial Supplies"
+    timeout: 30000
+- tapOn:
+    id: "campaign-category-option-.*"
+    text: "Industrial Supplies"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-selected"
+      text: "Industrial Supplies"
+    timeout: 30000
+
+- scrollUntilVisible:
+    element:
+      id: "campaign-budget"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-budget"
+- inputText: "300"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-bid"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-bid"
+- inputText: "3"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-starts"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-starts"
+- inputText: ${output.startDate}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-ends"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-ends"
+- inputText: ${output.endDate}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- scrollUntilVisible:
+    element: "You have no published products in that category\\."
+    direction: UP
+    timeout: 60000
+- takeScreenshot: ads-04-category-without-products
+
+# ------------------------------------------------------------ change it for one that has products
+- scrollUntilVisible:
+    element:
+      id: "campaign-category-change"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-category-change"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-search"
+    timeout: 30000
+- tapOn:
+    id: "campaign-category-search"
+- inputText: "Hand Prot"
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-option-.*"
+      text: "Hand Protection"
+    timeout: 30000
+- takeScreenshot: ads-04-category-picker-results
+- tapOn:
+    id: "campaign-category-option-.*"
+    text: "Hand Protection"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-category-selected"
+      text: "Hand Protection"
+    timeout: 30000
+
+- scrollUntilVisible:
+    element:
+      id: "campaign-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "campaign-save"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-new"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: ${output.catAdLink}
+    direction: DOWN
+    timeout: 60000
+
+# ------------------------------------------------------------ submit for review
+- tapOn:
+    text: ${output.catAdLink}
+- extendedWaitUntil:
+    visible:
+      id: "campaign-submit"
+    timeout: 30000
+- assertVisible:
+    text: "Draft"
+    childOf:
+      id: "campaign-status"
+- tapOn:
+    id: "campaign-submit"
+- extendedWaitUntil:
+    visible:
+      text: "In review"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible: "Waiting for our team to review it\\."
+- assertNotVisible:
+    id: "campaign-submit"
+- assertNotVisible:
+    id: "campaign-action-error"
+- takeScreenshot: ads-04-category-campaign-in-review
+
+# Budget, then targeting: a category, and no draft editor any more.
+- scrollUntilVisible:
+    element:
+      id: "campaign-remaining"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "campaign-spent"
+    text: ".*0\\.00 of .*300\\.00"
+- scrollUntilVisible:
+    element: "A category"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "campaign-draft-editor"
+# History: created, then submitted.
+- scrollUntilVisible:
+    element: "Submitted for review"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Created"

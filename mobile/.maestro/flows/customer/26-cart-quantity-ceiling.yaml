@@ -1,0 +1,115 @@
+# ==========================================================================
+#  CUSTOMER 26 — the most of one product a cart will hold (99)
+# ==========================================================================
+#
+# PROVES
+#   - On a product page "+" stops at 99: the button is disabled there and a
+#     further tap changes nothing.
+#   - Adding 99 puts a line of 99 in the cart, where "+" is disabled too (the
+#     cart's own limit, from the server) while "-" is offered.
+#   - Asking for more of the same product is refused by the SERVER, in its own
+#     words ("You can order up to 99 of an item at a time"), and the cart still
+#     holds 99.
+#
+# PRECONDITIONS  none beyond the demo seed (the run's shopper is registered on
+#   demand and its cart emptied first). The cart does not reserve stock, so
+#   this takes nothing from any other flow.
+# LEAVES BEHIND  the shopper with an empty cart. No order is placed.
+appId: host.exp.exponent
+name: Customer 26 - Cart quantity ceiling
+---
+- runFlow: parts-a/shopper.yaml
+- runFlow: parts-a/empty-cart.yaml
+- runFlow:
+    file: parts-a/open-product.yaml
+    env:
+      SKU: AUD-A-GLOVE-01
+      NAME: "GripSafe Cut-Resistant Gloves"
+- scrollUntilVisible:
+    element:
+      id: "quantity-plus"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "quantity-value"
+    text: "1"
+
+# ----------------------------------------------------------------- up to the ceiling
+# 98 taps reach 99; a few spare do no harm, because it stops there.
+- tapOn:
+    id: "quantity-plus"
+    repeat: 104
+    delay: 80
+    retryTapIfNoChange: false
+- repeat:
+    times: 40
+    while:
+      notVisible:
+        id: "quantity-value"
+        text: "99"
+    commands:
+      - tapOn:
+          id: "quantity-plus"
+          repeat: 5
+          delay: 80
+          retryTapIfNoChange: false
+- assertVisible:
+    id: "quantity-value"
+    text: "99"
+- assertVisible:
+    id: "quantity-plus"
+    enabled: false
+- assertVisible:
+    id: "quantity-minus"
+    enabled: true
+- takeScreenshot: customer-26-quantity-99
+
+# ----------------------------------------------------------------- 99 go in
+- tapOn:
+    id: "add-to-cart"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+      text: "Added to cart"
+    timeout: 30000
+
+# ----------------------------------------------------------------- 99 more do not
+- tapOn:
+    id: "add-to-cart"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "You can order up to 99 of an item at a time"
+    timeout: 30000
+- takeScreenshot: customer-26-server-refuses-over-99
+
+# ----------------------------------------------------------------- the cart holds 99, and offers no more
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /cart
+- extendedWaitUntil:
+    visible:
+      text: "99"
+      childOf:
+        id: "cart-line-.*"
+        containsDescendants:
+          - text: "GripSafe Cut-Resistant Gloves"
+    timeout: 45000
+- assertVisible:
+    text: '\+'
+    enabled: false
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GripSafe Cut-Resistant Gloves"
+- assertNotVisible:
+    text: "−"
+    enabled: false
+    childOf:
+      id: "cart-line-.*"
+      containsDescendants:
+        - text: "GripSafe Cut-Resistant Gloves"
+- takeScreenshot: customer-26-cart-line-99
+
+- runFlow: parts-a/empty-cart.yaml

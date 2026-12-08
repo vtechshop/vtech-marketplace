@@ -1,0 +1,123 @@
+# ==========================================================================
+#  AFFILIATE 31 — a payout request the server refuses, in the server's words
+# ==========================================================================
+#
+# WHICH REFUSALS CAN BE REACHED FROM THE SCREEN
+#   The app offers "Request ₹…" only when there is something available AND a
+#   payable destination (as the website does), so two of the server's refusals
+#   cannot be produced by pressing anything:
+#     "There is nothing payable to pay out yet."            (button is disabled)
+#     "Add a payout destination before requesting a payout." (button is disabled)
+#   Their disabled state is asserted in flows 03 and 32. The refusal that CAN
+#   be reached is the account-takeover defence: a destination changed within
+#   the cooling period (24 hours as seeded) may not be paid yet.
+#
+# PROVES
+#   - with commission available and a destination changed minutes ago
+#     (flow 30), "Request ₹…" asks first, naming the amount and the masked
+#     account; Cancel sends nothing
+#   - confirming is refused with the server's sentence — "This payout
+#     destination was changed recently. Payouts to it resume in about N
+#     hour(s)." — shown where the request was made
+#   - a refusal moves no money: the same amount is still available, and the
+#     button still offers it
+#
+# PRECONDITIONS
+#   1. Flow 26 in this run (an APPROVED commission of ₹100 or more).
+#   2. COORDINATOR STEP "promote" — see the report: the return window (15 days)
+#      has to be treated as closed, so the commission is PAYABLE.
+#   3. Flow 30 in this run, immediately before (destination just changed).
+#   4. The cooling period still at its seeded 24 hours — i.e. BEFORE the
+#      coordinator step that flow 32 needs.
+#
+# LEAVES BEHIND
+#   Nothing: no payout was created. Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 31 - payout request refused during the destination cooling period
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate/payouts
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 60000
+# Something has cleared. (If this fails, the "promote" step has not run.)
+- assertNotVisible:
+    id: "payout-available"
+    text: '₹0\.00'
+- copyTextFrom:
+    id: "payout-available"
+- evalScript: ${output.available = maestro.copiedText}
+- assertVisible: 'Ready to pay out to your bank\.'
+- takeScreenshot: affiliate-31-available
+
+- scrollUntilVisible:
+    element:
+      id: "payout-request"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-destination"
+    text: "Maestro Bank ••••9012"
+- assertVisible:
+    id: "payout-request"
+    text: 'Request ₹[0-9,]+\.[0-9]{2}'
+    enabled: true
+
+# Asked first; Cancel sends nothing.
+- tapOn:
+    id: "payout-request"
+- extendedWaitUntil:
+    visible: 'Request this payout\?'
+    timeout: 15000
+- assertVisible: '₹[0-9,]+\.[0-9]{2} will be sent to Maestro Bank ••••9012\.'
+- assertVisible:
+    id: "payout-confirm-confirm"
+    text: "Yes, pay me"
+- takeScreenshot: affiliate-31-confirm
+- tapOn:
+    id: "payout-confirm-cancel"
+- extendedWaitUntil:
+    notVisible: 'Request this payout\?'
+    timeout: 15000
+- assertNotVisible:
+    id: "payout-request-error"
+- assertNotVisible:
+    id: "payout-request-success"
+
+# Confirmed: the server refuses.
+- tapOn:
+    id: "payout-request"
+- tapOn:
+    id: "payout-confirm-confirm"
+- scrollUntilVisible:
+    element:
+      id: "payout-request-error"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: 'This payout destination was changed recently\. Payouts to it resume in about [0-9]+ hour\(s\)\.'
+- assertNotVisible:
+    id: "payout-request-success"
+- takeScreenshot: affiliate-31-refused-cooling-period
+
+# No money moved.
+- assertVisible:
+    id: "payout-request"
+    text: 'Request ₹[0-9,]+\.[0-9]{2}'
+    enabled: true
+- scrollUntilVisible:
+    element:
+      id: "payout-available"
+    direction: UP
+    timeout: 30000
+- copyTextFrom:
+    id: "payout-available"
+- assertTrue: ${maestro.copiedText == output.available}
+- assertNotVisible:
+    id: "payout-processing"

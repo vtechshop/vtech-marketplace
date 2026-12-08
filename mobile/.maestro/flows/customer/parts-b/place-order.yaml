@@ -1,0 +1,34 @@
+# ==========================================================================
+#  CUSTOMER (part) — place the order for what is in the cart
+# ==========================================================================
+#
+#   - runFlow: parts-b/place-order.yaml
+#
+# NOT A TEST BY ITSELF. The checkout screen itself is examined in
+# customer/32 and customer/50; this only gets an order placed.
+#
+# NEEDS   somebody signed in, with something in the cart and a delivery address.
+# DOES    opens Checkout, taps "Place order" once.
+# LEAVES  a new order waiting for payment, and the phone on its Payment screen
+#         at "how to pay" (nothing chosen, no attempt opened).
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "place-order"
+# The order is created, the cart emptied, and Payment replaces Checkout.
+- extendedWaitUntil:
+    visible: "You are about to pay .*"
+    timeout: 60000

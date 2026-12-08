@@ -1,0 +1,47 @@
+# ==========================================================================
+#  ADMIN — Categories: switch it back on
+# ==========================================================================
+#
+# PROVES  "Switch on" (one tap — restoring is not asked about) returns the
+#   category to Active: the row offers "Switch off" again and no longer reads
+#   "Switched off".
+#
+# PRECONDITIONS  11 ran in this run: "Maestro Cat ${RUN_ID}" is switched off.
+# LEAVES BEHIND  that category ACTIVE again (it cannot be deleted — the server
+#   has no delete). Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - switch the category back on
+---
+- evalScript: ${output.cat = 'Maestro Cat ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/categories
+- extendedWaitUntil:
+    visible:
+      id: "admin-category-add-name"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Switch on"
+      below: ${output.cat}
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Switched off"
+- tapOn:
+    text: "Switch on"
+    below: ${output.cat}
+- extendedWaitUntil:
+    visible:
+      text: "Switch off"
+      below: ${output.cat}
+    timeout: 30000
+- assertNotVisible: "Switched off"
+- assertNotVisible:
+    id: "admin-category-.*-error"
+- takeScreenshot: admin-13-category-active-again

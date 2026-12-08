@@ -288,6 +288,12 @@ export const updateSettingsSchema = z
         b2bFeeBasisPoints: z.number().int().min(0).max(10_000).nullable().optional(),
         sellerHoldDays: z.number().int().min(0).max(180).optional(),
         minimumPayoutAmount: z.number().int().min(0).optional(),
+        /**
+         * Whole hours, 0–720: the model's own bounds. The service has always
+         * applied this and the settings response has always shown it, but it
+         * was not declared here, so a PATCH dropped it without a word.
+         */
+        destinationChangeCoolingHours: z.number().int().min(0).max(720).optional(),
         sellerPayoutRequestsOpen: z.boolean().optional(),
         suspendedSellerPayoutsAllowed: z.boolean().optional(),
       })
@@ -302,6 +308,11 @@ export const updateSettingsSchema = z
         maxOrderAmount: z.number().int().min(1).nullable().optional(),
       })
       .optional(),
+    /**
+     * Phase 3.5. Only the switch itself: `enabledAt` is set by the server
+     * when it turns on, never taken from a request.
+     */
+    aiAutoApprove: z.object({ enabled: z.boolean() }).strict().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one setting to change',

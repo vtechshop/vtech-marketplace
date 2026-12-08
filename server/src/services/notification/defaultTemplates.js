@@ -85,6 +85,15 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ),
 
   /* --- Catalogue -------------------------------------------------------- */
+  CATEGORY_APPROVED: inApp(
+    'Category approved',
+    '{{categoryName}} is now a category. You can choose it for your products.',
+  ),
+  CATEGORY_REJECTED: both(
+    'Category not approved',
+    'Your request for the category {{categoryName}} was not approved. {{reason}}',
+    'Your category request',
+  ),
   PRODUCT_APPROVED: inApp('Product approved', '{{productName}} is now live and visible to buyers.'),
   PRODUCT_REJECTED: both(
     'Product not approved',
@@ -93,8 +102,13 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ),
   PRODUCT_SUSPENDED: both(
     'Product suspended',
-    '{{productName}} has been taken down. {{reason}}',
+    '{{productName}} has been taken down. {{reason}} You can correct it: saving a change returns it to draft, and it goes live again only after you submit it and it is reviewed.',
     'A product has been suspended',
+  ),
+  PRODUCT_REINSTATED: both(
+    'Product reinstated',
+    '{{productName}} has been reinstated and is visible to buyers again.',
+    'A product has been reinstated',
   ),
 
   /* --- Orders, buyer ---------------------------------------------------- */
@@ -405,6 +419,10 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ADMIN_DISPUTE_OPENED: inApp(
     'A dispute was opened',
     'Dispute {{disputeNumber}} was raised, citing {{reason}}.',
+  ),
+  ADMIN_CATEGORY_AWAITING_REVIEW: inApp(
+    'A category is awaiting approval',
+    '{{businessName}} asked for a new category: {{categoryName}}.',
   ),
   ADMIN_SELLER_AWAITING_REVIEW: inApp(
     'A seller is awaiting review',

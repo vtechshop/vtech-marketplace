@@ -2,6 +2,16 @@ import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
+import { uploadImage, verifyImageContent } from '../../middleware/upload.js';
+import * as banners from '../banners/banners.controller.js';
+import {
+  createBannerSchema,
+  updateBannerSchema,
+  bannerIdSchema,
+  bannerActiveSchema,
+  bannerOrderSchema,
+  bannerListSchema,
+} from '../banners/banners.validation.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
@@ -20,8 +30,11 @@ import * as adminDashboard from './dashboard/adminDashboard.controller.js';
 import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
 import * as adminSettings from './settings/adminSettings.controller.js';
+import * as invoices from '../invoices/invoices.controller.js';
+import { orderInvoiceParamsSchema, pdfQuerySchema } from '../invoices/invoices.validation.js';
 import * as adminSettlements from './settlements/adminSettlements.controller.js';
 import * as adminNotifications from './notifications/adminNotifications.controller.js';
+import { audit } from './adminAccessAudit.js';
 
 import {
   listSellersSchema,
@@ -31,11 +44,15 @@ import {
   sellerIdSchema,
   suspendSellerSchema,
   listPendingProductsSchema,
+  listAdminProductsSchema,
+  suspendProductSchema,
+  reinstateProductSchema,
   productIdParamSchema,
   reviewProductSchema,
   createCategorySchema,
   updateCategorySchema,
   categoryIdSchema,
+  rejectCategorySchema,
 } from '../vendor/vendor.validation.js';
 import {
   paymentIdSchema,
@@ -180,6 +197,7 @@ users.get(
   '/',
   authorize(PERMISSIONS.USER_READ_ANY),
   validate({ query: listUsersSchema }),
+  audit.usersList,
   adminUsers.listUsers,
 );
 
@@ -187,6 +205,7 @@ users.get(
   '/:userId',
   authorize(PERMISSIONS.USER_READ_ANY),
   validate({ params: userIdSchema }),
+  audit.userDetail,
   adminUsers.getUser,
 );
 
@@ -235,6 +254,7 @@ sellers.get(
   '/',
   authorize(PERMISSIONS.SELLER_READ_ANY),
   validate({ query: listSellersSchema }),
+  audit.sellersList,
   adminSellers.listSellers,
 );
 
@@ -249,6 +269,7 @@ sellers.get(
   '/verifications/:verificationId',
   authorize(PERMISSIONS.SELLER_APPROVE),
   validate({ params: verificationIdSchema }),
+  audit.sellerVerification,
   adminSellers.getVerification,
 );
 
@@ -257,6 +278,15 @@ sellers.post(
   authorize(PERMISSIONS.SELLER_APPROVE),
   validate({ params: verificationIdSchema, body: reviewVerificationSchema }),
   adminSellers.reviewVerification,
+);
+
+/** Read-only: a seller's Billing & Invoice Details, PAN masked. No admin route edits them. */
+sellers.get(
+  '/:sellerId/billing',
+  authorize(PERMISSIONS.SELLER_READ_ANY),
+  validate({ params: sellerIdSchema }),
+  audit.sellerBilling,
+  adminSellers.getSellerBilling,
 );
 
 sellers.post(
@@ -281,6 +311,19 @@ products.get(
   adminProducts.listPendingProducts,
 );
 
+/**
+ * Every listing, across sellers (Task 5). Reading is PRODUCT_READ_ANY; taking a
+ * listing down or putting it back is PRODUCT_SUSPEND — the permission that
+ * already existed for exactly this, separate from SELLER_SUSPEND, which takes
+ * a whole seller down.
+ */
+products.get(
+  '/',
+  authorize(PERMISSIONS.PRODUCT_READ_ANY),
+  validate({ query: listAdminProductsSchema }),
+  adminProducts.listProducts,
+);
+
 products.get(
   '/:productId',
   authorize(PERMISSIONS.PRODUCT_READ_ANY),
@@ -293,6 +336,20 @@ products.post(
   authorize(PERMISSIONS.PRODUCT_APPROVE),
   validate({ params: productIdParamSchema, body: reviewProductSchema }),
   adminProducts.reviewProduct,
+);
+
+products.post(
+  '/:productId/suspend',
+  authorize(PERMISSIONS.PRODUCT_SUSPEND),
+  validate({ params: productIdParamSchema, body: suspendProductSchema }),
+  adminProducts.suspendProduct,
+);
+
+products.post(
+  '/:productId/reinstate',
+  authorize(PERMISSIONS.PRODUCT_SUSPEND),
+  validate({ params: productIdParamSchema, body: reinstateProductSchema }),
+  adminProducts.reinstateProduct,
 );
 
 router.use('/products', products);
@@ -326,7 +383,62 @@ categories.patch(
   adminProducts.updateCategory,
 );
 
+/**
+ * A seller's category request: approve it (switched on, the seller told), or
+ * reject it with a reason (deleted, the seller told why).
+ */
+categories.post(
+  '/:categoryId/approve',
+  authorize(PERMISSIONS.CATEGORY_MANAGE),
+  validate({ params: categoryIdSchema }),
+  adminProducts.approveCategory,
+);
+categories.post(
+  '/:categoryId/reject',
+  authorize(PERMISSIONS.CATEGORY_MANAGE),
+  validate({ params: categoryIdSchema, body: rejectCategorySchema }),
+  adminProducts.rejectCategory,
+);
+
 router.use('/categories', categories);
+
+/* ========================================================================== *
+ * Home banners — CONTENT_MANAGE
+ *
+ * The storefront's own promotional artwork. Images go through the platform's
+ * upload checks (type by content, size) into its own storage; a banner can link
+ * only a product the storefront shows (storefrontBanner.service.js).
+ * ========================================================================== */
+
+const bannerRoutes = Router();
+bannerRoutes.use(authorize(PERMISSIONS.CONTENT_MANAGE));
+
+bannerRoutes.get('/', validate({ query: bannerListSchema }), banners.listBanners);
+bannerRoutes.post(
+  '/',
+  uploadImage.single('file'),
+  verifyImageContent,
+  validate({ body: createBannerSchema }),
+  banners.createBanner,
+);
+// Before /:bannerId, so "order" is never read as a banner id.
+bannerRoutes.put('/order', validate({ body: bannerOrderSchema }), banners.reorderBanners);
+bannerRoutes.patch('/:bannerId', validate({ params: bannerIdSchema, body: updateBannerSchema }), banners.updateBanner);
+bannerRoutes.put(
+  '/:bannerId/image',
+  validate({ params: bannerIdSchema }),
+  uploadImage.single('file'),
+  verifyImageContent,
+  banners.replaceBannerImage,
+);
+bannerRoutes.patch(
+  '/:bannerId/active',
+  validate({ params: bannerIdSchema, body: bannerActiveSchema }),
+  banners.setBannerActive,
+);
+bannerRoutes.delete('/:bannerId', validate({ params: bannerIdSchema }), banners.deleteBanner);
+
+router.use('/banners', bannerRoutes);
 
 /* ========================================================================== *
  * Inventory — cross-seller stock oversight and correction
@@ -371,6 +483,7 @@ orders.get(
   '/',
   authorize(PERMISSIONS.ORDER_READ_ANY),
   validate({ query: listAdminOrdersSchema }),
+  audit.ordersList,
   adminOps.listOrders,
 );
 
@@ -378,7 +491,30 @@ orders.get(
   '/:orderId',
   authorize(PERMISSIONS.ORDER_READ_ANY),
   validate({ params: orderIdSchema }),
+  audit.orderDetail,
   adminOps.getOrder,
+);
+
+// Every seller's invoice on an order, under the same permission that reads the order.
+orders.get(
+  '/:orderId/invoices',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderIdSchema }),
+  invoices.listAdminInvoices,
+);
+orders.get(
+  '/:orderId/invoices/:invoiceId/pdf',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderInvoiceParamsSchema, query: pdfQuerySchema }),
+  audit.invoiceDocument,
+  invoices.adminInvoicePdf,
+);
+orders.get(
+  '/:orderId/invoices/:invoiceId/link',
+  authorize(PERMISSIONS.ORDER_READ_ANY),
+  validate({ params: orderInvoiceParamsSchema }),
+  audit.invoiceDocument,
+  invoices.adminInvoiceLink,
 );
 
 orders.post(
@@ -478,6 +614,7 @@ disputes.get(
   '/:disputeId',
   authorize(PERMISSIONS.DISPUTE_MANAGE),
   validate({ params: disputeIdSchema }),
+  audit.disputeDetail,
   adminOps.getDispute,
 );
 
@@ -536,6 +673,7 @@ affiliates.get(
     req.validated.query.payeeType = 'AFFILIATE';
     next();
   },
+  audit.payoutsList,
   adminSettlements.listPayouts,
 );
 
@@ -543,6 +681,7 @@ affiliates.get(
   '/:affiliateId',
   authorize(PERMISSIONS.AFFILIATE_READ_ANY),
   validate({ params: affiliateIdSchema }),
+  audit.affiliateDetail,
   adminAffiliates.getAffiliate,
 );
 
@@ -924,6 +1063,7 @@ payouts.get(
   '/',
   authorize(PERMISSIONS.PAYOUT_READ_ANY),
   validate({ query: listAdminPayoutsSchema }),
+  audit.payoutsList,
   adminSettlements.listPayouts,
 );
 
@@ -951,6 +1091,7 @@ payouts.get(
   '/:payoutId',
   authorize(PERMISSIONS.PAYOUT_READ_ANY),
   validate({ params: payoutIdSchema }),
+  audit.payoutDetail,
   adminSettlements.getPayout,
 );
 
@@ -1022,6 +1163,7 @@ notifications.get(
   '/:notificationId',
   authorize(PERMISSIONS.NOTIFICATION_READ_ANY),
   validate({ params: notificationIdSchema }),
+  audit.notificationDetail,
   adminNotifications.getNotification,
 );
 
@@ -1052,6 +1194,7 @@ deliveries.get(
   '/',
   authorize(PERMISSIONS.NOTIFICATION_READ_ANY),
   validate({ query: listDeliveriesSchema }),
+  audit.notificationDeliveries,
   adminNotifications.listDeliveries,
 );
 
@@ -1125,6 +1268,7 @@ router.get(
   '/notification-preferences/:userId',
   authorize(PERMISSIONS.NOTIFICATION_READ_ANY),
   validate({ params: userIdParamSchema }),
+  audit.notificationPreferences,
   adminNotifications.getUserPreferences,
 );
 

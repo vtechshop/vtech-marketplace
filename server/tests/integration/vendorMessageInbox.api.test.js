@@ -32,10 +32,9 @@ import { PRODUCT_STATUS } from '../../src/constants/status.js';
  *
  *   4. Do RFQ threads still appear, with no product context, alongside them?
  *
- * ON THE NAME DISCLOSURE. `RFQ.toSellerJSON` says a supplier gets the buyer's
- * id and "not the buyer's identity beyond the id". The inbox departs from that
- * deliberately and narrowly — see the note on `listRowsForUser`. These specs
- * pin the boundary: the name is there, and nothing else about the buyer is.
+ * ON THE BUYER'S IDENTITY. The inbox used to show suppliers the buyer's
+ * display name. Since Security Fix 3 it shows "Business buyer" and no account
+ * id — see the note on `listRowsForUser`. These specs pin that boundary.
  */
 
 const BUYER = '/api/v1/customer/b2b';
@@ -133,17 +132,26 @@ describe('SECURITY: the inbox is scoped to the supplier who asks', () => {
     expect((await api().get(INBOX)).status).toBe(401);
   });
 
-  it('shows the buyer’s NAME and nothing else about them', async () => {
+  /**
+   * POLICY CHANGED (Security Fix 3). This used to pin the buyer's display name
+   * as the one thing a supplier was shown. Suppliers must now never see a
+   * buyer's personal name, email or phone while negotiating, so the row says
+   * "Business buyer" and carries no account id. The boundary below — nothing
+   * else about the buyer — is unchanged.
+   */
+  it('shows the buyer as “Business buyer” — no name, no id, and nothing else about them', async () => {
     const mine = await supplier();
     const buyer = await b2bBuyer('Anita', 'Desai');
-    await enquire(buyer, mine.product._id);
+    const threadId = await enquire(buyer, mine.product._id);
 
     const list = await inbox(mine.token);
-    const row = list.body.data.find((entry) => entry.counterparty?.id === buyer.user.id);
+    const row = list.body.data.find((entry) => entry.id === threadId);
 
     expect(row).toBeTruthy();
-    expect(row.counterparty.name).toBe('Anita Desai');
-    expect(row.counterparty.role).toBe('BUYER');
+    expect(row.counterparty).toEqual({ id: null, role: 'BUYER', name: 'Business buyer' });
+    expect(JSON.stringify(row)).not.toContain('Anita');
+    expect(JSON.stringify(row)).not.toContain('Desai');
+    expect(JSON.stringify(row)).not.toContain(buyer.user.id);
 
     /**
      * THE BOUNDARY OF THE DISCLOSURE.

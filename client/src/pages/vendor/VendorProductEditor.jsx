@@ -118,6 +118,7 @@ export function VendorProductEditor() {
     <EditView
       product={data.product}
       readiness={data.readiness}
+      suspension={data.suspension ?? null}
       categories={categories ?? []}
       categoryQuery={categoryQuery}
     />
@@ -147,7 +148,7 @@ function categoryOptions(categories, { placeholder = true } = {}) {
       value: category.id,
       label: '\u2014 '.repeat(category.depth) + category.name,
     })),
-    { value: ADD_CATEGORY_OPTION, label: '+ Add New Category' },
+    { value: ADD_CATEGORY_OPTION, label: '+ Request New Category' },
   ];
 }
 
@@ -235,7 +236,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
     setFieldErrors((current) => ({ ...current, [name]: undefined }));
   };
 
-  /** The new category is selected for them — that is why they opened this. */
+  /** The category they chose from the dialog (one that already exists) is selected for them. */
   const categoryCreated = (category) => {
     setForm((current) => ({ ...current, category: category.id }));
     setFieldErrors((current) => ({ ...current, category: undefined }));
@@ -305,6 +306,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
               open={addingCategory}
               onClose={() => setAddingCategory(false)}
               onCreated={categoryCreated}
+              categories={categories}
             />
 
             <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
@@ -342,7 +344,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
 
 /* -------------------------------------------------------------------------- */
 
-function EditView({ product, readiness, categories, categoryQuery }) {
+function EditView({ product, readiness, suspension, categories, categoryQuery }) {
   const submitProduct = useSubmitProduct();
   const editable = !LOCKED_STATUSES.includes(product.status);
   const returnsToReview = LIVE_STATUSES.includes(product.status);
@@ -381,6 +383,23 @@ function EditView({ product, readiness, categories, categoryQuery }) {
             ? 'This product is with our review team. Withdraw it to draft to make changes.'
             : 'This product is archived and can no longer be edited.'}
         </Alert>
+      )}
+
+      {product.status === 'SUSPENDED' && (
+        <div data-testid="product-suspended-notice">
+        <Alert tone="danger" title="Suspended by the platform team">
+          {suspension?.reason && (
+            <p>
+              <span className="font-medium">Reason:</span> {suspension.reason}
+            </p>
+          )}
+          <p className="mt-1">
+            It is not visible to buyers. To fix it, correct the listing below: saving any change
+            moves it to <strong>Draft</strong>. It goes live again only after you submit it for
+            review and the team approves it.
+          </p>
+        </Alert>
+        </div>
       )}
 
       {returnsToReview && (
@@ -553,6 +572,7 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
             open={addingCategory}
             onClose={() => setAddingCategory(false)}
             onCreated={categoryCreated}
+            categories={categories}
           />
 
           <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />

@@ -43,6 +43,8 @@ export const ENDPOINTS = Object.freeze({
   // --- DEMAND side, Person 1 ---
   catalog: {
     home: '/catalog/home',
+    // The Home banners a shopper sees, in order — the same list the app uses.
+    banners: '/catalog/banners',
     facets: '/catalog/facets',
     products: '/catalog/products',
     categories: '/catalog/categories',
@@ -54,10 +56,18 @@ export const ENDPOINTS = Object.freeze({
     search: '/catalog/search',
     searchFacets: '/catalog/search/facets',
     categoryTree: '/catalog/categories/tree',
+    // The Categories page: the whole tree, with counts and a picture for each.
+    categoryBrowse: '/catalog/categories/browse',
     discover: '/catalog/discover',
     related: (productId) => `/catalog/products/${productId}/related`,
     // A product's reviews and rating summary — public, like the product.
     productReviews: (productId) => `/catalog/products/${productId}/reviews`,
+  },
+
+  // "Ask AI": signed-in customers' support assistant.
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
   },
 
   customer: {
@@ -75,6 +85,9 @@ export const ENDPOINTS = Object.freeze({
       // Cash on delivery: the server says whether it is offered, and takes the choice.
       paymentOptions: (orderId) => `/customer/orders/${orderId}/payment-options`,
       cashOnDelivery: (orderId) => `/customer/orders/${orderId}/cod`,
+      // One invoice per seller, issued once the order has shipped; the link opens its PDF.
+      invoices: (orderId) => `/customer/orders/${orderId}/invoices`,
+      invoiceLink: (orderId, invoiceId) => `/customer/orders/${orderId}/invoices/${invoiceId}/link`,
     },
 
     // Phase E. The order-scoped initiate above and `payments.base` below reach
@@ -87,6 +100,10 @@ export const ENDPOINTS = Object.freeze({
       // configuration withheld. Discovery and the RFQ product picker read it.
       products: '/customer/b2b/products',
       productById: (id) => `/customer/b2b/products/${id}`,
+      // The Wholesale Home's banners — signed in, like the catalogue.
+      banners: '/customer/b2b/banners',
+      // Adds the business buyer role to the SIGNED-IN account. Takes no body.
+      register: '/customer/b2b/register',
       rfqs: '/customer/b2b/rfqs',
       rfqSummary: '/customer/b2b/rfqs/summary',
       rfqById: (id) => `/customer/b2b/rfqs/${id}`,
@@ -244,6 +261,9 @@ export const ENDPOINTS = Object.freeze({
       cancelOrder: (id) => `/vendor/b2b/orders/${id}/cancel`,
       confirmDelivery: (id) => `/vendor/b2b/orders/${id}/confirm-delivery`,
       collectCash: (id) => `/vendor/b2b/orders/${id}/cod/collect`,
+      // This seller's own invoice on the order — never another seller's.
+      orderInvoice: (id) => `/vendor/b2b/orders/${id}/invoice`,
+      orderInvoiceLink: (id) => `/vendor/b2b/orders/${id}/invoice/link`,
       shipments: (id) => `/vendor/b2b/orders/${id}/shipments`,
       ship: (orderId, shipmentId) =>
         `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/ship`,
@@ -256,6 +276,10 @@ export const ENDPOINTS = Object.freeze({
     register: '/vendor/register',
     me: '/vendor/me',
     profile: '/vendor/profile',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     channels: '/vendor/channels',
     dashboard: '/vendor/dashboard',
     documents: '/vendor/documents',
@@ -286,6 +310,8 @@ export const ENDPOINTS = Object.freeze({
      * surface under `admin.categories`, behind a different permission.
      */
     categories: '/vendor/categories',
+    /** The seller's own category requests still waiting for an administrator. */
+    categoryRequests: '/vendor/categories/requests',
 
     inventory: '/vendor/inventory',
     inventoryByProduct: (id) => `/vendor/inventory/${id}`,
@@ -296,14 +322,28 @@ export const ENDPOINTS = Object.freeze({
   admin: {
     sellers: '/admin/sellers',
     verificationQueue: '/admin/sellers/verifications',
+    /** Read-only. PAN masked; the signature only as a short-lived preview. */
+    sellerBilling: (sellerId) => `/admin/sellers/${sellerId}/billing`,
     verificationById: (id) => `/admin/sellers/verifications/${id}`,
     reviewVerification: (id) => `/admin/sellers/verifications/${id}/review`,
     sellerSuspension: (sellerId) => `/admin/sellers/${sellerId}/suspension`,
     pendingProducts: '/admin/products/pending',
     productById: (id) => `/admin/products/${id}`,
     reviewProduct: (id) => `/admin/products/${id}/review`,
+    // Every listing, across sellers; one taken down or put back (Task 5).
+    products: '/admin/products',
+    suspendProduct: (id) => `/admin/products/${id}/suspend`,
+    reinstateProduct: (id) => `/admin/products/${id}/reinstate`,
     categories: '/admin/categories',
     categoryById: (id) => `/admin/categories/${id}`,
+    approveCategory: (id) => `/admin/categories/${id}/approve`,
+    rejectCategory: (id) => `/admin/categories/${id}/reject`,
+
+    banners: '/admin/banners',
+    bannerById: (id) => `/admin/banners/${id}`,
+    bannerImage: (id) => `/admin/banners/${id}/image`,
+    bannerActive: (id) => `/admin/banners/${id}/active`,
+    bannerOrder: '/admin/banners/order',
 
     // --- Phase J — the Super Admin console. ---
     dashboard: '/admin/dashboard',
@@ -322,6 +362,8 @@ export const ENDPOINTS = Object.freeze({
     orders: '/admin/orders',
     orderById: (id) => `/admin/orders/${id}`,
     collectCash: (id) => `/admin/orders/${id}/cod/collect`,
+    orderInvoices: (id) => `/admin/orders/${id}/invoices`,
+    orderInvoiceLink: (orderId, invoiceId) => `/admin/orders/${orderId}/invoices/${invoiceId}/link`,
 
     payments: '/admin/payments',
     paymentById: (id) => `/admin/payments/${id}`,

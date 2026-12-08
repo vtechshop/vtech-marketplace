@@ -6,6 +6,7 @@ import Payment from '../models/Payment.js';
 import ApiError from '../utils/ApiError.js';
 import inventoryService from './inventory.service.js';
 import paymentService from './payment.service.js';
+import paymentRecovery from './paymentRecovery.service.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
@@ -345,7 +346,15 @@ export async function listForBuyer(userId, { page = 1, limit = 20, status, chann
   return { items, total, page, limit };
 }
 
+/**
+ * The shipments on an order, as ONE party sees them. Exactly one of `sellerId`
+ * or `buyerId` is required (Security Fix 4): with neither, this used to return
+ * every seller's shipments on the order.
+ */
 export async function listShipments(orderId, { sellerId, buyerId } = {}) {
+  if (Boolean(sellerId) === Boolean(buyerId)) {
+    throw ApiError.forbidden('Shipments are listed for one buyer or one seller.');
+  }
   const filter = { order: orderId };
   if (sellerId) filter.seller = sellerId;
   if (buyerId) filter.buyer = buyerId;
@@ -977,7 +986,21 @@ export async function cancelB2BOrder(orderId, { buyerId, sellerId, reason, actor
   const cashOnDelivery = order.payment?.method === PAYMENT_METHOD.COD;
   const committed = wasPaid || cashOnDelivery;
 
+  /**
+   * AN UNPAID ORDER IS CANCELLED ONLY WHEN NO PAYMENT ON IT CAN STILL SETTLE.
+   * Asked outside the transaction, because it may call the gateway; re-checked
+   * under the order's lock inside it, so a capture landing in between wins.
+   */
+  const recovery = committed ? null : await paymentRecovery.assertCancellable(order);
+
   const claimed = await withTransaction(async (session) => {
+    if (recovery) {
+      await paymentRecovery.lockOrder(order._id, session);
+      if (!(await paymentRecovery.attemptsUnchanged(order._id, recovery.fingerprint, session))) {
+        throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+      }
+    }
+
     // 1. Claim it. Two concurrent cancellations cannot both proceed.
     const claim = await Order.updateOne(
       { _id: order._id, status: from },

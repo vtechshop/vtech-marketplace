@@ -1,0 +1,153 @@
+# ==========================================================================
+#  ACCESS — a seller cannot open the admin console, by any route
+# ==========================================================================
+#
+# PROVES  signed in as an approved SELLER:
+#   - /admin, /admin/users, /admin/sellers, /admin/products, /admin/payments,
+#     /admin/settlements and /admin/settings, opened by route, each show
+#     "Access denied" and nothing of the screen
+#   - /admin/inventory and /admin/orders too — worth their own lines: a seller
+#     HOLDS inventory:manage and payment:cod:collect (for their own stock and
+#     their own orders), the very permissions those two screens are gated on.
+#     What keeps a seller out is the console's own permission
+#     (admin:panel:access), which no seller holds
+#   - Profile lists the Seller console and no Administration row
+#
+# PRECONDITIONS  the seeded stack; ${VENDOR_EMAIL} is an approved seller.
+# LEAVES BEHIND  nothing. The phone is signed in as the seller.
+appId: host.exp.exponent
+name: Access - seller is denied the admin console by route
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "admin-dashboard"
+- assertNotVisible: "Platform console"
+- takeScreenshot: rbac-04-seller-admin-denied
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/users
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-user.*"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/sellers
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible: "Seller verification"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/products
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible: "Product review"
+
+# Screens whose OWN permission a seller holds.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/inventory
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertVisible: "Access denied"
+- assertNotVisible:
+    id: "admin-inventory.*"
+- assertNotVisible: ".*RivalTech.*"
+- takeScreenshot: rbac-04-seller-admin-inventory-denied
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/orders
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-order.*"
+- takeScreenshot: rbac-04-seller-admin-orders-denied
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payments
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "payment.*"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settlements
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "balance-.*"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible:
+      id: "admin-forbidden"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-.*"
+- takeScreenshot: rbac-04-seller-admin-settings-denied
+
+# ------------------------------------------------ Profile
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-account"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-VENDOR"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "profile-workspace-VENDOR"
+    text: "Seller console"
+- assertNotVisible:
+    id: "profile-workspace-ADMIN"
+- assertNotVisible: "Administration"
+- takeScreenshot: rbac-04-seller-profile-no-administration

@@ -1,0 +1,58 @@
+/**
+ * The console's routes — `client/src/api/endpoints.js` `ENDPOINTS.admin`, the
+ * part this area uses. Paths only; every one is under `/api/v1/admin`, which
+ * the server puts behind `authenticate` and `ADMIN_PANEL_ACCESS` before the
+ * route's own permission is checked.
+ */
+export const ADMIN_ENDPOINTS = {
+  dashboard: '/admin/dashboard',
+
+  users: '/admin/users',
+  suspendUser: (id: string) => `/admin/users/${id}/suspend`,
+  reactivateUser: (id: string) => `/admin/users/${id}/reactivate`,
+  userRoles: (id: string) => `/admin/users/${id}/roles`,
+
+  verificationQueue: '/admin/sellers/verifications',
+  /** Read-only. PAN masked; the signature only as a short-lived preview. */
+  sellerBilling: (sellerId: string) => `/admin/sellers/${sellerId}/billing`,
+  verificationById: (id: string) => `/admin/sellers/verifications/${id}`,
+  reviewVerification: (id: string) => `/admin/sellers/verifications/${id}/review`,
+
+  pendingProducts: '/admin/products/pending',
+  productById: (id: string) => `/admin/products/${id}`,
+  reviewProduct: (id: string) => `/admin/products/${id}/review`,
+  // Every listing, across sellers; one taken down or put back (Task 5).
+  products: '/admin/products',
+  suspendProduct: (id: string) => `/admin/products/${id}/suspend`,
+  reinstateProduct: (id: string) => `/admin/products/${id}/reinstate`,
+
+  categories: '/admin/categories',
+
+  banners: '/admin/banners',
+  bannerById: (id: string) => `/admin/banners/${id}`,
+  bannerImage: (id: string) => `/admin/banners/${id}/image`,
+  bannerActive: (id: string) => `/admin/banners/${id}/active`,
+  bannerOrder: '/admin/banners/order',
+  categoryById: (id: string) => `/admin/categories/${id}`,
+  approveCategory: (id: string) => `/admin/categories/${id}/approve`,
+  rejectCategory: (id: string) => `/admin/categories/${id}/reject`,
+
+  inventory: '/admin/inventory',
+  adjustInventory: (productId: string) => `/admin/inventory/${productId}/adjust`,
+
+  orders: '/admin/orders',
+  collectCash: (id: string) => `/admin/orders/${id}/cod/collect`,
+  orderInvoices: (id: string) => `/admin/orders/${id}/invoices`,
+  orderInvoiceLink: (orderId: string, invoiceId: string) => `/admin/orders/${orderId}/invoices/${invoiceId}/link`,
+
+  rfqs: '/admin/b2b/rfqs',
+  quotations: '/admin/b2b/quotations',
+
+  disputes: '/admin/disputes',
+  disputeById: (id: string) => `/admin/disputes/${id}`,
+  reviewDispute: (id: string) => `/admin/disputes/${id}/review`,
+  resolveDispute: (id: string) => `/admin/disputes/${id}/resolve`,
+
+  audit: '/admin/audit',
+  settings: '/admin/settings',
+} as const;

@@ -1,0 +1,111 @@
+# ==========================================================================
+#  ADS 09 — a seller reads a declined campaign, reopens it as a draft, ends it
+# ==========================================================================
+#
+# PROVES   A declined campaign reads "Not approved" with the administrator's
+#          reason; it offers "Reopen as a draft" and not "End"; reopened it is a
+#          Draft again with its editor and "Submit for review"; a draft can be
+#          ended after the confirmation.
+# NEEDS    Flow 06 ("Maestro Cat Ad ${RUN_ID}" declined with a reason).
+# LEAVES   "Maestro Cat Ad ${RUN_ID}" ENDED.
+appId: host.exp.exponent
+name: Ads 09 - seller reads the decline reason, reopens the draft, ends it
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter"
+    timeout: 60000
+- tapOn:
+    id: "campaign-status-filter"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-status-filter-option-REJECTED"
+    timeout: 30000
+- tapOn:
+    id: "campaign-status-filter-option-REJECTED"
+- scrollUntilVisible:
+    element:
+      text: ${output.catAdLink}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    text: ${output.catAdLink}
+- extendedWaitUntil:
+    visible:
+      id: "campaign-reopen"
+    timeout: 30000
+
+# ------------------------------------------------------------ declined, with the reason
+- assertVisible:
+    text: "Not approved"
+    childOf:
+      id: "campaign-status"
+- assertVisible: "Not approved\\. Reopen it as a draft to make changes and resubmit\\."
+- assertVisible:
+    id: "campaign-rejection-reason"
+    text: ${'Reason. Maestro decline ' + RUN_ID + ' - category too broad'}
+- assertNotVisible:
+    id: "campaign-end"
+- assertNotVisible:
+    id: "campaign-submit"
+- takeScreenshot: ads-09-campaign-not-approved
+
+# ------------------------------------------------------------ reopen as a draft
+- tapOn:
+    id: "campaign-reopen"
+- extendedWaitUntil:
+    visible:
+      text: "Draft"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible:
+    id: "campaign-submit"
+- assertNotVisible:
+    id: "campaign-reopen"
+- assertNotVisible:
+    id: "campaign-action-error"
+- scrollUntilVisible:
+    element:
+      id: "campaign-edit-save"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Reopened"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-09-campaign-reopened
+
+# ------------------------------------------------------------ end the draft
+- scrollUntilVisible:
+    element:
+      id: "campaign-end"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "campaign-end"
+- extendedWaitUntil:
+    visible:
+      id: "campaign-end-confirm-confirm"
+    timeout: 30000
+- tapOn:
+    id: "campaign-end-confirm-confirm"
+- extendedWaitUntil:
+    visible:
+      text: "Ended"
+      childOf:
+        id: "campaign-status"
+    timeout: 30000
+- assertVisible:
+    id: "campaign-end-reason"
+    text: "You ended it\\."
+- takeScreenshot: ads-09-campaign-ended

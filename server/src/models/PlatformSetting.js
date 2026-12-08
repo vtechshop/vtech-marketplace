@@ -278,6 +278,25 @@ const platformSettingSchema = new Schema(
       },
     },
 
+    /* --- Product AI auto-approval (Phase 3.5) ----------------------------- */
+
+    /**
+     * Whether a product whose AI review passes every gate is approved and
+     * published by the server without waiting for an administrator. OFF by
+     * default, and inert unless the deployment also allows it
+     * (AI_AUTO_APPROVE_ALLOWED).
+     *
+     * `enabledAt` is when it was last turned ON. Only a review COMPLETED after
+     * that moment may be auto-approved — turning it on never approves the
+     * listings already waiting. Turning it off clears it, so turning it on again
+     * starts a new window.
+     */
+    aiAutoApprove: {
+      enabled: { type: Boolean, default: false },
+      enabledAt: { type: Date, default: null },
+      enabledBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   {
@@ -354,6 +373,10 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
     cod: {
       enabled: this.cod?.enabled ?? false,
       maxOrderAmount: this.cod?.maxOrderAmount ?? null,
+    },
+    aiAutoApprove: {
+      enabled: this.aiAutoApprove?.enabled ?? false,
+      enabledAt: this.aiAutoApprove?.enabledAt ?? null,
     },
     updatedAt: this.updatedAt,
   };

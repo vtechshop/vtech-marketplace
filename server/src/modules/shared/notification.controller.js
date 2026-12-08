@@ -111,6 +111,10 @@ export function createNotificationRouter({ recipientType } = {}) {
       const device = await notificationDeviceService.registerDevice(
         req.auth.userId,
         req.validated.body,
+        // The sign-in this request came from, read from the access token. The
+        // handset receives pushes only while that sign-in is live, so signing
+        // out on this phone ends this phone's pushes and no other's.
+        { sessionId: req.auth.sessionId ?? null },
       );
 
       // `toOwnerJSON` carries a deviceKey, never the token. The client already

@@ -10,8 +10,18 @@ import productService from './product.service.js';
 import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
-import { CHANNELS, MESSAGE_STATUS } from '../constants/status.js';
+import { CHANNELS, MESSAGE_STATUS, RFQ_STATUS } from '../constants/status.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
+import { assertNoContactDetails, BUYER_NEGOTIATION_FIELDS } from '../modules/b2b/contactDetailsGuard.js';
+
+/**
+ * What a supplier is shown for the buyer in a thread (Security Fix 3).
+ *
+ * Suppliers never see a buyer's personal name, email or phone while they are
+ * negotiating — an enquiry about a wholesale listing or an RFQ. The order, once
+ * one exists, carries the delivery details the seller needs to fulfil it.
+ */
+export const ANONYMOUS_BUYER_LABEL = 'Business buyer';
 
 /**
  * ==========================================================================
@@ -63,11 +73,23 @@ import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 export async function openForRfq(rfqId, userId, { asSeller = false, sellerId } = {}) {
   if (!mongoose.isValidObjectId(rfqId)) throw ApiError.notFound('RFQ not found');
 
-  // Scoped read: the opener must already have access to the RFQ itself.
+  // Scoped read: the opener must already have access to the RFQ itself. A
+  // supplier has none to a draft — it has not been sent to them.
   const rfq = await RFQ.findOne(
-    asSeller ? { _id: rfqId, seller: sellerId } : { _id: rfqId, buyer: userId },
+    asSeller
+      ? { _id: rfqId, seller: sellerId, status: { $ne: RFQ_STATUS.DRAFT } }
+      : { _id: rfqId, buyer: userId },
   );
   if (!rfq) throw ApiError.notFound('RFQ not found');
+
+  /**
+   * NO THREAD ON A DRAFT. A thread has the supplier as a participant, so it
+   * would put an unsent request — and the buyer — into the supplier's inbox.
+   * The thread is opened when the request is sent.
+   */
+  if (rfq.status === RFQ_STATUS.DRAFT) {
+    throw ApiError.conflict('Send this request to the supplier before messaging them.');
+  }
 
   const existing = await Conversation.findOne({ rfq: rfq._id });
   if (existing) return existing;
@@ -220,7 +242,36 @@ export async function loadForParticipant(conversationId, userId) {
   });
 
   if (!conversation) throw ApiError.notFound('Conversation not found');
+
+  // A thread opened on a draft before drafts stopped getting threads: the
+  // supplier is in it, but the request was never sent to them.
+  if (conversation.rfq && conversation.participantFor(userId)?.role === 'SELLER') {
+    const hidden = await draftRfqsAmong([conversation.rfq]);
+    if (hidden.length > 0) throw ApiError.notFound('Conversation not found');
+  }
+
   return conversation;
+}
+
+/** Which of these RFQs are still unsent drafts. */
+async function draftRfqsAmong(rfqIds) {
+  if (rfqIds.length === 0) return [];
+  return RFQ.distinct('_id', { _id: { $in: rfqIds }, status: RFQ_STATUS.DRAFT });
+}
+
+/**
+ * The query clause that keeps a supplier's inbox free of threads on drafts.
+ *
+ * New drafts get no thread at all (`openForRfq`). Rows written before that
+ * rule existed are excluded here, by id, so lists, counts and badges agree.
+ */
+async function hiddenFromSeller(userId) {
+  const sellerRfqs = await Conversation.distinct('rfq', {
+    participants: { $elemMatch: { user: userId, role: 'SELLER' } },
+    rfq: { $ne: null },
+  });
+  const drafts = await draftRfqsAmong(sellerRfqs);
+  return drafts.length > 0 ? { rfq: { $nin: drafts } } : {};
 }
 
 /* ========================================================================== *
@@ -254,6 +305,12 @@ export async function sendMessage(conversationId, userId, { body, attachments = 
     throw ApiError.badRequest('Attachments cannot be sent yet');
   }
   if (!trimmed) throw ApiError.badRequest('A message needs text');
+
+  // Security Fix 5: before this pair has an order, a buyer's message may not
+  // carry their email address or phone number to the supplier.
+  if (me.role === 'BUYER' && !(await threadHasOrder(conversation))) {
+    assertNoContactDetails({ body: trimmed }, BUYER_NEGOTIATION_FIELDS.message);
+  }
 
   const message = await withTransaction(async (session) => {
     const [created] = await Message.create(
@@ -294,6 +351,26 @@ export async function sendMessage(conversationId, userId, { body, attachments = 
   }, { label: 'conversation.sendMessage' });
 
   return message;
+}
+
+/**
+ * Whether THIS buyer-supplier pair already has a confirmed order from the
+ * thread's RFQ or quotation. Scoped to the thread's own supplier: another
+ * supplier winning the same RFQ does not open this thread up. A product
+ * thread never has one.
+ */
+async function threadHasOrder(conversation) {
+  const context = [];
+  if (conversation.quotation) context.push({ _id: conversation.quotation });
+  if (conversation.rfq) context.push({ rfq: conversation.rfq });
+  if (context.length === 0) return false;
+  const converted = await Quotation.exists({
+    $or: context,
+    seller: conversation.seller,
+    buyer: conversation.buyer,
+    order: { $ne: null },
+  });
+  return Boolean(converted);
 }
 
 /**
@@ -420,7 +497,7 @@ export const ATTACHMENT_FOLDER = FOLDERS.CHAT_ATTACHMENTS;
  * "list all conversations" anywhere in this service.
  */
 export async function listForUser(userId, { page = 1, limit = 20, unreadOnly = false } = {}) {
-  const filter = { 'participants.user': userId };
+  const filter = { 'participants.user': userId, ...(await hiddenFromSeller(userId)) };
   if (unreadOnly) {
     filter.participants = { $elemMatch: { user: userId, unreadCount: { $gt: 0 } } };
   }
@@ -452,7 +529,15 @@ export async function listForUser(userId, { page = 1, limit = 20, unreadOnly = f
  * page of twenty, on the surface that opens every time the icon is clicked.
  *
  * ────────────────────────────────────────────────────────────────────────────
- * THIS DISCLOSES THE COUNTERPARTY'S NAME, WHICH IS NEW.
+ * SECURITY FIX 3 — A BUYER IS NEVER NAMED TO A SUPPLIER HERE.
+ * ────────────────────────────────────────────────────────────────────────────
+ * The decision recorded below was reversed: suppliers must never see a
+ * buyer's personal name, email or phone while negotiating. A BUYER
+ * counterparty is shown as "Business buyer", with no account id. Any other
+ * counterparty is labelled as before. The note is kept for the history.
+ *
+ * ────────────────────────────────────────────────────────────────────────────
+ * (SUPERSEDED) THIS DISCLOSES THE COUNTERPARTY'S NAME, WHICH IS NEW.
  * ────────────────────────────────────────────────────────────────────────────
  * `RFQ.toSellerJSON` states the rule it departs from: a supplier gets the
  * buyer's id and "NOT the buyer's identity beyond the id". That rule is about
@@ -480,8 +565,14 @@ export async function listRowsForUser(userId, params = {}) {
       (participant) => participant.user.toString() !== userId.toString(),
     ) ?? null;
 
+  // Only suppliers are looked up by name. A buyer is never named to a supplier.
   const counterpartyIds = [
-    ...new Set(items.map((c) => otherOf(c)?.user?.toString()).filter(Boolean)),
+    ...new Set(
+      items
+        .map((c) => otherOf(c))
+        .filter((other) => other && other.role !== 'BUYER')
+        .map((other) => other.user.toString()),
+    ),
   ];
   const productIds = [...new Set(items.map((c) => c.product?.toString()).filter(Boolean))];
 
@@ -504,7 +595,17 @@ export async function listRowsForUser(userId, params = {}) {
 
   const rows = items.map((conversation) => {
     const other = otherOf(conversation);
+    const isBuyer = other?.role === 'BUYER';
     const otherId = other?.user?.toString() ?? null;
+
+    if (isBuyer) {
+      return {
+        ...conversation.toJSONFor(userId),
+        // No id, no name: "Business buyer" is the whole of what a supplier is told.
+        counterparty: { id: null, role: 'BUYER', name: ANONYMOUS_BUYER_LABEL },
+        product: conversation.product ? (productById.get(conversation.product.toString()) ?? null) : null,
+      };
+    }
 
     return {
       ...conversation.toJSONFor(userId),
@@ -528,7 +629,10 @@ export async function listRowsForUser(userId, params = {}) {
 
 /** Total unread across every thread, for a header badge. */
 export async function unreadCount(userId) {
-  const conversations = await Conversation.find({ 'participants.user': userId }).select('participants');
+  const conversations = await Conversation.find({
+    'participants.user': userId,
+    ...(await hiddenFromSeller(userId)),
+  }).select('participants');
   return conversations.reduce((sum, conversation) => {
     const me = conversation.participantFor(userId);
     return sum + (me?.unreadCount ?? 0);
@@ -538,7 +642,11 @@ export async function unreadCount(userId) {
 /** Find the thread attached to an RFQ, if the caller is in it. */
 export async function findForRfq(rfqId, userId) {
   if (!mongoose.isValidObjectId(rfqId)) return null;
-  return Conversation.findOne({ rfq: rfqId, 'participants.user': userId });
+  const conversation = await Conversation.findOne({ rfq: rfqId, 'participants.user': userId });
+  if (conversation && conversation.participantFor(userId)?.role === 'SELLER') {
+    if ((await draftRfqsAmong([conversation.rfq])).length > 0) return null;
+  }
+  return conversation;
 }
 
 /** Find the thread attached to a quotation, if the caller is in it. */

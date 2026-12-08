@@ -1,0 +1,128 @@
+# ==========================================================================
+#  WHOLESALE 05 — the buyer answers the question; unread, then read
+# ==========================================================================
+#
+# PROVES: the supplier's message shows as UNREAD on the buyer's Messages list
+# (reached from the wholesale home); opening the thread shows the question as
+# the buyer's move ("Supplier asked a question") with the answer box under it;
+# answering hands the move back ("Waiting for supplier"); the supplier's
+# message is in the conversation; and having opened the thread, the Messages
+# list no longer counts it unread.
+#
+# PRECONDITIONS: 04. LEAVES BEHIND: the question answered.
+appId: host.exp.exponent
+name: Wholesale 05 - buyer answers the clarification, unread becomes read
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- home -> messages, unread
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+# The question is counted as waiting on the buyer.
+- scrollUntilVisible:
+    element:
+      id: "b2b-count-action"
+    direction: DOWN
+    timeout: 90000
+- extendedWaitUntil:
+    visible:
+      id: "b2b-count-action"
+      text: "Action required: [1-9][0-9]*"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "b2b-messages"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "b2b-messages"
+- extendedWaitUntil:
+    visible: "RFQ RFQ-.*, [0-9]+ unread"
+    timeout: 60000
+- takeScreenshot: b2b-05-messages-unread
+# The newest thread is this run's; the page it opens is checked to be.
+- tapOn:
+    text: "RFQ RFQ-.*"
+    index: 0
+
+# ---------------------------------------------------------------- the question
+- extendedWaitUntil:
+    visible:
+      id: "rfq-attention"
+    timeout: 60000
+- assertVisible: "Supplier asked a question"
+- assertVisible: "ProDrill 18V Cordless Drill"
+- copyTextFrom:
+    text: "RFQ-[0-9A-Za-z-]+"
+- evalScript: ${output.rfqNumber = maestro.copiedText}
+- scrollUntilVisible:
+    element: ".*Maestro main ${RUN_ID}.*"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element: "Which chuck size do you need ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "clarification-answer-.*"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "clarification-answer-.*"
+- inputText: "Thirteen millimetre keyless ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "clarification-send-.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-05-answering
+- tapOn:
+    id: "clarification-send-.*"
+- extendedWaitUntil:
+    notVisible:
+      id: "clarification-send-.*"
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Which chuck size do you need ${RUN_ID}"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Thirteen millimetre keyless ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+
+# The supplier's message, in the conversation.
+- scrollUntilVisible:
+    element: "Seller hello ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-05-conversation
+
+# The move is the supplier's again.
+- scrollUntilVisible:
+    element: "Waiting for supplier"
+    direction: UP
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "withdraw-rfq"
+    direction: DOWN
+    timeout: 60000
+
+# ---------------------------------------------------------------- read now
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/conversations
+- extendedWaitUntil:
+    visible: ${'RFQ ' + output.rfqNumber}
+    timeout: 60000
+- assertNotVisible: ${'RFQ ' + output.rfqNumber + ', .* unread'}
+- takeScreenshot: b2b-05-messages-read

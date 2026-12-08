@@ -59,12 +59,14 @@ const OUTCOMES = [
   {
     value: 'BUYER_FAVOURED',
     label: 'Find for the buyer — refund in full',
-    consequence: 'The full remaining refundable amount is returned to the buyer.',
+    consequence:
+      'The full remaining refundable amount is returned to the buyer. With nothing left to refund, the order is closed as Refunded.',
   },
   {
     value: 'PARTIAL',
     label: 'Partial allowance',
-    consequence: 'An agreed amount is returned. The server caps it at what remains refundable.',
+    consequence:
+      'An agreed amount is returned. The server caps it at what remains refundable. The order returns to the state it was in — unless this refunds everything that was left, which closes it as Refunded.',
   },
   {
     value: 'SELLER_FAVOURED',
@@ -181,7 +183,7 @@ function ResolvePanel({ dispute, open, onClose }) {
       >
         <p className="text-sm text-muted">
           {outcome === 'BUYER_FAVOURED' &&
-            'The buyer will be refunded the full remaining amount on this order. This cannot be undone.'}
+            'The buyer will be refunded the full remaining amount on this order. This cannot be undone. Once it is refunded in full the order is closed as Refunded.'}
           {isPartial &&
             `${formatMoney(amountMinor ?? 0)} will be refunded to the buyer. This cannot be undone.`}
           {outcome === 'SELLER_FAVOURED' &&

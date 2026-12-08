@@ -5,7 +5,7 @@ import { connectDatabase, disconnectDatabase } from './config/database.js';
 import { registerProcessErrorHandlers } from './middleware/errorHandler.js';
 import { flushTelemetry } from './observability/index.js';
 import { beginShutdown, isShuttingDown } from './middleware/shutdown.js';
-import { startMaintenance, stopMaintenance } from './maintenance/index.js';
+import { startMaintenance, stopMaintenance, waitForMaintenanceIdle } from './maintenance/index.js';
 
 /**
  * Process entry point: connect the database, start listening, and shut down
@@ -81,6 +81,12 @@ async function shutdown(signal, exitCode = 0) {
    * to close, and it has nothing to do with the requests we are waiting for.
    */
   stopMaintenance();
+  /**
+   * A sweep already mid-batch is left to finish its current transaction, in
+   * parallel with the HTTP drain and bounded by the same window, so it is
+   * waited for below before the database closes — never longer than the drain.
+   */
+  const maintenanceIdle = waitForMaintenanceIdle(DRAIN_TIMEOUT_MS);
 
   try {
     if (server) {
@@ -129,6 +135,13 @@ async function shutdown(signal, exitCode = 0) {
      * than one that loses a few events.
      */
     await flushTelemetry();
+
+    const sweeps = await maintenanceIdle;
+    if (!sweeps.idle) {
+      // Every sweep is idempotent: whatever this one did not finish, the next
+      // process picks up. Said once, so a cut-short run is never a mystery.
+      logger.warn('Shutting down with a maintenance sweep still running', { pending: sweeps.pending });
+    }
 
     await disconnectDatabase();
     clearTimeout(forceExit);

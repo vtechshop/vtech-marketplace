@@ -26,6 +26,9 @@ export const ENDPOINTS = {
     logoutAll: '/auth/logout-all',
     me: '/auth/me',
     changePassword: '/auth/change-password',
+    /** Public, and deliberately vague about whether the address has an account. */
+    forgotPassword: '/auth/forgot-password',
+    resetPassword: '/auth/reset-password',
   },
 
   users: {
@@ -34,14 +37,20 @@ export const ENDPOINTS = {
 
   /** Public storefront. `optionalAuthenticate` — no token required. */
   catalog: {
+    /** The Home banners a shopper sees, in order — the website's list too. */
+    banners: '/catalog/banners',
     products: '/catalog/products',
     productById: (productId: string) => `/catalog/products/${productId}`,
     related: (productId: string) => `/catalog/products/${productId}/related`,
+    /** Public, like the product. Writing one is under `customer.reviews`. */
+    reviews: (productId: string) => `/catalog/products/${productId}/reviews`,
     search: '/catalog/search',
     searchFacets: '/catalog/search/facets',
     facets: '/catalog/facets',
     categories: '/catalog/categories',
     categoryTree: '/catalog/categories/tree',
+    /** The Categories tab: the whole tree, with counts and a picture for each — the website's too. */
+    categoryBrowse: '/catalog/categories/browse',
     home: '/catalog/home',
     discover: '/catalog/discover',
   },
@@ -59,17 +68,29 @@ export const ENDPOINTS = {
     events: '/ads/events',
   },
 
+  /** "Ask AI": signed-in customers' support assistant — the website's too. */
+  support: {
+    assistant: '/support/assistant',
+    assistantMessages: '/support/assistant/messages',
+  },
+
   customer: {
     cart: {
       base: '/customer/cart',
       items: '/customer/cart/items',
-      item: (productId: string) => `/customer/cart/items/${productId}`,
+      /** The cart LINE's id — `line.id` — not the product's. */
+      item: (lineId: string) => `/customer/cart/items/${lineId}`,
     },
     wishlist: {
       base: '/customer/wishlist',
       item: (productId: string) => `/customer/wishlist/${productId}`,
       status: (productId: string) => `/customer/wishlist/${productId}/status`,
       moveToCart: (productId: string) => `/customer/wishlist/${productId}/move-to-cart`,
+    },
+    /** Writing a review, and whether this account may. Reading is `catalog.reviews`. */
+    reviews: {
+      eligibility: (productId: string) => `/customer/reviews/products/${productId}/eligibility`,
+      create: (productId: string) => `/customer/reviews/products/${productId}`,
     },
     addresses: {
       base: '/customer/addresses',
@@ -83,6 +104,15 @@ export const ENDPOINTS = {
       cancel: (orderId: string) => `/customer/orders/${orderId}/cancel`,
       confirmDelivery: (orderId: string) => `/customer/orders/${orderId}/confirm-delivery`,
       initiatePayment: (orderId: string) => `/customer/orders/${orderId}/payment/initiate`,
+      /** How THIS order may be paid, as the server sees it. */
+      paymentOptions: (orderId: string) => `/customer/orders/${orderId}/payment-options`,
+      /** Choose cash on delivery. No body: the method is the route. */
+      cashOnDelivery: (orderId: string) => `/customer/orders/${orderId}/cod`,
+      /** One invoice per seller, issued once the order has shipped. */
+      invoices: (orderId: string) => `/customer/orders/${orderId}/invoices`,
+      /** A five-minute link to one invoice's PDF, minted after the ownership check. */
+      invoiceLink: (orderId: string, invoiceId: string) =>
+        `/customer/orders/${orderId}/invoices/${invoiceId}/link`,
     },
     payments: {
       base: '/customer/payments',
@@ -108,6 +138,10 @@ export const ENDPOINTS = {
       device: (deviceKey: string) => `/customer/notifications/devices/${deviceKey}`,
     },
     b2b: {
+      /** The Wholesale Home's banners — signed in, like the catalogue (the website's list too). */
+      banners: '/customer/b2b/banners',
+      /** The wholesale catalogue — what a wholesale banner may link. */
+      products: '/customer/b2b/products',
       rfqs: '/customer/b2b/rfqs',
       rfqById: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}`,
       submitRfq: (rfqId: string) => `/customer/b2b/rfqs/${rfqId}/submit`,
@@ -140,6 +174,10 @@ export const ENDPOINTS = {
 
   vendor: {
     me: '/vendor/me',
+    // Billing & Invoice Details — the signed-in seller's own; no id in the path.
+    billing: '/vendor/billing',
+    billingLogo: '/vendor/billing/logo',
+    billingSignature: '/vendor/billing/signature',
     dashboard: '/vendor/dashboard',
     products: '/vendor/products',
     productById: (id: string) => `/vendor/products/${id}`,
@@ -157,6 +195,9 @@ export const ENDPOINTS = {
      */
     orders: '/vendor/b2b/orders',
     orderById: (orderId: string) => `/vendor/b2b/orders/${orderId}`,
+    /** This seller's own invoice on the order — never another seller's. */
+    orderInvoice: (orderId: string) => `/vendor/b2b/orders/${orderId}/invoice`,
+    orderInvoiceLink: (orderId: string) => `/vendor/b2b/orders/${orderId}/invoice/link`,
     processOrder: (orderId: string) => `/vendor/b2b/orders/${orderId}/process`,
     readyToShip: (orderId: string) => `/vendor/b2b/orders/${orderId}/ready-to-ship`,
     shipments: (orderId: string) => `/vendor/b2b/orders/${orderId}/shipments`,
@@ -166,7 +207,8 @@ export const ENDPOINTS = {
     rfqById: (rfqId: string) => `/vendor/b2b/rfqs/${rfqId}`,
     quotations: '/vendor/b2b/quotations',
     settlements: '/vendor/settlements',
-    balance: '/vendor/balance',
+    /** Under `/settlements`. There is no `/vendor/balance`. */
+    balance: '/vendor/settlements/balance',
     payouts: '/vendor/payouts',
     campaigns: '/vendor/ads/campaigns',
     campaignById: (id: string) => `/vendor/ads/campaigns/${id}`,

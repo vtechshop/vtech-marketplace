@@ -212,6 +212,26 @@ codes, and payment/payout instruments — `accountNumber`, `ifsc`, `upi`,
 > is exactly what gets logged when something goes wrong. That is the realistic
 > leak, and it is the one asserted in `tests/unit/redaction.test.js`.
 
+**Free text is scrubbed by value too (Security Fix 5).** Keys cannot reach the
+inside of a string: a duplicate-key error reads `dup key: { email: "…" }`, a
+failed fetch names its URL with the query attached. So every string in a log
+context, every log message and every telemetry message passes through
+`scrubText`, which blanks a narrow set of reliable shapes: email addresses,
+Indian mobile numbers (`utils/contactDetails.js`), JWTs, the credential after
+`Bearer`/`Basic`, the value of any URL query parameter whose *name* is secret
+or personal (`?token=`, `&signature=`, `&email=`), and Cloudinary signed-path
+segments. Personal *keys* (`email`, `phone`, `mobile`) are blanked in logs and
+telemetry, but not in the audit trail, which must still show an email change.
+
+**No adapter receives a raw Error.** `capture()` hands every provider
+`sanitiseError(error)`: a new `Error` with the same `name` and stack frames, but
+with the message, the stack text, the `cause` chain and `AggregateError.errors`
+scrubbed, and any other own fields (`keyValue`, `config`, `statusCode`) passed
+through `redact` into `details`. The adapter sketches below therefore send only
+scrubbed data. What is still not caught: a secret stored under an innocuous key
+*and* shaped like none of the patterns above, for example an opaque token under
+`ref`.
+
 **Also a survivability guard.** Cycles become `[circular]` rather than throwing —
 `auditLog.service.js` has already lost entries to `JSON.stringify` on a
 circular structure, and a throw *inside a logger on the error path* turns a
@@ -298,6 +318,7 @@ export default {
       extra: event.context,
     };
 
+    // event.error is already a sanitised copy (redact.js `sanitiseError`), never the thrown object.
     if (event.error) Sentry.captureException(event.error, scope);
     else Sentry.captureMessage(event.message, scope);
   },

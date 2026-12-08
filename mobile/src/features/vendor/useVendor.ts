@@ -8,6 +8,7 @@ import type {
   QuotationDTO,
   RFQDTO,
   SellerBalanceDTO,
+  ShipmentDTO,
 } from '../../api/types';
 
 /**
@@ -78,6 +79,8 @@ export function useVendorProducts(filters: { search?: string; status?: string } 
         items: envelope.data ?? [],
         page: envelope.meta?.pagination?.page ?? pageParam,
         hasNextPage: envelope.meta?.pagination?.hasNextPage ?? false,
+        // The server's count of ALL of them, not of this page.
+        total: envelope.meta?.pagination?.total ?? (envelope.data ?? []).length,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
@@ -139,6 +142,8 @@ export function useVendorInventory() {
         items: envelope.data ?? [],
         page: envelope.meta?.pagination?.page ?? pageParam,
         hasNextPage: envelope.meta?.pagination?.hasNextPage ?? false,
+        // The server's count of ALL of them, not of this page.
+        total: envelope.meta?.pagination?.total ?? (envelope.data ?? []).length,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
@@ -202,6 +207,8 @@ export function useVendorOrders(channel: 'B2C' | 'B2B', status?: string) {
         items: envelope.data ?? [],
         page: envelope.meta?.pagination?.page ?? pageParam,
         hasNextPage: envelope.meta?.pagination?.hasNextPage ?? false,
+        // The server's count of ALL of them, not of this page.
+        total: envelope.meta?.pagination?.total ?? (envelope.data ?? []).length,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
@@ -223,7 +230,7 @@ export function useVendorOrder(orderId: string | undefined) {
     queryFn: ({ signal }) =>
       api.get<{
         order: OrderDTO;
-        shipments: unknown[];
+        shipments: ShipmentDTO[];
         canProcess: boolean;
         canReadyToShip: boolean;
         canShip: boolean;
@@ -254,6 +261,39 @@ export const useProcessOrder = () => useFulfilmentStep(ENDPOINTS.vendor.processO
 export const useReadyToShip = () => useFulfilmentStep(ENDPOINTS.vendor.readyToShip);
 export const useCreateShipment = () => useFulfilmentStep(ENDPOINTS.vendor.shipments);
 
+/**
+ * Dispatch a consignment.
+ *
+ * CREATING a consignment does not send it: it records what is going. This is
+ * the step that says it has left — `POST …/shipments/:id/ship` — and it is what
+ * moves the order to SHIPPED. Without it an order stayed "ready to ship" for
+ * ever, however many consignments were created for it.
+ *
+ * The server refuses to dispatch without both a carrier and a tracking
+ * reference, and decides whether the order may move; nothing here sets a status.
+ */
+export function useMarkShipped() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: (input: {
+      orderId: string;
+      shipmentId: string;
+      carrier?: string;
+      trackingReference?: string;
+    }) =>
+      api.post(ENDPOINTS.vendor.shipShipment(input.orderId, input.shipmentId), {
+        ...(input.carrier ? { carrier: input.carrier } : {}),
+        ...(input.trackingReference ? { trackingReference: input.trackingReference } : {}),
+      }),
+    retry: 0,
+    onSuccess: (_data, variables) => {
+      queryClient.invalidateQueries({ queryKey: vendorKeys.order(variables.orderId) });
+      queryClient.invalidateQueries({ queryKey: vendorKeys.all });
+    },
+  });
+}
+
 /* ========================================================================== *
  * B2B supplier
  * ========================================================================== */
@@ -271,6 +311,8 @@ export function useVendorRfqs(status?: string) {
         items: envelope.data ?? [],
         page: envelope.meta?.pagination?.page ?? pageParam,
         hasNextPage: envelope.meta?.pagination?.hasNextPage ?? false,
+        // The server's count of ALL of them, not of this page.
+        total: envelope.meta?.pagination?.total ?? (envelope.data ?? []).length,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
@@ -312,10 +354,12 @@ export function useVendorQuotations(status?: string) {
  * Carries no bank detail — `PayoutProfile` never stores a full account number
  * and the DTO exposes only a last-4 and a masked holder name (Phase K).
  */
-export function useSellerBalance() {
+export function useSellerBalance(enabled = true) {
   return useQuery({
     queryKey: vendorKeys.balance(),
+    enabled,
     queryFn: ({ signal }) =>
+      // `GET /vendor/settlements/balance` — `vendorSettlements.controller.js` `getBalance`.
       api.get<{ balance: SellerBalanceDTO; destination?: unknown }>(ENDPOINTS.vendor.balance, {
         signal,
       }),

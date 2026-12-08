@@ -18,6 +18,7 @@ import {
   FAILURE_KIND,
   NOTIFICATION_CHANNEL,
   NOTIFICATION_STATUS,
+  pushLockScreenText,
 } from '../constants/notifications.js';
 
 /**
@@ -124,7 +125,19 @@ export function nextAttemptDelayMs(attemptNumber) {
  * separate rescue pass to run beforehand.
  */
 async function claim(deliveryId, { now = new Date() } = {}) {
-  const leaseUntil = new Date(now.getTime() + env.NOTIFICATION_LEASE_MINUTES * MINUTE_MS);
+  /**
+   * THE LEASE RUNS FROM THE MOMENT OF THE CLAIM, not from the start of the
+   * sweep. `processDue` reads its clock once and then claims and sends one
+   * delivery at a time; with fifty due and a slow provider, the last claim can
+   * come minutes after that clock was read. A lease measured from the sweep's
+   * start would already be expired as it was granted, and another instance
+   * would take the delivery while this one is still sending it.
+   *
+   * The later of the two clocks, so a sweep handed a future `now` (tests,
+   * catch-up) still gets at least the lease it asked for.
+   */
+  const leaseFrom = Math.max(now.getTime(), Date.now());
+  const leaseUntil = new Date(leaseFrom + env.NOTIFICATION_LEASE_MINUTES * MINUTE_MS);
 
   return NotificationDelivery.findOneAndUpdate(
     {
@@ -333,9 +346,27 @@ async function attempt(delivery) {
  *   - a partial batch is a SUCCESS. Retrying because one of three handsets was
  *     dead would re-notify the two that already received it;
  *   - permanently rejected tokens DEACTIVATE their devices, so a dead handset
- *     is not retried on every notification for ever.
+ *     is not retried on every notification for ever;
+ *   - the recipient is RE-CHECKED here, at send time. A push queued before the
+ *     account was suspended is skipped, not sent.
  */
 async function attemptPush(delivery, notification) {
+  /**
+   * Is the recipient still somebody we may push to? Asked now, not when the
+   * delivery was queued — suspension can land in between, and a retry can
+   * come hours later. Skipped, not failed: nothing about it should be retried.
+   */
+  const eligibility = await notificationDeviceService.pushEligibility(delivery.recipient);
+  if (!eligibility.eligible) {
+    return finalise(delivery, {
+      status: DELIVERY_STATUS.SKIPPED,
+      failure:
+        eligibility.reason === 'RECIPIENT_SUSPENDED'
+          ? 'The recipient account is suspended.'
+          : 'The recipient account no longer exists.',
+    });
+  }
+
   if (!pushConfigured()) {
     // SKIPPED, honestly. The in-app notification stands regardless.
     return finalise(delivery, {
@@ -357,9 +388,12 @@ async function attemptPush(delivery, notification) {
   if (tokens.length === 0) {
     return finalise(delivery, {
       status: DELIVERY_STATUS.SKIPPED,
-      failure: 'The recipient has no registered device.',
+      // Includes handsets whose sign-in has ended — see deliverableTokens.
+      failure: 'The recipient has no signed-in device.',
     });
   }
+
+  const lockScreen = pushLockScreenText(notification.category);
 
   const startedAt = Date.now();
   let result;
@@ -368,20 +402,24 @@ async function attemptPush(delivery, notification) {
     result = await provider.send({
       tokens,
       /**
-       * A THIN payload, deliberately (C7).
+       * A GENERIC payload, deliberately (C7, Security Fix 2).
        *
-       * A push body appears on a lock screen, in a notification shade and on a
+       * A push appears on a lock screen, in a notification shade and on a
        * paired watch — none of which the recipient controls who is looking at.
-       * So it carries a title, a short line and a LINK: never an amount, an
-       * address, a customer name or an order's contents. Whoever follows the
-       * link authenticates first, and the server re-checks what they may see.
+       * So the in-app title and body, which name orders, amounts, people and
+       * an administrator's reasons, never go out. The text is fixed per
+       * category (`pushLockScreenText`) and has no variables.
+       *
+       * The data carries the notification's id and nothing else — no link, no
+       * order id. The app exchanges the id for the destination by asking the
+       * server, as whoever is signed in; the server answers only the
+       * notification's own recipient, so a tap on somebody else's push leads
+       * nowhere.
        */
-      title: notification.title,
-      body: notification.body,
+      title: lockScreen.title,
+      body: lockScreen.body,
       data: {
         notificationId: notification._id.toString(),
-        // A relative in-app path the server already validated at creation.
-        link: notification.link ?? null,
       },
       idempotencyKey: providerKeyFor(delivery),
       notificationId: notification._id.toString(),

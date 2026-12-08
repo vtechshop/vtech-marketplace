@@ -1,0 +1,155 @@
+# ==========================================================================
+#  CUSTOMER 56 — one account, two inboxes: the scope switch, and Selling tap-through
+# ==========================================================================
+#
+# PROVES  · An account that shops AND sells gets a switch — Shopping / Selling —
+#           and no inbox it does not hold (no Affiliate, no Platform).
+#         · Shopping is the one chosen by default; Selling shows the seller's
+#           own notifications, kept apart from the shopping ones.
+#         · `/notifications?scope=vendor` opens straight on Selling.
+#         · TAP-THROUGH (Selling scope), by the closed list in
+#           notificationRoutes.ts:
+#             "New order"                /vendor/b2b/orders/<id> -> /vendor/order/<id>
+#             "You are approved to sell" /vendor/dashboard       -> /vendor
+#             "Product approved"         /vendor/products/<id>   -> /vendor/product/<id>
+#
+# NEEDS   the seeded approved seller (vendor A). "New order" exists because
+#         customer/34, 37 and 40 sold vendor A's products; the other two are
+#         from the seed's onboarding and product approvals.
+#         The inbox shows the newest 30: if other journeys have pushed the
+#         seed's two below that, their steps time out (said in the report).
+# LEAVES  three of the seller's notifications read.
+appId: host.exp.exponent
+name: Customer 56 - notification scopes for a seller, selling tap-through
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-vendor"
+    timeout: 60000
+- assertVisible:
+    id: "notifications-scope-customer"
+    text: "Shopping"
+    selected: true
+- assertVisible:
+    id: "notifications-scope-vendor"
+    text: "Selling"
+    selected: false
+- assertNotVisible:
+    id: "notifications-scope-affiliate"
+- assertNotVisible:
+    id: "notifications-scope-admin"
+# The seller's notifications are not in the shopping inbox.
+- assertNotVisible:
+    id: "notification-.*"
+    text: "New order.*"
+- takeScreenshot: customer-56-01-shopping-scope
+
+# ----------------------------------------------------------------- Selling
+- tapOn:
+    id: "notifications-scope-vendor"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-vendor"
+      selected: true
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: "notification-.*"
+      text: "New order(, unread)?"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-56-02-selling-scope
+- tapOn:
+    id: "notification-.*"
+    text: "New order(, unread)?"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "vendor-order-number"
+    timeout: 60000
+- assertVisible:
+    id: "vendor-order-number"
+    text: "ORD-.*"
+- takeScreenshot: customer-56-03-seller-order
+
+# ----------------------------------------------------------------- straight to Selling by its route
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications?scope=vendor
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-vendor"
+      selected: true
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "notification-.*"
+      text: "You are approved to sell(, unread)?"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "notification-.*"
+    text: "You are approved to sell(, unread)?"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "seller-home-header"
+    timeout: 60000
+- takeScreenshot: customer-56-04-seller-home
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications?scope=vendor
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-vendor"
+      selected: true
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "notification-.*"
+      text: "Product approved(, unread)?"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "notification-.*"
+    text: "Product approved(, unread)?"
+    index: 0
+# The seller's own product screen (its route is /vendor/product/<id>).
+- extendedWaitUntil:
+    visible:
+      id: "product-name"
+    timeout: 60000
+- assertNotVisible:
+    id: "product-load-error"
+- takeScreenshot: customer-56-05-seller-product
+
+# ----------------------------------------------------------------- and back to Shopping
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /notifications?scope=vendor
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-customer"
+    timeout: 60000
+- tapOn:
+    id: "notifications-scope-customer"
+- extendedWaitUntil:
+    visible:
+      id: "notifications-scope-customer"
+      selected: true
+    timeout: 15000
+- assertVisible:
+    id: "notifications-scope-vendor"
+    selected: false

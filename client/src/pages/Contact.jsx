@@ -4,7 +4,9 @@ import { Card } from '@/components/ui/Card';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
-import { legal, hasContactDetails } from '@/config/legal';
+import { legal, hasContactDetails, whatsappUrl } from '@/config/legal';
+import { useAssistantLauncher } from '@/features/assistant/assistantContext';
+import { SparkIcon } from '@/features/assistant/AssistantPanel';
 
 /**
  * ==========================================================================
@@ -20,8 +22,9 @@ import { legal, hasContactDetails } from '@/config/legal';
  * application can already answer — the place in the application that answers
  * them: the order page, the refund request, the dispute, the seller workspace.
  *
- * NOTHING IS INVENTED. The name, address, email and phone come from
- * `config/legal.js`. One that is missing is simply not printed: no empty
+ * NOTHING IS INVENTED. The name, address, GSTIN, email, phone, WhatsApp and
+ * hours come from `config/legal.js` — VTech's published details, which
+ * operate AgriMarket (`config/business.js`). One that is missing is simply not printed: no empty
  * label, no placeholder. With none of them supplied the page says so plainly,
  * and is still useful, because the in-application routes do not depend on them.
  *
@@ -83,6 +86,14 @@ const SECTIONS = [
                   <a href={`tel:${legal.supportPhone.replace(/[^\d+]/g, '')}`}>{legal.supportPhone}</a>
                 </Detail>
               )}
+              {whatsappUrl && (
+                <Detail label="WhatsApp">
+                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                    {legal.supportPhone ?? `+${legal.whatsappNumber}`}
+                  </a>
+                </Detail>
+              )}
+              {legal.supportHours && <Detail label="Support hours">{legal.supportHours}</Detail>}
             </dl>
           </>
         ) : (
@@ -90,13 +101,22 @@ const SECTIONS = [
         )}
         {(legal.entityName || legal.address) && (
           <address className="flex flex-col gap-1 text-[0.9375rem] not-italic leading-relaxed text-ink-soft">
-            {legal.entityName && <span className="font-semibold text-ink">{legal.entityName}</span>}
+            {legal.entityName && (
+              <span className="font-semibold text-ink">
+                {legal.entityName}
+                {legal.entityName !== env.APP_NAME && (
+                  <span className="font-normal text-ink-soft"> — operator of {env.APP_NAME}</span>
+                )}
+              </span>
+            )}
             {legal.address && <span>{legal.address}</span>}
+            {legal.gstin && <span>GSTIN: {legal.gstin}</span>}
           </address>
         )}
         <P>
-          Many questions can be answered straight from your account, without waiting for a reply.
-          The sections below say where.
+          Support covers retail orders and wholesale requests, quotations, orders and disputes
+          alike. Many questions can be answered straight from your account, without waiting for a
+          reply. The sections below say where.
         </P>
       </>
     ),
@@ -218,9 +238,10 @@ const SECTIONS = [
         </P>
         {hasContactDetails ? (
           <P>
-            For any other request about your personal information — including a request to delete
-            your account — use the support contact above, and tell us the email address registered
-            on your account.
+            For any other request about your personal information, use the support contact above,
+            and tell us the email address registered on your account. To ask for your account to
+            be deleted, follow the steps on the{' '}
+            <Link to="/account-deletion">Delete your account</Link> page.
           </P>
         ) : (
           <P>
@@ -248,11 +269,55 @@ const SECTIONS = [
           <li>
             <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>
           </li>
+          <li>
+            <Link to="/shipping-policy">Shipping &amp; Delivery Policy</Link>
+          </li>
+          <li>
+            <Link to="/seller-terms">Seller Terms</Link>
+          </li>
+          <li>
+            <Link to="/account-deletion">Delete your account</Link>
+          </li>
+          <li>
+            <Link to="/about">About {env.APP_NAME}</Link>
+          </li>
         </List>
       </>
     ),
   },
 ];
+
+/**
+ * "Ask AI", for a signed-in shopper: answers straight away about products,
+ * their orders and the policies, any time. Not one of the sections — they are
+ * the published page the app copies word for word — but a door beside them.
+ */
+function AskAiCallout() {
+  const { canAsk, open } = useAssistantLauncher();
+  if (!canAsk) return null;
+  return (
+    <div className="flex flex-col items-start gap-3 rounded-xl border border-brand-300 bg-brand-50 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-col gap-1">
+        <p className="flex items-center gap-2 font-semibold text-ink">
+          <SparkIcon className="size-5 text-brand-600" />
+          Ask AI
+        </p>
+        <p className="text-sm text-ink-soft">
+          Instant answers about products, your orders, delivery and refunds. AI answers may not
+          always be correct.
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={open}
+        className="shrink-0 rounded-full bg-brand-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-700"
+        data-testid="contact-ask-ai"
+      >
+        Ask AI
+      </button>
+    </div>
+  );
+}
 
 export function Contact() {
   useDocumentTitle('Contact Us');
@@ -272,6 +337,8 @@ export function Contact() {
           order&rsquo;s page, a refund request, a dispute, the seller workspace — this page points
           you to it, because that is where it is handled.
         </p>
+
+        <AskAiCallout />
 
         <Card>
           <article className="flex flex-col divide-y divide-border-subtle">

@@ -611,7 +611,7 @@ export async function reopenDraft(campaignId, sellerId, { actorId } = {}) {
 
 /** Stop serving. Spends nothing while paused, and stays readable for reporting. */
 export async function pauseCampaign(campaignId, { sellerId, actorId, byType = 'SELLER', reason, req } = {}) {
-  const campaign = sellerId ? await getForSeller(campaignId, sellerId) : await loadById(campaignId);
+  const campaign = await campaignFor(campaignId, { sellerId, byType });
 
   if (campaign.status === CAMPAIGN_STATUS.PAUSED) return campaign;
   if (![CAMPAIGN_STATUS.ACTIVE, CAMPAIGN_STATUS.APPROVED].includes(campaign.status)) {
@@ -696,7 +696,7 @@ function pausedByAdmin(campaign) {
  * unavailable product back on the storefront.
  */
 export async function resumeCampaign(campaignId, { sellerId, actorId, byType = 'SELLER', req } = {}) {
-  const campaign = sellerId ? await getForSeller(campaignId, sellerId) : await loadById(campaignId);
+  const campaign = await campaignFor(campaignId, { sellerId, byType });
 
   if (campaign.status === CAMPAIGN_STATUS.ACTIVE) return campaign;
   if (campaign.status !== CAMPAIGN_STATUS.PAUSED) {
@@ -776,7 +776,7 @@ export async function resumeCampaign(campaignId, { sellerId, actorId, byType = '
  * thing and always writes the same history.
  */
 export async function endCampaign(campaignId, { sellerId, actorId, byType = 'SELLER', reason, req } = {}) {
-  const campaign = sellerId ? await getForSeller(campaignId, sellerId) : await loadById(campaignId);
+  const campaign = await campaignFor(campaignId, { sellerId, byType });
 
   if (campaign.status === CAMPAIGN_STATUS.ENDED) return campaign;
   if (!campaignStateMachine.can(campaign.status, CAMPAIGN_STATUS.ENDED)) {
@@ -923,10 +923,24 @@ export async function activateDue({ limit = 200 } = {}) {
  * something.
  */
 export async function getForSeller(campaignId, sellerId) {
-  if (!mongoose.isValidObjectId(campaignId)) throw ApiError.notFound('Campaign not found');
+  if (!sellerId || !mongoose.isValidObjectId(campaignId)) throw ApiError.notFound('Campaign not found');
   const campaign = await SponsoredCampaign.findOne({ _id: campaignId, seller: sellerId });
   if (!campaign) throw ApiError.notFound('Campaign not found');
   return campaign;
+}
+
+/**
+ * The campaign a pause, resume or end applies to (Security Fix 4).
+ *
+ * A seller acts on their own campaign, found scoped to them. Only the platform
+ * — an administrator, or the system's own budget and schedule sweeps — reads a
+ * campaign by id alone. A SELLER call with no seller id used to fall through to
+ * that unscoped read; now it is not found.
+ */
+async function campaignFor(campaignId, { sellerId, byType }) {
+  if (sellerId) return getForSeller(campaignId, sellerId);
+  if (byType === 'ADMIN' || byType === 'SYSTEM') return loadById(campaignId);
+  throw ApiError.notFound('Campaign not found');
 }
 
 /** Administrative load. Never reachable from a vendor-facing route. */

@@ -1,0 +1,46 @@
+# ==========================================================================
+#  AFFILIATE / lib — the affiliate's home, read again from the server
+# ==========================================================================
+#
+#   - runFlow: lib/affiliate-home.yaml
+#
+# Opens /affiliate, waits until BOTH of its reads have answered (the referral
+# card and the earnings card), and then PULLS DOWN TO REFRESH.
+#
+# Why the pull: the line under the link ("N visits · N referred · N converted")
+# is drawn from GET /affiliate/me, whose figures are a cache the server rewrites
+# when GET /affiliate/dashboard is read. The screen asks for both at the same
+# moment when it opens, so its first paint of that line can be one read behind.
+# The pull asks for both again, after the dashboard read has rewritten the
+# cache — which is why the earnings card is waited for first.
+#
+# The signed-in account must already be a registered affiliate.
+# Ends at the top of the screen.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /affiliate
+- extendedWaitUntil:
+    visible:
+      id: "referral-code"
+    timeout: 60000
+# The dashboard read has answered once its card is drawn.
+- scrollUntilVisible:
+    element:
+      text: "Earnings"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "affiliate-status"
+    direction: UP
+    timeout: 30000
+- swipe:
+    start: "50%, 35%"
+    end: "50%, 85%"
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-status"
+    timeout: 30000

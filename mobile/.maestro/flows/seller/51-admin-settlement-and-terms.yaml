@@ -1,0 +1,95 @@
+# ==========================================================================
+#  SELLER 51 — the administrator's view of seller money, and "Release due"
+# ==========================================================================
+#
+# PROVES   - Admin → Settlement shows what sellers are owed in its states
+#            (On hold · Payable · Paying out · Paid), platform revenue, payouts
+#            by payee, and the per-seller balances
+#          - "Release due earnings" runs the sweep and says it completed. It
+#            pays nobody and it releases only holds that have ELAPSED — it is
+#            not a way to skip the return window
+#          - Admin → Platform settings states the terms the ledger runs on
+#            (seller hold, minimum payout, cooling period) and says they are
+#            not changed from that screen
+# NEEDS    the seeded administrator. Any state.
+# LEAVES   nothing changed that a seller can see, unless a hold had elapsed.
+#
+# WHY THE SWEEP CANNOT MAKE A BALANCE AVAILABLE HERE
+#   An earning is written with its release date at delivery: now + the hold
+#   (settlement.service.js). The default hold is 7 days, no flow can move a
+#   clock, and the phone's settings screen shows the terms read-only. So a
+#   seller's balance becomes "Available" in this suite only for an order
+#   delivered WHILE the hold is 0 — which the coordinator sets between flows
+#   (see the report). This flow proves the button; 52/53 prove the money.
+appId: host.exp.exponent
+name: Seller 51 - admin settlement overview, release sweep, terms
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settlements
+- extendedWaitUntil:
+    visible:
+      id: "settlement-held"
+    timeout: 60000
+- assertVisible: "What sellers have earned, what the platform has taken, and what has been paid out\\."
+- assertVisible:
+    id: "settlement-held"
+    text: "₹[0-9,]+\\.[0-9]{2}"
+- assertVisible:
+    id: "settlement-payable"
+    text: "-?₹[0-9,]+\\.[0-9]{2}"
+# The mock payout provider counts as configured.
+- assertNotVisible:
+    id: "settlement-unconfigured"
+- takeScreenshot: 51-settlement-overview
+
+- scrollUntilVisible:
+    element:
+      id: "settlement-sweep"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Who is owed money, largest first\\."
+- tapOn:
+    id: "settlement-sweep"
+- scrollUntilVisible:
+    element:
+      id: "settlement-sweep-done"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Settlement sweep complete"
+- assertNotVisible:
+    id: "settlement-sweep-error"
+# Vendor A has earned (41), so there is at least one balance row.
+- scrollUntilVisible:
+    element:
+      id: "balance-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible: "No balances yet"
+- takeScreenshot: 51-sweep-complete
+
+# ----------------------------------------------------------------- the terms
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- extendedWaitUntil:
+    visible: "Platform settings"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-cooling-hours"
+      text: "[0-9]+ hours?"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Settlement terms"
+- assertVisible: "The terms the settlement ledger is run on, as they stand now\\. Shown for reference; they are not changed from this screen\\."
+- assertVisible: "Seller hold"
+- assertVisible: "[0-9]+ days?"
+- assertVisible: "Minimum payout"
+- takeScreenshot: 51-settlement-terms

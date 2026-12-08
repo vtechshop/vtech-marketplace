@@ -1,0 +1,146 @@
+# ==========================================================================
+#  ADMIN — Payments: the list and its filters
+# ==========================================================================
+#
+# PROVES
+#   - the Payments screen opens and finishes its read: payment rows (amount,
+#     status, provider, Refunded / Refundable figures) or "No payments yet" —
+#     not an error state
+#   - the Status filter is sent to the server ("Status: Paid", "Status:
+#     Refunded", "Status: Failed"): rows of that status or "No payments match"
+#   - the Order ID filter refuses anything that is not a 24-character id with
+#     "An order ID is 24 letters and numbers", and Apply does nothing then
+#   - a well-formed id that belongs to no order gives "No payments match"
+#   - Clear removes both filters
+#
+# PRECONDITIONS  the seeded stack. The seed has no payments; rows appear once a
+#   customer flow has paid online. Both states pass; screenshots show which.
+# LEAVES BEHIND  nothing. Read only. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - payments list, status and order filters
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/payments
+- extendedWaitUntil:
+    visible:
+      id: "payments-status"
+    timeout: 45000
+- assertVisible: "Every payment attempt, and what has been returned on it\\..*"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payments-error"
+- assertVisible:
+    id: "payments-status"
+    text: "Status: All payments"
+# No filter yet, so nothing to clear.
+- assertNotVisible:
+    id: "payments-clear"
+- takeScreenshot: admin-19-payments-list
+
+# ------------------------------------------------ status
+- tapOn:
+    id: "payments-status"
+- tapOn:
+    id: "payments-status-option-PAID"
+- assertVisible:
+    id: "payments-status"
+    text: "Status: Paid"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payments-error"
+- assertVisible:
+    id: "payments-clear"
+# Under "Paid" no payment reads Failed, Initiated or Expired. ("Pending" is
+# left out: a paid payment may carry a refund that is itself pending.)
+- assertNotVisible: "Failed|Initiated|Expired"
+- takeScreenshot: admin-19-payments-status-paid
+
+- tapOn:
+    id: "payments-status"
+- tapOn:
+    id: "payments-status-option-REFUNDED"
+- assertVisible:
+    id: "payments-status"
+    text: "Status: Refunded"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payments-error"
+- takeScreenshot: admin-19-payments-status-refunded
+
+- tapOn:
+    id: "payments-status"
+- tapOn:
+    id: "payments-status-option-FAILED"
+- assertVisible:
+    id: "payments-status"
+    text: "Status: Failed"
+- extendedWaitUntil:
+    notVisible: "Loading.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "payments-error"
+# A failed payment has nothing to refund, and no Refund button.
+- assertNotVisible:
+    id: "payment-refund-.*"
+- takeScreenshot: admin-19-payments-status-failed
+
+# ------------------------------------------------ Clear
+- tapOn:
+    id: "payments-clear"
+- assertVisible:
+    id: "payments-status"
+    text: "Status: All payments"
+- assertNotVisible:
+    id: "payments-clear"
+
+# ------------------------------------------------ order id: not an id
+- tapOn:
+    id: "payments-order-id"
+- inputText: "abc"
+- hideKeyboard
+- assertVisible: "An order ID is 24 letters and numbers"
+- tapOn:
+    id: "payments-apply"
+# Nothing was applied: there is still no filter to clear.
+- assertNotVisible:
+    id: "payments-clear"
+- takeScreenshot: admin-19-payments-order-id-invalid
+
+# ------------------------------------------------ order id: nobody's
+- tapOn:
+    id: "payments-order-id"
+- eraseText: 30
+- inputText: "64b7f0c2a1d3e4f5a6b7c8d9"
+- hideKeyboard
+- assertNotVisible: "An order ID is 24 letters and numbers"
+- tapOn:
+    id: "payments-apply"
+- scrollUntilVisible:
+    element: "No payments match"
+    direction: DOWN
+    timeout: 45000
+- assertVisible: "Nothing matches this filter\\."
+- assertNotVisible:
+    id: "payments-error"
+- takeScreenshot: admin-19-payments-order-id-none
+- scrollUntilVisible:
+    element:
+      id: "payments-clear"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "payments-clear"
+- assertNotVisible:
+    id: "payments-clear"

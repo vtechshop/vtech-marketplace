@@ -4,6 +4,7 @@ import { ZodError } from 'zod';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import ApiError from '../utils/ApiError.js';
+import { safeRequestUrl } from '../observability/safeUrl.js';
 import { HTTP_STATUS, ERROR_CODES } from '../constants/httpStatus.js';
 import { FAILURE } from '../constants/observability.js';
 
@@ -111,7 +112,8 @@ export function errorHandler(error, req, res, _next) {
 
   const logContext = {
     method: req.method,
-    path: req.originalUrl,
+    // Without secret or personal query values (observability/safeUrl.js).
+    path: safeRequestUrl(req),
     statusCode: normalized.statusCode,
     code: normalized.code,
     userId: req.auth?.userId,

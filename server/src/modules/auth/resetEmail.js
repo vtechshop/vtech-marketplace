@@ -98,8 +98,9 @@ export async function sendPasswordResetEmail({ to, name, token, tokenHash, expir
      * log is the only place the truth appears.
      */
     logger.error('Password reset requested but no email transport is configured', {
-      emailProvider: env.EMAIL_PROVIDER,
-      emailFromConfigured: Boolean(env.EMAIL_FROM),
+      // Not `email…` keys: those are redacted from logs as personal data.
+      provider: env.EMAIL_PROVIDER,
+      fromAddressConfigured: Boolean(env.EMAIL_FROM),
     });
     return { sent: false, reason: 'EMAIL_NOT_CONFIGURED' };
   }

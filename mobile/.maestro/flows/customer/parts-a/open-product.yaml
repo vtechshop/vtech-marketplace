@@ -1,0 +1,40 @@
+# ==========================================================================
+#  PART (customer A) — open one seeded product's page, the way a shopper does
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts-a/open-product.yaml
+#       env:
+#         SKU: AUD-A-DRILL-01
+#         NAME: "ProDrill 18V Cordless Drill"
+#
+# Product ids are new every time the test database is started, so a product
+# page cannot be opened by its route. It is found instead: the catalogue is
+# searched for the product's SKU (the search box says "Product, brand or SKU"),
+# which finds exactly that product, and its card is tapped.
+#
+# NAME is used as a regular expression for the card's label ("<name>, <price>"):
+# write "." for any character that means something to one (a bracket, a plus).
+#
+# LEAVES: that product's page, at the top.
+appId: host.exp.exponent
+---
+- runFlow: reset-search.yaml
+- tapOn:
+    id: "search-input"
+- inputText: ${SKU}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: ${NAME + ', .*'}
+    timeout: 45000
+- tapOn:
+    id: "product-card-.*"
+    text: ${NAME + ', .*'}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "save-for-later"
+    timeout: 45000
+- assertVisible: ${NAME}

@@ -1,0 +1,110 @@
+# ==========================================================================
+#  ACCESS — a customer on the seller routes sees no seller screen
+# ==========================================================================
+#
+# PROVES  signed in as a CUSTOMER (no seller profile), opening by route each of
+#   /vendor, /vendor/products, /vendor/product/new, /vendor/inventory,
+#   /vendor/orders, /vendor/settlements, /vendor/payouts, /vendor/campaigns
+# lands on the seller APPLICATION form — the website's rule (`SellerRoute`): an
+# account that is not a seller is sent to where one is made, and never shown a
+# console it has no part in. No seller screen, no product row, no balance.
+#
+# That is the app's courtesy. The LOCK is the server: every request those
+# screens would make is refused (403) for an account that is not a seller —
+# proven separately with direct requests (150 of 150 refused).
+#
+# PRECONDITIONS  the seeded stack; ${CUSTOMER_EMAIL} has never applied to sell.
+# LEAVES BEHIND  nothing: the application form is opened and not submitted.
+appId: host.exp.exponent
+name: Access - customer on seller routes is sent to the application form
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER_EMAIL}
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+- assertNotVisible:
+    id: "vendor-product-add"
+- takeScreenshot: rbac-03-customer-vendor-home
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+- assertNotVisible:
+    id: "vendor-product-add"
+- assertNotVisible:
+    id: "vendor-product-edit-.*"
+- assertNotVisible: ".*RivalTech.*"
+- takeScreenshot: rbac-03-customer-vendor-products
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/product/new
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+- assertNotVisible:
+    id: "product-save"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/inventory
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/orders
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+- assertNotVisible:
+    id: "vendor-order-.*"
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/settlements
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/payouts
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/campaigns
+- extendedWaitUntil:
+    visible:
+      id: "seller-business-name"
+    timeout: 45000
+- takeScreenshot: rbac-03-customer-vendor-campaigns

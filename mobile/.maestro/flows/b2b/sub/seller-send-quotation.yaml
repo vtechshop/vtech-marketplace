@@ -1,0 +1,100 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the supplier prices a request
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow:
+#       file: sub/seller-send-quotation.yaml
+#       env:
+#         PRICE: "6400"            rupees per unit, as typed
+#         SHOWN: "6,400.00"        the same price as the app then prints it
+#         LEAD: "5"                days
+#         PAYTERMS: "Net 30 ${RUN_ID}"
+#         MESSAGE: "Quote ${RUN_ID}"
+#
+# The quantity is left as the buyer asked for it. Validity is set with the
+# "15 days" shortcut here; the typed YYYY-MM-DD date is exercised in
+# 06-seller-quotes-main.yaml.
+#
+# PRECONDITION: the supplier is on a request that has no quotation yet
+# ("Send quotation" is offered), anywhere on the page.
+# LEAVES BEHIND: a quotation v1 with the buyer; the page at "Quote sent".
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: "rfq-send-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "rfq-send-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "quote-unit-price-0"
+    timeout: 30000
+
+- tapOn:
+    id: "quote-unit-price-0"
+- inputText: ${PRICE}
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-lead-time"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-lead-time"
+- inputText: ${LEAD}
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-valid-15"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-valid-15"
+
+- scrollUntilVisible:
+    element:
+      id: "quote-payment-terms"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-payment-terms"
+- inputText: ${PAYTERMS}
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-message"
+- inputText: ${MESSAGE}
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-submit"
+
+# Back on the request, with the quotation on the table and the move the buyer's.
+- extendedWaitUntil:
+    visible: "Quote sent"
+    timeout: 60000
+- assertVisible:
+    id: "rfq-current-unit-price"
+    text: ${'.*' + SHOWN + '.*'}
+- scrollUntilVisible:
+    element: "Your quotation is with the buyer. You will be notified when they respond."
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "rfq-send-quotation"

@@ -1,0 +1,193 @@
+# ==========================================================================
+#  ADMIN — Users: search, the status and role filters, the own-account row
+# ==========================================================================
+#
+# PROVES
+#   - searching by email narrows the list to that account (server-side search)
+#   - the administrator's OWN row is marked "you" and offers neither Suspend
+#     nor Roles (the server refuses both on oneself; the screen does not offer)
+#   - Status filter: a seeded ACTIVE customer disappears under "Suspended"
+#     ("No accounts match") and is back under "Active"
+#   - Role filter: the same customer disappears under VENDOR and is back under
+#     CUSTOMER
+#   - paging, WHEN the platform has more than one page of accounts (20 a page):
+#     Next shows page 2, Previous returns to page 1. The seed has 11 accounts,
+#     so this block only runs once other flows have registered enough; when
+#     there is a single page the screen must show no pager at all.
+#     (Paging is asserted unconditionally on the audit log in 24.)
+#
+# PRECONDITIONS  the seeded stack; ${CUSTOMER2_EMAIL} is ACTIVE with role CUSTOMER.
+# LEAVES BEHIND  nothing. Read only.
+appId: host.exp.exponent
+name: Admin - users search, status and role filters, paging
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+
+# ------------------------------------------------- the administrator's own row
+- runFlow:
+    file: helpers/find-user.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- assertVisible: "Suspending an account ends its sessions immediately\\..*"
+- assertVisible: "you"
+- assertVisible: "ADMIN . joined .*"
+- assertNotVisible:
+    id: "admin-user-.*-suspend"
+- assertNotVisible:
+    id: "admin-user-.*-roles"
+- assertNotVisible:
+    id: "admin-user-.*-reactivate"
+- takeScreenshot: admin-04-users-own-row
+
+# ----------------------------------------------------- search another account
+- tapOn:
+    id: "admin-users-search"
+- eraseText: 60
+- inputText: ${CUSTOMER2_EMAIL}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      text: ${CUSTOMER2_EMAIL}
+      below:
+        id: "admin-users-role"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-user-.*-status"
+      index: 1
+    timeout: 30000
+- assertVisible: "Deepak Menon"
+- assertVisible: "CUSTOMER . joined .*"
+# Somebody else's row offers both actions.
+- assertVisible:
+    id: "admin-user-.*-suspend"
+- assertVisible:
+    id: "admin-user-.*-roles"
+- takeScreenshot: admin-04-users-search-one-account
+
+# ------------------------------------------------------------- status filter
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-SUSPENDED"
+- extendedWaitUntil:
+    visible: "No accounts match"
+    timeout: 30000
+- assertVisible:
+    id: "admin-users-status"
+    text: "Status: Suspended"
+- assertVisible: "Try a different search or filter\\."
+- takeScreenshot: admin-04-users-status-suspended-empty
+
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-ACTIVE"
+- extendedWaitUntil:
+    visible:
+      text: ${CUSTOMER2_EMAIL}
+      below:
+        id: "admin-users-role"
+    timeout: 30000
+- assertVisible:
+    id: "admin-users-status"
+    text: "Status: Active"
+
+- tapOn:
+    id: "admin-users-status"
+- tapOn:
+    id: "admin-users-status-option-none"
+- assertVisible:
+    id: "admin-users-status"
+    text: "Status: All accounts"
+
+# --------------------------------------------------------------- role filter
+- tapOn:
+    id: "admin-users-role"
+- tapOn:
+    id: "admin-users-role-option-VENDOR"
+- extendedWaitUntil:
+    visible: "No accounts match"
+    timeout: 30000
+- assertVisible:
+    id: "admin-users-role"
+    text: "Role: VENDOR"
+- takeScreenshot: admin-04-users-role-vendor-empty
+
+- tapOn:
+    id: "admin-users-role"
+- tapOn:
+    id: "admin-users-role-option-CUSTOMER"
+- extendedWaitUntil:
+    visible:
+      text: ${CUSTOMER2_EMAIL}
+      below:
+        id: "admin-users-role"
+    timeout: 30000
+- assertVisible:
+    id: "admin-users-role"
+    text: "Role: CUSTOMER"
+
+- tapOn:
+    id: "admin-users-role"
+- tapOn:
+    id: "admin-users-role-option-none"
+- assertVisible:
+    id: "admin-users-role"
+    text: "Role: Any role"
+
+# ----------------------------------------------------------- the whole list
+- tapOn:
+    id: "admin-users-search"
+- eraseText: 60
+- hideKeyboard
+# Several accounts again.
+- extendedWaitUntil:
+    visible:
+      id: "admin-user-.*-status"
+      index: 1
+    timeout: 30000
+- assertNotVisible: "Could not load users"
+
+# -------------------------------------------------------------------- paging
+# To the foot of the list. The pager is drawn only when there is a second page.
+- repeat:
+    times: 14
+    while:
+      notVisible:
+        id: "admin-users-pager-summary"
+    commands:
+      - scroll
+- takeScreenshot: admin-04-users-list-foot
+- runFlow:
+    when:
+      visible:
+        id: "admin-users-pager-summary"
+    commands:
+      - assertVisible:
+          id: "admin-users-pager-summary"
+          text: "Page 1 of [0-9]+ . [0-9]+ accounts"
+      - tapOn:
+          id: "admin-users-pager-next"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-users-pager-summary"
+            text: "Page 2 of [0-9]+ . [0-9]+ accounts"
+          timeout: 30000
+      - assertNotVisible: "Could not load users"
+      - takeScreenshot: admin-04-users-page-2
+      - scrollUntilVisible:
+          element:
+            id: "admin-users-pager-previous"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "admin-users-pager-previous"
+      - extendedWaitUntil:
+          visible:
+            id: "admin-users-pager-summary"
+            text: "Page 1 of [0-9]+ . [0-9]+ accounts"
+          timeout: 30000

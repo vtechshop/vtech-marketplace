@@ -1,0 +1,161 @@
+# ==========================================================================
+#  AFFILIATE / lib — open a brand-new account through the Register screen
+# ==========================================================================
+#
+#   - runFlow:
+#       file: lib/register.yaml
+#       env:
+#         REG_ROUTE: /register            # or /register?ref=CODE
+#         FIRST: Maestro
+#         LAST: ${'Ref ' + RUN_ID}
+#         REG_EMAIL: ${output.email}
+#         AFF_DISPLAY: ''                 # non-empty = choose "Affiliate" and
+#                                         # give this display name
+#
+# Signs out whoever is signed in (the app takes a signed-in person off the
+# sign-up screens), opens the form BY THE LINK GIVEN — which is how a referral
+# code arrives — and fills it in as a person would.
+#
+# RE-RUN WITH THE SAME RUN_ID: the address is already registered, the server
+# answers 409 and the app offers "Sign in instead". That is taken, so the flow
+# ends signed in as the same account either way.
+#
+# It ends on whatever screen the app chose: the tabs for a customer, the
+# affiliate programme for an affiliate.
+appId: host.exp.exponent
+---
+- runFlow: ../../common/sign-out.yaml
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: ${REG_ROUTE}
+- extendedWaitUntil:
+    visible:
+      id: "register-firstName"
+    timeout: 60000
+
+- tapOn:
+    id: "register-firstName"
+- inputText: ${FIRST}
+- hideKeyboard
+- tapOn:
+    id: "register-lastName"
+- inputText: ${LAST}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-email"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-email"
+- inputText: ${REG_EMAIL}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-password"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-password"
+- inputText: ${PASSWORD}
+- hideKeyboard
+
+# Account type: Affiliate, and the one extra field it asks for.
+- runFlow:
+    when:
+      true: ${AFF_DISPLAY != ''}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "register-role"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "register-role"
+          text: "Account type: Customer"
+      - tapOn:
+          id: "register-role"
+      - tapOn:
+          id: "register-role-option-AFFILIATE"
+      - extendedWaitUntil:
+          visible:
+            id: "register-role"
+            text: "Account type: Affiliate"
+          timeout: 15000
+      - assertVisible: 'Promote listings and earn commission\.'
+      - scrollUntilVisible:
+          element:
+            id: "register-submit"
+          direction: DOWN
+          timeout: 30000
+      # A display name is required of an affiliate: without one there is nothing to submit.
+      - assertVisible:
+          id: "register-submit"
+          enabled: false
+      - scrollUntilVisible:
+          element:
+            id: "register-displayName"
+          direction: UP
+          timeout: 30000
+      - tapOn:
+          id: "register-displayName"
+      - inputText: ${AFF_DISPLAY}
+      - hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "register-submit"
+    enabled: true
+- takeScreenshot: affiliate-lib-register-filled
+- tapOn:
+    id: "register-submit"
+
+# One of: where the app takes a new account, or the server saying the address
+# is already registered.
+#   a customer   -> the tabs
+#   an affiliate -> the affiliate programme, as an applicant. The tabs can show
+#                   for a moment on the way (the account exists before the
+#                   application is made), so they are NOT taken as the end:
+#                   opening anything before the application lands would race it.
+- runFlow:
+    when:
+      true: ${AFF_DISPLAY == ''}
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign in instead|.*, Profile"
+          timeout: 60000
+- runFlow:
+    when:
+      true: ${AFF_DISPLAY != ''}
+    commands:
+      - extendedWaitUntil:
+          visible: "Sign in instead|Your application is being reviewed|Join the affiliate programme"
+          timeout: 60000
+- runFlow:
+    when:
+      visible: "Sign in instead"
+    commands:
+      - tapOn: "Sign in instead"
+      - extendedWaitUntil:
+          visible:
+            id: "login-submit"
+          timeout: 30000
+      - tapOn:
+          id: "login-email"
+      - eraseText: 80
+      - inputText: ${REG_EMAIL}
+      - tapOn:
+          id: "login-password"
+      - inputText: ${PASSWORD}
+      - hideKeyboard
+      - tapOn:
+          id: "login-submit"
+      - extendedWaitUntil:
+          notVisible:
+            id: "login-submit"
+          timeout: 30000

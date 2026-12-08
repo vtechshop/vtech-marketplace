@@ -1,0 +1,179 @@
+# ==========================================================================
+#  CUSTOMER 28 — Contact Us, and a route the app has no screen for
+# ==========================================================================
+#
+# PROVES
+#   Contact Us
+#   - Opens for anybody, with its heading, the "Help" label, its description
+#     and its introduction; it has no "On this page" list.
+#   - Its seven sections are there, un-numbered.
+#   - Support channels: EITHER the email / phone tiles the business supplied,
+#     OR - when none has been supplied to this build - the plain statement that
+#     none has been published. Never a placeholder.
+#   - The links to the three policies are listed under "Legal Information", and
+#     the one to the Privacy Policy opens it.
+#   Not found
+#   - A route with no screen shows "Page not found", says nothing of the link
+#     it was given, and "Go home" leads to the storefront.
+#
+# PRECONDITIONS  none. Does not change who is signed in.
+# LEAVES BEHIND  nothing.
+#
+# NOT AUTOMATABLE  tapping the email or phone tile hands over to the mail app
+#   or the dialler (it leaves the app) - only their presence is asserted.
+#
+# UNPROVEN TECHNIQUE  the Privacy Policy link is a span inside a line of text,
+#   so it is tapped by position inside that line (`point`, relative to the
+#   element). It is the LAST step of the Contact half for that reason.
+appId: host.exp.exponent
+name: Customer 28 - Contact Us and the not-found screen
+---
+# ================================================================= Not found
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: ${'/maestro/no-such-screen-' + RUN_ID}
+- extendedWaitUntil:
+    visible:
+      id: "not-found"
+    timeout: 60000
+- assertVisible: "Page not found"
+- assertVisible: "The page you are looking for does not exist or has been moved."
+- assertVisible:
+    id: "not-found-home"
+    text: "Go home"
+# Nothing from the link is echoed back onto the screen.
+- assertNotVisible: ".*no-such-screen.*"
+- takeScreenshot: customer-28-not-found
+- tapOn:
+    id: "not-found-home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+- assertNotVisible:
+    id: "not-found"
+
+# A single mistyped segment lands there too.
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /checkuot
+- extendedWaitUntil:
+    visible:
+      id: "not-found"
+    timeout: 60000
+- tapOn:
+    id: "not-found-home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 45000
+
+# ================================================================= Contact Us
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /contact
+- extendedWaitUntil:
+    visible:
+      id: "contact"
+    timeout: 60000
+- assertVisible: "Contact Us"
+- assertVisible: "Help"
+- assertVisible: "Where to take a question about Marketplace, an order or your account."
+- assertVisible: "Use the support channels on this page for questions about the marketplace.*"
+- assertNotVisible:
+    id: "legal-contents"
+- assertNotVisible: "On this page"
+- takeScreenshot: customer-28-contact-top
+
+# ----------------------------------------------------------------- support channels
+- scrollUntilVisible:
+    element:
+      text: "Customer Support"
+      childOf:
+        id: "legal-section-support"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Many questions can be answered straight from your account, without waiting for a reply. The sections below say where."
+    direction: DOWN
+    timeout: 60000
+# Supplied to this build: a tile for each. Not supplied: said plainly.
+- runFlow:
+    when:
+      visible:
+        id: "contact-email|contact-phone"
+    commands:
+      - assertVisible: "For a question about the marketplace, an order or your account, you can reach us at:"
+      - assertNotVisible: "A support email address and phone number have not been published yet.*"
+- runFlow:
+    when:
+      notVisible:
+        id: "contact-email|contact-phone"
+    commands:
+      - assertVisible: "A support email address and phone number have not been published yet. They will appear here once .* has provided them."
+- takeScreenshot: customer-28-contact-support
+
+# ----------------------------------------------------------------- the other sections
+- scrollUntilVisible:
+    element: "Order & Delivery Help"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "The status of an order, its shipments and its payment are shown on the order.s page, under Your orders once you are signed in. Please check there first."
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Returns, Refunds & Cancellations"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "B2B / Wholesale Support"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Seller / Vendor Support"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Privacy Requests"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Legal Information"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- the policy links
+- scrollUntilVisible:
+    element:
+      text: "Refund & Cancellation Policy"
+      childOf:
+        id: "legal-section-legal"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: "Terms & Conditions"
+    childOf:
+      id: "legal-section-legal"
+- assertVisible:
+    text: "Privacy Policy"
+    childOf:
+      id: "legal-section-legal"
+- assertVisible:
+    id: "legal-back-to-storefront"
+- takeScreenshot: customer-28-contact-legal-links
+
+# The link itself is the words at the start of its line.
+- tapOn:
+    text: "Privacy Policy"
+    childOf:
+      id: "legal-section-legal"
+    point: "8%,50%"
+- extendedWaitUntil:
+    visible:
+      id: "legal-privacy"
+    timeout: 30000
+- takeScreenshot: customer-28-contact-link-opens-privacy

@@ -1,0 +1,202 @@
+# ==========================================================================
+#  ADMIN — Inventory: a correction by delta and by "set to", reason required
+# ==========================================================================
+#
+# PROVES
+#   - the Inventory screen lists stock across sellers: each product with
+#     "<sku> · n available · n reserved · n on hand"
+#   - "Low stock only" is sent to the server and gives either matching rows or
+#     "Nothing to show / No products are below their threshold." — not an error
+#   - Correct opens the correction in the product's row. It is refused locally
+#     for a quantity that is not a whole number ("Enter a whole number."), and
+#     A REASON IS REQUIRED: with a quantity and no reason, "Apply correction"
+#     does nothing
+#   - DELTA: +1 with a reason asks first ("Add 1 unit to <product>…"), and on
+#     confirming the row's on-hand figure is one more than it was
+#   - SET TO: setting on-hand to the ORIGINAL figure asks first ("Set the
+#     on-hand quantity of <product> to n…"), and on confirming the row reads
+#     the original figure again
+#
+# The product is whichever is first in the list (most recently changed stock).
+# Its on-hand figure is read from the screen, raised by one, then set back —
+# so the stock ends exactly where it started.
+#
+# PRECONDITIONS  the seeded stack (13 products with stock records).
+# LEAVES BEHIND  no change in stock. Two stock movements on that product and
+#   two audit entries "Platform correction: Maestro count ${RUN_ID} …" (24 looks
+#   for them). Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - inventory correction by delta and set-to, reason required
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/inventory
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-low-stock"
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-.*-totals"
+      index: 0
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-inventory-error"
+- assertVisible:
+    id: "admin-inventory-.*-totals"
+    index: 0
+    text: ".*[0-9]+ available . [0-9]+ reserved . [0-9]+ on hand"
+- takeScreenshot: admin-16-inventory-list
+
+# ------------------------------------------------ low stock only
+- tapOn:
+    id: "admin-inventory-low-stock"
+- extendedWaitUntil:
+    notVisible: "Loading inventory.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-inventory-error"
+- takeScreenshot: admin-16-inventory-low-stock-only
+- tapOn:
+    id: "admin-inventory-low-stock"
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-.*-totals"
+      index: 0
+    timeout: 30000
+
+# ------------------------------------------------ what is on hand now
+- copyTextFrom:
+    id: "admin-inventory-.*-totals"
+    index: 0
+- evalScript: ${output.onHand = parseInt(maestro.copiedText.split(' on hand')[0].split(' ').pop(), 10)}
+- assertTrue: ${output.onHand >= 0}
+
+# ------------------------------------------------ the correction panel
+- tapOn:
+    id: "admin-inventory-.*-correct"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-correct-value"
+    timeout: 15000
+- assertVisible: "Correct stock"
+- assertVisible: "This is recorded against the seller who owns the product, with your name on it\\."
+- assertVisible:
+    id: "admin-inventory-correct-mode"
+    text: "Change: Add or remove units"
+
+# Not a whole number.
+- tapOn:
+    id: "admin-inventory-correct-value"
+- inputText: "5 boxes"
+- hideKeyboard
+- assertVisible: "Enter a whole number\\."
+- takeScreenshot: admin-16-correction-not-a-number
+- tapOn:
+    id: "admin-inventory-correct-value"
+- eraseText: 20
+- inputText: "1"
+- hideKeyboard
+- assertNotVisible: "Enter a whole number\\."
+
+# A quantity and NO reason: nothing happens.
+- scrollUntilVisible:
+    element:
+      id: "admin-inventory-correct-apply"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-inventory-correct-apply"
+- assertNotVisible: "Apply this correction\\?"
+- assertVisible: "Required\\. A platform correction to somebody else.s books needs an explanation\\."
+- takeScreenshot: admin-16-correction-reason-required
+
+# ------------------------------------------------ DELTA  +1
+- tapOn:
+    id: "admin-inventory-correct-reason"
+- inputText: ${'Maestro count ' + RUN_ID + ' plus one'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-inventory-correct-apply"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-inventory-correct-apply"
+- extendedWaitUntil:
+    visible: "Apply this correction\\?"
+    timeout: 15000
+- assertVisible: "Add 1 unit to .*\\. This is recorded against the seller who owns the product, with your name on it\\."
+- takeScreenshot: admin-16-correction-delta-question
+- tapOn:
+    id: "admin-inventory-correct-confirm-confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-inventory-correct-value"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-inventory-correct-error"
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-.*-totals"
+      index: 0
+      text: ${'.* ' + (output.onHand + 1) + ' on hand'}
+    timeout: 30000
+- takeScreenshot: admin-16-correction-delta-applied
+
+# ------------------------------------------------ SET TO  the original figure
+- tapOn:
+    id: "admin-inventory-.*-correct"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-correct-mode"
+    timeout: 15000
+- tapOn:
+    id: "admin-inventory-correct-mode"
+- tapOn:
+    id: "admin-inventory-correct-mode-option-setTo"
+- assertVisible:
+    id: "admin-inventory-correct-mode"
+    text: "Change: Set on-hand to an exact figure"
+- tapOn:
+    id: "admin-inventory-correct-value"
+- inputText: ${'' + output.onHand}
+- hideKeyboard
+- tapOn:
+    id: "admin-inventory-correct-reason"
+- inputText: ${'Maestro count ' + RUN_ID + ' set back'}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "admin-inventory-correct-apply"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "admin-inventory-correct-apply"
+- extendedWaitUntil:
+    visible: "Apply this correction\\?"
+    timeout: 15000
+- assertVisible: ${'Set the on-hand quantity of .* to ' + output.onHand + '. This is recorded against the seller who owns the product, with your name on it.'}
+- takeScreenshot: admin-16-correction-set-to-question
+- tapOn:
+    id: "admin-inventory-correct-confirm-confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-inventory-correct-value"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-inventory-correct-error"
+- extendedWaitUntil:
+    visible:
+      id: "admin-inventory-.*-totals"
+      index: 0
+      text: ${'.* ' + output.onHand + ' on hand'}
+    timeout: 30000
+- takeScreenshot: admin-16-correction-set-to-applied

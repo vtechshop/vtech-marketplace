@@ -1,0 +1,80 @@
+# ==========================================================================
+#  ADMIN — the "Console" sheet: from one console screen to another
+# ==========================================================================
+#
+# PROVES
+#   - the console's own page has no "Console" button (its navigation is on
+#     the page); every other console screen has one in its header
+#   - the sheet lists the screens in the website's groups, opens on the group
+#     of the screen behind it, and marks that screen "current screen"
+#   - Android's back closes the sheet and leaves the screen where it was
+#   - choosing another screen opens it, and back returns to the first
+#
+# PRECONDITIONS  the seeded stack.
+# LEAVES BEHIND  nothing. Every screen is only opened and read.
+appId: host.exp.exponent
+name: Admin - the Console sheet moves between console screens
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin
+- extendedWaitUntil:
+    visible:
+      id: "admin-counted-at"
+    timeout: 45000
+- assertNotVisible:
+    id: "header-admin-console"
+
+# ------------------------------------------------ Orders, then the sheet
+- tapOn:
+    id: "admin-action-orders"
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 30000
+- tapOn:
+    id: "header-admin-console"
+- extendedWaitUntil:
+    visible:
+      id: "admin-console-sheet"
+    timeout: 10000
+- assertVisible:
+    id: "admin-nav-orders"
+    text: "Orders, current screen"
+- assertVisible:
+    id: "admin-console-sheet-group-commerce-summary"
+- takeScreenshot: admin-26-console-sheet
+
+# Android's back closes the sheet; Orders is still the screen.
+- back
+- assertNotVisible:
+    id: "admin-console-sheet"
+- assertVisible:
+    id: "admin-orders-search"
+
+# ------------------------------------------------ to Disputes, and back
+- tapOn:
+    id: "header-admin-console"
+- tapOn:
+    id: "admin-console-sheet-group-commerce-toggle"
+- tapOn:
+    id: "admin-nav-disputes"
+- extendedWaitUntil:
+    visible: "Disputes"
+    timeout: 30000
+- extendedWaitUntil:
+    notVisible: "Loading.*|Checking.*"
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-forbidden"
+- takeScreenshot: admin-26-disputes-from-sheet
+- back
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 30000

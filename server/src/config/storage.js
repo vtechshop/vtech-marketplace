@@ -42,6 +42,8 @@ export const VISIBILITY = Object.freeze({
 
 /** How long a minted private URL stays valid. Short by design. */
 const PRIVATE_URL_TTL_SECONDS = 300;
+/** No caller may ask for longer than this (Security Fix 5). */
+const MAX_PRIVATE_URL_TTL_SECONDS = 900;
 
 /**
  * The Cloudinary DELIVERY TYPE every private asset is stored under.
@@ -67,11 +69,16 @@ export const FOLDERS = Object.freeze({
   CHAT_ATTACHMENTS: 'b2b/chat',
   /** Phase G. Damaged-goods photos and commercial documents. Always private. */
   DISPUTE_EVIDENCE: 'b2b/disputes',
+  /** Home banner artwork an administrator uploads. Public: it is shown to every shopper. */
+  STOREFRONT_BANNERS: 'storefront/banners',
+  /** A seller's invoice signature. Private: it is read only to draw an invoice. */
+  SELLER_SIGNATURES: 'sellers/signatures',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */
 const ALWAYS_PRIVATE = new Set([
   FOLDERS.SELLER_DOCUMENTS,
+  FOLDERS.SELLER_SIGNATURES,
   FOLDERS.VERIFICATION,
   FOLDERS.CONTRACTS,
   FOLDERS.QUOTES,
@@ -194,22 +201,42 @@ export function signPrivateUrl(publicId, { resourceType = 'image', format = null
   assertConfigured();
   if (!publicId) throw new TypeError('signPrivateUrl requires a publicId');
 
-  const expiresAt = Math.floor(Date.now() / 1000) + (ttlSeconds ?? PRIVATE_URL_TTL_SECONDS);
+  const ttl = ttlSeconds ?? PRIVATE_URL_TTL_SECONDS;
+  if (!Number.isInteger(ttl) || ttl <= 0 || ttl > MAX_PRIVATE_URL_TTL_SECONDS) {
+    throw new TypeError(`signPrivateUrl ttlSeconds must be 1-${MAX_PRIVATE_URL_TTL_SECONDS}`);
+  }
+  const expiresAt = Math.floor(Date.now() / 1000) + ttl;
 
-  return cloudinary.utils.private_download_url
-    ? cloudinary.utils.private_download_url(publicId, format ?? undefined, {
-        resource_type: resourceType,
-        type: PRIVATE_DELIVERY_TYPE,
-        expires_at: expiresAt,
-      })
-    : cloudinary.url(publicId, {
-        resource_type: resourceType,
-        type: PRIVATE_DELIVERY_TYPE,
-        format: format ?? undefined,
-        sign_url: true,
-        secure: true,
-        expires_at: expiresAt,
-      });
+  /**
+   * SECURITY FIX 5 — NO FALLBACK.
+   *
+   * There used to be a second branch: when the SDK had no
+   * `private_download_url`, it built `cloudinary.url(..., { sign_url: true,
+   * expires_at })`. `expires_at` is not a delivery-URL option, so that URL was
+   * signed but NEVER EXPIRED — a permanent link to a KYC document. The
+   * installed SDK never took it, but a version change would have, silently.
+   * Refusing is the only safe answer: the caller's download fails with 503 and
+   * nothing permanent is ever handed out.
+   */
+  if (typeof cloudinary.utils?.private_download_url !== 'function') {
+    throw ApiError.serviceUnavailable('Private files cannot be opened right now.', {
+      code: ERROR_CODES.UPLOAD_FAILED,
+    });
+  }
+
+  const url = cloudinary.utils.private_download_url(publicId, format ?? undefined, {
+    resource_type: resourceType,
+    type: PRIVATE_DELIVERY_TYPE,
+    expires_at: expiresAt,
+  });
+
+  // Belt and braces: a URL that does not carry its own expiry is never returned.
+  if (typeof url !== 'string' || !/[?&]expires_at=\d+/.test(url)) {
+    throw ApiError.serviceUnavailable('Private files cannot be opened right now.', {
+      code: ERROR_CODES.UPLOAD_FAILED,
+    });
+  }
+  return url;
 }
 
 export async function deleteAsset(publicId, { resourceType = 'image', visibility } = {}) {

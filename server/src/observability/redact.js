@@ -1,3 +1,5 @@
+import { scrubContactDetails } from '../utils/contactDetails.js';
+
 /**
  * ==========================================================================
  *  REDACTION (Phase 7)
@@ -95,6 +97,64 @@ const SECRET_KEY_FRAGMENTS = Object.freeze([
   'redact',
 ]);
 
+/**
+ * Key fragments that name PERSONAL data (Security Fix 4).
+ *
+ * A separate list from the secrets above, on purpose. Both are hidden from log
+ * lines and telemetry (`redact`), but only secrets are hidden from the AUDIT
+ * trail (`isSecretKey`, used by auditLog.service.js): an administrator changing
+ * somebody's email address is exactly what an audit row has to show.
+ *
+ * Substring, like the rest: `email` covers `buyerEmail` and `invoiceEmail`,
+ * `phone` covers `recipientPhone` and `phoneNumber`.
+ */
+const PERSONAL_KEY_FRAGMENTS = Object.freeze(['email', 'phone', 'mobile']);
+
+export function isPersonalKey(key) {
+  const normalised = String(key).toLowerCase().replace(/[\s-]/g, '');
+  return PERSONAL_KEY_FRAGMENTS.some((fragment) => normalised.includes(fragment));
+}
+
+/**
+ * Values inside FREE TEXT — an error message, a stack's first line, a string
+ * in a log context (Security Fix 5).
+ *
+ * Key-based redaction cannot reach these: a duplicate-key error reads
+ * `dup key: { email: "a@b.example" }`, a failed fetch names its URL with the
+ * query string attached. So a small set of shapes reliable enough not to
+ * mangle ordinary text is matched by value:
+ *
+ *   - email addresses and Indian mobile numbers (utils/contactDetails.js);
+ *   - JWTs, and the credential after `Bearer` / `Basic`;
+ *   - the VALUE of any URL query parameter whose NAME is secret or personal
+ *     (`?token=`, `&signature=`, `&email=`), the same rule safeUrl.js uses;
+ *   - a Cloudinary signed-delivery path segment (`/s--abcd1234--/`).
+ */
+const EMAIL_IN_TEXT = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi;
+const JWT_IN_TEXT = /\beyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g;
+const AUTH_SCHEME_IN_TEXT = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi;
+const QUERY_PARAM_IN_TEXT = /([?&])([^=&\s#"'<>]{1,64})=([^&\s#"'<>]*)/g;
+const SIGNED_PATH_IN_TEXT = /\/s--[A-Za-z0-9_-]{6,}--\//g;
+
+export function scrubEmails(text) {
+  return String(text).replace(EMAIL_IN_TEXT, REDACTED_EMAIL);
+}
+
+export function scrubText(text) {
+  return scrubContactDetails(
+    String(text)
+      .replace(JWT_IN_TEXT, REDACTED_TOKEN)
+      .replace(AUTH_SCHEME_IN_TEXT, (_m, scheme) => `${scheme} ${REDACTED}`)
+      .replace(SIGNED_PATH_IN_TEXT, '/s--[redacted]--/')
+      .replace(QUERY_PARAM_IN_TEXT, (match, sep, name, value) =>
+        value && (isSecretKey(name) || isPersonalKey(name)) ? `${sep}${name}=${REDACTED}` : match,
+      ),
+  );
+}
+
+const REDACTED_TOKEN = '[redacted-token]';
+const REDACTED_EMAIL = '[redacted-email]';
+
 /** The marker left behind. Deliberately not the empty string: an absent field
  *  and a removed field are different facts during an incident. */
 export const REDACTED = '[redacted]';
@@ -117,6 +177,13 @@ export function isSecretKey(key) {
   return SECRET_KEY_FRAGMENTS.some((fragment) => normalised.includes(fragment));
 }
 
+/** Scrubbed on a bounded slice, then cut — the marker counts the ORIGINAL length. */
+function scrubbedString(value) {
+  const scrubbed = scrubText(value.slice(0, MAX_STRING_LENGTH + 256));
+  if (value.length <= MAX_STRING_LENGTH && scrubbed.length <= MAX_STRING_LENGTH) return scrubbed;
+  return `${scrubbed.slice(0, MAX_STRING_LENGTH)}… [+${Math.max(0, value.length - MAX_STRING_LENGTH)} chars]`;
+}
+
 function truncateString(value) {
   if (value.length <= MAX_STRING_LENGTH) return value;
   return `${value.slice(0, MAX_STRING_LENGTH)}… [+${value.length - MAX_STRING_LENGTH} chars]`;
@@ -134,7 +201,9 @@ export function redact(value, depth = 0, seen = new WeakSet()) {
 
   const type = typeof value;
 
-  if (type === 'string') return truncateString(value);
+  // Scrubbed on a bounded slice, then truncated: a value cut mid-address
+  // must not leave half an email behind.
+  if (type === 'string') return scrubbedString(value);
   if (type === 'number' || type === 'boolean') return value;
   if (type === 'bigint') return `${value}n`;
   if (type === 'function') return '[function]';
@@ -142,7 +211,12 @@ export function redact(value, depth = 0, seen = new WeakSet()) {
 
   if (value instanceof Date) return value.toISOString();
   if (value instanceof Error) {
-    return { name: value.name, message: truncateString(value.message) };
+    return {
+      name: value.name,
+      message: truncateString(scrubText(value.message ?? '')),
+      ...(value.code !== undefined ? { code: redact(value.code, depth + 1, seen) } : {}),
+      ...(value.cause !== undefined && depth < MAX_DEPTH ? { cause: redact(value.cause, depth + 1, seen) } : {}),
+    };
   }
   // Mongoose ObjectId, Decimal128, and anything else that knows its own string.
   if (typeof value.toHexString === 'function') return value.toHexString();
@@ -182,10 +256,48 @@ export function redact(value, depth = 0, seen = new WeakSet()) {
     }
     count += 1;
 
-    output[key] = isSecretKey(key) ? REDACTED : redact(item, depth + 1, seen);
+    output[key] =
+      isSecretKey(key) || isPersonalKey(key) ? REDACTED : redact(item, depth + 1, seen);
   }
 
   return output;
+}
+
+/**
+ * A copy of an Error that is safe to hand to a telemetry adapter
+ * (Security Fix 5).
+ *
+ * An adapter needs a real Error — Sentry groups on its name and stack frames —
+ * so this returns one, but it is a NEW Error built from scrubbed parts: the
+ * original, with whatever a driver or SDK attached to it, never leaves.
+ *
+ *   - message and stack pass through `scrubText` (the stack's first line
+ *     repeats the message; the frames are file paths and line numbers, kept);
+ *   - `cause` chains and `AggregateError.errors` are sanitised the same way;
+ *   - any other own fields (`keyValue`, `statusCode`, `errors`, `config`)
+ *     go through `redact` into `details`, so key-based rules apply to them.
+ */
+export function sanitiseError(error, depth = 0) {
+  if (!(error instanceof Error)) return undefined;
+  const safe = new Error(truncateString(scrubText(error.message ?? '')));
+  safe.name = String(error.name ?? 'Error');
+  safe.stack = typeof error.stack === 'string' ? scrubText(error.stack).slice(0, 8_000) : undefined;
+
+  if (depth < 3 && error.cause !== undefined) {
+    safe.cause = error.cause instanceof Error ? sanitiseError(error.cause, depth + 1) : redact(error.cause);
+  }
+  if (depth < 3 && Array.isArray(error.errors) && error instanceof AggregateError) {
+    safe.errors = error.errors.slice(0, MAX_ARRAY_ITEMS).map((item) => (item instanceof Error ? sanitiseError(item, depth + 1) : redact(item)));
+  }
+
+  const own = {};
+  for (const key of Object.keys(error)) {
+    if (['message', 'stack', 'name', 'cause'].includes(key)) continue;
+    if (key === 'errors' && safe.errors) continue;
+    own[key] = error[key];
+  }
+  if (Object.keys(own).length > 0) safe.details = redact(own);
+  return safe;
 }
 
 /**
@@ -199,4 +311,4 @@ export function redactContext(context) {
   return redact(context);
 }
 
-export default { redact, redactContext, isSecretKey, REDACTED };
+export default { redact, redactContext, sanitiseError, scrubText, isSecretKey, isPersonalKey, scrubEmails, REDACTED };

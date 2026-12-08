@@ -1,0 +1,105 @@
+# ==========================================================================
+#  SELLER optional/05 — the rejected seller submits again
+# ==========================================================================
+#
+# !! NOT PART OF THE DEFAULT RUN — READ BEFORE RUNNING !!
+#   This presses "Resubmit for review" on the seeded rejected seller, which
+#   moves it REJECTED → UNDER_REVIEW. In THIS environment that cannot be
+#   undone: the administrator's application screen answers 503 for any
+#   application with a document (no media storage), so nobody can decide it
+#   and the seller stays UNDER_REVIEW for the life of the database. Run it
+#   only when no other flow still needs audit.vendor.rej@example.com to be
+#   REJECTED (the access flows may), and run it LAST.
+#
+# PROVES   "Resubmit for review" on the phone creates a new submission:
+#            - the account reads "Under review" and says the application is
+#              with the team
+#            - there is no second submit button
+#            - the review history gains a round
+#          and optional/06 then finds it in the administrator's queue.
+# NEEDS    seed: audit.vendor.rej@example.com REJECTED with one document
+#          (seller/04 passes).
+# LEAVES   that seller UNDER_REVIEW, one application in the admin queue.
+appId: host.exp.exponent
+name: Seller optional 05 - the rejected seller resubmits (irreversible here)
+---
+- runFlow:
+    file: ../../common/sign-in.yaml
+    env:
+      EMAIL: audit.vendor.rej@example.com
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/onboarding
+- extendedWaitUntil:
+    visible:
+      id: "seller-header"
+    timeout: 60000
+- assertVisible:
+    text: "Rejected"
+    childOf:
+      id: "seller-status"
+
+- scrollUntilVisible:
+    element:
+      id: "seller-submit-verification"
+    direction: DOWN
+    timeout: 60000
+# The Seller Terms are accepted with the submission.
+- tapOn:
+    id: "seller-accept-terms"
+- assertVisible:
+    id: "seller-submit-verification"
+    text: "Resubmit for review"
+    enabled: true
+- tapOn:
+    id: "seller-submit-verification"
+
+# ----------------------------------------------------------------- under review
+- scrollUntilVisible:
+    element:
+      id: "seller-under-review"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Your application is with our team"
+- assertVisible: "We will email you when a decision is made\\. You cannot list products until then\\."
+- assertNotVisible:
+    id: "seller-action-error"
+- assertNotVisible:
+    id: "seller-rejected"
+- scrollUntilVisible:
+    element:
+      id: "seller-status"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    text: "Under review"
+    childOf:
+      id: "seller-status"
+- takeScreenshot: opt05-under-review
+
+# In the queue once: there is nothing more to submit.
+- scrollUntilVisible:
+    element:
+      id: "seller-review-history"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "seller-submit-verification"
+- assertVisible: "Round 2"
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "seller-review-history"
+- takeScreenshot: opt05-history-round-2
+
+# Still not a seller who can sell.
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-error"
+    timeout: 60000
+- assertVisible: "Your seller account is still under review"

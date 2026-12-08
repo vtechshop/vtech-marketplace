@@ -27,8 +27,12 @@ export const ADMIN_SECTIONS = [
   { to: '/admin/users', label: 'Users', group: 'marketplace', permission: PERMISSIONS.USER_READ_ANY },
   { to: '/admin/sellers', label: 'Sellers', group: 'marketplace', permission: PERMISSIONS.SELLER_APPROVE },
   { to: '/admin/products', label: 'Products', group: 'marketplace', permission: PERMISSIONS.PRODUCT_APPROVE },
+  // Every listing across sellers; one can be suspended or reinstated there.
+  { to: '/admin/listings', label: 'Listings', group: 'marketplace', permission: PERMISSIONS.PRODUCT_READ_ANY },
   // The tree sellers file products in. Its own permission, as on the server.
   { to: '/admin/categories', label: 'Categories', group: 'marketplace', permission: PERMISSIONS.CATEGORY_MANAGE },
+  // The artwork at the top of the retail Home, on the website and the app.
+  { to: '/admin/banners', label: 'Banners', group: 'marketplace', permission: PERMISSIONS.CONTENT_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },
@@ -98,6 +102,7 @@ export const ADMIN_ICON_PATHS = {
   '/admin/sellers': 'M4 9h16l-1-4H5zM5 9v10h14V9M9 19v-5h6v5',
   '/admin/products': 'M4 7.5 12 3l8 4.5v9L12 21l-8-4.5zM4 7.5 12 12l8-4.5M12 12v9',
   '/admin/categories': 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM17 13v6M14 16h6',
+  '/admin/banners': 'M3 6h18v12H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01',
   '/admin/payments': 'M3 6h18v12H3zM3 10h18M7 15h4',
   '/admin/inventory': 'M3 9h18M3 15h18M8 4v16M16 4v16',
   '/admin/orders': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',

@@ -76,11 +76,14 @@ const jsonResponse = (status, body) =>
 function razorpayAnswers(status, { refundId = `rfnd_${Math.round(performance.now() * 1000)}` } = {}) {
   const calls = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options) => {
-    calls.push({ url: String(url), key: options?.headers?.['X-Payment-Idempotency'], body: JSON.parse(options?.body ?? '{}') });
+    calls.push({ url: String(url), key: options?.headers?.['X-Refund-Idempotency'], body: JSON.parse(options?.body ?? '{}') });
     return jsonResponse(200, { id: refundId, status, amount: JSON.parse(options?.body ?? '{}').amount });
   });
+  // The captured `pay_` id lives in `verification.reference` — the field the
+  // Payment model really has. This used to pass `providerReference`, a field it
+  // does not have, which the refund adapter read and so agreed with (B4).
   vi.spyOn(mockProvider, 'refund').mockImplementation((args) =>
-    razorpayProvider.refund({ ...args, payment: { providerReference: 'pay_RZP_refund_test' } }),
+    razorpayProvider.refund({ ...args, payment: { verification: { reference: 'pay_RZP_refund_test' } } }),
   );
   return { calls, refundId };
 }
@@ -238,7 +241,7 @@ describe('the Razorpay provider reports a refund in the contract’s three words
   const ask = async (status) => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse(200, { id: 'rfnd_1', status }));
     return razorpayProvider.refund({
-      payment: { providerReference: 'pay_RZP456' },
+      payment: { verification: { reference: 'pay_RZP456' } },
       amount: 10_000,
       reason: 'x',
       idempotencyKey: 'refund-key-1',

@@ -1,0 +1,150 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the supplier fulfils a paid order, to dispatch
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow:
+#       file: sub/seller-fulfil-to-dispatch.yaml
+#       env:
+#         ITEM: "ProDrill 18V Cordless Drill"     the product on the order
+#         CARRIER: "Blue Dart"
+#         TRACKING: "MAESTRO18V"
+#
+#   Start processing -> Mark ready to ship -> Create a shipment -> Mark dispatched
+#
+# Each step is one the server allows only from the state before it, and the
+# buttons are the server's own flags — so the next button appearing IS the
+# state having moved. The carrier and tracking reference are entered at
+# dispatch (the server refuses a dispatch without both).
+#
+# The supplier's order row says its number, status and total and not its
+# product. The newest CONFIRMED wholesale order is the one this thread just
+# paid for; that is proved on the order's page, which must list ITEM.
+#
+# PRECONDITION: the supplier is signed in, and the buyer's order is paid
+# (Confirmed).
+# LEAVES BEHIND: the order Shipped, with one dispatched consignment; the app
+# on the supplier's order page, where "Record delivery" is now offered.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /vendor/orders?channel=B2B
+- extendedWaitUntil:
+    visible: "Order .*, confirmed, .*"
+    timeout: 60000
+- tapOn:
+    text: "Order .*, confirmed, .*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "process-order"
+    timeout: 60000
+- assertVisible:
+    id: "vendor-order-number"
+- assertVisible: "Confirmed"
+- assertVisible: "Wholesale"
+- assertVisible: ".*paid verified.*"
+- scrollUntilVisible:
+    element: ${ITEM}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-seller-order-confirmed
+
+# Start processing.
+- scrollUntilVisible:
+    element:
+      id: "process-order"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "process-order"
+- extendedWaitUntil:
+    visible:
+      id: "ready-to-ship"
+    timeout: 60000
+- assertNotVisible:
+    id: "process-order"
+- assertVisible: "Processing"
+
+# Ready to ship.
+- tapOn:
+    id: "ready-to-ship"
+- extendedWaitUntil:
+    notVisible:
+      id: "ready-to-ship"
+    timeout: 60000
+- assertVisible: "Ready To Ship"
+
+# Create the shipment. Creating is not dispatching.
+- tapOn:
+    id: "open-shipment-form"
+- extendedWaitUntil:
+    visible:
+      id: "create-shipment"
+    timeout: 30000
+- assertVisible: "This covers everything on the order that has not been shipped yet.*"
+- scrollUntilVisible:
+    element:
+      id: "package-count"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "package-count"
+- inputText: "2"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "create-shipment"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "create-shipment"
+
+# The consignment exists, undispatched, with its dispatch form.
+- scrollUntilVisible:
+    element:
+      id: "dispatch-carrier-.*"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Consignments"
+- tapOn:
+    id: "dispatch-carrier-.*"
+- inputText: ${CARRIER}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "dispatch-tracking-.*"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispatch-tracking-.*"
+- inputText: ${TRACKING}
+- hideKeyboard
+- scrollUntilVisible:
+    element: "Mark dispatched"
+    direction: DOWN
+    timeout: 60000
+- tapOn: "Mark dispatched"
+
+# Dispatched: the form is gone, the consignment carries what was entered, and
+# the order is Shipped — which is when "Record delivery" is offered.
+- extendedWaitUntil:
+    notVisible: "Mark dispatched"
+    timeout: 60000
+- scrollUntilVisible:
+    element: ${CARRIER}
+    direction: UP
+    timeout: 60000
+- assertVisible: ${TRACKING}
+- scrollUntilVisible:
+    element:
+      id: "record-delivery"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Shipped"
+- assertNotVisible:
+    id: "ready-to-ship"
+- takeScreenshot: b2b-seller-order-shipped

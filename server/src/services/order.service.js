@@ -9,7 +9,9 @@ import escapeRegex from '../utils/escapeRegex.js';
 import productService from '../services/product.service.js';
 import inventoryService from './inventory.service.js';
 import paymentService from './payment.service.js';
+import paymentRecovery from './paymentRecovery.service.js';
 import { orderStateMachine } from '../domain/order.stateMachine.js';
+import { multiSellerCartError } from '../domain/singleSellerOrder.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { addMoney, applyRate, assertMinor } from '../utils/money.js';
 import { CHANNELS, ORDER_STATUS, PAYMENT_STATUS } from '../constants/status.js';
@@ -294,6 +296,14 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
     throw error;
   }
 
+  // ONE SELLER PER RETAIL ORDER (domain/singleSellerOrder.js). Refused here —
+  // after pricing, so the count is the live one, and before anything is
+  // written: no order, no stock hold, nothing to pay for. A shared order could
+  // be paid but never shipped or cancelled.
+  if (priced.sellerCount > 1) {
+    throw multiSellerCartError(priced.sellerCount);
+  }
+
   // Reclaim any holds that were abandoned, so a shopper is not blocked by
   // stock nobody is going to buy. Cheap, bounded, and best-effort.
   await inventoryService.releaseExpired({ limit: 20 }).catch(() => {});
@@ -368,8 +378,25 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
  * Reads — ownership enforced
  * ========================================================================== */
 
+/**
+ * The customer's RETAIL order history.
+ *
+ * A wholesale order — one created by accepting a quotation — has its own list
+ * (`fulfillmentService.listForBuyer`, behind `/customer/b2b/orders`), its own
+ * detail page and its own rules. Listed here as well, it showed up twice, and
+ * the retail screens this list feeds offered it actions the server refuses for
+ * a wholesale order.
+ *
+ * "NOT B2B", NOT "IS B2C". `channel` defaults to B2C, but a default is applied
+ * when a document is created: an order written before the field existed has no
+ * `channel` at all, and `{ channel: 'B2C' }` would silently hide it from the
+ * customer who placed it. Everything that is not wholesale is retail.
+ *
+ * ONLY THE LIST. `getForCustomer` below stays channel-agnostic on purpose — a
+ * wholesale order is read and paid for through it.
+ */
 export async function listForCustomer(userId, { page = 1, limit = 10, status } = {}) {
-  const filter = { user: userId };
+  const filter = { user: userId, channel: { $ne: CHANNELS.B2B } };
   if (status) filter.status = status;
 
   const [orders, total] = await Promise.all([
@@ -627,30 +654,58 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
     );
   }
 
+  /**
+   * NOT WHILE A PAYMENT ON IT CAN STILL SETTLE.
+   *
+   * Cancelling releases the stock. If the gateway has taken, or may yet take,
+   * the buyer's money, that stock is what the money was for. Asked here, outside
+   * the transaction, because it may call the gateway.
+   */
+  const recovery = await paymentRecovery.assertCancellable(order);
+
   const previous = order.status;
+  let cancelled;
 
   await withTransaction(async (session) => {
+    /**
+     * RE-READ UNDER THE ORDER'S LOCK. `order` above was read outside this
+     * transaction; saving it could write CANCELLED over a capture that landed
+     * since. The lock makes the two conflict, so whichever commits second runs
+     * again against what the first one did.
+     */
+    await paymentRecovery.lockOrder(order._id, session);
+    const fresh = await Order.findById(order._id).session(session);
+    if (!fresh || !CUSTOMER_CANCELLABLE.includes(fresh.status)) {
+      throw ApiError.badRequest(
+        `This order can no longer be cancelled here (it is ${fresh?.status ?? 'gone'}). Contact support to request a return or refund.`,
+      );
+    }
+    if (!(await paymentRecovery.attemptsUnchanged(fresh._id, recovery.fingerprint, session))) {
+      throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+    }
+
     // The held stock goes back in the SAME transaction as the cancellation.
     // Splitting them would allow a cancelled order whose units are still held,
     // which is stock nobody can ever sell.
-    if (order.stockReserved && order.reservationId) {
+    if (fresh.stockReserved && fresh.reservationId) {
       await inventoryService.releaseReservation({
-        reservationId: order.reservationId,
+        reservationId: fresh.reservationId,
         session,
         reason: reason ?? 'Order cancelled by customer',
       });
-      order.stockReserved = false;
+      fresh.stockReserved = false;
     }
 
-    order.status = ORDER_STATUS.CANCELLED;
-    order.cancelledAt = new Date();
-    order.cancellationReason = reason ?? null;
-    order.statusHistory.push({
+    fresh.status = ORDER_STATUS.CANCELLED;
+    fresh.cancelledAt = new Date();
+    fresh.cancellationReason = reason ?? null;
+    fresh.statusHistory.push({
       status: ORDER_STATUS.CANCELLED,
       by: userId,
       note: reason ?? 'Cancelled by customer',
     });
-    await order.save({ session });
+    await fresh.save({ session });
+    cancelled = fresh;
   }, { label: 'cancelOrder' });
 
   await recordAudit({
@@ -658,7 +713,7 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
     actor: userId,
     action: AUDIT_ACTIONS.ORDER_STATUS_CHANGED,
     resourceType: 'Order',
-    resourceId: order._id,
+    resourceId: cancelled._id,
     before: { status: previous },
     after: { status: ORDER_STATUS.CANCELLED },
     message: reason ?? undefined,
@@ -667,9 +722,9 @@ export async function cancelByCustomer(orderId, userId, { reason, req } = {}) {
   // After the commit (domain/orderEvents.js). A retail cancellation reverses an
   // affiliate commission exactly as a wholesale one does — there is one event
   // and one handler, not a copy per channel.
-  await emit(ORDER_EVENTS.CANCELLED, { orderId: order._id, reason });
+  await emit(ORDER_EVENTS.CANCELLED, { orderId: cancelled._id, reason });
 
-  return order;
+  return cancelled;
 }
 
 /* -------------------------------------------------------------------------- *

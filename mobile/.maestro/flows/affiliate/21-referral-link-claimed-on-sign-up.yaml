@@ -1,0 +1,134 @@
+# ==========================================================================
+#  AFFILIATE 21 — a referral link is followed signed-out, and claimed on sign-up
+# ==========================================================================
+#
+# THE LINK THE APP HONOURS (src/features/affiliate/referral.ts, ReferralCapture.tsx)
+#   Any link that OPENS THE APP carrying ?ref=CODE, on any path. In Expo Go
+#   that is   exp://<metro>/--/<any route>?ref=CODE   — here
+#   ${EXPO_URL}/--/register?ref=<code>. The code is held in memory for as long
+#   as that link is the one that last opened the app, and is sent to
+#   POST /affiliate/attribute the moment somebody is signed in.
+#
+#   Two consequences this flow is built around:
+#   - the code is dropped as soon as ANOTHER link opens the app, so between
+#     following the referral link and being signed in the flow opens nothing
+#     else: it fills in the form that link landed on
+#   - the claim shows NOTHING to the customer (by design, as on the website),
+#     so it is proved from the affiliate's side
+#
+#   The link printed on the affiliate's screen (http://<api>/api/v1/r/<code>)
+#   is a web address: it records a visit and redirects a BROWSER to the
+#   storefront with ?ref=. It does not open Expo Go, so it is not what this
+#   flow follows. See "not automatable" in the report.
+#
+# PROVES
+#   1. the active affiliate's code is READ OFF THEIR SCREEN, with how many
+#      people they have referred so far
+#   2. nobody is signed in; the app is opened by a link carrying that code
+#   3. a brand-new customer registers on the screen the link opened
+#   4. the affiliate signs in again and their "referred" count has gone up by
+#      this customer, and "Recent referrals" lists a customer who is "Tracking"
+#      — and names nobody: the customer's name is not on the affiliate's screen
+#
+# The code is carried from step 1 to step 2 inside this one flow, so nothing
+# has to be passed in from outside.
+#
+# PRECONDITIONS
+#   The seed: ${AFFILIATE_EMAIL} is ACTIVE.
+#
+# LEAVES BEHIND
+#   A new customer   maestro.<RUN_ID>.ref@example.test  ("Maestro Ref <RUN_ID>")
+#   attributed to the seeded affiliate (ACTIVE referral, 30-day window).
+#   Signed in as ${AFFILIATE_EMAIL}.
+#
+# DEVICE TIME: about 4 minutes — three sign-ins are inherent to it.
+appId: host.exp.exponent
+name: Affiliate 21 - referral link followed signed-out and claimed on sign-up
+---
+- evalScript: ${output.refEmail = 'maestro.' + RUN_ID + '.ref@example.test'}
+
+# ------------------------------------------- 1. the affiliate's code, and count
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow: lib/affiliate-home.yaml
+- assertVisible:
+    text: "Active"
+    childOf:
+      id: "affiliate-status"
+- scrollUntilVisible:
+    element:
+      id: "referral-stats"
+    direction: DOWN
+    timeout: 30000
+- copyTextFrom:
+    id: "referral-code"
+- evalScript: ${output.code = maestro.copiedText}
+- copyTextFrom:
+    id: "referral-stats"
+# "3 visits · 2 referred · 1 converted" -> 2
+- evalScript: ${output.referredBefore = parseInt(maestro.copiedText.split(' referred')[0].split(' ').pop(), 10); output.referredNow = output.referredBefore}
+- assertTrue: ${output.code.length >= 4 && output.referredBefore >= 0}
+- takeScreenshot: affiliate-21-affiliate-before
+
+# ------------------------------- 2 + 3. signed out, the link, a new customer
+# (register.yaml signs out first, then opens the route it is given — and the
+# route it is given is the referral link.)
+- runFlow:
+    file: lib/register.yaml
+    env:
+      REG_ROUTE: ${'/register?ref=' + output.code}
+      FIRST: Maestro
+      LAST: ${'Ref ' + RUN_ID}
+      REG_EMAIL: ${output.refEmail}
+      AFF_DISPLAY: ''
+# Signed in as the new customer, on the tabs. Nothing about a referral is
+# shown to them.
+- extendedWaitUntil:
+    visible: ".*, Profile"
+    timeout: 30000
+- takeScreenshot: affiliate-21-customer-signed-up-from-link
+
+# ------------------------------------------- 4. the affiliate sees the referral
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+# Read the count until it has gone up. Each pass asks the server again.
+- repeat:
+    times: 4
+    while:
+      true: ${output.referredNow <= output.referredBefore}
+    commands:
+      - runFlow: lib/affiliate-home.yaml
+      - scrollUntilVisible:
+          element:
+            id: "referral-stats"
+          direction: DOWN
+          timeout: 30000
+      - copyTextFrom:
+          id: "referral-stats"
+      - evalScript: ${output.referredNow = parseInt(maestro.copiedText.split(' referred')[0].split(' ').pop(), 10)}
+- assertTrue: ${output.referredNow == output.referredBefore + 1}
+# The code is in circulation now.
+- assertVisible:
+    id: "referral-stats"
+    text: ".* referred · [0-9]+ converted · this code is now in circulation and cannot be changed"
+- takeScreenshot: affiliate-21-affiliate-count-went-up
+
+- scrollUntilVisible:
+    element:
+      text: "Recent referrals"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: "Tracking"
+    direction: DOWN
+    timeout: 30000
+# An opaque six-character suffix — never who it is.
+- assertVisible: "Customer ….{6}"
+- assertNotVisible: ".*Maestro Ref.*"
+- assertNotVisible: ${'.*' + output.refEmail + '.*'}
+- takeScreenshot: affiliate-21-recent-referrals-tracking

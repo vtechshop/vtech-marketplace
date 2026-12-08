@@ -1,0 +1,226 @@
+# ==========================================================================
+#  CUSTOMER 10 — the storefront, for a visitor who is not signed in
+# ==========================================================================
+#
+# PROVES
+#   - Home opens with the search bar and the administrator's banners: the old
+#     opening panel and "Browse all N products" are gone. (The demo seed has no
+#     banners, so none is drawn; the banners have their own tests.)
+#   - Home has no "Shop by category" row (left out of the app's Home by the
+#     owner's choice). The categories are offered on the Search tab instead,
+#     and its category row follows the same rule: every category that holds
+#     something, with the server's count, and none that holds nothing.
+#   - "Today's deals" and "New arrivals" are there, each with products and a
+#     "View all"; "Shop by brand" lists the brands with their counts; the two
+#     "how it works" cards close the page.
+#   - The saved (heart) and notifications (bell) buttons in the header, a card's
+#     "Add to cart" and the Cart tab each send a signed-out visitor to sign in.
+#
+# PRECONDITIONS  the demo seed (10 published retail products in four leaf
+#   categories, three of them with an offer price). Nothing else.
+# LEAVES BEHIND  nothing. Nobody is signed in at the end.
+#
+# The counts are matched as numbers, not as the seed's own figures: a seller
+# flow may have published more products since.
+appId: host.exp.exponent
+name: Customer 10 - Home, signed out
+---
+- runFlow: ../common/sign-out.yaml
+
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 90000
+# The tab keeps its scroll position from last time.
+- scrollUntilVisible:
+    element:
+      id: "home-search"
+    direction: UP
+    timeout: 60000
+
+# ----------------------------------------------------------------- the top
+- assertVisible: "AgriMarket"
+- assertNotVisible: "Find it, add it to your cart, and it.s on its way"
+- assertNotVisible:
+    id: "home-browse-all"
+- assertVisible:
+    id: "header-saved"
+- assertVisible:
+    id: "header-notifications"
+- takeScreenshot: customer-10-home-signed-out-top
+
+# ----------------------------------------------------------------- categories
+# Home goes from the search bar straight to the banners: no category row.
+- assertVisible:
+    id: "home-search"
+- assertNotVisible: "Shop by category"
+- assertNotVisible: "Every category with something in it right now."
+- assertNotVisible:
+    id: "home-category-.*"
+
+# The categories are on the Search tab, in the row under Sort and Filters.
+- runFlow: parts-a/reset-search.yaml
+- assertVisible:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- assertVisible:
+    id: "search-category-.*"
+    text: "Browse Cordless Drills, [0-9]+ products?"
+- assertVisible:
+    id: "search-category-.*"
+    text: "Browse Hand Protection, [0-9]+ products?"
+# The row scrolls sideways; the last of the four is past the edge.
+- swipe:
+    from:
+      id: "search-categories"
+    direction: LEFT
+- extendedWaitUntil:
+    visible:
+      id: "search-category-.*"
+      text: "Browse Head Protection, [0-9]+ products?"
+    timeout: 15000
+# A category the server counted nothing in is not a chip at all.
+- assertNotVisible: "Browse .*, 0 products"
+- takeScreenshot: customer-10-search-categories
+
+# Back to Home, at its top, for the rest of the page.
+- tapOn: ".*, Home"
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "home-search"
+    direction: UP
+    timeout: 60000
+
+# ----------------------------------------------------------------- deals
+- scrollUntilVisible:
+    element: "Today.s deals"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Everything here is below its usual price."
+- assertVisible:
+    id: "home-deals-all"
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "Today.s deals"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-10-home-deals
+
+# ----------------------------------------------------------------- new arrivals
+- scrollUntilVisible:
+    element: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "The most recently published products."
+- assertVisible:
+    id: "home-arrivals-all"
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      below: "New arrivals"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-10-home-new-arrivals
+
+# ----------------------------------------------------------------- brands
+- scrollUntilVisible:
+    element: "Shop by brand"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Brands with products in the storefront right now."
+- scrollUntilVisible:
+    element:
+      id: "home-brand-RivalTech"
+      text: "Browse RivalTech, [0-9]+ products?"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "home-brand-GuardPro"
+    text: "Browse GuardPro, [0-9]+ products?"
+- assertVisible:
+    id: "home-brand-ProLine"
+    text: "Browse ProLine, [0-9]+ products?"
+
+# ----------------------------------------------------------------- how it works
+- scrollUntilVisible:
+    element: "The full price, before you pay"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Listings are reviewed"
+- assertVisible: "A product appears here only after the platform has approved it."
+- assertVisible: "Tax and delivery are itemised on the product page and at checkout."
+- takeScreenshot: customer-10-home-foot
+
+# ----------------------------------------------------------------- the header, signed out
+# Saved items and notifications belong to an account: both lead to sign-in.
+- tapOn:
+    id: "header-saved"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- assertVisible: "Welcome back"
+- takeScreenshot: customer-10-heart-leads-to-sign-in
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+- tapOn:
+    id: "header-notifications"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+# ----------------------------------------------------------------- a card's Add to cart, signed out
+- scrollUntilVisible:
+    element:
+      id: "add-to-cart-.*"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "add-to-cart-.*"
+    index: 0
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "home"
+    timeout: 30000
+
+# ----------------------------------------------------------------- the Cart tab, signed out
+- tapOn: ".*, Cart"
+- extendedWaitUntil:
+    visible: "Sign in to see your cart"
+    timeout: 30000
+- assertVisible: "Your cart is kept with your account, so it follows you between devices."
+- takeScreenshot: customer-10-cart-signed-out
+- tapOn: "Sign in"
+- extendedWaitUntil:
+    visible:
+      id: "login-submit"
+    timeout: 30000
+- back
+- extendedWaitUntil:
+    visible: "Sign in to see your cart"
+    timeout: 30000

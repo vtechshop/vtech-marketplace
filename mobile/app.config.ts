@@ -64,36 +64,58 @@ const APP_ENV = (process.env.EXPO_PUBLIC_APP_ENV ?? 'development') as AppEnviron
  * and anyone reading this should not be misled into thinking it was.
  */
 const VARIANTS: Record<AppEnvironment, { suffix: string; name: string; scheme: string }> = {
-  development: { suffix: '.dev', name: 'Marketplace Dev', scheme: 'marketplace-dev' },
-  staging: { suffix: '.staging', name: 'Marketplace Staging', scheme: 'marketplace-staging' },
-  production: { suffix: '', name: 'Marketplace', scheme: 'marketplace' },
+  development: { suffix: '.dev', name: 'AgriMarket Dev', scheme: 'marketplace-dev' },
+  staging: { suffix: '.staging', name: 'AgriMarket Staging', scheme: 'marketplace-staging' },
+  production: { suffix: '', name: 'AgriMarket', scheme: 'marketplace' },
 };
 
 const BASE_IDENTIFIER = 'com.marketplace.app';
 
+/**
+ * The EAS project this app builds under (@ruddy_rx/marketplace).
+ *
+ * Not a secret — it names a project, it grants nothing. `EAS_PROJECT_ID` still
+ * wins when set, so a fork or a second account can build without editing this
+ * file.
+ */
+const EAS_PROJECT_ID = '2f53a9ba-bc98-4dbe-8908-df1e3ec8762e';
+
+const LOCAL_ADDRESS = /localhost|127\.0\.0\.1|10\.0\.2\.2|0\.0\.0\.0|192\.168\./;
+
 function resolveApiUrl(): string {
   const url = process.env.EXPO_PUBLIC_API_URL?.trim();
 
-  if (APP_ENV === 'production') {
+  /**
+   * Staging (the `preview` EAS profile) is held to the same rule as production.
+   *
+   * A preview APK is installed on a real phone and handed to real people. It
+   * cannot reach 10.0.2.2 — that address only means "the host machine" inside
+   * the Android emulator — so falling back to it produces an app that installs,
+   * opens and shows nothing. Failing the build is the only honest outcome.
+   * Local development is deliberately untouched.
+   */
+  if (APP_ENV === 'production' || APP_ENV === 'staging') {
+    const label = APP_ENV === 'production' ? 'a production' : 'a staging/preview';
     if (!url) {
       throw new Error(
-        'EXPO_PUBLIC_API_URL is required for a production build. ' +
-          'A production app with no API URL installs and opens and shows nothing, ' +
+        `EXPO_PUBLIC_API_URL is required for ${label} build. ` +
+          'An app with no API URL installs and opens and shows nothing, ' +
           'which is discovered by users rather than by CI.',
       );
     }
     if (!url.startsWith('https://')) {
       throw new Error(
-        'EXPO_PUBLIC_API_URL must be https:// in production. ' +
+        `EXPO_PUBLIC_API_URL must be https:// for ${label} build. ` +
           'The access token travels on every request.',
       );
     }
-    if (/localhost|127\.0\.0\.1|10\.0\.2\.2|192\.168\./.test(url)) {
+    if (LOCAL_ADDRESS.test(url)) {
       throw new Error(
-        'EXPO_PUBLIC_API_URL points at a local address in a production build. ' +
+        `EXPO_PUBLIC_API_URL points at a local address in ${label} build. ` +
           'This is the development default and must be overridden.',
       );
     }
+    return url;
   }
 
   // 10.0.2.2 is the host machine as seen from the Android emulator; localhost
@@ -122,9 +144,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       appEnv: APP_ENV,
       router: {},
       eas: {
-        // Operator configuration. Left empty on purpose — inventing a project
-        // id would produce a build that fails confusingly at submit time.
-        projectId: process.env.EAS_PROJECT_ID ?? undefined,
+        // The environment override first, then the project created for this
+        // repository (see EAS_PROJECT_ID above).
+        projectId: process.env.EAS_PROJECT_ID || EAS_PROJECT_ID,
       },
     },
 
@@ -147,6 +169,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         // requested, so a plain-HTTP endpoint cannot be reached from a
         // release build even by mistake.
         NSAppTransportSecurity: { NSAllowsArbitraryLoads: false },
+        // UPI apps Razorpay Checkout may hand the payment to. iOS hides an
+        // installed app from `canOpenURL` unless its scheme is declared here.
+        LSApplicationQueriesSchemes: ['tez', 'phonepe', 'paytmmp'],
       },
     },
 
@@ -225,6 +250,13 @@ export default ({ config }: ConfigContext): ExpoConfig => {
           color: '#0F172A',
         },
       ],
+      // react-native-razorpay's Android SDK asks for com.razorpay:standard-core
+      // at a floating `LATEST` version; this pins it. See the plugin's header.
+      './plugins/withRazorpayStandardCorePin',
+      // Local Gradle release signing with the operator's staging keystore.
+      // STAGING ONLY: the production package must never carry the staging key,
+      // and development builds are signed with the debug key as before.
+      ...(APP_ENV === 'staging' ? ['./plugins/withStagingReleaseSigning'] : []),
     ],
 
     experiments: { typedRoutes: true },

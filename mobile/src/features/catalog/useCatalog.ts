@@ -1,7 +1,14 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { api } from '../../api/client';
+import { useEffect, useRef } from 'react';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
+import { ApiError, api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
-import type { CategoryNode, ProductDTO, SponsoredPlacement } from '../../api/types';
+import type {
+  CategoryNode,
+  PlacementToken,
+  SearchFacets,
+  ProductDTO,
+  SponsoredPlacement,
+} from '../../api/types';
 
 /**
  * ==========================================================================
@@ -29,6 +36,7 @@ export const catalogKeys = {
   product: (id: string) => [...catalogKeys.all, 'product', id] as const,
   related: (id: string) => [...catalogKeys.all, 'related', id] as const,
   categories: () => [...catalogKeys.all, 'categories'] as const,
+  browseCategories: () => [...catalogKeys.all, 'categories-browse'] as const,
   home: () => [...catalogKeys.all, 'home'] as const,
 };
 
@@ -49,6 +57,24 @@ interface SearchPage {
   page: number;
   hasNextPage: boolean;
   total: number;
+  /**
+   * Present ONLY when the search found nothing: real listings and categories to
+   * try instead, chosen by the server (`search.controller.js`).
+   */
+  suggestions: { products: ProductDTO[]; categories: CategoryNode[] } | null;
+  /**
+   * The category these results are scoped to, with the way UP from it (its
+   * ancestors) and the way DOWN (its children) — `search.service.js`. Null
+   * when no category is applied.
+   */
+  category: SearchCategoryScope | null;
+}
+
+export interface SearchCategoryScope {
+  id: string;
+  name: string;
+  breadcrumb: { id: string; name: string }[];
+  children: { id: string; name: string }[];
 }
 
 /**
@@ -89,6 +115,9 @@ export function useSearch(params: SearchParams) {
         page: pagination?.page ?? pageParam,
         hasNextPage: pagination?.hasNextPage ?? false,
         total: pagination?.total ?? 0,
+        suggestions:
+          (envelope.meta?.suggestions as SearchPage['suggestions'] | undefined) ?? null,
+        category: (envelope.meta?.category as SearchCategoryScope | null | undefined) ?? null,
       };
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
@@ -126,10 +155,103 @@ export function useCategories() {
   });
 }
 
+/** One category on the Categories tab (`GET /catalog/categories/browse`). */
+export interface BrowseCategory {
+  id: string;
+  name: string;
+  slug: string;
+  path: string;
+  depth: number;
+  parentId: string | null;
+  /** Products a shopper can buy in it, the categories beneath it included. */
+  productCount: number;
+  /** Its own image, else a photo of the newest product in it, else none. */
+  picture: { url: string; source: 'category' | 'product' } | null;
+  children: BrowseCategory[];
+}
+
+/**
+ * The Categories tab from `GET /catalog/categories/tree`, for a server without
+ * the browse endpoint: its top-level categories, counted the same way (what a
+ * shopper can buy, everything beneath included), those with something in them.
+ * That endpoint has no pictures and no children, so each shows its initial and
+ * opens onto its own products.
+ */
+export function browseTreeFromTopLevel(list: CategoryNode[]): BrowseCategory[] {
+  return list
+    .filter((category) => (category.productCount ?? 0) > 0)
+    .map((category) => ({
+      id: category.id,
+      name: category.name,
+      slug: category.slug,
+      path: category.path ?? `/${category.slug}/`,
+      depth: 0,
+      parentId: null,
+      productCount: category.productCount ?? 0,
+      picture: null,
+      children: [],
+    }));
+}
+
+/**
+ * The Categories tab's tree: only categories with something to buy, each with
+ * its count and picture — the website's All Categories page, from the same
+ * endpoint.
+ *
+ * An installed app can be newer than the server it talks to. Where the server
+ * does not have the browse endpoint yet (404), the tab is built from the
+ * top-level category list instead, rather than showing an error.
+ */
+export function useBrowseCategories() {
+  return useQuery({
+    queryKey: catalogKeys.browseCategories(),
+    queryFn: async ({ signal }) => {
+      try {
+        const data = await api.get<{ categories: BrowseCategory[] }>(ENDPOINTS.catalog.categoryBrowse, { signal });
+        return data.categories ?? [];
+      } catch (error) {
+        if (!(error instanceof ApiError && error.status === 404)) throw error;
+        const data = await api.get<{ categories: CategoryNode[] }>(ENDPOINTS.catalog.categoryTree, { signal });
+        return browseTreeFromTopLevel(data.categories ?? []);
+      }
+    },
+    staleTime: 5 * 60_000,
+  });
+}
+
 interface HomeSections {
   newArrivals: ProductDTO[];
   deals: ProductDTO[];
   totalPublished: number;
+}
+
+/**
+ * What the current results can be narrowed by: the brands and categories in
+ * them, with how many of each, and the range of prices.
+ *
+ * Asked with the SAME filters as the search, so the counts are of what is on
+ * screen — a brand with nothing in the chosen category is simply not listed.
+ * The server works this out; the app never counts products itself.
+ */
+export function useFacets(params: Pick<SearchParams, 'q' | 'category' | 'brand' | 'inStockOnly'> = {}, enabled = true) {
+  return useQuery({
+    queryKey: [...catalogKeys.all, 'facets', params] as const,
+    enabled,
+    queryFn: ({ signal }) =>
+      api.get<SearchFacets>(ENDPOINTS.catalog.searchFacets, {
+        params: {
+          q: params.q,
+          category: params.category,
+          brand: params.brand,
+          inStockOnly: params.inStockOnly ? 'true' : undefined,
+        },
+        signal,
+        anonymous: true,
+      }),
+    staleTime: 60_000,
+    // A filter list that fails must not take the results down with it.
+    retry: false,
+  });
 }
 
 export function useHome() {
@@ -146,6 +268,46 @@ export function useHome() {
  * Separate hook, separate query key, separate render slot — the home screen
  * cannot accidentally fold these into `newArrivals`.
  */
+/**
+ * Tell the server a sponsored placement was shown, or tapped.
+ *
+ * The placement is the SIGNED token the server issued with the ad, handed back
+ * exactly as it came. The server recomputes the signature and checks the
+ * expiry, so nothing the app could send would count an ad that was not served.
+ * A seller pays for these, and is told how their campaign performed from them —
+ * which is why an app that showed ads and never reported them was a defect.
+ *
+ * Never retried and never surfaced: a lost report must not hold up a screen.
+ */
+export function useReportAdEvent() {
+  return useMutation({
+    mutationFn: (input: { placement: PlacementToken; type: 'IMPRESSION' | 'CLICK' }) =>
+      api.post(ENDPOINTS.ads.events, input),
+    retry: 0,
+  });
+}
+
+/**
+ * Report each placement as SHOWN — once.
+ *
+ * Keyed by the placement's own id and remembered for as long as the screen is
+ * mounted, so a re-render, a refetch that returns the same ads, or a scroll
+ * does not count the same impression again.
+ */
+export function useSponsoredImpressions(placements: SponsoredPlacement[] | undefined) {
+  const { mutate: report } = useReportAdEvent();
+  const seen = useRef(new Set<string>());
+
+  useEffect(() => {
+    for (const entry of placements ?? []) {
+      const key = entry.placement?.placementId;
+      if (!key || seen.current.has(key)) continue;
+      seen.current.add(key);
+      report({ placement: entry.placement, type: 'IMPRESSION' });
+    }
+  }, [placements, report]);
+}
+
 export function useSponsored(categoryId?: string) {
   return useQuery({
     queryKey: [...catalogKeys.all, 'sponsored', categoryId ?? 'all'],

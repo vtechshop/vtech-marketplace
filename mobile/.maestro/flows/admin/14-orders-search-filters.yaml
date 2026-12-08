@@ -1,0 +1,170 @@
+# ==========================================================================
+#  ADMIN — Orders: every order, searched and filtered. Read only.
+# ==========================================================================
+#
+# PROVES
+#   - the Orders screen lists orders across the platform, each with its
+#     number, total, status, channel and a "n items · date · payment …" line
+#   - there is NO control that sets an order's status (read only by design)
+#   - search by order number: a number read off the first row narrows the list
+#     to that one order; a number nobody has gives "No orders match"
+#   - the Status and Channel filters are sent to the server and the screen
+#     shows the choice ("Status: Cancelled", "Channel: Wholesale") with either
+#     matching rows or "No orders match" — never an error state
+#
+# PRECONDITIONS  AT LEAST ONE ORDER EXISTS (the seed creates none): run after a
+#   customer checkout flow has placed one. Without an order the flow stops at
+#   the first row check — that is the precondition failing, not the screen.
+# LEAVES BEHIND  nothing. Read only. Signed in as the administrator.
+appId: host.exp.exponent
+name: Admin - orders list, search by number, status and channel filters
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/orders
+- extendedWaitUntil:
+    visible:
+      id: "admin-orders-search"
+    timeout: 30000
+- assertVisible: "Every order across the platform\\..*"
+
+# ------------------------------------------------ the list (precondition)
+- extendedWaitUntil:
+    visible:
+      id: "admin-order-.*-status"
+      index: 0
+    timeout: 45000
+- assertNotVisible:
+    id: "admin-orders-error"
+- assertVisible:
+    text: "ORD-[0-9A-Za-z-]+"
+    below:
+      id: "admin-orders-channel"
+    index: 0
+- assertVisible:
+    text: "[0-9]+ items? . .* . payment .*"
+    index: 0
+- assertVisible:
+    text: "Retail|Wholesale"
+    index: 0
+# Read only: nothing here writes a status.
+- assertNotVisible: "Set status|Mark as delivered|Mark delivered|Update status"
+- takeScreenshot: admin-14-orders-list
+
+# ------------------------------------------------ search by order number
+# (The pattern cannot match the search box's "ORD-…" placeholder.)
+- copyTextFrom:
+    text: "ORD-[0-9A-Za-z-]+"
+    below:
+      id: "admin-orders-channel"
+    index: 0
+- evalScript: ${output.orderNumber = maestro.copiedText}
+- tapOn:
+    id: "admin-orders-search"
+- inputText: ${output.orderNumber}
+- hideKeyboard
+- extendedWaitUntil:
+    notVisible:
+      id: "admin-order-.*-status"
+      index: 1
+    timeout: 30000
+- extendedWaitUntil:
+    visible:
+      text: ${output.orderNumber}
+      below:
+        id: "admin-orders-channel"
+    timeout: 30000
+- takeScreenshot: admin-14-orders-search-one
+
+# A number nobody has.
+- tapOn:
+    id: "admin-orders-search"
+- eraseText: 60
+- inputText: ${'ORD-NOPE-' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible: "No orders match"
+    timeout: 30000
+- assertVisible: "Try a different filter\\."
+- takeScreenshot: admin-14-orders-search-none
+- tapOn:
+    id: "admin-orders-search"
+- eraseText: 60
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "admin-order-.*-status"
+      index: 0
+    timeout: 30000
+
+# ------------------------------------------------ status filter
+- tapOn:
+    id: "admin-orders-status"
+- assertVisible: "Awaiting payment"
+- scrollUntilVisible:
+    element:
+      id: "admin-orders-status-option-CANCELLED"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "admin-orders-status-option-CANCELLED"
+- assertVisible:
+    id: "admin-orders-status"
+    text: "Status: Cancelled"
+- extendedWaitUntil:
+    notVisible: "Loading orders.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-orders-error"
+- takeScreenshot: admin-14-orders-status-cancelled
+- tapOn:
+    id: "admin-orders-status"
+- tapOn:
+    id: "admin-orders-status-option-none"
+- assertVisible:
+    id: "admin-orders-status"
+    text: "Status: Any status"
+
+# ------------------------------------------------ channel filter
+- tapOn:
+    id: "admin-orders-channel"
+- tapOn:
+    id: "admin-orders-channel-option-B2B"
+- assertVisible:
+    id: "admin-orders-channel"
+    text: "Channel: Wholesale"
+- extendedWaitUntil:
+    notVisible: "Loading orders.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-orders-error"
+# Under "Wholesale" no row is a retail one.
+- assertNotVisible: "Retail"
+- takeScreenshot: admin-14-orders-channel-wholesale
+
+- tapOn:
+    id: "admin-orders-channel"
+- tapOn:
+    id: "admin-orders-channel-option-B2C"
+- assertVisible:
+    id: "admin-orders-channel"
+    text: "Channel: Retail"
+- extendedWaitUntil:
+    notVisible: "Loading orders.*"
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-orders-error"
+- assertNotVisible: "Wholesale"
+- takeScreenshot: admin-14-orders-channel-retail
+- tapOn:
+    id: "admin-orders-channel"
+- tapOn:
+    id: "admin-orders-channel-option-none"
+- assertVisible:
+    id: "admin-orders-channel"
+    text: "Channel: Both"

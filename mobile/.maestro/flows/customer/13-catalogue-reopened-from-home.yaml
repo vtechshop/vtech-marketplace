@@ -1,0 +1,66 @@
+# ==========================================================================
+#  CUSTOMER 13 — Home's ways into the catalogue, used a SECOND time
+# ==========================================================================
+#
+# !! EXPECTED TO FAIL UNTIL THE APP IS FIXED - see "SUSPECTED DEFECT" below.
+#    It is its own flow so that it does not stop flow 12, which passes.
+#
+# PROVES (the correct behaviour)
+#   After a shopper has chosen a category and taken its chip off, choosing the
+#   SAME category again filters to it again. (Home has no category row by the
+#   owner's choice, so the category is chosen in the Search tab's category row.)
+#
+#   Part A of this flow ("Browse all N products" after a search of one's own)
+#   went with the button itself: the retail Home now opens with the
+#   administrator's banners, and has no "Browse all".
+#
+# SUSPECTED DEFECT (mobile UI) - mobile/app/(tabs)/search.tsx:139-151
+#   The Search tab re-seeds its term, order and filters from the route only when
+#   `routeKey` ([q, category, brand, sort] joined) CHANGES. The tab stays
+#   mounted, so the same category tile arrives with the same parameters as
+#   last time, the key is unchanged, and the filter the shopper removed by hand
+#   is not put back: the tile opens the unfiltered catalogue.
+#   Expected: a tap on a category tile always shows what it names.
+#
+# PRECONDITIONS  the demo seed. Signed in or out; does not change who is signed in.
+# LEAVES BEHIND  nothing on the server.
+appId: host.exp.exponent
+name: Customer 13 - Home's catalogue links work a second time (suspected defect)
+---
+- runFlow: parts-a/reset-search.yaml
+
+# ================================================================= the same category, twice
+- tapOn:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Angle Grinders"
+    timeout: 45000
+
+# The shopper takes the filter off by its chip...
+- tapOn:
+    id: "filter-chip-category"
+- extendedWaitUntil:
+    notVisible:
+      id: "filter-chip-category"
+    timeout: 15000
+
+# ...and later chooses the same category again.
+- tapOn:
+    id: "search-category-.*"
+    text: "Browse Angle Grinders, [0-9]+ products?"
+- extendedWaitUntil:
+    visible:
+      id: "search-input"
+    timeout: 30000
+- takeScreenshot: customer-13-same-category-second-time
+- extendedWaitUntil:
+    visible:
+      id: "filter-chip-category"
+      text: "Remove filter: Angle Grinders"
+    timeout: 30000
+- assertVisible:
+    id: "search-count"
+    text: "Showing [0-9]+ of [0-9]+ products? in Angle Grinders"

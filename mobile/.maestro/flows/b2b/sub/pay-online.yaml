@@ -1,0 +1,104 @@
+# ==========================================================================
+#  WHOLESALE (shared step) — the buyer pays for a wholesale order online
+# ==========================================================================
+#
+# Not a flow to run on its own.
+#
+#   - runFlow: sub/pay-online.yaml
+#
+# THE GATEWAY IS NOT THIS FLOW. The buyer opens an attempt and the app waits;
+# only the payment provider's SIGNED confirmation can settle it. On the test
+# stack that provider is the mock, and the coordinator plays it with the
+# scratch script (t-b2b/gateway.mjs), which delivers the same signed webhook
+# the web suite's specs 18 and 54 deliver. Until it does, this flow proves the
+# app cannot mark the order paid by itself: the screen waits, and "Check
+# payment status" changes nothing.
+#
+#   COORDINATOR: start `node gateway.mjs` just before the flow that calls this
+#   (it waits for the attempt, holds 30 s, then pays), or run
+#   `node gateway.mjs --delay 0` at any moment while the phone shows
+#   "Waiting for your payment to be confirmed…". This step waits ten minutes.
+#
+# Cash on delivery is NOT offered for wholesale — the server says so and the
+# app shows its reason — so the order is paid by UPI.
+#
+# PRECONDITION: the app is on the payment screen of a wholesale order that is
+# waiting for payment (arrived by "Continue to payment" or "Pay now").
+# LEAVES BEHIND: the order paid and Confirmed; the app on the wholesale order.
+appId: host.exp.exponent
+---
+# ("payment-amount" is a span inside a sentence, not a view of its own, so the
+# method cards are what is waited for.)
+- extendedWaitUntil:
+    visible:
+      id: "method-UPI"
+    timeout: 60000
+- assertVisible: "You are about to pay .*"
+
+# The methods are the server's list. Cash on delivery is on it, refused, with the reason.
+- scrollUntilVisible:
+    element:
+      id: "method-COD"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Cash on delivery is only available for retail orders."
+- assertVisible:
+    id: "method-UPI"
+- assertVisible:
+    id: "method-CARD"
+- takeScreenshot: b2b-payment-methods
+
+- tapOn:
+    id: "method-UPI"
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "pay-continue"
+
+# The attempt is open and the app is waiting on the provider.
+- extendedWaitUntil:
+    visible: "Waiting for your payment to be confirmed.*"
+    timeout: 60000
+- assertVisible:
+    id: "check-payment"
+- assertVisible:
+    id: "cancel-payment"
+
+# Asking again is not paying: the app reads the status and it has not changed.
+- tapOn:
+    id: "check-payment"
+- extendedWaitUntil:
+    visible:
+      id: "payment-checked-at"
+    timeout: 30000
+- assertVisible: "Waiting for your payment to be confirmed.*"
+- assertNotVisible: "Payment received"
+- takeScreenshot: b2b-payment-waiting
+
+# ---- the gateway's signed confirmation arrives here (see the header) ----
+- extendedWaitUntil:
+    visible: "Payment received"
+    timeout: 600000
+- assertVisible: "Paid"
+- assertVisible: "Order .* is confirmed.*"
+- takeScreenshot: b2b-payment-received
+
+# "View your order" is the WHOLESALE order, and it is the paid one.
+- tapOn:
+    id: "view-order"
+- extendedWaitUntil:
+    visible: "Confirmed"
+    timeout: 60000
+- assertNotVisible:
+    id: "pay-now"
+- assertVisible:
+    id: "cancel-order"
+- assertNotVisible:
+    id: "confirm-delivery"
+- scrollUntilVisible:
+    element: "Payment status: Verified"
+    direction: DOWN
+    timeout: 60000

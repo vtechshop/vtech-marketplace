@@ -164,6 +164,24 @@ describe('production configuration safety', () => {
       expect(fatalText(config)).toMatch(new RegExp(variable));
     });
 
+    /**
+     * A Razorpay TEST key in production takes "payments" that move no money:
+     * every check passes, and orders ship unpaid. Fatal (B8).
+     */
+    it('refuses a Razorpay test-mode key in production', () => {
+      const config = { ...safeProduction(), PAYMENT_KEY_ID: 'rzp_test_abcdefgh' };
+      expect(fatalText(config)).toMatch(/TEST-mode key/);
+    });
+
+    it('accepts the live key it already had', () => {
+      expect(fatalText(safeProduction())).not.toMatch(/TEST-mode key/);
+    });
+
+    it('does not apply the test-key rule outside production, where test keys belong', () => {
+      const config = { ...safeProduction(), NODE_ENV: 'development', PAYMENT_KEY_ID: 'rzp_test_abcdefgh' };
+      expect(inspectConfiguration(config).fatal.join('\n')).not.toMatch(/TEST-mode key/);
+    });
+
     it('refuses resend without EMAIL_API_KEY', () => {
       const config = { ...safeProduction(), EMAIL_PROVIDER: 'resend', EMAIL_API_KEY: undefined };
       expect(fatalText(config)).toMatch(/EMAIL_API_KEY/);

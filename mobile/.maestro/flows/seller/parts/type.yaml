@@ -1,0 +1,24 @@
+# ==========================================================================
+#  PART — type VALUE into the field FIELD (a testID), as a thumb would
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts/type.yaml
+#       env:
+#         FIELD: seller-business-name
+#         VALUE: Maestro Traders
+#
+# Scrolls DOWN to the field, taps it, types, and puts the keyboard away so the
+# next control is not hidden behind it. The field must be at or below the
+# current scroll position. Use retype.yaml to replace what a field holds.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: ${FIELD}
+- inputText: ${VALUE}
+- hideKeyboard

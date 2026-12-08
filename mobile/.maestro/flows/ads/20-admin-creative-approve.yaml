@@ -1,0 +1,94 @@
+# ==========================================================================
+#  ADS 20 — an administrator approves the resubmitted creative
+# ==========================================================================
+#
+# PROVES   The resubmitted creative is back in the queue with its new supporting
+#          line; Approve takes it out of the queue; it is found under Approved.
+# NEEDS    Flow 19 (creative IN REVIEW with "Reworked ${RUN_ID}").
+# LEAVES   The creative APPROVED (flow 21).
+appId: host.exp.exponent
+name: Ads 20 - admin approves the resubmitted creative
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/ad-content
+- extendedWaitUntil:
+    visible:
+      id: "content-status"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "content-status-[0-9a-f]{24}"
+      childOf:
+        id: "content-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "content-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: "Submitted"
+      - text: ${'Maestro headline ' + RUN_ID}
+      - text: ${'Reworked ' + RUN_ID}
+- scrollUntilVisible:
+    element:
+      id: "content-approve-[0-9a-f]{24}"
+      childOf:
+        id: "content-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-20-creative-resubmitted-in-queue
+- tapOn:
+    id: "content-approve-[0-9a-f]{24}"
+    childOf:
+      id: "content-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+- extendedWaitUntil:
+    notVisible:
+      id: "content-[0-9a-f]{24}"
+      containsDescendants:
+        - text: ${output.spaceName}
+    timeout: 30000
+- assertNotVisible:
+    id: "content-failure-[0-9a-f]{24}"
+
+- scrollUntilVisible:
+    element:
+      id: "content-status"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "content-status"
+- extendedWaitUntil:
+    visible:
+      id: "content-status-option-APPROVED"
+    timeout: 30000
+- tapOn:
+    id: "content-status-option-APPROVED"
+- scrollUntilVisible:
+    element:
+      id: "content-status-[0-9a-f]{24}"
+      childOf:
+        id: "content-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "content-[0-9a-f]{24}"
+    containsDescendants:
+      - text: ${output.spaceName}
+      - text: "Approved"
+      - text: ${'Reworked ' + RUN_ID}
+- takeScreenshot: ads-20-creative-approved

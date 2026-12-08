@@ -15,9 +15,12 @@ import orderService from '../../../services/order.service.js';
  * customer's payment is not found — a 403 would confirm the id exists, which is
  * all an attacker needs to enumerate them.
  *
- * The response is always `toCustomerJSON()`, never the Mongoose document. A
- * buyer has no business seeing the provider order id, the idempotency key or
- * the seller list, and a raw document would hand them all three.
+ * The response is always `paymentService.customerView()` — `toCustomerJSON()`
+ * plus `checkout` — never the Mongoose document. A buyer has no business seeing
+ * the provider payment id, the idempotency key or the seller list, and a raw
+ * document would hand them all. The gateway's order id reaches them only inside
+ * `checkout`, for a live attempt, because the gateway's own checkout cannot
+ * open without it.
  */
 
 /** POST /customer/payments — open an attempt for one of your own orders. */
@@ -54,9 +57,26 @@ export const verifyPayment = asyncHandler(async (req, res) => {
     customerId: req.auth.userId,
   });
 
+  /**
+   * `verified: false` changes nothing (payment.service verify): the attempt is
+   * exactly as it was, and the screen keeps asking `GET /customer/payments/:id`
+   * for the settled truth. `reason` is a short code; never a signature, never a
+   * provider payload.
+   */
+  let message = 'Payment verified';
+  if (!result.verified) {
+    message = result.rejected
+      ? 'The payment response could not be verified. Nothing has changed.'
+      : 'The payment has not been confirmed yet. Nothing has changed.';
+  }
+
   return sendSuccess(res, {
-    message: result.verified ? 'Payment verified' : 'Payment could not be verified',
-    data: { verified: result.verified, payment: payment.toCustomerJSON() },
+    message,
+    data: {
+      verified: result.verified,
+      reason: result.reason ?? null,
+      payment: await paymentService.customerView(payment),
+    },
   });
 });
 
@@ -75,7 +95,7 @@ export const cancelPayment = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Payment cancelled',
-    data: { payment: payment.toCustomerJSON() },
+    data: { payment: await paymentService.customerView(payment) },
   });
 });
 
@@ -90,7 +110,9 @@ export const getPayment = asyncHandler(async (req, res) => {
     customerId: req.auth.userId,
   });
 
-  return sendSuccess(res, { message: 'Payment fetched', data: { payment: payment.toCustomerJSON() } });
+  // A live attempt carries `checkout`, so a refreshed tab or a reopened app
+  // can open the gateway's checkout again for the SAME attempt.
+  return sendSuccess(res, { message: 'Payment fetched', data: { payment: await paymentService.customerView(payment) } });
 });
 
 /** GET /customer/payments */
@@ -101,7 +123,7 @@ export const listPayments = asyncHandler(async (req, res) => {
   );
 
   return sendPaginated(res, {
-    items: items.map((payment) => payment.toCustomerJSON()),
+    items: await Promise.all(items.map((payment) => paymentService.customerView(payment))),
     page,
     limit,
     total,

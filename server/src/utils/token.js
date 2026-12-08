@@ -31,9 +31,15 @@ export function parseDuration(value) {
   return amount * multipliers[unit];
 }
 
-export function signAccessToken({ userId, roles, permissions, tokenVersion }) {
+/**
+ * `sessionId` (claim `sid`) names the sign-in the token was issued under. It
+ * grants nothing: the user is still re-read and `tokenVersion` checked on every
+ * request. It only lets a request say WHICH of a user's sign-ins it came from,
+ * so a push device can be tied to the sign-in that registered it.
+ */
+export function signAccessToken({ userId, roles, permissions, tokenVersion, sessionId = null }) {
   return jwt.sign(
-    { sub: String(userId), roles, permissions, tokenVersion },
+    { sub: String(userId), roles, permissions, tokenVersion, ...(sessionId && { sid: sessionId }) },
     env.JWT_ACCESS_SECRET,
     { expiresIn: env.JWT_ACCESS_EXPIRES_IN, issuer: 'marketplace-api' },
   );

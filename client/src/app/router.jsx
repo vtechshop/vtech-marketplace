@@ -36,9 +36,14 @@ const Terms = lazy(() => import('@/pages/Terms'));
 const Privacy = lazy(() => import('@/pages/Privacy'));
 const RefundPolicy = lazy(() => import('@/pages/RefundPolicy'));
 const Contact = lazy(() => import('@/pages/Contact'));
+const ShippingPolicy = lazy(() => import('@/pages/ShippingPolicy'));
+const SellerTerms = lazy(() => import('@/pages/SellerTerms'));
+const About = lazy(() => import('@/pages/About'));
+const AccountDeletion = lazy(() => import('@/pages/AccountDeletion'));
 
 // --- DEMAND side, Person 1 ---
 const ProductList = lazy(() => import('@/pages/ProductList'));
+const Categories = lazy(() => import('@/pages/Categories'));
 const ProductDetail = lazy(() => import('@/pages/ProductDetail'));
 const Cart = lazy(() => import('@/pages/Cart'));
 const Checkout = lazy(() => import('@/pages/Checkout'));
@@ -76,6 +81,7 @@ const Security = lazy(() => import('@/pages/account/Security'));
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
 const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
+const VendorBilling = lazy(() => import('@/pages/vendor/VendorBilling'));
 const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
 const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
 const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
@@ -129,8 +135,10 @@ const AdminAudit = lazy(() =>
 );
 const AdminSellerReview = lazy(() => import('@/pages/admin/AdminSellerReview'));
 const AdminProductReview = lazy(() => import('@/pages/admin/AdminProductReview'));
+const AdminListings = lazy(() => import('@/pages/admin/AdminListings'));
 const AdminCampaignReview = lazy(() => import('@/pages/admin/AdminCampaignReview'));
 const AdminCategories = lazy(() => import('@/pages/admin/AdminCategories'));
+const AdminBanners = lazy(() => import('@/pages/admin/AdminBanners'));
 const AdminPayments = lazy(() => import('@/pages/admin/AdminPayments'));
 const AdminSponsoredSpaces = lazy(() => import('@/pages/admin/AdminSponsoredSpaces'));
 const AdminSpaceAuctions = lazy(() => import('@/pages/admin/AdminSpaceAuctions'));
@@ -151,12 +159,19 @@ export const router = createBrowserRouter([
       { index: true, element: <Home /> },
       { path: 'products', element: withSuspense(ProductList) },
       { path: 'products/:productId', element: withSuspense(ProductDetail) },
+      { path: 'categories', element: withSuspense(Categories) },
       { path: 'forbidden', element: withSuspense(Forbidden) },
       // Legal pages are read before an account exists, so they are never behind one.
       { path: 'terms', element: withSuspense(Terms) },
       { path: 'privacy', element: withSuspense(Privacy) },
       { path: 'refund-policy', element: withSuspense(RefundPolicy) },
       { path: 'contact', element: withSuspense(Contact) },
+      { path: 'shipping-policy', element: withSuspense(ShippingPolicy) },
+      { path: 'seller-terms', element: withSuspense(SellerTerms) },
+      { path: 'about', element: withSuspense(About) },
+      // Public on purpose: app stores link here, and it must open for somebody
+      // who can no longer sign in.
+      { path: 'account-deletion', element: withSuspense(AccountDeletion) },
 
       // --- Signed-out only -----------------------------------------------
       {
@@ -230,6 +245,9 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.SELLER_PROFILE_MANAGE]} />,
             children: [
+              // Billing & invoice details: in every seller status, like the business
+              // details on /vendor — so outside SellerRoute, which wants APPROVED.
+              { path: 'vendor/billing', element: withSuspense(VendorBilling) },
               {
                 // Permission says the token MAY; SellerRoute says the account IS.
                 element: <SellerRoute />,
@@ -485,9 +503,20 @@ export const router = createBrowserRouter([
             children: [{ path: 'admin/products', element: withSuspense(AdminProductReview) }],
           },
           {
+            // Every listing across sellers: GET /admin/products needs PRODUCT_READ_ANY.
+            // Suspending and reinstating need PRODUCT_SUSPEND, checked on the page and the server.
+            element: <RoleRoute permissions={[PERMISSIONS.PRODUCT_READ_ANY]} />,
+            children: [{ path: 'admin/listings', element: withSuspense(AdminListings) }],
+          },
+          {
             // CATEGORY_MANAGE is what every /admin/categories endpoint checks.
             element: <RoleRoute permissions={[PERMISSIONS.CATEGORY_MANAGE]} />,
             children: [{ path: 'admin/categories', element: withSuspense(AdminCategories) }],
+          },
+          {
+            // CONTENT_MANAGE is what every /admin/banners endpoint checks.
+            element: <RoleRoute permissions={[PERMISSIONS.CONTENT_MANAGE]} />,
+            children: [{ path: 'admin/banners', element: withSuspense(AdminBanners) }],
           },
           {
             // PAYMENT_READ_ANY opens the list. Refunding needs PAYMENT_REFUND as

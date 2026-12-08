@@ -1,0 +1,91 @@
+# ==========================================================================
+#  COMMON — be signed in as EMAIL
+# ==========================================================================
+#
+#   - runFlow:
+#       file: ../common/sign-in.yaml
+#       env:
+#         EMAIL: ${VENDOR_EMAIL}
+#
+# Through the screens, as a person would: if somebody else is signed in they
+# are signed out with the app's own button, and EMAIL is signed in with the
+# app's own form. No token is set, no storage is touched, no API is called.
+# If EMAIL is already signed in, nothing happens.
+#
+# PASSWORD comes from the command line (-e PASSWORD=...), never from a file.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: open.yaml
+    env:
+      ROUTE: /profile
+- extendedWaitUntil:
+    visible: ".*, Profile"
+    timeout: 90000
+# The tab keeps its scroll position from an earlier visit; the account panel is
+# at the top of it. (Only when somebody is signed in — otherwise there is none.)
+- runFlow:
+    when:
+      notVisible: "You are not signed in"
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "profile-account"
+          direction: UP
+          timeout: 60000
+
+# Somebody else: sign them out with the button at the foot of the screen.
+- runFlow:
+    when:
+      visible:
+        id: "profile-account"
+      notVisible: ${EMAIL}
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: "sign-out"
+          direction: DOWN
+          timeout: 60000
+      - tapOn:
+          id: "sign-out"
+      - extendedWaitUntil:
+          visible: "You are not signed in"
+          timeout: 30000
+
+# Nobody: sign in.
+- runFlow:
+    when:
+      visible: "You are not signed in"
+    commands:
+      - runFlow:
+          file: open.yaml
+          env:
+            ROUTE: /login
+      - extendedWaitUntil:
+          visible:
+            id: "login-submit"
+          timeout: 30000
+      - tapOn:
+          id: "login-email"
+      - inputText: ${EMAIL}
+      - tapOn:
+          id: "login-password"
+      - inputText: ${PASSWORD}
+      - hideKeyboard
+      - tapOn:
+          id: "login-submit"
+      - extendedWaitUntil:
+          notVisible:
+            id: "login-submit"
+          timeout: 30000
+      - runFlow:
+          file: open.yaml
+          env:
+            ROUTE: /profile
+
+# Signed in, as EMAIL, by the app's own account of it.
+- extendedWaitUntil:
+    visible:
+      id: "profile-account"
+    timeout: 30000
+- assertVisible: ${EMAIL}

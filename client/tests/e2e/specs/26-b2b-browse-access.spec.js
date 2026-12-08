@@ -67,8 +67,9 @@ test.describe('the B2B area opens', () => {
        * own heading, inside the page rather than the shell around it.
        */
       await expect(
-        page.locator('#main-content').getByRole('heading', { level: 1, name: /source in bulk/i }),
-      ).toBeVisible();
+        page.locator('#main-content').getByRole('heading', { level: 1, name: 'Wholesale home' }),
+      ).toBeAttached();
+      await expect(page.locator('#main-content').getByRole('heading', { name: 'Wholesale listings' })).toBeVisible();
       page.expectClean();
     });
 
@@ -174,7 +175,10 @@ test.describe('browsing grants no power to transact', () => {
     await signIn('b2bBuyer');
     await open(page, '/b2b');
 
-    await expect(page.getByRole('link', { name: /request a quote/i })).toBeVisible();
+    // The Wholesale Home opens with the banners now; its way into a new request is "Start an RFQ".
+    const start = page.locator('#main-content').getByRole('link', { name: 'Start an RFQ' });
+    await expect(start).toBeVisible();
+    await expect(start).toHaveAttribute('href', '/b2b/rfqs/new');
     page.expectClean();
   });
 

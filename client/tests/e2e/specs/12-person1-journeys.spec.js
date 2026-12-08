@@ -122,7 +122,9 @@ test('a customer places an order, and the browser cannot mark its own payment pa
     ),
     check.click(),
   ]);
-  expect(read.status()).toBe(200);
+  // A read, answered: 200 with the payment, or — when the browser revalidates the
+  // copy it already holds, as WebKit does — 304, the server saying it is unchanged.
+  expect([200, 304], `the status read answered ${read.status()}`).toContain(read.status());
   await expect(page.getByRole('status').filter({ hasText: /checked at/i })).toBeVisible();
   await expect(page.getByText(/waiting for your payment to be confirmed/i), 'checking the status changed it').toBeVisible();
   await expect(page.getByText(/could not be verified/i)).toHaveCount(0);
@@ -148,14 +150,31 @@ test('a customer places an order, and the browser cannot mark its own payment pa
     data: { providerPayload: { outcome: 'PAID' } },
   });
   expect(claim.status(), 'the verification request itself errored').toBeLessThan(400);
-  expect((await claim.json()).data.verified, 'an unsigned claim of payment was accepted').toBe(false);
+  const refused = (await claim.json()).data;
+  expect(refused.verified, 'an unsigned claim of payment was accepted').toBe(false);
 
-  // The page polls the server and shows the refusal it recorded.
+  /**
+   * A REFUSED CLAIM CHANGES NOTHING.
+   *
+   * The server once recorded a refused verification as a terminal FAILED. It no
+   * longer does (payment.service verify): an answer that does not verify is not
+   * a verdict, so a forged or garbled callback cannot fail a real buyer's
+   * attempt either. The attempt stays PENDING, and only the provider's signed
+   * word settles it. What matters here is unchanged: nothing is PAID.
+   */
+  expect(refused.payment.status, 'a refused claim changed the attempt').toBe('PENDING');
+
+  const [reread] = await Promise.all([
+    page.waitForResponse(
+      (r) => new URL(r.url()).pathname === `${API}/customer/payments/${paymentId}` && r.request().method() === 'GET',
+    ),
+    check.click(),
+  ]);
+  expect([200, 304], `the status read answered ${reread.status()}`).toContain(reread.status());
   await expect(
-    page.getByText(/could not be verified/i),
-    'an unsigned claim of payment was NOT refused',
-  ).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole('button', { name: /try again/i })).toBeVisible();
+    page.getByText(/waiting for your payment to be confirmed/i),
+    'an unsigned claim moved the attempt off PENDING',
+  ).toBeVisible();
   await expect(
     page.getByRole('button', { name: /view your order/i }),
     'the page offered to show a PAID order after an unsigned claim',

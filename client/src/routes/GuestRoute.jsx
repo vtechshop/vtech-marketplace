@@ -1,6 +1,7 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import PageLoader from '@/components/feedback/PageLoader';
+import { returnPath } from '@/features/auth/returnPath';
 
 /**
  * The inverse of ProtectedRoute: for /login and /register.
@@ -9,14 +10,14 @@ import PageLoader from '@/components/feedback/PageLoader';
  * `from` location so a redirected deep link resumes after signing in.
  */
 export function GuestRoute({ children, redirectTo = '/dashboard' }) {
-  const { isLoading, isAuthenticated } = useAuth();
+  const { isLoading, isAuthenticated, user } = useAuth();
   const location = useLocation();
 
   if (isLoading) return <PageLoader />;
 
   if (isAuthenticated) {
-    const target = location.state?.from?.pathname ?? redirectTo;
-    return <Navigate to={target} replace />;
+    // Back to the deep link only for the account it belonged to (see returnPath).
+    return <Navigate to={returnPath(location.state, user, redirectTo)} replace />;
   }
 
   return children ?? <Outlet />;

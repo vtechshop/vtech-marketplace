@@ -1,0 +1,102 @@
+# ==========================================================================
+#  PART — a shopper buys ONE product, cash on delivery
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts/place-cod-order.yaml
+#       env:
+#         BUYER_EMAIL: ${CUSTOMER2_EMAIL}
+#         SEARCH: Compact                           # one word that finds it
+#         PRODUCT: ProDrill 12V Compact Drill       # its exact name (regex-safe)
+#
+# Everything through the screens: search, product, add to cart, checkout with
+# the saved default address, payment → Cash on Delivery. Leaves
+# `output.orderNumber` (ORD-…) for the steps that follow IN THE SAME FLOW.
+#
+# NEEDS: cash on delivery switched on (seller/00-admin-enable-cod.yaml), the
+# buyer's seeded default address, and the product in stock.
+# EMPTIES THE BUYER'S CART FIRST (with the cart's own button) so the order
+# holds this product and nothing else.
+appId: host.exp.exponent
+---
+- runFlow:
+    file: ../../common/sign-in.yaml
+    env:
+      EMAIL: ${BUYER_EMAIL}
+- runFlow: empty-cart.yaml
+
+# ----------------------------------------------------------------- the product
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: ${'/search?q=' + SEARCH}
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+      text: ${PRODUCT + ', .*'}
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: ${PRODUCT + ', .*'}
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+      text: "Add to cart"
+    timeout: 30000
+- assertVisible: ${PRODUCT}
+- tapOn:
+    id: "add-to-cart"
+- extendedWaitUntil:
+    visible: "Added to cart"
+    timeout: 30000
+
+# ----------------------------------------------------------------- checkout
+- runFlow:
+    file: ../../common/open.yaml
+    env:
+      ROUTE: /checkout
+- extendedWaitUntil:
+    visible:
+      id: "checkout-count"
+      text: "1 item"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "checkout-total"
+- tapOn:
+    id: "place-order"
+
+# ----------------------------------------------------------------- pay in cash
+- extendedWaitUntil:
+    visible:
+      id: "method-COD"
+    timeout: 60000
+- assertVisible:
+    id: "payment-amount"
+- tapOn:
+    id: "method-COD"
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "pay-continue"
+- extendedWaitUntil:
+    visible:
+      id: "cod-notice"
+    timeout: 60000
+- assertVisible: "Order confirmed"
+- assertVisible: "Due on delivery"
+- assertVisible:
+    id: "cod-amount"
+# "Order ORD-… is confirmed. You pay in cash when it is delivered."
+- copyTextFrom:
+    text: "Order .* is confirmed\\. You pay in cash when it is delivered\\."
+- evalScript: ${output.orderNumber = maestro.copiedText.split(' ')[1]}
+- takeScreenshot: cod-order-confirmed

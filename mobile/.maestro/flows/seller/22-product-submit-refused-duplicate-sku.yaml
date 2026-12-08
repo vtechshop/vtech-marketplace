@@ -1,0 +1,163 @@
+# ==========================================================================
+#  SELLER 22 — the server refuses a product with no image; a SKU is unique
+# ==========================================================================
+#
+# PROVES   - "Your products": the status filter and the search are the
+#            server's (Draft + the SKU finds exactly the draft from 20)
+#          - "Submit for review" pressed from the LIST — the one place the app
+#            does not disable it — reaches the server, which refuses:
+#              "This product is not ready to submit" · "Add at least one product image"
+#            and the product is still a Draft, not in review
+#          - a second product with the SAME SKU is refused by the server:
+#              "You already have a product with this SKU" /
+#              "Already used by one of your products" under the SKU field
+#            and Cancel leaves the form without creating anything
+# NEEDS    20 (the draft "Maestro Drill <RUN_ID>", no image).
+# LEAVES   nothing changed: the draft stays a draft, no second product exists.
+#
+# BLOCKED BY ENVIRONMENT: a SUCCESSFUL submit of a NEW product. It needs an
+# image, the upload route answers 503 here, and the picker cannot be driven.
+# Submit → in review → "Withdraw to draft" is proven on a seeded product that
+# already has its image, in 23.
+appId: host.exp.exponent
+name: Seller 22 - submit refused without an image, duplicate SKU refused
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/products
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-status"
+    timeout: 60000
+
+# ----------------------------------------------------------------- find it
+- tapOn:
+    id: "vendor-product-status"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-status-option-DRAFT"
+    timeout: 15000
+- assertVisible:
+    id: "vendor-product-status-option-PENDING_REVIEW"
+- tapOn:
+    id: "vendor-product-status-option-DRAFT"
+- tapOn:
+    id: "vendor-product-search"
+- inputText: ${'MD-' + RUN_ID}
+- hideKeyboard
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-total"
+      text: "1 product"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "vendor-product-submit-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: ${'Maestro Drill ' + RUN_ID}
+- assertVisible: ${'SKU MD-' + RUN_ID + ' · Retail ₹850.00 · Wholesale ₹700.00 .MOQ 10.'}
+- takeScreenshot: 22-draft-in-list
+
+# ----------------------------------------------------------------- refused
+- tapOn:
+    id: "vendor-product-submit-[0-9a-f]{24}"
+- scrollUntilVisible:
+    element:
+      id: "vendor-product-submit-error"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Could not submit"
+- assertVisible: "This product is not ready to submit"
+- assertVisible: "• Add at least one product image"
+- takeScreenshot: 22-submit-refused
+# Not in review: the draft filter still finds it, and it can still be submitted.
+- scrollUntilVisible:
+    element:
+      id: "vendor-product-submit-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "vendor-product-total"
+    text: "1 product"
+
+# ----------------------------------------------------------------- the same SKU again
+- scrollUntilVisible:
+    element:
+      id: "vendor-product-add"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "vendor-product-add"
+- extendedWaitUntil:
+    visible:
+      id: "product-name"
+    timeout: 30000
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-name
+      VALUE: ${'Maestro Twin ' + RUN_ID}
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-sku
+      VALUE: ${'MD-' + RUN_ID}
+- scrollUntilVisible:
+    element:
+      id: "product-category"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-category"
+- extendedWaitUntil:
+    visible: ".*Cordless Drills"
+    timeout: 30000
+- tapOn: ".*Cordless Drills"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-mrp
+      VALUE: "500"
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: product-retail-price
+      VALUE: "450"
+- scrollUntilVisible:
+    element:
+      id: "product-save"
+      enabled: true
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-save"
+- scrollUntilVisible:
+    element:
+      id: "product-save-error"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "You already have a product with this SKU"
+- scrollUntilVisible:
+    element: "Already used by one of your products"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: 22-duplicate-sku
+- scrollUntilVisible:
+    element:
+      id: "product-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "product-cancel"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-product-search"
+    timeout: 30000
+# The twin was never created.
+- assertNotVisible: ${'Maestro Twin ' + RUN_ID}

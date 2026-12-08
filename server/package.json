@@ -19,6 +19,7 @@
     "perf:scale": "node scripts/perf/scale-test.mjs",
     "housekeeping:auctions": "node scripts/auction-housekeeping.js --json",
     "housekeeping:affiliate": "node scripts/affiliate-housekeeping.js --json",
+    "housekeeping:ads": "node scripts/ads-housekeeping.js --json",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
@@ -42,6 +43,7 @@
     "mongoose": "^9.9.4",
     "morgan": "^1.12.0",
     "multer": "^2.3.0",
+    "pdfkit": "^0.20.2",
     "zod": "^4.5.4"
   },
   "devDependencies": {

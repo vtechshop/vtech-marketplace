@@ -1,0 +1,247 @@
+# ==========================================================================
+#  AFFILIATE 30 — where commission is paid to: add / change, and its validation
+# ==========================================================================
+#
+# PROVES (app/affiliate/payouts.tsx DestinationForm)
+#   - "Add bank details" (or "Change", when one exists) opens the form
+#   - ACCOUNT NUMBERS MUST MATCH: a different confirmation says "The account
+#     numbers do not match" and Save cannot be pressed
+#   - IFSC: one of the wrong shape (fifth character not 0) keeps Save
+#     unavailable; the form shows no message of its own for it, the button is
+#     the evidence
+#   - THE SERVER'S REFUSAL, IN ITS WORDS: details the payout provider rejects
+#     ("The account details could not be verified with the bank.") are shown
+#     and nothing is saved. On this stack the provider is the mock, which
+#     rejects any holder name containing BENEFREJECT.
+#   - a good destination is saved: bank name, MASKED account (••••9012 — the
+#     full number never comes back), holder · IFSC, "Verified"
+#   - CHANGE: the form comes back with the name, IFSC and bank filled in and
+#     the account number EMPTY (the platform does not hold it), so it cannot
+#     be saved without typing it again; Cancel changes nothing
+#
+# PRECONDITIONS
+#   The seed: ${AFFILIATE_EMAIL} is ACTIVE. Works whether or not a destination
+#   already exists.
+#
+# LEAVES BEHIND
+#   Destination "Maestro Bank ••••9012", holder "Maestro Payee <RUN_ID>",
+#   HDFC0001234, VERIFIED — and its "last changed" clock reset to now, which
+#   is what flow 31 relies on. Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 30 - payout destination add or change, with validation
+---
+- evalScript: ${output.holder = 'Maestro Payee ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /affiliate/payouts
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "payout-destination-add|payout-destination-change"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Get paid"
+- takeScreenshot: affiliate-30-get-paid-before
+- tapOn:
+    id: "payout-destination-add|payout-destination-change"
+- extendedWaitUntil:
+    visible:
+      id: "destination-holder-name"
+    timeout: 30000
+- assertVisible: "Add payout destination|Change payout destination"
+
+# ------------------------------------------------ a holder the bank will refuse
+- tapOn:
+    id: "destination-holder-name"
+- eraseText: 60
+- inputText: "Maestro BENEFREJECT"
+- hideKeyboard
+- tapOn:
+    id: "destination-account-number"
+- inputText: "123456789012"
+- hideKeyboard
+
+# ----------------------------------------------- account numbers do not match
+- scrollUntilVisible:
+    element:
+      id: "destination-confirm-account-number"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "destination-confirm-account-number"
+- inputText: "123456789013"
+- hideKeyboard
+- assertVisible: "The account numbers do not match"
+- scrollUntilVisible:
+    element:
+      id: "destination-ifsc"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "destination-ifsc"
+- eraseText: 20
+- inputText: "HDFC0001234"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "destination-save"
+    direction: DOWN
+    timeout: 30000
+# Everything else is right; only the mismatch holds it back.
+- assertVisible:
+    id: "destination-save"
+    enabled: false
+- takeScreenshot: affiliate-30-numbers-do-not-match
+
+- scrollUntilVisible:
+    element:
+      id: "destination-confirm-account-number"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "destination-confirm-account-number"
+- eraseText: 25
+- inputText: "123456789012"
+- hideKeyboard
+- assertNotVisible: "The account numbers do not match"
+
+# ------------------------------------------------------------ IFSC, wrong shape
+- scrollUntilVisible:
+    element:
+      id: "destination-ifsc"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "destination-ifsc"
+- eraseText: 20
+- inputText: "HDFC1001234"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "destination-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "destination-save"
+    enabled: false
+- takeScreenshot: affiliate-30-ifsc-wrong-shape
+- scrollUntilVisible:
+    element:
+      id: "destination-ifsc"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "destination-ifsc"
+- eraseText: 20
+# Typed in lower case: the field upper-cases it.
+- inputText: "hdfc0001234"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "destination-bank-name"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "destination-bank-name"
+- eraseText: 60
+- inputText: "Maestro Bank"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "destination-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "destination-save"
+    enabled: true
+
+# --------------------------------------------- the provider refuses the holder
+- tapOn:
+    id: "destination-save"
+- scrollUntilVisible:
+    element:
+      id: "destination-error"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'The account details could not be verified with the bank\.'
+# Still on the form: nothing was saved.
+- assertVisible:
+    id: "destination-save"
+- takeScreenshot: affiliate-30-provider-refused
+
+# ---------------------------------------------------------- a good destination
+- scrollUntilVisible:
+    element:
+      id: "destination-holder-name"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "destination-holder-name"
+- eraseText: 60
+- inputText: ${output.holder}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "destination-save"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "destination-save"
+- scrollUntilVisible:
+    element:
+      id: "payout-destination-change"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "payout-destination"
+    text: "Maestro Bank ••••9012"
+- assertVisible: ${output.holder + ' · HDFC0001234'}
+- assertVisible:
+    text: "Verified"
+    childOf:
+      id: "payout-destination-status"
+# The full number is nowhere on the screen.
+- assertNotVisible: ".*123456789012.*"
+- takeScreenshot: affiliate-30-destination-saved
+
+# ---------------------------------------------------------------------- change
+- tapOn:
+    id: "payout-destination-change"
+- extendedWaitUntil:
+    visible:
+      id: "destination-holder-name"
+    timeout: 30000
+- assertVisible: "Change payout destination"
+- assertVisible:
+    id: "destination-holder-name"
+    text: ${output.holder}
+- scrollUntilVisible:
+    element:
+      id: "destination-save"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: ".*Your account number is sent to our payment partner and is never stored by this platform.*"
+# The number is not there to re-send, so there is nothing to save yet.
+- assertVisible:
+    id: "destination-save"
+    enabled: false
+- takeScreenshot: affiliate-30-change-form
+- tapOn:
+    id: "destination-cancel"
+- scrollUntilVisible:
+    element:
+      id: "payout-destination-change"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "payout-destination"
+    text: "Maestro Bank ••••9012"

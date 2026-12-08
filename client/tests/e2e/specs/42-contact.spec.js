@@ -1,18 +1,13 @@
 import { test, expect, settled } from '../fixtures.mjs';
+import { BUSINESS, DIALLED, expectNothingInvented } from '../legalOperator.mjs';
 
 /**
  * The Contact Us page.
  *
- * It has two honest states and must be whole in both:
- *
- *   - the business has supplied a support email or phone: it is printed, as a
- *     working link, under a label;
- *   - it has supplied none (how this suite normally runs): the page says so in
- *     words, prints no empty label and no placeholder, and still points to the
- *     places in the application that answer a question.
- *
- * Which state a run is in is read from the page itself. When a run is built
- * with the `VITE_` contact variables set, the exact values are checked too.
+ * It prints VTech's published support details (`config/business.js`) — email,
+ * phone, WhatsApp and hours, each a working link under a label — with the
+ * operator's name, address and GSTIN, and points to the places in the
+ * application that already answer a question.
  *
  * There is no form: the server has nowhere to receive one.
  */
@@ -27,21 +22,16 @@ const SECTIONS = [
   'Legal Information',
 ];
 
-const LEGAL_LINKS = ['Terms & Conditions', 'Privacy Policy', 'Refund & Cancellation', 'Contact Us'];
-const WIDTHS = [390, 768, 1024, 1280];
-
-/** What this run was built with, when the builder said. Blank means "not supplied". */
-const supplied = (name) => (process.env[name] ?? '').trim() || null;
-const CONFIGURED = {
-  email: supplied('VITE_SUPPORT_EMAIL'),
-  phone: supplied('VITE_SUPPORT_PHONE'),
-  entity: supplied('VITE_LEGAL_ENTITY_NAME'),
-  address: supplied('VITE_LEGAL_ADDRESS'),
+/** The footer: help first, then the legal documents (`components/layout/Footer.jsx`). */
+const FOOTER_LINKS = {
+  Help: [`About ${BUSINESS.brandName}`, 'Contact Us', 'Shipping & Delivery', 'Refund & Cancellation', 'Delete your account'],
+  Legal: ['Terms & Conditions', 'Privacy Policy', 'Seller Terms'],
 };
+const WIDTHS = [390, 768, 1024, 1280];
 
 const main = (page) => page.locator('main');
 const section = (page, id) => main(page).locator(`article section#${id}`);
-const legalLinks = (page) => page.locator('footer').getByRole('navigation', { name: 'Legal' });
+const footerNav = (page, name) => page.locator('footer').getByRole('navigation', { name });
 const sideways = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
@@ -75,55 +65,32 @@ test.describe('the Contact Us page', () => {
     page.expectClean();
   });
 
-  test('prints the contact details that were supplied, and nothing in place of the ones that were not', async ({ page }) => {
+  test('prints VTech’s support details as working links, under labels', async ({ page }) => {
     await page.goto('/contact');
     await settled(page);
     const support = section(page, 'support');
+
+    const detail = (label) => support.locator('dl > div').filter({ has: page.locator('dt', { hasText: label }) }).locator('dd');
+    await expect(support.locator('dl > div')).toHaveCount(4);
+    await expect(detail('Email').locator(`a[href="mailto:${BUSINESS.supportEmail}"]`)).toHaveText(BUSINESS.supportEmail);
+    await expect(detail('Phone').locator(`a[href="tel:${DIALLED}"]`)).toHaveText(BUSINESS.supportPhone);
+    await expect(detail('WhatsApp').locator(`a[href="https://wa.me/${BUSINESS.whatsappNumber}"]`)).toHaveText(
+      BUSINESS.supportPhone,
+    );
+    await expect(detail('Support hours')).toHaveText(BUSINESS.supportHours);
+
+    // Who operates the marketplace, where, and its GST registration.
+    const address = support.locator('address');
+    await expect(address).toContainText(`${BUSINESS.operatorName} — operator of ${BUSINESS.brandName}`);
+    await expect(address).toContainText(BUSINESS.address);
+    await expect(address).toContainText(`GSTIN: ${BUSINESS.gstin}`);
+
+    // Retail and wholesale alike; no "not published" notice; nothing invented.
+    await expect(support).toContainText('Support covers retail orders and wholesale requests');
+    await expect(main(page).getByText(/have not been published yet/i)).toHaveCount(0);
     const text = await main(page).innerText();
-
-    const emails = support.locator('a[href^="mailto:"]');
-    const phones = support.locator('a[href^="tel:"]');
-    const hasEmail = (await emails.count()) > 0;
-    const hasPhone = (await phones.count()) > 0;
-
-    // A detail that is printed is a working link with its own text, under a label.
-    for (const link of [...(await emails.all()), ...(await phones.all())]) {
-      await expect(link).toBeVisible();
-      expect((await link.innerText()).trim().length).toBeGreaterThan(0);
-      expect((await link.getAttribute('href')).replace(/^(mailto|tel):/, '').length).toBeGreaterThan(0);
-    }
-    // No label without a value: every label in the list has text beside it.
-    for (const row of await support.locator('dl > div').all()) {
-      expect((await row.locator('dt').innerText()).trim().length).toBeGreaterThan(0);
-      expect((await row.locator('dd').innerText()).trim().length).toBeGreaterThan(0);
-    }
-    await expect(support.locator('dl > div')).toHaveCount(Number(hasEmail) + Number(hasPhone));
-
-    if (hasEmail || hasPhone) {
-      // Supplied: no "not published" notice anywhere.
-      await expect(main(page).getByText(/have not been published yet/i)).toHaveCount(0);
-    } else {
-      // Not supplied: it says so, once, in the place the details would be.
-      await expect(support.getByRole('note')).toContainText('have not been published yet');
-      await expect(support.locator('dl')).toHaveCount(0);
-      // And the privacy section does not send anybody to a contact that is not there.
-      if (!(await support.locator('address').count())) {
-        await expect(section(page, 'privacy-requests')).toContainText('has not been published yet');
-      }
-    }
-
-    // Never a placeholder, in either state.
-    expect(text).not.toMatch(/\[[^\]]*\]|lorem|TODO|TBD|example\.com|xxx|undefined|null/i);
-    expect(text).not.toMatch(/GSTIN|CIN\b|Pvt\.? Ltd|Private Limited/i);
-
-    // When this run was built with the details, they are the ones shown.
-    if (CONFIGURED.email) {
-      await expect(emails).toHaveText(CONFIGURED.email);
-      await expect(emails).toHaveAttribute('href', `mailto:${CONFIGURED.email}`);
-    }
-    if (CONFIGURED.phone) await expect(phones).toHaveText(CONFIGURED.phone);
-    if (CONFIGURED.entity) await expect(support.locator('address')).toContainText(CONFIGURED.entity);
-    if (CONFIGURED.address) await expect(support.locator('address')).toContainText(CONFIGURED.address);
+    expect(text).not.toMatch(/\bundefined\b|\bnull\b/);
+    expectNothingInvented(text);
     page.expectClean();
   });
 
@@ -137,13 +104,18 @@ test.describe('the Contact Us page', () => {
     expect(text).not.toMatch(/within \d+|\d+[- ](business |working )?(days?|hours?)|24\/7|we will (reply|respond|get back)/);
   });
 
-  test('is reached from the footer, beside the other legal links', async ({ page }) => {
+  test('is reached from the footer, among the help links', async ({ page }) => {
     await page.goto('/');
     await settled(page);
 
-    await expect(legalLinks(page).getByRole('link')).toHaveText(LEGAL_LINKS);
+    await expect(footerNav(page, 'Help').getByRole('link')).toHaveText(FOOTER_LINKS.Help);
+    await expect(footerNav(page, 'Legal').getByRole('link')).toHaveText(FOOTER_LINKS.Legal);
+    // Under the brand: who operates it, with the GSTIN.
+    await expect(page.getByTestId('footer-operator')).toHaveText(
+      `Operated by ${BUSINESS.operatorName} · GSTIN ${BUSINESS.gstin}`,
+    );
 
-    const link = legalLinks(page).getByRole('link', { name: 'Contact Us' });
+    const link = footerNav(page, 'Help').getByRole('link', { name: 'Contact Us' });
     await expect(link).toHaveAttribute('href', '/contact');
     await link.click();
 
@@ -156,6 +128,10 @@ test.describe('the Contact Us page', () => {
     ['Terms & Conditions', '/terms', 'Terms & Conditions'],
     ['Privacy Policy', '/privacy', 'Privacy Policy'],
     ['Refund & Cancellation Policy', '/refund-policy', 'Refund & Cancellation Policy'],
+    ['Shipping & Delivery Policy', '/shipping-policy', 'Shipping & Delivery Policy'],
+    ['Seller Terms', '/seller-terms', 'Seller Terms'],
+    ['Delete your account', '/account-deletion', 'Delete your account'],
+    [`About ${BUSINESS.brandName}`, '/about', `About ${BUSINESS.brandName}`],
   ]) {
     test(`links to ${path} from its legal information, and from the footer`, async ({ page }) => {
       await page.goto('/contact');
@@ -171,7 +147,7 @@ test.describe('the Contact Us page', () => {
       // And the footer link to the same page still works.
       await page.goto('/contact');
       await settled(page);
-      await legalLinks(page).locator(`a[href="${path}"]`).click();
+      await page.locator('footer').locator(`a[href="${path}"]`).click();
       await expect(page).toHaveURL(new RegExp(`${path}$`));
       await expect(main(page).getByRole('heading', { level: 1, name: heading })).toBeVisible();
       page.expectClean();
@@ -188,6 +164,9 @@ test.describe('the Contact Us page', () => {
     await expect(
       section(page, 'privacy-requests').getByRole('link', { name: 'Privacy Policy' }),
     ).toHaveAttribute('href', '/privacy');
+    await expect(
+      section(page, 'privacy-requests').getByRole('link', { name: 'Delete your account' }),
+    ).toHaveAttribute('href', '/account-deletion');
     // The wholesale and seller routes it names are real ones.
     await expect(section(page, 'b2b').getByRole('link', { name: 'Disputes' })).toHaveAttribute('href', '/b2b/disputes');
     await expect(section(page, 'sellers').getByRole('link', { name: 'seller workspace' })).toHaveAttribute('href', '/vendor');
@@ -198,7 +177,7 @@ test.describe('the Contact Us page', () => {
     await page.goto('/dashboard');
     await settled(page);
 
-    await legalLinks(page).getByRole('link', { name: 'Contact Us' }).click();
+    await footerNav(page, 'Help').getByRole('link', { name: 'Contact Us' }).click();
     await expect(page).toHaveURL(/\/contact$/);
     await expect(main(page).getByRole('heading', { level: 1, name: 'Contact Us' })).toBeVisible();
 
@@ -218,10 +197,9 @@ test.describe('the Contact Us page', () => {
       const box = await main(page).locator('article').boundingBox();
       expect(box.x).toBeGreaterThanOrEqual(8);
       expect(box.x + box.width).toBeLessThanOrEqual(width - 8);
-      // All four footer links are on screen, inside its width.
+      // Every footer link is on screen, inside its width.
       await page.locator('footer').scrollIntoViewIfNeeded();
-      for (const name of LEGAL_LINKS) {
-        const link = legalLinks(page).getByRole('link', { name });
+      for (const link of await page.locator('footer nav a').all()) {
         await expect(link).toBeVisible();
         const linkBox = await link.boundingBox();
         expect(linkBox.x).toBeGreaterThanOrEqual(0);

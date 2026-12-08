@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -10,10 +10,14 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney, formatRate } from '@/lib/money';
 import { useOrder, useCancelOrder, useConfirmDelivery } from '@/features/orders/useOrders';
+import { PAYMENT_VERIFYING_MESSAGE, isPaymentBeingVerified } from '@/features/payments/paymentRecovery';
 import { statusTone, statusLabel } from '@/features/orders/orderStatus';
 import { ProductImage } from '@/features/catalog/ProductImage';
 import { OrderTracking } from '@/features/orders/OrderTracking';
 import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
+import { useOrderInvoices } from '@/features/orders/useInvoices';
+import { InvoicesCard } from '@/features/orders/InvoicesCard';
+import { ENDPOINTS } from '@/api/endpoints';
 
 /**
  * Order detail and tracking.
@@ -34,6 +38,11 @@ export function OrderDetail() {
   const cancelOrder = useCancelOrder();
   const confirmDelivery = useConfirmDelivery();
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // The invoices are asked for once the order is known to be this page's (retail) kind.
+  const invoices = useOrderInvoices(orderId, {
+    enabled: Boolean(data?.order) && data.order.channel !== 'B2B',
+    status: data?.order?.status,
+  });
 
   useDocumentTitle(data?.order ? `Order ${data.order.orderNumber}` : 'Order');
 
@@ -57,7 +66,19 @@ export function OrderDetail() {
     );
   }
 
-  const { order, canCancel, canConfirmDelivery } = data;
+  const { order, canCancel, canConfirmDelivery, paymentRecovery } = data;
+  // The server's decision. While true there is nothing to pay again and nothing to cancel.
+  const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
+
+  /**
+   * A wholesale order has its own page. This one is the retail order page, and
+   * its actions are retail actions the server refuses for a wholesale order —
+   * so once the order is KNOWN to be wholesale, the buyer is sent to the page
+   * that is actually about it. `replace`, so Back does not return here and
+   * bounce again. Nothing is decided before the order has loaded, and the
+   * wholesale page never sends anyone back, so this cannot loop.
+   */
+  if (order.channel === 'B2B') return <Navigate to={`/b2b/orders/${order.id}`} replace />;
 
   return (
     <Container className="flex flex-col gap-6">
@@ -118,7 +139,18 @@ export function OrderDetail() {
         <Alert tone="danger">{confirmDelivery.error.message}</Alert>
       )}
 
-      {order.status === 'PAYMENT_PENDING' && (
+      {order.status === 'PAYMENT_PENDING' && paymentVerifying && (
+        <Alert tone="warning" title="Your payment is being verified">
+          <p>{PAYMENT_VERIFYING_MESSAGE}</p>
+          <Link to={`/orders/${order.id}/pay`}>
+            <Button variant="secondary" size="sm" className="mt-2">
+              Check payment status
+            </Button>
+          </Link>
+        </Alert>
+      )}
+
+      {order.status === 'PAYMENT_PENDING' && !paymentVerifying && (
         <Alert tone="warning" title="Awaiting payment">
           <p>
             This order is held until payment is completed
@@ -147,9 +179,16 @@ export function OrderDetail() {
           </Alert>
         )}
 
-      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && (
+      {order.paymentStatus === 'FAILED' && order.status === 'PAYMENT_PENDING' && !paymentVerifying && (
         <Alert tone="danger" title="The last payment did not go through">
-          <p>Nothing was charged. You can try again from the payment page.</p>
+          {paymentRecovery?.requiresGatewayConfirmation ? (
+            <p>You can try again from the payment page.</p>
+          ) : (
+            <p>
+              You can try again from the payment page. If your bank shows a payment for this order,
+              it is matched to the order automatically, or refunded in full.
+            </p>
+          )}
         </Alert>
       )}
 
@@ -272,6 +311,11 @@ export function OrderDetail() {
             </Card.Body>
           </Card>
 
+          <InvoicesCard
+            query={invoices}
+            linkPathFor={(invoice) => ENDPOINTS.customer.orders.invoiceLink(order.id, invoice.id)}
+          />
+
           {order.customerNote && (
             <Card>
               <Card.Header title="Your note" />
@@ -287,7 +331,11 @@ export function OrderDetail() {
         open={confirmCancel}
         onCancel={() => setConfirmCancel(false)}
         onConfirm={async () => {
-          await cancelOrder.mutateAsync({ orderId: order.id });
+          try {
+            await cancelOrder.mutateAsync({ orderId: order.id });
+          } catch {
+            // Refused (a payment is still being verified): said in the alert above.
+          }
           setConfirmCancel(false);
         }}
         title="Cancel this order?"

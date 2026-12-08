@@ -1,0 +1,85 @@
+# ==========================================================================
+#  WHOLESALE 13 — the buyer reads the supplier's answer and replies
+# ==========================================================================
+#
+# PROVES: the buyer's Disputes list (from the wholesale home) shows the case
+# as "Seller Responded"; the supplier's reply and proposed resolution are in
+# the correspondence; and the buyer's reply is added under it. The case stays
+# live, so the reply box and "Withdraw the dispute" are still offered.
+#
+# PRECONDITIONS: 12. LEAVES BEHIND: one buyer response on the main dispute.
+appId: host.exp.exponent
+name: Wholesale 13 - buyer replies in the dispute
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${B2B_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- scrollUntilVisible:
+    element:
+      id: "b2b-disputes"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "b2b-disputes"
+- extendedWaitUntil:
+    visible: "Open dispute .*, Seller Responded"
+    timeout: 60000
+- takeScreenshot: b2b-13-buyer-disputes
+- tapOn:
+    text: "Open dispute .*, Seller Responded"
+    index: 0
+
+- extendedWaitUntil:
+    visible:
+      id: "dispute-open-order"
+    timeout: 60000
+- assertVisible: "Seller Responded"
+- assertVisible: "Maestro dispute main ${RUN_ID} two cartons short"
+- scrollUntilVisible:
+    element: "We will send the missing cartons ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element: "Proposed: Replacement within five days ${RUN_ID}"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-13-supplier-answer
+
+- scrollUntilVisible:
+    element:
+      id: "dispute-response-input"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispute-response-input"
+- inputText: "A replacement is too late for us ${RUN_ID}"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "dispute-response-send"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "dispute-response-send"
+
+# From the top down: still live, and the reply is on the record.
+- scrollUntilVisible:
+    element:
+      id: "dispute-open-order"
+    direction: UP
+    timeout: 60000
+- scrollUntilVisible:
+    element: "A replacement is too late for us ${RUN_ID}"
+    direction: DOWN
+    timeout: 90000
+- scrollUntilVisible:
+    element:
+      id: "dispute-withdraw"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: b2b-13-buyer-replied

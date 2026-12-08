@@ -6,6 +6,7 @@ import { searchLimiter } from '../../middleware/rateLimiter.js';
 import { validate } from '../../middleware/validate.js';
 import * as catalogController from './catalog.controller.js';
 import * as searchController from './search.controller.js';
+import * as banners from '../banners/banners.controller.js';
 import {
   listProductsSchema,
   productIdSchema,
@@ -90,7 +91,18 @@ router.get(
   searchController.getCategoryTree,
 );
 
+// The Categories page: the whole tree, with counts and pictures. Cheap, like
+// `/categories/tree`, and declared before `/categories` for the same reason.
+router.get('/categories/browse', searchController.browseCategories);
+
 router.get('/home', validate({ query: homeSchema }), catalogController.getHome);
+
+/**
+ * The Home banners, in order — the same list for the website and the app. Only
+ * banners a shopper may see: switched on, inside their window, and linking (if
+ * at all) a product the storefront shows. Cheap and unthrottled, like /home.
+ */
+router.get('/banners', banners.listLiveBanners);
 
 /**
  * A product's reviews and rating summary. Public, like the product itself; the

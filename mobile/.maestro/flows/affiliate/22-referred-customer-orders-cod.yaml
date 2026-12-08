@@ -1,0 +1,251 @@
+# ==========================================================================
+#  AFFILIATE 22 — the referred customer buys, cash on delivery
+# ==========================================================================
+#
+# PROVES (the customer's half of "the claim took")
+#   - the customer who followed the link in flow 21 finds a product, puts it
+#     in the cart, gives a delivery address at checkout, places the order and
+#     chooses Cash on Delivery
+#   - the order is CONFIRMED and the money is "Due on delivery" — nothing on
+#     the customer's screens mentions a referral, an affiliate or a commission
+#
+# THE PRODUCT IS CHOSEN FOR THE MONEY RULES
+#   "ProDrill 12V Compact Drill" (seeded for ${VENDOR_EMAIL}, ₹5,999.00, 60 in
+#   stock, one seller). At the affiliate's 5% that is a commission of about
+#   ₹300 — above the platform's ₹100 minimum payout, so the payout flows
+#   (31, 32) have something that can actually be paid. One seller, so the
+#   seller may record the cash themselves (flow 23).
+#
+# PRECONDITIONS
+#   Flow 19 (cash on delivery is on) and flow 21 in this run (the customer
+#   maestro.<RUN_ID>.ref@example.test exists and is attributed).
+#
+# LEAVES BEHIND
+#   One retail order, CONFIRMED, cash on delivery, delivering to
+#   "Maestro Ref <RUN_ID>, 21 Referral Street". No commission exists yet: a
+#   cash order earns one when the CASH IS RECORDED (flow 23), not when it is
+#   placed. Signed in as the customer.
+appId: host.exp.exponent
+name: Affiliate 22 - referred customer places a cash-on-delivery order
+---
+- evalScript: ${output.recipient = 'Maestro Ref ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${'maestro.' + RUN_ID + '.ref@example.test'}
+
+# ------------------------------------------------------------- the product
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /search?q=ProDrill
+- extendedWaitUntil:
+    visible:
+      id: "product-card-.*"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "product-card-.*"
+      text: "ProDrill 12V Compact Drill, ₹.*"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "product-card-.*"
+    text: "ProDrill 12V Compact Drill, ₹.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "add-to-cart"
+    timeout: 30000
+- assertVisible: "ProDrill 12V Compact Drill"
+- assertVisible:
+    id: "add-to-cart"
+    text: "Add to cart"
+- tapOn:
+    id: "add-to-cart"
+- extendedWaitUntil:
+    visible:
+      id: "view-cart"
+    timeout: 30000
+- takeScreenshot: affiliate-22-product-added
+- tapOn:
+    id: "view-cart"
+
+# ---------------------------------------------------------------- the cart
+- scrollUntilVisible:
+    element:
+      id: "checkout-button"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "checkout-button"
+    text: "Proceed to checkout"
+    enabled: true
+- tapOn:
+    id: "checkout-button"
+
+# ------------------------------------------------------------ the checkout
+- extendedWaitUntil:
+    visible: "Delivery address"
+    timeout: 60000
+# A new customer has nowhere to deliver to yet. (On a re-run they do.)
+- runFlow:
+    when:
+      visible:
+        id: "checkout-add-address"
+    commands:
+      - assertVisible: 'You need a delivery address before you can place an order\.'
+      - tapOn:
+          id: "checkout-add-address"
+      - extendedWaitUntil:
+          visible: "No addresses yet"
+          timeout: 30000
+      - tapOn: "Add an address"
+      - extendedWaitUntil:
+          visible:
+            id: "address-name"
+          timeout: 30000
+      - tapOn:
+          id: "address-name"
+      - inputText: ${output.recipient}
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-phone"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-phone"
+      - inputText: "9840011111"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-line1"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-line1"
+      - inputText: "21 Referral Street"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-city"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-city"
+      - inputText: "Chennai"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-state"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-state"
+      - inputText: "Tamil Nadu"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-pincode"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-pincode"
+      - inputText: "600002"
+      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-default"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-default"
+      - scrollUntilVisible:
+          element:
+            id: "save-address"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible:
+          id: "save-address"
+          enabled: true
+      - tapOn:
+          id: "save-address"
+      # Saved: the address book lists it.
+      - extendedWaitUntil:
+          visible:
+            id: "add-address"
+          timeout: 30000
+      - assertVisible: ${output.recipient}
+      # Back to the checkout it was opened from.
+      - back
+      - extendedWaitUntil:
+          visible: "Delivery address"
+          timeout: 30000
+
+# The address is there and chosen.
+- scrollUntilVisible:
+    element:
+      text: ${'Deliver to ' + output.recipient + ', 21 Referral Street'}
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: ${'Deliver to ' + output.recipient + ', 21 Referral Street'}
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: "place-order"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "checkout-total"
+    text: '₹[0-9,]+\.[0-9]{2}'
+- assertVisible:
+    id: "place-order"
+    enabled: true
+- takeScreenshot: affiliate-22-checkout
+- tapOn:
+    id: "place-order"
+
+# ------------------------------------------------------------- the payment
+- extendedWaitUntil:
+    visible:
+      id: "method-COD"
+    timeout: 60000
+# Flow 19 turned it on. If this fails, cash on delivery is off (or capped).
+- assertNotVisible: 'Cash on delivery is not available right now\.'
+- assertVisible:
+    id: "method-COD"
+    text: "Pay by Cash on Delivery"
+- tapOn:
+    id: "method-COD"
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: affiliate-22-payment-method-cod
+- tapOn:
+    id: "pay-continue"
+- extendedWaitUntil:
+    visible:
+      id: "cod-notice"
+    timeout: 60000
+- assertVisible: "Order confirmed"
+- assertVisible: 'Order .+ is confirmed\. You pay in cash when it is delivered\.'
+- assertVisible: "Due on delivery"
+- assertVisible: "Cash on Delivery"
+- scrollUntilVisible:
+    element:
+      id: "cod-amount"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "cod-amount"
+    text: '₹[0-9,]+\.[0-9]{2}'
+# Nothing here tells the customer who referred them, or that anybody earns.
+- assertNotVisible: ".*[Rr]eferr.*"
+- assertNotVisible: ".*[Cc]ommission.*"
+- assertNotVisible: ".*[Aa]ffiliate.*"
+- takeScreenshot: affiliate-22-order-confirmed-cod

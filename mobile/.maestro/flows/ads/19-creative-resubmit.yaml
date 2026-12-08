@@ -1,0 +1,102 @@
+# ==========================================================================
+#  ADS 19 — the seller reads why the creative was declined, and resubmits
+# ==========================================================================
+#
+# PROVES   The editor reads "Changes requested" with the administrator's reason;
+#          the submit button now reads "Resubmit for review"; with the missing
+#          supporting line added it goes back to "In review".
+# NEEDS    Flow 18 (creative declined with a reason).
+# LEAVES   The creative IN REVIEW again, with the supporting line
+#          "Reworked ${RUN_ID}" (flow 20).
+appId: host.exp.exponent
+name: Ads 19 - seller reads the decline reason and resubmits the creative
+---
+- runFlow: _vars.yaml
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor/ad-bookings
+- extendedWaitUntil:
+    visible: "The placements you have won\\..*"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "booking-content-[0-9a-f]{24}"
+      childOf:
+        id: "booking-[0-9a-f]{24}"
+        containsDescendants:
+          - text: ${output.spaceName}
+    direction: DOWN
+    timeout: 90000
+- runFlow:
+    when:
+      visible:
+        id: "booking-content-[0-9a-f]{24}"
+        text: "Add product / ad content"
+        childOf:
+          id: "booking-[0-9a-f]{24}"
+          containsDescendants:
+            - text: ${output.spaceName}
+    commands:
+      - tapOn:
+          id: "booking-content-[0-9a-f]{24}"
+          childOf:
+            id: "booking-[0-9a-f]{24}"
+            containsDescendants:
+              - text: ${output.spaceName}
+
+# ------------------------------------------------------------ declined, and why
+- scrollUntilVisible:
+    element:
+      text: "Changes requested"
+      childOf:
+        id: "ad-content-status-[0-9a-f]{24}"
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: ${'Maestro creative decline ' + RUN_ID + ' - add a supporting line'}
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: ads-19-creative-changes-requested
+
+# ------------------------------------------------------------ add the supporting line, resubmit
+- scrollUntilVisible:
+    element:
+      id: "ad-content-subtext"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "ad-content-headline"
+    text: ${'Maestro headline ' + RUN_ID}
+- tapOn:
+    id: "ad-content-subtext"
+- inputText: ${'Reworked ' + RUN_ID}
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "ad-content-submit"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "ad-content-submit"
+    text: "Resubmit for review"
+- tapOn:
+    id: "ad-content-submit"
+- scrollUntilVisible:
+    element:
+      text: "In review"
+      childOf:
+        id: "ad-content-status-[0-9a-f]{24}"
+    direction: UP
+    timeout: 60000
+- assertVisible: "This creative is with a moderator\\. Nothing runs until it is approved\\."
+- assertNotVisible:
+    id: "ad-content-error"
+- assertNotVisible:
+    text: ${'Maestro creative decline ' + RUN_ID + ' - add a supporting line'}
+- takeScreenshot: ads-19-creative-resubmitted

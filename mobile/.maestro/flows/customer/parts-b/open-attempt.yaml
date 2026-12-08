@@ -1,0 +1,45 @@
+# ==========================================================================
+#  CUSTOMER (part) — choose an online method and open ONE payment attempt
+# ==========================================================================
+#
+#   - runFlow:
+#       file: parts-b/open-attempt.yaml
+#       env:
+#         METHOD: UPI          # or CARD — the server's own method names
+#
+# NOT A TEST BY ITSELF.
+#
+# NEEDS   the Payment screen at "how to pay" (customer/parts-b/place-order.yaml,
+#         or "Try again" after a failed/cancelled attempt).
+# DOES    taps the method's card, then "Continue" — once.
+# LEAVES  one attempt in flight, and the phone on "Waiting for your payment to
+#         be confirmed…" with the status badge reading Pending.
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${'method-' + METHOD}
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: ${'method-' + METHOD}
+- assertVisible:
+    id: ${'method-' + METHOD}
+    selected: true
+- scrollUntilVisible:
+    element:
+      id: "pay-continue"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "pay-continue"
+    enabled: true
+- tapOn:
+    id: "pay-continue"
+- extendedWaitUntil:
+    visible: "Waiting for your payment to be confirmed.*"
+    timeout: 60000
+- assertVisible:
+    text: "Pending"
+    childOf:
+      id: "payment-status"

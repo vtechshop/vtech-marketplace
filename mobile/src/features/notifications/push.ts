@@ -1,6 +1,6 @@
-import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
+import { loadNotifications } from './notificationsModule';
 
 /**
  * ==========================================================================
@@ -76,8 +76,13 @@ import { Platform } from 'react-native';
  * `registerDeviceToken` is the only function that needs a body.
  */
 
-/** Foreground behaviour. A banner, because a silent notification is a bug report. */
-Notifications.setNotificationHandler({
+/**
+ * Foreground behaviour. A banner, because a silent notification is a bug report.
+ *
+ * Skipped where the library cannot be loaded (Android in Expo Go) — see
+ * `notificationsModule`. Everywhere else this runs exactly as it always has.
+ */
+loadNotifications()?.setNotificationHandler({
   handleNotification: async () => ({
     shouldShowBanner: true,
     shouldShowList: true,
@@ -102,6 +107,9 @@ export async function requestPushPermission(): Promise<PushPermission> {
   // A simulator has no push token to give and no notification centre to show.
   if (!Device.isDevice) return { granted: false, canAskAgain: false };
 
+  const Notifications = loadNotifications();
+  if (!Notifications) return { granted: false, canAskAgain: false };
+
   const existing = await Notifications.getPermissionsAsync();
   if (existing.granted) return { granted: true, canAskAgain: false };
   if (!existing.canAskAgain) return { granted: false, canAskAgain: false };
@@ -118,6 +126,9 @@ export async function requestPushPermission(): Promise<PushPermission> {
  */
 export async function configureAndroidChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
+
+  const Notifications = loadNotifications();
+  if (!Notifications) return;
 
   await Notifications.setNotificationChannelAsync('default', {
     name: 'Order and account updates',

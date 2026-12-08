@@ -783,6 +783,106 @@ export async function categoryTree({ parent = null, withCounts = true } = {}) {
 }
 
 /* ========================================================================== *
+ * The Categories page — every category, with a picture
+ * ========================================================================== */
+
+/** The most categories the page is built from. A guard, far above any real catalogue. */
+const BROWSE_CATEGORY_LIMIT = 1_000;
+
+/** A product's picture: its first image, by the order the seller gave them. */
+function firstImage(media) {
+  const images = (media ?? []).filter((asset) => asset?.kind === 'IMAGE' && typeof asset.url === 'string' && asset.url);
+  if (images.length === 0) return null;
+  return images.reduce((first, asset) => ((asset.position ?? 0) < (first.position ?? 0) ? asset : first)).url;
+}
+
+/**
+ * The whole category tree, for the Categories page on the website and in the
+ * app — each category with how many products a shopper can buy in it and a
+ * picture to show for it.
+ *
+ * ONLY WHAT LEADS SOMEWHERE. A category is listed when it holds at least one
+ * product a shopper can see (counting the categories beneath it), the same
+ * rule Home follows: a picture that opens an empty page is a dead end.
+ *
+ * THE PICTURE, in this order:
+ *   1. the category's own image, where an administrator has set one;
+ *   2. otherwise, the first image of the most recently published product a
+ *      shopper can see in it (or beneath it) — a real photo from the shelf;
+ *   3. otherwise none, and the page draws a plain tile.
+ * `picture.source` says which, so a page never has to guess.
+ *
+ * Counts and pictures are two aggregations over the SAME visibility filter
+ * search uses — never one query per category.
+ */
+export async function browseCategories() {
+  const categories = await Category.find({ isActive: true })
+    .sort({ depth: 1, position: 1, name: 1 })
+    .limit(BROWSE_CATEGORY_LIMIT)
+    .select('_id name slug path depth parent image')
+    .lean();
+  if (categories.length === 0) return [];
+
+  const visible = await productService.buildBuyerVisibilityFilter({ channel: CHANNEL });
+
+  const [counts, covers] = await Promise.all([
+    Product.aggregate([{ $match: visible }, { $group: { _id: '$category', count: { $sum: 1 } } }]),
+    Product.aggregate([
+      { $match: { ...visible, media: { $elemMatch: { kind: 'IMAGE' } } } },
+      { $sort: { publishedAt: -1, _id: -1 } },
+      { $group: { _id: '$category', media: { $first: '$media' }, publishedAt: { $first: '$publishedAt' } } },
+    ]),
+  ]);
+
+  // Every category's own path, to roll its leaf counts and covers up the tree.
+  const pathById = new Map(categories.map((category) => [category._id.toString(), category.path]));
+  const leafCounts = counts
+    .map((row) => ({ path: pathById.get(row._id?.toString()), count: row.count }))
+    .filter((row) => row.path);
+  const leafCovers = covers
+    .map((row) => ({ path: pathById.get(row._id?.toString()), url: firstImage(row.media), at: row.publishedAt }))
+    .filter((row) => row.path && row.url);
+
+  const inScope = (category, path) => path === category.path || path.startsWith(descendantPrefix(category.path));
+
+  const nodes = new Map();
+  for (const category of categories) {
+    const productCount = leafCounts.reduce((sum, row) => (inScope(category, row.path) ? sum + row.count : sum), 0);
+    if (productCount === 0) continue;
+
+    let picture = null;
+    if (category.image?.url) {
+      picture = { url: category.image.url, source: 'category' };
+    } else {
+      const newest = leafCovers
+        .filter((row) => inScope(category, row.path))
+        .reduce((best, row) => (!best || new Date(row.at ?? 0) > new Date(best.at ?? 0) ? row : best), null);
+      if (newest) picture = { url: newest.url, source: 'product' };
+    }
+
+    nodes.set(category._id.toString(), {
+      id: category._id.toString(),
+      name: category.name,
+      slug: category.slug,
+      path: category.path,
+      depth: category.depth ?? 0,
+      parentId: category.parent ? category.parent.toString() : null,
+      productCount,
+      picture,
+      children: [],
+    });
+  }
+
+  // Sorted by depth, so a parent is always placed before its children.
+  const roots = [];
+  for (const node of nodes.values()) {
+    if (node.parentId === null) roots.push(node);
+    else nodes.get(node.parentId)?.children.push(node);
+  }
+  return roots;
+}
+
+/* ========================================================================== *
  * M16 — when there is nothing to show
  * ========================================================================== */
 
@@ -814,6 +914,7 @@ export const searchService = Object.freeze({
   getFacets,
   relatedProducts,
   categoryTree,
+  browseCategories,
   resolveCategoryScope,
   fallbackSuggestions,
   SORT_STAGES,

@@ -1,0 +1,191 @@
+# ==========================================================================
+#  AFFILIATE 20 — the active affiliate's dashboard, code, link and Share
+# ==========================================================================
+#
+# PROVES, for the seeded ACTIVE affiliate (${AFFILIATE_EMAIL}, "Anita Link"):
+#   - Profile → Your workspaces → "Affiliate" opens the dashboard
+#   - status "Active", no review or suspension notice
+#   - a REFERRAL CODE is shown, in the server's format (8 characters from its
+#     own alphabet). It is read off the screen, not hard-coded: it is issued
+#     at random each time the stack is seeded.
+#   - a REFERRAL LINK is shown, and it is the link FOR THAT CODE (…/r/<code>)
+#   - the statistics line (visits · referred · converted), and the four
+#     earnings figures with what each means; the rate and the attribution
+#     window are quoted
+#   - "All commissions" and "Payouts" lead to their screens and back
+#   - SHARE: the button is pressed and the app gives way to Android's share
+#     sheet; Back returns to the dashboard with the code and link still there.
+#
+# NOT AUTOMATABLE: what is inside the Android share sheet (the text handed
+# over, choosing Copy or an app) is the system's UI, not the app's. This flow
+# asserts up to the tap, that the app's screen was covered, and the return.
+#
+# PRECONDITIONS
+#   The seed: ${AFFILIATE_EMAIL} is an ACTIVE affiliate.
+#
+# LEAVES BEHIND
+#   Nothing. Signed in as ${AFFILIATE_EMAIL}.
+appId: host.exp.exponent
+name: Affiliate 20 - active dashboard, referral code and link, share
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${AFFILIATE_EMAIL}
+
+# Through the visible navigation.
+- scrollUntilVisible:
+    element:
+      id: "profile-workspace-AFFILIATE"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-workspace-AFFILIATE"
+- extendedWaitUntil:
+    visible:
+      id: "referral-code"
+    timeout: 60000
+
+# ------------------------------------------------------------------- status
+- assertVisible:
+    text: "Active"
+    childOf:
+      id: "affiliate-status"
+- assertNotVisible:
+    id: "affiliate-pending"
+- assertNotVisible:
+    id: "affiliate-suspended"
+- assertVisible:
+    id: "affiliate-all-commissions"
+    text: "All commissions"
+- assertVisible:
+    id: "affiliate-payouts"
+    text: "Payouts"
+- takeScreenshot: affiliate-20-dashboard-top
+
+# ------------------------------------------------------------ code and link
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "Your referral link"
+- assertVisible: 'Anyone who follows this and signs in is attributed to you\.'
+- assertVisible: "REFERRAL CODE"
+- assertVisible:
+    id: "referral-code"
+    text: "[A-HJKMNP-Z2-9]{8}"
+- copyTextFrom:
+    id: "referral-code"
+- evalScript: ${output.code = maestro.copiedText}
+# The link is the link for that code.
+- assertVisible:
+    id: "referral-link"
+    text: ${'https?://.+/r/' + output.code}
+- assertVisible:
+    id: "share-referral"
+    text: "Share your link"
+- assertVisible: 'To copy it, choose Copy in the share sheet, or press and hold the text above\.'
+- scrollUntilVisible:
+    element:
+      id: "referral-stats"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "referral-stats"
+    text: "[0-9]+ visits? · [0-9]+ referred · [0-9]+ converted.*"
+- takeScreenshot: affiliate-20-code-and-link
+
+# ---------------------------------------------------------------- earnings
+- scrollUntilVisible:
+    element:
+      text: '[0-9.]+% of the goods value on eligible orders\.'
+    direction: DOWN
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      text: 'Awaiting delivery: ₹[0-9,]+\.[0-9]{2}\. Confirmed once the goods arrive'
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Approved: ₹[0-9,]+\.[0-9]{2}\. Clears [0-9]+ days after delivery'
+- scrollUntilVisible:
+    element:
+      text: 'Cleared: ₹[0-9,]+\.[0-9]{2}\. Ready to be paid'
+    direction: DOWN
+    timeout: 30000
+- assertVisible: 'Paid: ₹[0-9,]+\.[0-9]{2}\. Settled'
+- takeScreenshot: affiliate-20-earnings
+- scrollUntilVisible:
+    element:
+      text: ".*A referral keeps tracking for [0-9]+ days.*Commission is calculated on the goods value.*"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Recent referrals"
+    direction: DOWN
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      text: "Recent commissions"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: affiliate-20-recent-lists
+
+# ------------------------------------------------- the two ways on, and back
+- scrollUntilVisible:
+    element:
+      id: "affiliate-all-commissions"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "affiliate-all-commissions"
+- extendedWaitUntil:
+    visible:
+      id: "commission-status-filter"
+    timeout: 30000
+- assertVisible: 'Every commission you have earned, and what happened to it\.'
+- back
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-payouts"
+    timeout: 30000
+- tapOn:
+    id: "affiliate-payouts"
+- extendedWaitUntil:
+    visible:
+      id: "payout-available"
+    timeout: 30000
+- assertVisible: ".*Commission is approved when the order is delivered, and becomes payable once the return window closes.*"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "affiliate-payouts"
+    timeout: 30000
+
+# -------------------------------------------------------------------- share
+- scrollUntilVisible:
+    element:
+      id: "share-referral"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "share-referral"
+# Android's share sheet is now in front: the app's own screen is not.
+- extendedWaitUntil:
+    notVisible:
+      id: "share-referral"
+    timeout: 20000
+- takeScreenshot: affiliate-20-system-share-sheet
+- back
+- extendedWaitUntil:
+    visible:
+      id: "share-referral"
+    timeout: 20000
+# Nothing was lost by sharing, or by dismissing the sheet.
+- assertVisible:
+    id: "referral-code"
+    text: ${output.code}
+- assertVisible:
+    id: "referral-link"
+- takeScreenshot: affiliate-20-back-from-share

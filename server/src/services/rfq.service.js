@@ -294,7 +294,16 @@ export async function create(buyerId, input, { req } = {}) {
   return rfq;
 }
 
-/** Send a DRAFT to the supplier. Idempotent: an already-sent RFQ is returned. */
+/**
+ * Send a DRAFT to the supplier. Idempotent: an already-sent RFQ is returned.
+ *
+ * THE MOMENT A DRAFT BECOMES VISIBLE TO ITS SUPPLIER, so it is ONE conditional
+ * write: matched on this buyer AND status DRAFT, and moved to NEW in the same
+ * operation. Two "Send" clicks, or a send racing a withdrawal, cannot both win
+ * — the loser matches nothing and is answered from what the winner wrote. A
+ * supplier asking for the RFQ in the same instant sees either "not found" (it
+ * was still a draft) or the sent request; never anything in between.
+ */
 export async function submit(rfqId, buyerId, { req } = {}) {
   const rfq = await getForBuyer(rfqId, buyerId);
 
@@ -305,9 +314,24 @@ export async function submit(rfqId, buyerId, { req } = {}) {
     throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be submitted.`);
   }
 
-  move(rfq, RFQ_STATUS.NEW, { by: buyerId, note: 'Sent to supplier' });
-  rfq.submittedAt = new Date();
-  await rfq.save();
+  rfqStateMachine.assertTransition(RFQ_STATUS.DRAFT, RFQ_STATUS.NEW);
+  const now = new Date();
+  const sent = await RFQ.findOneAndUpdate(
+    { _id: rfq._id, buyer: buyerId, status: RFQ_STATUS.DRAFT },
+    {
+      $set: { status: RFQ_STATUS.NEW, submittedAt: now },
+      $push: { statusHistory: { status: RFQ_STATUS.NEW, at: now, by: buyerId, note: 'Sent to supplier' } },
+    },
+    { returnDocument: 'after' },
+  );
+
+  if (!sent) {
+    // Somebody else's write landed first: another send (answer with it) or a
+    // withdrawal (refuse, as the line above would have).
+    const latest = await getForBuyer(rfqId, buyerId);
+    if (latest.submittedAt) return latest;
+    throw ApiError.conflict(`An RFQ that is ${latest.status} cannot be submitted.`);
+  }
 
   await recordAudit({
     req,
@@ -319,9 +343,9 @@ export async function submit(rfqId, buyerId, { req } = {}) {
   }).catch(() => {});
 
   // After the commit. The supplier now has a request waiting.
-  await emit(DOMAIN_EVENTS.RFQ_SUBMITTED, { rfqId: rfq._id });
+  await emit(DOMAIN_EVENTS.RFQ_SUBMITTED, { rfqId: sent._id });
 
-  return rfq;
+  return sent;
 }
 
 /** Buyer withdraws. Idempotent, and refused once a deal exists. */
@@ -566,9 +590,18 @@ export async function getForBuyer(rfqId, buyerId) {
   return rfq;
 }
 
+/**
+ * A supplier's read of one RFQ.
+ *
+ * A DRAFT IS NOT THEIRS TO SEE. The buyer has not sent it — it carries their
+ * target prices and wording before they decided to share them — so to its
+ * supplier it does not exist yet: the same 404 as a stranger's id. Because
+ * every supplier action (viewing, questions, declining, quoting, opening a
+ * thread) starts here, none of them can touch a draft either.
+ */
 export async function getForSeller(rfqId, sellerId) {
   if (!mongoose.isValidObjectId(rfqId)) throw ApiError.notFound('RFQ not found');
-  const rfq = await RFQ.findOne({ _id: rfqId, seller: sellerId });
+  const rfq = await RFQ.findOne({ _id: rfqId, seller: sellerId, status: { $ne: RFQ_STATUS.DRAFT } });
   if (!rfq) throw ApiError.notFound('RFQ not found');
   return rfq;
 }
@@ -580,11 +613,11 @@ export async function listForBuyer(buyerId, { page = 1, limit = 20, status } = {
 }
 
 export async function listForSeller(sellerId, { page = 1, limit = 20, status } = {}) {
-  const filter = { seller: sellerId };
-  if (status) filter.status = status;
-  // A seller never sees another supplier's drafts, and never sees a buyer's own
-  // unsent drafts either — those have not been offered to anybody yet.
-  filter.status = status ?? { $ne: RFQ_STATUS.DRAFT };
+  // A seller never sees a buyer's unsent drafts — those have not been offered
+  // to anybody yet. Asking for them by status gets none, rather than the
+  // filter being replaced by the caller's.
+  if (status === RFQ_STATUS.DRAFT) return { items: [], total: 0, page, limit };
+  const filter = { seller: sellerId, status: status ?? { $ne: RFQ_STATUS.DRAFT } };
   return paginate(filter, { page, limit });
 }
 
