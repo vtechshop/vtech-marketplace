@@ -3,6 +3,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'rea
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
+import { ApiError } from '../src/api/client';
 import { useAuth } from '../src/auth/AuthProvider';
 import { formatMoney } from '../src/lib/money';
 import { legal, whatsappUrl } from '../src/features/legal/config';
@@ -14,7 +15,7 @@ import {
   type AssistantOrderCard,
   type AssistantProductCard,
 } from '../src/features/assistant/useAssistant';
-import { AppText, KeyboardScreen, Loading, colors, fonts, humanise, radius, spacing, touchTarget } from '../src/ui';
+import { AppText, Button, KeyboardScreen, Loading, colors, fonts, humanise, radius, spacing, touchTarget } from '../src/ui';
 
 /**
  * ==========================================================================
@@ -159,6 +160,53 @@ function Contacts() {
   );
 }
 
+/**
+ * The status could not be read — which is NOT the same as "switched off".
+ *
+ * A 403 means this account may not use it (Ask AI is for shoppers: customers
+ * and wholesale buyers). Anything else — no connection, a timeout while the
+ * server wakes up, a server error — can pass, so it says so and offers a retry.
+ */
+function StatusProblem({
+  error,
+  retrying,
+  onRetry,
+  onContact,
+}: {
+  error: unknown;
+  retrying: boolean;
+  onRetry: () => void;
+  onContact: () => void;
+}) {
+  const forbidden = error instanceof ApiError && error.isForbidden;
+  return (
+    <View style={{ gap: spacing.sm }} testID={forbidden ? 'assistant-forbidden' : 'assistant-unreachable'}>
+      <AppText variant="heading">
+        {forbidden ? 'Ask AI is for shopper accounts.' : 'Could not reach Ask AI.'}
+      </AppText>
+      <AppText variant="body" color={colors.inkSoft}>
+        {forbidden
+          ? 'Sign in with a customer or wholesale buyer account to use it. For anything else, please contact support.'
+          : 'Check your connection and try again. The server may take a few seconds to wake up.'}
+      </AppText>
+      {forbidden ? null : (
+        <Button
+          title={retrying ? 'Trying again…' : 'Try again'}
+          onPress={onRetry}
+          loading={retrying}
+          disabled={retrying}
+          testID="assistant-retry"
+        />
+      )}
+      <Pressable onPress={onContact} accessibilityRole="link" hitSlop={8}>
+        <AppText variant="bodyStrong" color={colors.primary}>
+          Contact Us
+        </AppText>
+      </Pressable>
+    </View>
+  );
+}
+
 export default function AssistantScreen() {
   const router = useRouter();
   const { user } = useAuth();
@@ -200,6 +248,13 @@ export default function AssistantScreen() {
       >
         {status.isPending ? (
           <Loading label="Loading…" />
+        ) : status.isError ? (
+          <StatusProblem
+            error={status.error}
+            retrying={status.isRefetching}
+            onRetry={() => status.refetch()}
+            onContact={() => router.push('/contact')}
+          />
         ) : !enabled ? (
           <View style={{ gap: spacing.sm }} testID="assistant-off">
             <AppText variant="heading">Ask AI is not switched on yet.</AppText>
