@@ -135,6 +135,31 @@ test.describe('Ask AI', () => {
     page.expectClean();
   });
 
+  test('when the server cannot be reached it says so and retries — it never claims to be switched off', async ({
+    page,
+    signIn,
+  }) => {
+    await signIn('customer');
+    // The status read fails (as while a sleeping server wakes up), then recovers.
+    // Set before Home loads: the page reads the status as soon as it opens.
+    let failing = true;
+    await page.route('**/api/v1/support/assistant', (route) =>
+      failing && route.request().method() === 'GET'
+        ? route.fulfill({ status: 503, contentType: 'application/json', body: '{"success":false,"message":"Unavailable"}' })
+        : route.continue(),
+    );
+    await page.goto('/');
+    await settled(page);
+
+    await openAssistant(page);
+    await expect(panel(page).getByTestId('assistant-unreachable')).toBeVisible();
+    await expect(panel(page).getByText('Ask AI is not switched on yet.')).toHaveCount(0);
+
+    failing = false;
+    await panel(page).getByTestId('assistant-retry').click();
+    await expect(panel(page).getByTestId('assistant-welcome')).toBeVisible();
+  });
+
   test('the floating button stays off checkout', async ({ page, signIn }) => {
     await signIn('customer');
     await page.goto('/checkout');

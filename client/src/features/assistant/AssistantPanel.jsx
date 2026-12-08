@@ -6,6 +6,7 @@ import { ProductImage } from '@/features/catalog/ProductImage';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
 import { legal, whatsappUrl } from '@/config/legal';
+import { Button } from '@/components/ui/Button';
 import { QUESTION_LIMIT } from './useAssistant';
 
 /**
@@ -153,6 +154,41 @@ function Contacts() {
  * @param {ReturnType<import('./useAssistant').useAssistantChat>} props.chat
  * @param {import('@tanstack/react-query').UseQueryResult} props.status
  */
+/**
+ * The status could not be read — which is NOT the same as "switched off".
+ *
+ * A 403 means this account may not use it (Ask AI is for shoppers: customers
+ * and wholesale buyers). Anything else — no connection, a timeout while the
+ * server wakes up, a server error — can pass, so it says so and offers a retry.
+ */
+function StatusProblem({ error, retrying, onRetry, onClose }) {
+  const forbidden = error?.status === 403;
+  return (
+    <div className="flex flex-col gap-3" data-testid={forbidden ? 'assistant-forbidden' : 'assistant-unreachable'}>
+      <p className="text-[0.9375rem] font-semibold text-ink">
+        {forbidden ? 'Ask AI is for shopper accounts.' : 'Could not reach Ask AI.'}
+      </p>
+      <p className="text-[0.9375rem] text-ink-soft">
+        {forbidden
+          ? 'Sign in with a customer or wholesale buyer account to use it. For anything else, please contact support.'
+          : 'Check your connection and try again. The server may take a few seconds to wake up.'}
+      </p>
+      {!forbidden && (
+        <div>
+          <Button type="button" onClick={onRetry} disabled={retrying} data-testid="assistant-retry">
+            {retrying ? 'Trying again…' : 'Try again'}
+          </Button>
+        </div>
+      )}
+      <p className="text-sm">
+        <Link to="/contact" onClick={onClose} className="font-semibold text-brand-700 hover:underline">
+          Contact Us
+        </Link>
+      </p>
+    </div>
+  );
+}
+
 export function AssistantPanel({ onClose, chat, status }) {
   const panelRef = useRef(null);
   const listRef = useRef(null);
@@ -226,6 +262,13 @@ export function AssistantPanel({ onClose, chat, status }) {
         <div ref={listRef} className="flex-1 overflow-y-auto px-5 py-5">
           {status.isPending ? (
             <p className="text-sm text-muted">Loading…</p>
+          ) : status.isError ? (
+            <StatusProblem
+              error={status.error}
+              retrying={status.isRefetching}
+              onRetry={() => status.refetch()}
+              onClose={onClose}
+            />
           ) : !enabled ? (
             <div className="flex flex-col gap-3" data-testid="assistant-off">
               <p className="text-[0.9375rem] font-semibold text-ink">Ask AI is not switched on yet.</p>

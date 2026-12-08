@@ -18,7 +18,14 @@ const mockAsk = jest.fn();
 const mockRetry = jest.fn();
 
 let mockCanAsk = true;
-let mockStatus: { isPending: boolean; data?: { enabled: boolean; remainingToday: number | null; suggestions: string[] } };
+let mockStatus: {
+  isPending: boolean;
+  isError?: boolean;
+  error?: unknown;
+  isRefetching?: boolean;
+  refetch?: () => void;
+  data?: { enabled: boolean; remainingToday: number | null; suggestions: string[] };
+};
 let mockChat: { messages: AssistantMessage[]; isAsking: boolean; error: unknown };
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, back: jest.fn() }) }));
@@ -41,6 +48,7 @@ jest.mock('../src/features/assistant/AssistantChatProvider', () => ({
 
 /* eslint-disable import/first */
 import AssistantScreen from '../app/assistant';
+import { ApiError } from '../src/api/client';
 import { AskAiButton, AskAiCallout } from '../src/features/assistant/AskAiButton';
 /* eslint-enable import/first */
 
@@ -156,6 +164,39 @@ describe('the Ask AI screen', () => {
     expect(screen.getByTestId('assistant-input').props.editable).toBe(false);
     await fireEvent.press(screen.getByText('Contact Us'));
     expect(mockPush).toHaveBeenCalledWith('/contact');
+  });
+
+  it('when the status cannot be read, it does not claim to be switched off — it offers a retry', async () => {
+    const refetch = jest.fn();
+    mockStatus = {
+      isPending: false,
+      isError: true,
+      error: new ApiError({ message: 'No connection. Check your network and try again.', status: 0, code: 'NETWORK_ERROR', isNetworkError: true }),
+      refetch,
+    };
+    await render(<AssistantScreen />);
+
+    expect(screen.getByTestId('assistant-unreachable')).toBeTruthy();
+    expect(screen.queryByTestId('assistant-off')).toBeNull();
+    expect(screen.queryByText('Ask AI is not switched on yet.')).toBeNull();
+    expect(screen.getByTestId('assistant-input').props.editable).toBe(false);
+    await fireEvent.press(screen.getByTestId('assistant-retry'));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('an account that may not use it is told so, not that it is switched off', async () => {
+    mockStatus = {
+      isPending: false,
+      isError: true,
+      error: new ApiError({ message: 'You do not have permission.', status: 403, code: 'FORBIDDEN' }),
+      refetch: jest.fn(),
+    };
+    await render(<AssistantScreen />);
+
+    expect(screen.getByTestId('assistant-forbidden')).toBeTruthy();
+    expect(screen.getByText('Ask AI is for shopper accounts.')).toBeTruthy();
+    expect(screen.queryByTestId('assistant-retry')).toBeNull();
+    expect(screen.queryByTestId('assistant-off')).toBeNull();
   });
 });
 
