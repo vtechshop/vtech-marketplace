@@ -50,11 +50,19 @@ const { CHANNELS, PRODUCT_STATUS } = await import('../../src/constants/status.js
 const { ROLES } = await import('../../src/constants/roles.js');
 const { POLICY_TEXT } = await import('../../src/services/assistant/policyText.generated.js');
 const { SYSTEM_INSTRUCTION } = await import('../../src/services/assistant/assistant.service.js');
+const { runTool } = await import('../../src/services/assistant/tools.js');
+const { default: Category } = await import('../../src/models/Category.js');
 
 const ASSISTANT = '/api/v1/support/assistant';
 const ASK = `${ASSISTANT}/messages`;
 
 const question = (text) => ({ messages: [{ role: 'user', text }] });
+
+/** A real, live category (the product factory's default category is only an id). */
+async function liveCategory(name) {
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  return Category.create({ name, slug, path: `/${slug}`, depth: 0 });
+}
 
 async function publishedProduct(overrides = {}) {
   const { seller } = await makeSeller();
@@ -168,6 +176,97 @@ describe('which products it can show', () => {
     expect(res.status).toBe(200);
     expect(res.body.data.reply.text).not.toContain('Secret Draft Saffron');
     expect(res.body.data.reply.products).toEqual([]);
+  });
+});
+
+describe('one product’s details, and the storefront’s lists', () => {
+  it('answers about one product from its own page — specifications and warranty', async () => {
+    const product = await publishedProduct({
+      name: 'Organic Jaggery Block',
+      description: 'Unrefined jaggery from sugarcane, made in small batches.',
+      features: ['No chemicals', 'Sun dried'],
+      specifications: [{ key: 'Weight', value: '500 g' }],
+      warranty: { months: 12, coverage: 'Manufacturing defects' },
+    });
+    const customer = await registerAndLogin();
+
+    const res = await authed(customer.token).post(ASK).send(question('details of Organic Jaggery Block'));
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.reply.text).toContain('Weight: 500 g');
+    expect(res.body.data.reply.text).toContain('12 months — Manufacturing defects');
+    expect(res.body.data.reply.products).toEqual([expect.objectContaining({ id: product.id, name: 'Organic Jaggery Block' })]);
+  });
+
+  it('reads what the page shows — and nothing the page does not', async () => {
+    const oils = await liveCategory('Edible Oils');
+    const product = await publishedProduct({
+      category: oils._id,
+      name: 'Cold Pressed Sesame Oil',
+      description: 'Wood pressed.',
+      features: ['Glass bottle'],
+      specifications: [{ key: 'Volume', value: '1 L' }],
+    });
+
+    const result = await runTool('get_product_details', { productId: product.id }, { userId: 'u1' });
+
+    expect(result.data.found).toBe(true);
+    expect(result.data.product).toMatchObject({
+      name: 'Cold Pressed Sesame Oil',
+      description: 'Wood pressed.',
+      features: ['Glass bottle'],
+      specifications: ['Volume: 1 L'],
+      warranty: 'None stated',
+      rating: 'No reviews yet',
+      price: '₹229.00',
+      mrp: '₹299.00',
+      discountPercent: 23,
+    });
+    expect(result.data.product.category).toBe('Edible Oils');
+    const sent = JSON.stringify(result.data);
+    for (const hidden of ['seller', 'sku', 'serviceablePincodes', 'support']) expect(sent).not.toContain(`"${hidden}"`);
+  });
+
+  it('never reads an unpublished product’s details', async () => {
+    const { seller } = await makeSeller();
+    const draft = await makeProduct({ seller, name: 'Hidden Draft Honey', channels: [CHANNELS.B2C], b2c: b2cConfig() });
+
+    const byId = await runTool('get_product_details', { productId: draft.id }, { userId: 'u1' });
+    const byName = await runTool('get_product_details', { name: 'Hidden Draft Honey' }, { userId: 'u1' });
+
+    expect(byId).toEqual({ data: { found: false } });
+    expect(byName.data.found).toBe(false);
+    expect(byName.products).toBeUndefined();
+  });
+
+  it('top deals are only genuine reductions below MRP, with the discount', async () => {
+    await publishedProduct({ name: 'Discounted Millet Flour' });
+    await publishedProduct({
+      name: 'Full Price Ragi',
+      b2c: b2cConfig({ mrp: 24900, retailPrice: 24900, offerPrice: undefined }),
+    });
+    const customer = await registerAndLogin();
+
+    const res = await authed(customer.token).post(ASK).send(question('Show me today’s best deals'));
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data.reply.text).toContain('Discounted Millet Flour at ₹229.00 (23% off)');
+    expect(res.body.data.reply.text).not.toContain('Full Price Ragi');
+    expect(res.body.data.reply.products.map((card) => card.name)).toEqual(['Discounted Millet Flour']);
+  });
+
+  it('a list can be kept to one category, by the name the person used', async () => {
+    const category = await liveCategory('Power Drills');
+    await publishedProduct({ category: category._id, name: 'Category Kept Drill' });
+    await publishedProduct({ name: 'Elsewhere Spade' });
+
+    const result = await runTool('list_products', { list: 'new_arrivals', category: category.name.toUpperCase() }, {});
+    const missing = await runTool('list_products', { list: 'top_deals', category: 'No Such Category Anywhere' }, {});
+
+    expect(result.data.category).toBe(category.name);
+    expect(result.data.products.map((product) => product.name)).toContain('Category Kept Drill');
+    expect(result.data.products.map((product) => product.name)).not.toContain('Elsewhere Spade');
+    expect(missing.data).toMatchObject({ categoryFound: false, products: [] });
   });
 });
 
@@ -345,6 +444,8 @@ describe('the Gemini path', () => {
     expect(body.systemInstruction.parts[0].text).toBe(SYSTEM_INSTRUCTION);
     expect(body.tools[0].functionDeclarations.map((tool) => tool.name)).toEqual([
       'search_products',
+      'get_product_details',
+      'list_products',
       'list_categories',
       'list_my_orders',
       'get_my_order',

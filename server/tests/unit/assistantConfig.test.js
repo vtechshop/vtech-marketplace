@@ -80,5 +80,11 @@ describe('the offline stand-in', () => {
     expect(mockLookupFor('delivery charges?')).toEqual({ name: 'read_policy', args: { policy: 'shipping' } });
     expect(mockLookupFor('which categories')).toEqual({ name: 'list_categories', args: {} });
     expect(mockLookupFor('mixer grinder').name).toBe('search_products');
+    expect(mockLookupFor('Show me today’s best deals')).toEqual({ name: 'list_products', args: { list: 'top_deals' } });
+    expect(mockLookupFor('any new arrivals?')).toEqual({ name: 'list_products', args: { list: 'new_arrivals' } });
+    expect(mockLookupFor('details of Mixer Grinder 750W')).toEqual({
+      name: 'get_product_details',
+      args: { name: 'Mixer Grinder 750W' },
+    });
   });
 });

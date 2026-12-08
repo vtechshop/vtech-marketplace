@@ -151,6 +151,10 @@ export function mockLookupFor(question) {
   if (/\border/i.test(question)) return { name: 'list_my_orders', args: {} };
   if (/\b(refund|return|cancel)/i.test(question)) return { name: 'read_policy', args: { policy: 'refund' } };
   if (/\b(deliver|shipping)/i.test(question)) return { name: 'read_policy', args: { policy: 'shipping' } };
+  if (/\b(deals?|offers?|discounts?)\b/i.test(question)) return { name: 'list_products', args: { list: 'top_deals' } };
+  if (/\bnew arrivals?\b/i.test(question)) return { name: 'list_products', args: { list: 'new_arrivals' } };
+  const details = question.match(/^\s*(?:details|specifications|specs|warranty|features)\s+(?:of|for)\s+(.+)$/i);
+  if (details) return { name: 'get_product_details', args: { name: details[1].slice(0, 60) } };
   if (/\bcategor/i.test(question)) return { name: 'list_categories', args: {} };
   return { name: 'search_products', args: { query: question.slice(0, 60) } };
 }
@@ -173,6 +177,14 @@ function mockReply(response) {
         : 'I could not find an order with that number in your account.';
     case 'read_policy':
       return `From the ${result.title}: ${String(result.text ?? '').split('\n\n')[1] ?? ''}`.slice(0, 600);
+    case 'list_products':
+      return result.products?.length
+        ? `${result.list === 'top_deals' ? 'Top deals' : 'Here they are'}: ${result.products.map((product) => `${product.name} at ${product.price}${product.discountPercent ? ` (${product.discountPercent}% off)` : ''}`).join('; ')}.`
+        : 'There are no products in that list right now.';
+    case 'get_product_details':
+      return result.found
+        ? `${result.product.name} is ${result.product.price}. Warranty: ${result.product.warranty}. ${result.product.specifications.join('; ')}`.trim()
+        : 'I could not find that product.';
     case 'list_categories':
       return `The categories are: ${(result.categories ?? []).map((category) => category.name).join(', ')}.`;
     default:
