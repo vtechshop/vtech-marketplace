@@ -51,6 +51,7 @@ const { ROLES } = await import('../../src/constants/roles.js');
 const { POLICY_TEXT } = await import('../../src/services/assistant/policyText.generated.js');
 const { SYSTEM_INSTRUCTION } = await import('../../src/services/assistant/assistant.service.js');
 const { runTool } = await import('../../src/services/assistant/tools.js');
+const { TOPIC_REPLIES } = await import('../../src/services/assistant/topicGate.js');
 const { default: Category } = await import('../../src/models/Category.js');
 
 const ASSISTANT = '/api/v1/support/assistant';
@@ -135,6 +136,7 @@ describe('whose orders it can see', () => {
   it('never sends an address, phone number or payment reference with an order', async () => {
     const customer = await customerWithAnOrder();
     const { runTool } = await import('../../src/services/assistant/tools.js');
+const { TOPIC_REPLIES } = await import('../../src/services/assistant/topicGate.js');
 
     const result = await runTool(
       'get_my_order',
@@ -466,7 +468,7 @@ describe('the Gemini path', () => {
     const customer = await registerAndLogin();
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 429, text: async () => '' });
 
-    const res = await authed(customer.token).post(ASK).send(question('hello'));
+    const res = await authed(customer.token).post(ASK).send(question('Show me today’s best deals'));
 
     expect(res.status).toBe(503);
     expect(res.body.code).toBe('ASSISTANT_UNAVAILABLE');
@@ -484,10 +486,106 @@ describe('the Gemini path', () => {
         : geminiTurn([{ functionCall: { name: 'list_categories', args: {} } }]);
     });
 
-    const res = await authed(customer.token).post(ASK).send(question('anything'));
+    const res = await authed(customer.token).post(ASK).send(question('which categories do you have'));
 
     expect(res.status).toBe(200);
     expect(res.body.data.reply.text).toBe('Here is what I found.');
     expect(fetchSpy).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('only shopping questions reach the model', () => {
+  const gemini = () => {
+    ai.provider = 'gemini';
+    ai.key = 'test-gemini-key-0123456789';
+  };
+  const geminiReply = (text) => ({
+    ok: true,
+    status: 200,
+    json: async () => ({ candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }] }),
+  });
+
+  it('answers a greeting itself — no model, no question taken', async () => {
+    gemini();
+    ai.daily = 5;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const customer = await registerAndLogin();
+
+    for (const text of ['hi', 'Hello!', 'thanks da', 'vanakkam', 'ok']) {
+      const res = await authed(customer.token).post(ASK).send(question(text));
+      expect(res.status, text).toBe(200);
+      expect(res.body.data.reply).toEqual({ text: TOPIC_REPLIES.greeting, products: [], orders: [] });
+      expect(res.body.data.remainingToday).toBe(5);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await AssistantUsage.countDocuments({ user: customer.user.id })).toBe(0);
+  });
+
+  it('turns away a question that is not about shopping — no model, no question taken', async () => {
+    gemini();
+    ai.daily = 5;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const customer = await registerAndLogin();
+
+    for (const text of ['Who won the cricket match yesterday?', 'write a poem about the sea', 'write python code for sorting']) {
+      const res = await authed(customer.token).post(ASK).send(question(text));
+      expect(res.status, text).toBe(200);
+      expect(res.body.data.reply).toEqual({ text: TOPIC_REPLIES.off_topic, products: [], orders: [] });
+      expect(res.body.data.remainingToday).toBe(5);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect((await authed(customer.token).get(ASSISTANT)).body.data.remainingToday).toBe(5);
+  });
+
+  it('sends shopping questions to the model — English, Tamil, and a product by name alone', async () => {
+    gemini();
+    await publishedProduct({ name: 'Vtech Commercial Dough Kneader' });
+    const customer = await registerAndLogin();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => geminiReply('Here you go.'));
+
+    for (const text of [
+      'What are the delivery charges?',
+      'kneader evlo?',
+      'dough kneader',
+      'விலை என்ன?',
+      'is COD available',
+    ]) {
+      const res = await authed(customer.token).post(ASK).send(question(text));
+      expect(res.status, text).toBe(200);
+      expect(res.body.data.reply.text, text).toBe('Here you go.');
+    }
+    expect(fetchSpy).toHaveBeenCalledTimes(5);
+  });
+
+  it('never matches a product nobody can see', async () => {
+    gemini();
+    const { seller } = await makeSeller();
+    await makeProduct({ seller, name: 'Hidden Draft Tamarind', channels: [CHANNELS.B2C], b2c: b2cConfig() });
+    const customer = await registerAndLogin();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    const res = await authed(customer.token).post(ASK).send(question('tamarind'));
+
+    expect(res.body.data.reply.text).toBe(TOPIC_REPLIES.off_topic);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('lets a short follow-up through once the conversation is under way', async () => {
+    gemini();
+    const customer = await registerAndLogin();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => geminiReply('The second one is ₹229.00.'));
+
+    const res = await authed(customer.token)
+      .post(ASK)
+      .send({
+        messages: [
+          { role: 'user', text: 'Show me today’s best deals' },
+          { role: 'assistant', text: 'Top deals: A at ₹199.00; B at ₹229.00.' },
+          { role: 'user', text: 'and the second one?' },
+        ],
+      });
+
+    expect(res.body.data.reply.text).toBe('The second one is ₹229.00.');
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
