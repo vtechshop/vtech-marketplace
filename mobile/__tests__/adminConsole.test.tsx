@@ -40,6 +40,10 @@ jest.mock('../src/auth/AuthProvider', () => ({
 import { setAccessToken } from '../src/api/client';
 import AdminDashboardScreen from '../app/admin/index';
 import { AdminConsoleButton, sectionForPath } from '../src/components/admin/console';
+
+// The first test of this file also pays for loading the whole admin console;
+// on a busy CI runner that alone can pass Jest's default 5 seconds.
+jest.setTimeout(30_000);
 /* eslint-enable import/first */
 
 /* ------------------------------------------------------------------ the stand-in server */

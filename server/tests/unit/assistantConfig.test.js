@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import env from '../../src/config/env.js';
 import { inspectConfiguration } from '../../src/config/productionSafety.js';
 import { assistantProviderFor, mockLookupFor, parseTurn } from '../../src/services/assistant/providers.js';
+import { TOPIC, topicFromWords, catalogueWords } from '../../src/services/assistant/topicGate.js';
 
 /**
  * ==========================================================================
@@ -86,5 +87,48 @@ describe('the offline stand-in', () => {
       name: 'get_product_details',
       args: { name: 'Mixer Grinder 750W' },
     });
+  });
+});
+
+describe('is it a shopping question — from the words alone', () => {
+  it('knows a greeting', () => {
+    for (const text of ['hi', 'Hii da', 'Good morning!', 'thank you', 'நன்றி', '🙏', 'ok mapla']) {
+      expect(topicFromWords(text), text).toBe(TOPIC.GREETING);
+    }
+  });
+
+  it('knows shopping words — English, Tamil, Tamil in English letters, an order number', () => {
+    for (const text of [
+      'Where is my latest order?',
+      'How do refunds work?',
+      'What are the delivery charges?',
+      'Show me today’s best deals',
+      'chapathi machine evlo?',
+      'intha porul kidaikuma',
+      'விலை என்ன?',
+      'is cod available',
+      'status of ORD-ABC123-FF00AA',
+      'anything under ₹500',
+    ]) {
+      expect(topicFromWords(text), text).toBe(TOPIC.SHOPPING);
+    }
+  });
+
+  it('leaves everything else to the catalogue — and "code" is not "cod"', () => {
+    for (const text of ['who is the prime minister', 'write python code', 'tell me a joke', 'Saffron']) {
+      expect(topicFromWords(text), text).toBeNull();
+    }
+  });
+
+  it('lets a short follow-up through only once the conversation is under way', () => {
+    expect(topicFromWords('and the second one?', { underWay: true })).toBe(TOPIC.FOLLOW_UP);
+    expect(topicFromWords('and the second one?')).toBeNull();
+    const long = 'please tell me everything about the history of the world in great detail right now';
+    expect(topicFromWords(long, { underWay: true })).toBeNull();
+  });
+
+  it('looks up only the words that say something', () => {
+    expect(catalogueWords('Do you have dough kneader please?')).toEqual(['dough', 'kneader']);
+    expect(catalogueWords('hi da')).toEqual([]);
   });
 });
