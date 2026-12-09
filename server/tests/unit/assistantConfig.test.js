@@ -122,7 +122,11 @@ describe('is it a shopping question — from the words alone', () => {
 
   it('lets a short follow-up through only once the conversation is under way', () => {
     expect(topicFromWords('and the second one?', { underWay: true })).toBe(TOPIC.FOLLOW_UP);
+    expect(topicFromWords('athu nalla irukuma?', { underWay: true })).toBe(TOPIC.FOLLOW_UP);
     expect(topicFromWords('and the second one?')).toBeNull();
+    // Short, but pointing at nothing: judged on its own words.
+    expect(topicFromWords('hi, write a poem', { underWay: true })).toBeNull();
+    expect(topicFromWords('who is the prime minister', { underWay: true })).toBeNull();
     const long = 'please tell me everything about the history of the world in great detail right now';
     expect(topicFromWords(long, { underWay: true })).toBeNull();
   });

@@ -570,6 +570,23 @@ describe('only shopping questions reach the model', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('after an answer, a short message that points at nothing is still judged on its own words', async () => {
+    gemini();
+    const customer = await registerAndLogin();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+    for (const earlier of [
+      { role: 'assistant', text: 'Top deals: A at ₹199.00; B at ₹229.00.' },
+      { role: 'assistant', text: TOPIC_REPLIES.greeting },
+    ]) {
+      const res = await authed(customer.token)
+        .post(ASK)
+        .send({ messages: [{ role: 'user', text: 'hi' }, earlier, { role: 'user', text: 'hi, write a poem' }] });
+      expect(res.body.data.reply.text).toBe(TOPIC_REPLIES.off_topic);
+    }
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('lets a short follow-up through once the conversation is under way', async () => {
     gemini();
     const customer = await registerAndLogin();
