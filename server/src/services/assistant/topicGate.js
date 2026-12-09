@@ -18,8 +18,8 @@ import { CHANNELS } from '../../constants/status.js';
  *   SHOPPING   shopping words, an order number,
  *              or a word of a live product,
  *              brand or category name           -> the model answers
- *   FOLLOW_UP  a short reply in a conversation
- *              that is already under way         -> the model answers
+ *   FOLLOW_UP  a short reply pointing back at an
+ *              answer ("the second one", "athu") -> the model answers
  *   OFF_TOPIC  anything else                     -> a fixed reply, no model
  *
  * A fixed reply never takes a question from the person's daily allowance.
@@ -50,6 +50,20 @@ export const TOPIC_REPLIES = Object.freeze({
 
 /** A short message in a conversation already under way: "the second one", "athu evlo?". */
 const FOLLOW_UP_WORDS = 12;
+
+/**
+ * A follow-up points back at what was just shown — "it", "the second one",
+ * "athu", "cheaper". Without one of these, a short message is judged on its own
+ * words: "write a poem" after an answer is still not a shopping question.
+ */
+const REFERENCE_WORDS = new Set([
+  'it', 'its', 'that', 'this', 'those', 'these', 'them', 'one', 'ones', 'first', 'second', 'third', 'fourth', 'last',
+  'next', 'previous', 'above', 'both', 'either', 'other', 'another', 'same', 'cheaper', 'cheapest', 'costlier',
+  'bigger', 'smaller', 'better', 'more', 'details', 'detail', 'which', 'difference', 'vs', 'yes', 'yeah', 'yep',
+  'athu', 'adhu', 'ithu', 'idhu', 'antha', 'andha', 'intha', 'indha', 'rendu', 'rendavathu', 'moonu', 'mudhal',
+  'mudhalla', 'adutha', 'innoru', 'vera', 'ithula', 'athula', 'ethu', 'edhu', 'aama', 'amam',
+  'அது', 'இது', 'அந்த', 'இந்த', 'முதல்', 'இரண்டாவது', 'அடுத்த', 'ஆமா',
+]);
 /** Words of the question looked up in the catalogue. */
 const CATALOGUE_WORDS = 6;
 
@@ -137,7 +151,9 @@ export function topicFromWords(question, { underWay = false } = {}) {
   if (ORDER_NUMBER.test(text) || text.includes('₹')) return TOPIC.SHOPPING;
   if (all.some((word) => SHOPPING_WORDS.has(word))) return TOPIC.SHOPPING;
   if (SHOPPING_PATTERN.test(text) || TAMIL_SHOPPING_PATTERN.test(text)) return TOPIC.SHOPPING;
-  if (underWay && all.length <= FOLLOW_UP_WORDS) return TOPIC.FOLLOW_UP;
+  if (underWay && all.length <= FOLLOW_UP_WORDS && all.some((word) => REFERENCE_WORDS.has(word))) {
+    return TOPIC.FOLLOW_UP;
+  }
   return null;
 }
 
@@ -176,7 +192,11 @@ async function inCatalogue(question) {
  */
 export async function topicOf(messages) {
   const question = messages[messages.length - 1]?.text ?? '';
-  const underWay = messages.slice(0, -1).some((message) => message.role === 'assistant');
+  // Under way: the model has answered something. A fixed reply of ours does not count.
+  const fixed = new Set(Object.values(TOPIC_REPLIES));
+  const underWay = messages
+    .slice(0, -1)
+    .some((message) => message.role === 'assistant' && !fixed.has(message.text.trim()));
   const fromWords = topicFromWords(question, { underWay });
   if (fromWords) return fromWords;
   return (await inCatalogue(question)) ? TOPIC.SHOPPING : TOPIC.OFF_TOPIC;
