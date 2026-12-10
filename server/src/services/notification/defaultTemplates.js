@@ -160,6 +160,18 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'New quotation request for {{productName}} ({{rfqNumber}}). Send a quotation to win the business.',
     'New quotation request for {{productName}}',
   ),
+  /**
+   * `productLabel` carries the SKU when the listing has one and is just the
+   * name when it does not. A missing variable renders as the empty string, so
+   * `{{productName}} ({{sku}})` would leave "Dough Kneader ()" on every listing
+   * without a SKU — the composition happens where the facts are, in the
+   * subscriber, not in the sentence.
+   */
+  B2B_PRODUCT_ENQUIRY: both(
+    'New wholesale enquiry',
+    'A customer has requested wholesale details for {{productLabel}}. Open your messages to reply.',
+    'New wholesale enquiry: {{productName}}',
+  ),
   B2B_RFQ_CLARIFICATION: both(
     'The supplier has a question',
     'The supplier asked a question about {{productName}} ({{rfqNumber}}). Answer it so they can quote.',

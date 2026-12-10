@@ -15,6 +15,7 @@ import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import QuotationVersion from '../models/QuotationVersion.js';
 import Product from '../models/Product.js';
+import Conversation from '../models/Conversation.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
 import logger from '../config/logger.js';
 import notificationService from './notification.service.js';
@@ -689,6 +690,55 @@ export function registerNotificationSubscribers() {
           lineCount: rfq.lines?.length ?? 0,
           productName: requestSubject(rfq),
           rfqId: rfq._id.toString(),
+        },
+      });
+    }),
+
+    /**
+     * A buyer opened a thread about a listing. Tell the supplier who owns it.
+     *
+     * The recipient is resolved from the CONVERSATION's seller, which
+     * `openForProduct` took from the listing — never from the request. So the
+     * supplier notified is the supplier of the product being read, and no
+     * caller can redirect it.
+     *
+     * Idempotent by `scope` + `scopeId`: the key is
+     * `conversation:<id>:user:<supplier>:B2B_PRODUCT_ENQUIRY` behind a unique
+     * index, so a replayed event produces no second notification even though
+     * the emit itself only fires on creation.
+     */
+    on(DOMAIN_EVENTS.PRODUCT_ENQUIRY_OPENED, async ({ conversationId }) => {
+      const conversation = await Conversation.findById(conversationId).catch(() => null);
+      if (!conversation?.product) return;
+
+      const seller = await sellerUser(conversation.seller);
+      if (!seller?.user) return;
+
+      /**
+       * Read for the name and SKU only. A listing deleted between the click and
+       * this handler leaves the thread intact, so the notification still goes
+       * out — with the subject the thread recorded at the time.
+       */
+      const product = await Product.findById(conversation.product)
+        .select('name sku')
+        .catch(() => null);
+
+      const productName = product?.name ?? conversation.subject ?? 'your listing';
+      const sku = product?.sku ?? null;
+
+      await notify({
+        type: 'B2B_PRODUCT_ENQUIRY',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'conversation',
+        scopeId: conversation._id,
+        sourceEvent: DOMAIN_EVENTS.PRODUCT_ENQUIRY_OPENED,
+        data: {
+          productName,
+          sku,
+          // Composed here so an absent SKU leaves no empty brackets behind.
+          productLabel: sku ? `${productName} (${sku})` : productName,
+          conversationId: conversation._id.toString(),
         },
       });
     }),
