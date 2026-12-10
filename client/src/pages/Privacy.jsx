@@ -441,11 +441,15 @@ const SECTIONS = [
             details.
           </li>
           <li>
-            <Term>An AI assistant provider (Google Gemini)</Term> — when you use &ldquo;Ask AI&rdquo;,
-            receives what you type in the chat and, to answer it, products from the catalogue, the
-            platform&rsquo;s published policies and — when you ask about your orders — your own
-            orders&rsquo; numbers, items, amounts, status and dates. It does not receive your
-            address, phone number or payment details. The platform does not save your chat.
+            <Term>An AI assistant provider (Google Gemini)</Term> — when you ask &ldquo;Ask AI&rdquo;
+            a question about shopping, it receives what you type, with the earlier messages of the
+            same chat, and, to answer it, products from the catalogue, the platform&rsquo;s
+            published policies and — when you ask about your orders — your own orders&rsquo;
+            numbers, items, amounts, status and dates. Greetings, and questions the platform can
+            tell are not about shopping, are answered by the platform itself and are not sent to
+            it. It does not receive your address, phone number or payment details. The platform
+            does not save your chat; it keeps only how many questions you asked each day, for the
+            daily limit.
           </li>
           <li>
             <Term>Hosting and database providers</Term> — on whose infrastructure the platform and

@@ -23,7 +23,7 @@ export const BUSINESS = Object.freeze({
   governingLaw:
     'These Terms are governed by the laws of India. Any dispute arising from them is subject to the exclusive jurisdiction of the courts in Coimbatore, Tamil Nadu, India.',
   termsLastUpdated: '5 December 2026',
-  privacyLastUpdated: '7 December 2026',
+  privacyLastUpdated: '10 December 2026',
   refundPolicyLastUpdated: '5 December 2026',
   shippingPolicyLastUpdated: '5 December 2026',
   sellerTermsLastUpdated: '5 December 2026',
