@@ -31,7 +31,10 @@ let mockChat: { messages: AssistantMessage[]; isAsking: boolean; error: unknown 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, back: jest.fn() }) }));
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('expo-image', () => ({ Image: () => null }));
-jest.mock('../src/components/floatingTabBar', () => ({ useTabBarClearance: () => 96 }));
+jest.mock('../src/components/floatingTabBar', () => ({
+  ...jest.requireActual('../src/components/floatingTabBar'),
+  useTabBarClearance: () => 96,
+}));
 jest.mock('../src/auth/AuthProvider', () => ({ useAuth: () => ({ user: { id: 'u1', firstName: 'Priya' } }) }));
 jest.mock('../src/features/legal/config', () => ({
   legal: { supportEmail: 'help@example.test' },

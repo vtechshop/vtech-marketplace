@@ -32,6 +32,17 @@ export const TAB_BAR = {
 } as const;
 
 /**
+ * The round "Ask AI" button that sits BESIDE the bar, at its right — as the big
+ * shopping apps put their assistant. The same height as the bar, so the two
+ * line up; the bar ends this much sooner when the button is there.
+ */
+export const ASK_AI_BUTTON = {
+  size: TAB_BAR.height,
+  /** Between the bar and the button. */
+  gap: spacing.sm,
+} as const;
+
+/**
  * The phone's bottom inset — its navigation bar or home indicator — or none
  * where nothing provides one (a screen drawn on its own, as in a test), the
  * same way the UI kit reads it.
@@ -53,17 +64,19 @@ export function useTabBarClearance(): number {
 }
 
 /**
- * The bar's own style, given the phone's bottom inset. It replaces what the tab
+ * The bar's own style, given the phone's bottom inset — and whether the round
+ * Ask AI button sits beside it. It replaces what the tab
  * navigator would otherwise do — span the full width and pad itself down into
  * the navigation bar — so the height and padding are set here, not added to.
  */
-export function floatingTabBarStyle(bottomInset: number): ViewStyle {
+export function floatingTabBarStyle(bottomInset: number, { besideAskAi = false } = {}): ViewStyle {
   return {
     position: 'absolute',
     // `start`/`end`, not `left`/`right`: the navigator's own style sets those,
     // and they would win.
     start: TAB_BAR.side,
-    end: TAB_BAR.side,
+    // Room for the round Ask AI button at the bar's right, when it is there.
+    end: besideAskAi ? TAB_BAR.side + ASK_AI_BUTTON.size + ASK_AI_BUTTON.gap : TAB_BAR.side,
     bottom: bottomInset + TAB_BAR.lift,
     height: TAB_BAR.height,
     paddingTop: 0,
