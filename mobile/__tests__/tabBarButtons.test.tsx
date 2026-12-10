@@ -14,12 +14,19 @@ import { render } from '@testing-library/react-native';
 
 type Options = { title?: string; href?: null; headerLeft?: () => React.ReactNode; tabBarIcon?: unknown };
 
-const mockTabs: { screens: Record<string, Options | undefined>; order: string[] } = { screens: {}, order: [] };
+const mockTabs: {
+  screens: Record<string, Options | undefined>;
+  order: string[];
+  screenOptions?: { tabBarStyle?: { end?: number } };
+} = { screens: {}, order: [] };
+let mockCanAsk = false;
 
 jest.mock('expo-router', () => {
   const ReactLib = jest.requireActual('react');
-  const Tabs = ({ children }: { children?: React.ReactNode }) =>
-    ReactLib.createElement(ReactLib.Fragment, null, children);
+  const Tabs = ({ children, screenOptions }: { children?: React.ReactNode; screenOptions?: object }) => {
+    mockTabs.screenOptions = screenOptions;
+    return ReactLib.createElement(ReactLib.Fragment, null, children);
+  };
   const TabsScreen = ({ name, options }: { name: string; options?: Options }) => {
     mockTabs.screens[name] = options;
     mockTabs.order.push(name);
@@ -30,14 +37,18 @@ jest.mock('expo-router', () => {
 });
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('../src/features/commerce/useCartBadge', () => ({ useCartBadge: () => 0 }));
+jest.mock('../src/features/assistant/useAssistant', () => ({ useCanAskAssistant: () => mockCanAsk }));
 
 /* eslint-disable import/first */
 import TabsLayout from '../app/(tabs)/_layout';
+import { ASK_AI_BUTTON, TAB_BAR } from '../src/components/floatingTabBar';
 /* eslint-enable import/first */
 
 beforeEach(() => {
   mockTabs.screens = {};
   mockTabs.order = [];
+  mockTabs.screenOptions = undefined;
+  mockCanAsk = false;
 });
 
 describe('the bottom bar', () => {
@@ -57,5 +68,21 @@ describe('the bottom bar', () => {
     expect(search?.href).toBeNull();
     expect(search?.tabBarIcon).toBeUndefined();
     expect(typeof search?.headerLeft).toBe('function');
+  });
+
+  it('puts the round Ask AI button beside the bar for a shopper — and the bar ends sooner to make room', async () => {
+    mockCanAsk = true;
+    const view = await render(<TabsLayout />);
+
+    expect(view.getByTestId('assistant-open')).toBeTruthy();
+    expect(view.getByLabelText('Ask AI')).toBeTruthy();
+    expect(mockTabs.screenOptions?.tabBarStyle?.end).toBe(TAB_BAR.side + ASK_AI_BUTTON.size + ASK_AI_BUTTON.gap);
+  });
+
+  it('for anyone else, no Ask AI button — and the bar keeps its full width', async () => {
+    const view = await render(<TabsLayout />);
+
+    expect(view.queryByTestId('assistant-open')).toBeNull();
+    expect(mockTabs.screenOptions?.tabBarStyle?.end).toBe(TAB_BAR.side);
   });
 });

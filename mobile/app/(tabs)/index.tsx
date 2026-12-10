@@ -29,7 +29,6 @@ import {
 import { HomeBanners } from '../../src/components/HomeBanners';
 import { useTabBarClearance } from '../../src/components/floatingTabBar';
 import { useHideOnScroll } from '../../src/components/hideOnScroll';
-import { AskAiButton } from '../../src/features/assistant/AskAiButton';
 import { useStorefrontBanners } from '../../src/features/banners/useBanners';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
@@ -334,8 +333,6 @@ export default function HomeScreen() {
         <HomeSearchBar />
       </Animated.View>
 
-      {/* Ask AI — signed-in shoppers only; just above the tab bar. */}
-      <AskAiButton />
     </View>
   );
 }
