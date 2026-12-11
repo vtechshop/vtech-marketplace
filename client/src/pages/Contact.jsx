@@ -24,7 +24,7 @@ import { SparkIcon } from '@/features/assistant/AssistantPanel';
  *
  * NOTHING IS INVENTED. The name, address, GSTIN, email, phone, WhatsApp and
  * hours come from `config/legal.js` — VTech's published details, which
- * operate AgriMarket (`config/business.js`). One that is missing is simply not printed: no empty
+ * operate Khirana Mart (`config/business.js`). One that is missing is simply not printed: no empty
  * label, no placeholder. With none of them supplied the page says so plainly,
  * and is still useful, because the in-application routes do not depend on them.
  *

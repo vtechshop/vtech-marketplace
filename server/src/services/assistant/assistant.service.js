@@ -26,7 +26,7 @@ import { TOPIC, TOPIC_REPLIES, topicOf } from './topicGate.js';
  * actually returned.
  */
 
-export const ASSISTANT_BRAND = 'AgriMarket';
+export const ASSISTANT_BRAND = 'Khirana Mart';
 
 /** Bounds on one question. */
 export const ASSISTANT_LIMITS = Object.freeze({

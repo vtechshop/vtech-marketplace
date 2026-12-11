@@ -3,7 +3,7 @@ import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legal
 import { SELLER_TERMS } from '../../../src/config/business.js';
 
 /**
- * The pages added with the AgriMarket identity: Shipping & Delivery, Seller
+ * The pages added with the Khirana Mart identity: Shipping & Delivery, Seller
  * Terms, About, and Delete your account.
  *
  * Each is public — read before an account exists, or after the app is gone —

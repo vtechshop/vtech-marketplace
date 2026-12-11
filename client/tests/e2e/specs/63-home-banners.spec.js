@@ -120,7 +120,7 @@ test.describe('the retail Home opens with the banners', () => {
     await page.goto('/');
     await settled(page);
     const main = page.locator('#main-content');
-    await expect(main.getByRole('heading', { level: 1, name: 'AgriMarket home' })).toBeAttached();
+    await expect(main.getByRole('heading', { level: 1, name: 'Khirana Mart home' })).toBeAttached();
     await expect(main).not.toContainText(/add it to your cart, and it.s on its way/i);
     await expect(main.getByRole('link', { name: /^browse all \d+ products/i })).toHaveCount(0);
     await expect(main.getByRole('button', { name: /^browse all \d+ products/i })).toHaveCount(0);
@@ -230,7 +230,7 @@ test.describe('the retail Home opens with the banners', () => {
     await page.goto('/');
     await settled(page);
     await expect(section(page)).toHaveCount(0);
-    await expect(page.getByRole('heading', { level: 1, name: 'AgriMarket home' })).toBeAttached();
+    await expect(page.getByRole('heading', { level: 1, name: 'Khirana Mart home' })).toBeAttached();
     await expect(page.locator('#main-content a[href^="/products/"]').first()).toBeVisible();
     // The only failure is the one stubbed here.
     expect(page.networkFailures.filter((line) => !/\/catalog\/banners — HTTP 503$/.test(line))).toEqual([]);

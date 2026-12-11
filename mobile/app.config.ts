@@ -64,15 +64,15 @@ const APP_ENV = (process.env.EXPO_PUBLIC_APP_ENV ?? 'development') as AppEnviron
  * and anyone reading this should not be misled into thinking it was.
  */
 const VARIANTS: Record<AppEnvironment, { identifier: string; name: string; scheme: string }> = {
-  development: { identifier: 'com.marketplace.app.dev', name: 'AgriMarket Dev', scheme: 'marketplace-dev' },
-  staging: { identifier: 'com.marketplace.app.staging', name: 'AgriMarket Staging', scheme: 'marketplace-staging' },
+  development: { identifier: 'com.marketplace.app.dev', name: 'Khirana Mart Dev', scheme: 'marketplace-dev' },
+  staging: { identifier: 'com.marketplace.app.staging', name: 'Khirana Mart Staging', scheme: 'marketplace-staging' },
   /**
    * The Google Play app. Its package name is PERMANENT: Play never lets an app
    * change it after the first upload. Chosen by the owner on 11 December 2026,
    * before that first upload. Development and staging keep their old ids, so
    * the builds already installed on phones are not orphaned.
    */
-  production: { identifier: 'com.vtech.agrimarket', name: 'AgriMarket', scheme: 'marketplace' },
+  production: { identifier: 'com.vtech.khiranamart', name: 'Khirana Mart', scheme: 'marketplace' },
 };
 
 /**
@@ -262,7 +262,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // and development builds are signed with the debug key as before.
       ...(APP_ENV === 'staging' ? ['./plugins/withStagingReleaseSigning'] : []),
       // Local Gradle release signing with the operator's Google Play UPLOAD key.
-      // PRODUCTION ONLY: refuses any package but com.vtech.agrimarket.
+      // PRODUCTION ONLY: refuses any package but com.vtech.khiranamart.
       ...(APP_ENV === 'production' ? ['./plugins/withPlayUploadSigning'] : []),
     ],
 

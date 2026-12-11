@@ -6,10 +6,10 @@ import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayo
 
 /**
  * ==========================================================================
- *  ABOUT AGRIMARKET
+ *  ABOUT KHIRANA MART
  * ==========================================================================
  *
- * What the marketplace is, and who operates it. AgriMarket is the brand;
+ * What the marketplace is, and who operates it. Khirana Mart is the brand;
  * VTech, in Coimbatore, is the business behind it (`config/business.js`).
  *
  * Only what is true of the platform is said: no founding story, no customer or

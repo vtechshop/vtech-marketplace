@@ -105,7 +105,7 @@ environment — and one of them is dangerous to get wrong.
 
 | | development | staging | production |
 |---|---|---|---|
-| Bundle id | `com.marketplace.app.dev` | `com.marketplace.app.staging` | `com.vtech.agrimarket` (Google Play; permanent) |
+| Bundle id | `com.marketplace.app.dev` | `com.marketplace.app.staging` | `com.vtech.khiranamart` (Google Play; permanent) |
 | Scheme | `marketplace-dev` | `marketplace-staging` | `marketplace` |
 | API | `10.0.2.2:5000` default | must be set | must be set |
 
@@ -116,7 +116,7 @@ environment — and one of them is dangerous to get wrong.
 production, no URL              → build fails, names the variable
 production, http://localhost    → build fails
 production, http://api.example  → build fails ("token travels on every request")
-production, https://api.example → builds, as com.vtech.agrimarket
+production, https://api.example → builds, as com.vtech.khiranamart
 ```
 
 **Release signing.** A release build is signed with the operator's own key,

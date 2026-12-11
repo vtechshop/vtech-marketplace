@@ -106,7 +106,7 @@ test.describe('the Terms & Conditions page', () => {
     await settled(page);
     const text = await main(page).innerText();
 
-    // Who "we" are: VTech, which runs the AgriMarket brand.
+    // Who "we" are: VTech, which runs the Khirana Mart brand.
     expect(text).toContain(`${BUSINESS.operatorName}, which operates ${BUSINESS.brandName}`);
     await expect(main(page).getByText(`Last updated: ${BUSINESS.termsLastUpdated}`)).toBeVisible();
     await expectOperatorContact(main(page));

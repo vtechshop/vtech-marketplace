@@ -1,9 +1,9 @@
 /**
  * ==========================================================================
- *  WHO RUNS AGRIMARKET — THE PUBLISHED BUSINESS DETAILS
+ *  WHO RUNS KHIRANA MART — THE PUBLISHED BUSINESS DETAILS
  * ==========================================================================
  *
- * AgriMarket is the marketplace's customer-facing brand. It is operated by
+ * Khirana Mart is the marketplace's customer-facing brand. It is operated by
  * VTech, and these are VTech's existing public details — the same address,
  * email, phone and hours published on VTech's own website — reused for the
  * marketplace on the owner's instruction (5 December 2026) until the
@@ -25,7 +25,7 @@
 
 export const BUSINESS = Object.freeze({
   /** The marketplace's name, as customers see it. */
-  brandName: 'AgriMarket',
+  brandName: 'Khirana Mart',
   /** The business that operates it — a trading identity, not a confirmed registered name. */
   operatorName: 'VTech',
   /** VTech's address, as one line. */

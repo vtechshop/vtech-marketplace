@@ -1,18 +1,18 @@
 /**
- * WHO RUNS AGRIMARKET — the published business details.
+ * WHO RUNS KHIRANA MART — the published business details.
  *
  * The app's copy of `client/src/config/business.js`. The values MUST be the
  * website's, character for character: `__tests__/legalBusinessParity.test.ts`
  * reads the website's file and fails if they differ. Change both together.
  *
- * AgriMarket is the brand; VTech operates it. These are VTech's existing public
+ * Khirana Mart is the brand; VTech operates it. These are VTech's existing public
  * details, reused for the marketplace on the owner's instruction (5 December
  * 2026). The exact registered legal entity name, the entity type and a
  * grievance officer are NOT confirmed and are deliberately absent.
  */
 
 export const BUSINESS = Object.freeze({
-  brandName: 'AgriMarket',
+  brandName: 'Khirana Mart',
   operatorName: 'VTech',
   address: '9/83, E, 4th Street, T.Balan Nagar, Ganapathipudur, Coimbatore – 641006, Tamil Nadu, India',
   supportEmail: 'vtechshop.customercare@gmail.com',
