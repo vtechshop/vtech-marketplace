@@ -63,13 +63,17 @@ const APP_ENV = (process.env.EXPO_PUBLIC_APP_ENV ?? 'development') as AppEnviron
  * filesystem and there is no reason to spend the risk. But it was not the bug,
  * and anyone reading this should not be misled into thinking it was.
  */
-const VARIANTS: Record<AppEnvironment, { suffix: string; name: string; scheme: string }> = {
-  development: { suffix: '.dev', name: 'AgriMarket Dev', scheme: 'marketplace-dev' },
-  staging: { suffix: '.staging', name: 'AgriMarket Staging', scheme: 'marketplace-staging' },
-  production: { suffix: '', name: 'AgriMarket', scheme: 'marketplace' },
+const VARIANTS: Record<AppEnvironment, { identifier: string; name: string; scheme: string }> = {
+  development: { identifier: 'com.marketplace.app.dev', name: 'AgriMarket Dev', scheme: 'marketplace-dev' },
+  staging: { identifier: 'com.marketplace.app.staging', name: 'AgriMarket Staging', scheme: 'marketplace-staging' },
+  /**
+   * The Google Play app. Its package name is PERMANENT: Play never lets an app
+   * change it after the first upload. Chosen by the owner on 11 December 2026,
+   * before that first upload. Development and staging keep their old ids, so
+   * the builds already installed on phones are not orphaned.
+   */
+  production: { identifier: 'com.vtech.agrimarket', name: 'AgriMarket', scheme: 'marketplace' },
 };
-
-const BASE_IDENTIFIER = 'com.marketplace.app';
 
 /**
  * The EAS project this app builds under (@ruddy_rx/marketplace).
@@ -125,7 +129,7 @@ function resolveApiUrl(): string {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const variant = VARIANTS[APP_ENV];
-  const identifier = `${BASE_IDENTIFIER}${variant.suffix}`;
+  const identifier = variant.identifier;
 
   return {
     ...config,
@@ -257,6 +261,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       // STAGING ONLY: the production package must never carry the staging key,
       // and development builds are signed with the debug key as before.
       ...(APP_ENV === 'staging' ? ['./plugins/withStagingReleaseSigning'] : []),
+      // Local Gradle release signing with the operator's Google Play UPLOAD key.
+      // PRODUCTION ONLY: refuses any package but com.vtech.agrimarket.
+      ...(APP_ENV === 'production' ? ['./plugins/withPlayUploadSigning'] : []),
     ],
 
     experiments: { typedRoutes: true },

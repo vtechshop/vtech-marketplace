@@ -105,7 +105,7 @@ environment — and one of them is dangerous to get wrong.
 
 | | development | staging | production |
 |---|---|---|---|
-| Bundle id | `com.marketplace.app.dev` | `…​.staging` | `com.marketplace.app` |
+| Bundle id | `com.marketplace.app.dev` | `com.marketplace.app.staging` | `com.vtech.agrimarket` (Google Play; permanent) |
 | Scheme | `marketplace-dev` | `marketplace-staging` | `marketplace` |
 | API | `10.0.2.2:5000` default | must be set | must be set |
 
@@ -116,8 +116,24 @@ environment — and one of them is dangerous to get wrong.
 production, no URL              → build fails, names the variable
 production, http://localhost    → build fails
 production, http://api.example  → build fails ("token travels on every request")
-production, https://api.example → builds, bundle id drops the .dev suffix
+production, https://api.example → builds, as com.vtech.agrimarket
 ```
+
+**Release signing.** A release build is signed with the operator's own key,
+never the debug key: staging with the staging keystore
+(`plugins/withStagingReleaseSigning.js`, `MARKETPLACE_STAGING_*`), the Play app
+with the Google Play UPLOAD key (`plugins/withPlayUploadSigning.js`,
+`AGRIMARKET_UPLOAD_*`). The values live in `%USERPROFILE%\.gradle\gradle.properties`
+and the keystores in `%USERPROFILE%\keys`, outside the repository; a release
+build without them fails. To build the Play bundle:
+
+```
+EXPO_PUBLIC_APP_ENV=production EXPO_PUBLIC_API_URL=https://… npx expo prebuild --platform android --clean
+cd android && ./gradlew :app:bundleRelease     # → app/build/outputs/bundle/release/app-release.aab
+```
+
+Raise `android.versionCode` in `app.config.ts` for every upload after the first:
+Play refuses a bundle whose versionCode it has already seen.
 
 This is the mobile counterpart of `server/src/config/productionSafety.js`. A
 production app pointed at staging is silent: it installs, opens, and shows a
