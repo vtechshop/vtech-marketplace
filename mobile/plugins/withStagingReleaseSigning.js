@@ -3,6 +3,9 @@
  *  LOCAL RELEASE SIGNING — STAGING ONLY
  * ==========================================================================
  *
+ * The mechanics are shared with the Play upload signing and live in
+ * `releaseSigning.js`; this file only says which key and which package.
+ *
  * WHAT THIS DOES
  * --------------
  * Makes `gradlew :app:assembleRelease` sign the STAGING app
@@ -51,107 +54,17 @@
  * Every insertion is fenced by begin/end markers and REPLACED on each prebuild,
  * never appended twice.
  */
-const { withAppBuildGradle } = require('expo/config-plugins');
+const releaseSigning = require('./releaseSigning');
 
-const TAG = 'vtech-staging-release-signing';
-const CONFIG_NAME = 'marketplaceStaging';
-
-const begin = (part) => `// @generated begin ${TAG}-${part} (plugins/withStagingReleaseSigning.js)`;
-const end = (part) => `// @generated end ${TAG}-${part}`;
-
-function escapeRegExp(text) {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-function fenced(part) {
-  return new RegExp(`[ \\t]*${escapeRegExp(begin(part))}[\\s\\S]*?${escapeRegExp(end(part))}\\n?`, 'g');
-}
-
-/** The signing config itself, inside `signingConfigs { … }`. */
-const SIGNING_CONFIG = [
-  `        ${begin('config')}`,
-  `        ${CONFIG_NAME} {`,
-  "            def storePath = findProperty('MARKETPLACE_STAGING_STORE_FILE')",
-  '            if (storePath) storeFile file(storePath)',
-  "            storePassword findProperty('MARKETPLACE_STAGING_STORE_PASSWORD')",
-  "            keyAlias findProperty('MARKETPLACE_STAGING_KEY_ALIAS')",
-  "            keyPassword findProperty('MARKETPLACE_STAGING_KEY_PASSWORD')",
-  '        }',
-  `        ${end('config')}`,
-].join('\n');
-
-/** Refuse a release build that would not be signed with the staging key. */
-const GUARD = [
-  begin('guard'),
-  '// Release builds of the staging app must be signed with the staging keystore.',
-  '// Values are read from the Gradle user home and are never printed.',
-  'gradle.taskGraph.whenReady { graph ->',
-  "    def releaseTasks = [':app:assembleRelease', ':app:packageRelease', ':app:bundleRelease']",
-  '    if (!releaseTasks.any { graph.hasTask(it) }) return',
-  "    def names = ['MARKETPLACE_STAGING_STORE_FILE', 'MARKETPLACE_STAGING_KEY_ALIAS',",
-  "                 'MARKETPLACE_STAGING_STORE_PASSWORD', 'MARKETPLACE_STAGING_KEY_PASSWORD']",
-  '    def missing = names.findAll { !findProperty(it) }',
-  '    if (!missing.isEmpty()) {',
-  '        throw new GradleException("Staging release signing is not configured. Missing in " +',
-  '            "%USERPROFILE%\\\\.gradle\\\\gradle.properties: ${missing.join(\', \')}")',
-  '    }',
-  "    def store = file(findProperty('MARKETPLACE_STAGING_STORE_FILE')).canonicalFile",
-  '    if (!store.isFile()) {',
-  '        throw new GradleException("MARKETPLACE_STAGING_STORE_FILE does not point at an existing file. " +',
-  '            "Use an absolute path with forward slashes.")',
-  '    }',
-  '    def repoRoot = rootProject.rootDir.parentFile.parentFile.canonicalFile',
-  '    if (store.path.startsWith(repoRoot.path + File.separator)) {',
-  '        throw new GradleException("The staging keystore is inside the repository. Move it outside, e.g. %USERPROFILE%\\\\keys.")',
-  '    }',
-  '}',
-  end('guard'),
-].join('\n');
-
-function applySigning(contents) {
-  let out = contents.replace(fenced('config'), '').replace(fenced('guard'), '');
-
-  // 1. The signing config, as the first entry of `signingConfigs {`.
-  const signingConfigsOpen = /(\n[ \t]*signingConfigs\s*\{[ \t]*\n)/;
-  if (!signingConfigsOpen.test(out)) {
-    throw new Error('withStagingReleaseSigning: no `signingConfigs {` block in android/app/build.gradle.');
-  }
-  out = out.replace(signingConfigsOpen, `$1${SIGNING_CONFIG}\n`);
-
-  // 2. The release build type uses it. Only the `release {` inside `buildTypes`.
-  const buildTypesAt = out.search(/\n[ \t]*buildTypes\s*\{/);
-  if (buildTypesAt === -1) {
-    throw new Error('withStagingReleaseSigning: no `buildTypes {` block in android/app/build.gradle.');
-  }
-  const head = out.slice(0, buildTypesAt);
-  const tail = out.slice(buildTypesAt);
-  const releaseSigning = /(\n[ \t]*release\s*\{[\s\S]*?\n[ \t]*)signingConfig\s+signingConfigs\.\w+/;
-  if (!releaseSigning.test(tail)) {
-    throw new Error('withStagingReleaseSigning: the release build type has no `signingConfig` line to replace.');
-  }
-  out = head + tail.replace(releaseSigning, `$1signingConfig signingConfigs.${CONFIG_NAME}`);
-
-  // 3. The fail-closed guard, at the end of the file.
-  return `${out.replace(/\s*$/, '')}\n\n${GUARD}\n`;
-}
-
-const withStagingReleaseSigning = (config) =>
-  withAppBuildGradle(config, (mod) => {
-    const pkg = mod.android?.package ?? config.android?.package ?? '';
-    if (!pkg.endsWith('.staging')) {
-      throw new Error(
-        `withStagingReleaseSigning: refusing to apply staging signing to "${pkg}". ` +
-          'It is only for com.marketplace.app.staging (EXPO_PUBLIC_APP_ENV=staging).',
-      );
-    }
-    if (mod.modResults.language !== 'groovy') {
-      throw new Error(
-        `withStagingReleaseSigning: expected a Groovy android/app/build.gradle, got ${mod.modResults.language}.`,
-      );
-    }
-    mod.modResults.contents = applySigning(mod.modResults.contents);
-    return mod;
-  });
+const withStagingReleaseSigning = releaseSigning({
+  pluginName: 'withStagingReleaseSigning',
+  tag: 'vtech-staging-release-signing',
+  configName: 'marketplaceStaging',
+  propertyPrefix: 'MARKETPLACE_STAGING',
+  label: 'staging',
+  accepts: (pkg) => pkg.endsWith('.staging'),
+  acceptsHelp: 'It is only for com.marketplace.app.staging (EXPO_PUBLIC_APP_ENV=staging).',
+});
 
 module.exports = withStagingReleaseSigning;
-module.exports.applySigning = applySigning;
+module.exports.applySigning = withStagingReleaseSigning.applySigning;

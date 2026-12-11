@@ -43,7 +43,7 @@ name: Customer 10 - Home, signed out
     timeout: 60000
 
 # ----------------------------------------------------------------- the top
-- assertVisible: "AgriMarket"
+- assertVisible: "Khirana Mart"
 - assertNotVisible: "Find it, add it to your cart, and it.s on its way"
 - assertNotVisible:
     id: "home-browse-all"

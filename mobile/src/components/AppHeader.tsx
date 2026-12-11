@@ -33,7 +33,7 @@ export const headerColors = {
  * The marketplace's name, with its mark.
  *
  * The mark is the website's own (`components/layout/BrandMark.jsx`): the
- * AgriMarket shopfront scene, kept as `assets/brand-mark.png` — the same picture
+ * Khirana Mart shopfront scene, kept as `assets/brand-mark.png` — the same picture
  * as `client/public/brand/logo-mark.png`, on a transparent background. Its white
  * sticker outline keeps it off the teal bar. The scene is wide (about 1.6 : 1),
  * so it is sized by height and keeps that ratio. The name is set as the website

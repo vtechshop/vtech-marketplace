@@ -2,7 +2,7 @@
  * The app and the website publish the SAME business details.
  *
  * `src/features/legal/business.ts` is a copy of `client/src/config/business.js`
- * — who operates AgriMarket, its address, GSTIN, support contacts, the refund
+ * — who operates Khirana Mart, its address, GSTIN, support contacts, the refund
  * timeline and the Seller Terms figures. This reads the website's file and
  * fails if any value differs, so one cannot be changed without the other.
  * The Seller Terms version must also match the server's, which records it when
@@ -56,9 +56,9 @@ describe('the published business details', () => {
     expect(read('server/src/constants/sellerTerms.js')).toContain(`SELLER_TERMS_VERSION = '${SELLER_TERMS.version}'`);
   });
 
-  it('names AgriMarket as the brand and VTech as the operator, with the GSTIN', () => {
-    expect(APP_NAME).toBe('AgriMarket');
-    expect(OPERATOR_PHRASE).toBe('VTech, which operates AgriMarket');
+  it('names Khirana Mart as the brand and VTech as the operator, with the GSTIN', () => {
+    expect(APP_NAME).toBe('Khirana Mart');
+    expect(OPERATOR_PHRASE).toBe('VTech, which operates Khirana Mart');
     expect(legal.gstin).toBe('33AARFV8415B1Z4');
     expect(whatsappUrl).toBe('https://wa.me/919944556683');
   });
@@ -77,6 +77,6 @@ describe('the policies state the owner’s figures', () => {
 
   it('the deletion request is written out to the support address', () => {
     expect(DELETION_MAILTO).toMatch(/^mailto:vtechshop\.customercare@gmail\.com\?subject=/);
-    expect(decodeURIComponent(DELETION_MAILTO as string)).toContain('Please delete my AgriMarket account.');
+    expect(decodeURIComponent(DELETION_MAILTO as string)).toContain('Please delete my Khirana Mart account.');
   });
 });

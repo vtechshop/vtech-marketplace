@@ -43,9 +43,9 @@ export const TOPIC = Object.freeze({
 /** The fixed replies — the model is not asked for these. */
 export const TOPIC_REPLIES = Object.freeze({
   [TOPIC.GREETING]:
-    'Hi! I can help you shop on AgriMarket: find products and prices, show today’s deals, check your orders, and explain delivery, refunds and payments. What would you like to know?',
+    'Hi! I can help you shop on Khirana Mart: find products and prices, show today’s deals, check your orders, and explain delivery, refunds and payments. What would you like to know?',
   [TOPIC.OFF_TOPIC]:
-    'Sorry, I can only help with shopping on AgriMarket, and I could not find anything in our catalogue matching that. Try a product name, or ask about deals, your orders, delivery, refunds or payments.',
+    'Sorry, I can only help with shopping on Khirana Mart, and I could not find anything in our catalogue matching that. Try a product name, or ask about deals, your orders, delivery, refunds or payments.',
 });
 
 /** A short message in a conversation already under way: "the second one", "athu evlo?". */
@@ -96,7 +96,7 @@ const SHOPPING_STEMS = [
   'cart', 'checkout', 'wishlist', 'deliver', 'ship', 'courier', 'dispatch', 'track', 'pincode', 'refund', 'return',
   'cancel', 'replac', 'exchang', 'damag', 'defect', 'broken', 'missing', 'wrong', 'pay', 'cash',
   'card', 'netbanking', 'account', 'address', 'login', 'password', 'profile', 'policy', 'policies',
-  'privacy', 'terms', 'contact', 'support', 'complain', 'agrimarket',
+  'privacy', 'terms', 'contact', 'support', 'complain', 'khirana', 'kirana',
   // Tamil written in English letters
   'vilai', 'evlo', 'evalo', 'evvalavu', 'evvalo', 'ethana', 'vanga', 'vaanga', 'vangu', 'vaangu', 'kidaik', 'kedaik',
   'kidaiku', 'anupp', 'panam', 'kaasu', 'kasu', 'thiruppi', 'rathu', 'porul', 'saman', 'saamaan', 'offeru',

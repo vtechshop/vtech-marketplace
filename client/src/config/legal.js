@@ -4,7 +4,7 @@ import { BUSINESS } from './business';
  * The facts a legal page states about WHO runs this marketplace.
  *
  * They come from `config/business.js`: VTech's existing public details, which
- * operate AgriMarket. Each can still be overridden at build time by a `VITE_`
+ * operate Khirana Mart. Each can still be overridden at build time by a `VITE_`
  * variable (see `.env.example`), so a later change of operator details does not
  * need a code change — but the published values live in that file, reviewed
  * with the pages that print them.

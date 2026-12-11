@@ -1,7 +1,7 @@
 import { cn } from '@/lib/cn';
 
 /**
- * The brand mark: the AgriMarket shopfront — the farmer, the striped awning and
+ * The brand mark: the Khirana Mart shopfront — the farmer, the striped awning and
  * the produce — without the wordmark.
  *
  * `public/brand/logo-mark.png` is that scene cut from the full logo

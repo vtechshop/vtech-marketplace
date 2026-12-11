@@ -230,7 +230,7 @@ function ModeTile({
   );
 }
 
-/** "Sell on AgriMarket", "Affiliate programme" — what this account could do next. */
+/** "Sell on Khirana Mart", "Affiliate programme" — what this account could do next. */
 function OpportunityTile({
   label,
   hint,

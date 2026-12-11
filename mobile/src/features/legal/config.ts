@@ -5,7 +5,7 @@ import { BUSINESS } from './business';
  * `client/src/config/legal.js`.
  *
  * They come from `business.ts`: VTech's existing public details, which operate
- * AgriMarket. Each can still be overridden at build time by an `EXPO_PUBLIC_`
+ * Khirana Mart. Each can still be overridden at build time by an `EXPO_PUBLIC_`
  * variable — the counterpart of the website's `VITE_` one of the same name —
  * but the published values live in that file, reviewed with the pages.
  *
@@ -68,7 +68,7 @@ export const whatsappUrl = legal.whatsappNumber ? `https://wa.me/${legal.whatsap
 /** "the operator" until the business gives its name. */
 export const OPERATOR = legal.entityName ?? `the operator of ${APP_NAME}`;
 
-/** "VTech, which operates AgriMarket" — how the legal pages name "we". */
+/** "VTech, which operates Khirana Mart" — how the legal pages name "we". */
 export const OPERATOR_PHRASE = legal.entityName ? `${OPERATOR}, which operates ${APP_NAME}` : OPERATOR;
 
 export default legal;

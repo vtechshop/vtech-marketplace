@@ -304,7 +304,7 @@ describe('a seller — `GET /vendor/me` says so', () => {
     expect(mockPush).toHaveBeenCalledWith('/vendor/settlements');
     await fireEvent.press(screen.getByTestId('profile-workspace-VENDOR'));
     expect(mockPush).toHaveBeenCalledWith('/vendor');
-    // A seller is not offered "Sell on AgriMarket".
+    // A seller is not offered "Sell on Khirana Mart".
     expect(screen.queryByTestId('profile-sell')).toBeNull();
   });
 
@@ -319,7 +319,7 @@ describe('a seller — `GET /vendor/me` says so', () => {
     expect(asked('/vendor/settlements/balance')).toBe(false);
   });
 
-  it('`seller:profile:manage` but not a seller: no seller card, and "Sell on AgriMarket" is offered', async () => {
+  it('`seller:profile:manage` but not a seller: no seller card, and "Sell on Khirana Mart" is offered', async () => {
     server.isSeller = false;
     signIn(['VENDOR'], SELLER_PERMS);
     await mount();

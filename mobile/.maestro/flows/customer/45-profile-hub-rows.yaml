@@ -110,7 +110,7 @@ name: Customer 45 - profile hub rows navigate
 - assertNotVisible: "Your workspaces"
 - assertVisible:
     id: "profile-sell"
-    text: "Sell on AgriMarket"
+    text: "Sell on Khirana Mart"
 - takeScreenshot: customer-45-02-account-and-do-more
 - tapOn:
     id: "profile-sell"
