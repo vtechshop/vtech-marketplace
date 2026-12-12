@@ -135,7 +135,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: variant.name,
     slug: 'marketplace',
-    version: '1.0.0',
+    version: '1.0.1',
     orientation: 'portrait',
     scheme: variant.scheme,
     userInterfaceStyle: 'automatic',
@@ -181,7 +181,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
     android: {
       package: identifier,
-      versionCode: 1,
+      versionCode: 2,
       adaptiveIcon: {
         foregroundImage: './assets/android-icon-foreground.png',
         backgroundImage: './assets/android-icon-background.png',
