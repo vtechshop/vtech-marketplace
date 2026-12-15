@@ -33,11 +33,10 @@ export const headerColors = {
  * The marketplace's name, with its mark.
  *
  * The mark is the website's own (`components/layout/BrandMark.jsx`): the
- * Khirana Mart shopfront scene, kept as `assets/brand-mark.png` — the same picture
- * as `client/public/brand/logo-mark.png`, on a transparent background. Its white
- * sticker outline keeps it off the teal bar. The scene is wide (about 1.6 : 1),
- * so it is sized by height and keeps that ratio. The name is set as the website
- * sets it: the heading typeface, bold.
+ * Khirana Mart "K with a cart" logo on its rounded black tile, kept as
+ * `assets/brand-mark.png` — the same picture as
+ * `client/public/brand/logo-mark.png`. It is square. The name is set as the
+ * website sets it: the heading typeface, bold.
  */
 const BRAND_MARK = require('../../assets/brand-mark.png');
 
@@ -142,7 +141,7 @@ export function HeaderActions() {
 
 const styles = StyleSheet.create({
   lockup: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  mark: { width: 51, height: 32 },
+  mark: { width: 34, height: 34 },
   name: { fontSize: 19, lineHeight: 24, letterSpacing: -0.2, fontWeight: '700' },
   actions: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginRight: spacing.sm },
   button: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },

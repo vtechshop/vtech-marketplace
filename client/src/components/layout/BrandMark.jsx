@@ -1,13 +1,12 @@
 import { cn } from '@/lib/cn';
 
 /**
- * The brand mark: the Khirana Mart shopfront — the farmer, the striped awning and
- * the produce — without the wordmark.
+ * The brand mark: the Khirana Mart "K with a cart" logo on its rounded black
+ * tile, without the wordmark.
  *
- * `public/brand/logo-mark.png` is that scene cut from the full logo
- * (`public/brand/logo-full.png`) on a transparent background, so it sits on the
- * teal header and the dark footer without a tile behind it. The scene is wide
- * (about 1.6 : 1), so the mark is sized by its height and keeps its own width.
+ * `public/brand/logo-mark.png` is that tile, cut from the full logo
+ * (`public/brand/logo-full.png`). It is square, so the mark is sized by its
+ * height and keeps the same width.
  * The mobile app uses the same picture (`mobile/assets/brand-mark.png`).
  *
  * Always decorative — wherever it appears, the platform's name is beside it
@@ -19,7 +18,7 @@ export function BrandMark({ className }) {
       src="/brand/logo-mark.png"
       alt=""
       aria-hidden="true"
-      width={64}
+      width={40}
       height={40}
       decoding="async"
       draggable={false}
