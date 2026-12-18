@@ -319,6 +319,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
 
   const [documentType, setDocumentType] = useState('GST_CERTIFICATE');
   const [file, setFile] = useState(null);
+  // Bumped after a successful upload to remount (and so clear) the file input.
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [fileProblem, setFileProblem] = useState(null);
   // The Seller Terms are accepted with each submission; the server records the version.
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -556,14 +558,37 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
           </ul>
         )}
 
+        <RequiredDocumentStatus checklist={checklist} documents={documents} />
+
         {canEdit && (
           <form
             className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-border-strong bg-surface-muted p-3.5"
+            data-testid="document-upload-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (file) uploadDocument.mutate({ file, type: documentType });
-              setFile(null);
-              event.currentTarget.reset();
+              if (!file) return;
+              /**
+               * NO `form.reset()` HERE. It used to run straight after sending,
+               * and a form reset puts a CONTROLLED select back to its initial
+               * option on screen while React state keeps the previous choice:
+               * after uploading a PAN card the list showed "GST certificate",
+               * the next file went up as PAN_CARD again, and GST stayed
+               * missing however often it was "uploaded". The file input is
+               * cleared by remounting it instead, and only once the server has
+               * accepted the file — a failed upload keeps it chosen for a retry.
+               */
+              uploadDocument.mutate(
+                { file, type: documentType },
+                {
+                  onSuccess: () => {
+                    setFile(null);
+                    setFileInputKey((key) => key + 1);
+                    // Move on to the next required document still missing, if any.
+                    const next = missingDocuments.find((item) => item.documentType !== documentType);
+                    if (next?.documentType) setDocumentType(next.documentType);
+                  },
+                },
+              );
             }}
           >
             <Select
@@ -572,6 +597,7 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
               onChange={(event) => setDocumentType(event.target.value)}
               options={DOCUMENT_TYPES}
               containerClassName="w-full sm:w-56"
+              data-testid="document-type"
             />
             <label className="flex min-w-0 max-w-full flex-col gap-1.5 text-sm font-medium text-ink">
               File
@@ -579,13 +605,19 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
                   document filter). `image/*` also offered SVG, HEIC and TIFF,
                   which the server refuses. */}
               <input
+                key={fileInputKey}
                 type="file"
                 accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/avif,image/gif"
                 onChange={chooseFile}
                 className="max-w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-border-strong file:bg-surface file:px-4 file:py-1.5 file:text-sm file:font-semibold file:text-ink hover:file:bg-surface-muted"
               />
             </label>
-            <Button type="submit" variant="secondary" disabled={!file || busy}>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={!file || busy}
+              isLoading={uploadDocument.isPending}
+            >
               Upload
             </Button>
             {fileProblem && (
@@ -772,6 +804,64 @@ const STATUS_PILL_DOT = {
  * detail to type or a file to attach, because the two are fixed in different
  * places on this page.
  */
+/**
+ * The mandatory documents, beside the upload form: each one says whether a
+ * file is on record for it and which file. Both halves come from the SERVER —
+ * `satisfied` from the evaluated checklist (the rule the submit endpoint
+ * applies), the file from the seller's stored, non-deleted documents — so a
+ * document shows as uploaded only once the server has it, and still does after
+ * a reload.
+ */
+function RequiredDocumentStatus({ checklist, documents }) {
+  const required = checklist.filter((item) => item.kind === 'DOCUMENT');
+  if (required.length === 0) return null;
+
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2" data-testid="required-documents">
+      {required.map((item) => {
+        // Newest first from the API; a rejected file does not count, as on the server.
+        const onFile = documents.find(
+          (document) => document.type === item.documentType && document.status !== 'REJECTED',
+        );
+        return (
+          <li
+            key={item.key}
+            data-testid={`required-document-${item.documentType}`}
+            data-uploaded={item.satisfied ? 'true' : 'false'}
+            className={cn(
+              'flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-sm',
+              item.satisfied ? 'border-success/25 bg-success/[0.05]' : 'border-border-subtle bg-surface',
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold',
+                item.satisfied ? 'bg-success text-white' : 'bg-surface-sunken text-muted',
+              )}
+            >
+              {item.satisfied ? '✓' : '•'}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-medium text-ink">{item.label}</span>
+              {item.satisfied ? (
+                <span className="block text-xs text-success">
+                  Uploaded
+                  {onFile?.originalFilename && (
+                    <span className="ml-1 wrap-anywhere text-muted">· {onFile.originalFilename}</span>
+                  )}
+                </span>
+              ) : (
+                <span className="block text-xs text-muted">Not uploaded yet</span>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function RequirementChecklist({ items }) {
   if (items.length === 0) return null;
 
@@ -792,7 +882,12 @@ function RequirementChecklist({ items }) {
 
       <ul className="grid gap-x-4 gap-y-1.5 px-3.5 py-3 sm:grid-cols-2">
         {items.map((item) => (
-          <li key={item.key} className="flex items-start gap-2 text-sm">
+          <li
+            key={item.key}
+            className="flex items-start gap-2 text-sm"
+            data-testid={`requirement-${item.key}`}
+            data-satisfied={item.satisfied ? 'true' : 'false'}
+          >
             <span
               aria-hidden="true"
               className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[0.625rem] font-bold ${

@@ -280,3 +280,131 @@ describe('product photos are unchanged', () => {
     expect(uploadAsset).not.toHaveBeenCalled();
   });
 });
+
+/* ========================================================================== *
+ * The "Required for verification" checklist follows the stored documents
+ * ========================================================================== */
+
+describe('the verification checklist follows the uploaded GST and PAN documents', () => {
+  const ME = '/api/v1/vendor/me';
+  const DETAILS = {
+    contactPerson: 'Priya Raman',
+    businessEmail: 'priya@verified.test',
+    businessPhone: '9876543210',
+    gstNumber: '33ABCDE1234F1Z5',
+    panNumber: 'ABCDE1234F',
+  };
+
+  /** What the seller's page is drawn from, read fresh from the server. */
+  async function state(token) {
+    const res = await authed(token).get(ME);
+    const byKey = Object.fromEntries(res.body.data.verificationChecklist.map((item) => [item.key, item]));
+    return {
+      gst: byKey.gstCertificate.satisfied,
+      pan: byKey.panCard.satisfied,
+      missingDocuments: res.body.data.verificationChecklist
+        .filter((item) => item.kind === 'DOCUMENT' && !item.satisfied)
+        .map((item) => item.documentType),
+      documents: res.body.data.documents,
+    };
+  }
+
+  const pdf = (type, filename) => ({
+    buffer: realPdf(type),
+    filename,
+    contentType: 'application/pdf',
+    type,
+  });
+
+  async function pendingSeller() {
+    const session = await registerAndLogin({ role: ROLES.VENDOR });
+    const patched = await authed(session.token).patch('/api/v1/vendor/profile').send(DETAILS);
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    return session;
+  }
+
+  it('before any upload, both are missing', async () => {
+    const session = await pendingSeller();
+    expect(await state(session.token)).toMatchObject({ gst: false, pan: false, missingDocuments: ['GST_CERTIFICATE', 'PAN_CARD'] });
+  });
+
+  it('PAN only: PAN ticked under PAN_CARD with its filename, GST still missing', async () => {
+    const session = await pendingSeller();
+
+    const res = await upload(session.token, pdf('PAN_CARD', 'my-pan.pdf'));
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+
+    const now = await state(session.token);
+    expect(now).toMatchObject({ gst: false, pan: true, missingDocuments: ['GST_CERTIFICATE'] });
+    expect(now.documents).toHaveLength(1);
+    expect(now.documents[0]).toMatchObject({ type: 'PAN_CARD', originalFilename: 'my-pan.pdf' });
+  });
+
+  it('GST only: GST ticked under GST_CERTIFICATE, PAN still missing', async () => {
+    const session = await pendingSeller();
+
+    await upload(session.token, pdf('GST_CERTIFICATE', 'gst.pdf'));
+
+    const now = await state(session.token);
+    expect(now).toMatchObject({ gst: true, pan: false, missingDocuments: ['PAN_CARD'] });
+    expect(now.documents[0].type).toBe('GST_CERTIFICATE');
+  });
+
+  it('both: both ticked, nothing missing, and it holds on every later read (a page refresh)', async () => {
+    const session = await pendingSeller();
+    await upload(session.token, pdf('PAN_CARD', 'pan.pdf'));
+    await upload(session.token, pdf('GST_CERTIFICATE', 'gst.pdf'));
+
+    for (let read = 0; read < 2; read += 1) {
+      expect(await state(session.token)).toMatchObject({ gst: true, pan: true, missingDocuments: [] });
+    }
+  });
+
+  it('a failed upload stores nothing and ticks nothing', async () => {
+    const session = await pendingSeller();
+
+    const refused = await upload(session.token, {
+      buffer: Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00]),
+      filename: 'pan.pdf',
+      contentType: 'application/pdf',
+      type: 'PAN_CARD',
+    });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+
+    expect(await state(session.token)).toMatchObject({ gst: false, pan: false, documents: [] });
+  });
+
+  it('an unknown document type is refused, so nothing is stored under the wrong type', async () => {
+    const session = await pendingSeller();
+    const res = await upload(session.token, pdf('PAN', 'pan.pdf'));
+    expect(res.status).toBe(422);
+    expect(await SellerDocument.countDocuments({})).toBe(0);
+  });
+
+  it('deleting PAN, then GST, takes each tick away again', async () => {
+    const session = await pendingSeller();
+    const pan = await upload(session.token, pdf('PAN_CARD', 'pan.pdf'));
+    const gst = await upload(session.token, pdf('GST_CERTIFICATE', 'gst.pdf'));
+
+    expect((await authed(session.token).delete(`${DOCUMENTS}/${pan.body.data.document.id}`)).status).toBeLessThan(300);
+    expect(await state(session.token)).toMatchObject({ gst: true, pan: false, missingDocuments: ['PAN_CARD'] });
+
+    expect((await authed(session.token).delete(`${DOCUMENTS}/${gst.body.data.document.id}`)).status).toBeLessThan(300);
+    expect(await state(session.token)).toMatchObject({ gst: false, pan: false });
+  });
+
+  it('submission is refused without both documents and accepted with both', async () => {
+    const session = await pendingSeller();
+    const submit = () =>
+      authed(session.token).post('/api/v1/vendor/verification/submit').send({ acceptSellerTerms: true });
+
+    await upload(session.token, pdf('PAN_CARD', 'pan.pdf'));
+    const refused = await submit();
+    expect(refused.status).toBe(400);
+    expect(refused.body.message).toMatch(/GST certificate/);
+
+    await upload(session.token, pdf('GST_CERTIFICATE', 'gst.pdf'));
+    const accepted = await submit();
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+  });
+});
