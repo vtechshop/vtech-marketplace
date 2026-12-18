@@ -545,3 +545,112 @@ describe('a seller supplies the mandatory details through PATCH /vendor/profile'
     expect((await SellerProfile.findById(session.seller.id)).panNumber).toBe('ABCDE1234F');
   });
 });
+
+/* ========================================================================== *
+ * 7. The phone number: an Indian mobile, exactly 10 digits
+ * ========================================================================== */
+
+describe('the phone number must be exactly 10 digits', () => {
+  const patchPhone = (token, businessPhone) =>
+    authed(token).patch(`${VENDOR}/profile`).send({ businessPhone });
+
+  it('accepts a 10-digit mobile number and stores it as given', async () => {
+    const session = await registeredSeller();
+
+    const res = await patchPhone(session.token, '9876543210');
+
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect((await SellerProfile.findById(session.seller.id)).businessPhone).toBe('9876543210');
+  });
+
+  it('accepts +91, spaces and dashes, and stores the bare 10 digits', async () => {
+    for (const typed of ['+91 98765 43210', '+919876543210', '98765-43210', '09876543210']) {
+      const session = await registeredSeller();
+
+      const res = await patchPhone(session.token, typed);
+
+      expect(res.status, `${typed}: ${JSON.stringify(res.body)}`).toBe(200);
+      expect((await SellerProfile.findById(session.seller.id)).businessPhone).toBe('9876543210');
+    }
+  });
+
+  for (const [typed, why] of [
+    ['987654321', 'nine digits'],
+    ['98765432101', 'eleven digits'],
+    ['98765abcde', 'letters'],
+    ['5876543210', 'does not start with 6-9'],
+    ['12', 'two digits'],
+  ]) {
+    it(`refuses ${typed} (${why}) and stores nothing`, async () => {
+      const session = await registeredSeller();
+
+      const res = await patchPhone(session.token, typed);
+
+      expect(res.status).toBe(422);
+      const phoneError = res.body.errors.find((error) => error.field === 'body.businessPhone');
+      expect(phoneError?.message).toMatch(/10-digit mobile number/i);
+      expect((await SellerProfile.findById(session.seller.id)).businessPhone).toBeUndefined();
+    });
+  }
+
+  it('refuses an invalid phone at registration too', async () => {
+    const session = await registerAndLogin();
+
+    const res = await authed(session.token).post(`${VENDOR}/register`).send({
+      businessName: `Phone Check ${Date.now()}`,
+      sellerType: 'RETAILER',
+      businessPhone: '98765',
+    });
+
+    expect(res.status).toBe(422);
+    expect(res.body.errors.map((error) => error.field)).toContain('body.businessPhone');
+  });
+
+  it('does not count a phone saved before the rule: the checklist and the submit gate both refuse it', async () => {
+    const session = await readySeller();
+    // Written straight to the database, as an older record would be.
+    await SellerProfile.updateOne({ _id: session.seller.id }, { $set: { businessPhone: '044-2345' } });
+
+    const me = await authed(session.token).get(`${VENDOR}/me`);
+    const phone = me.body.data.verificationChecklist.find((item) => item.key === 'businessPhone');
+    expect(phone.satisfied).toBe(false);
+
+    const res = await submit(session.token);
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/phone number/i);
+    expect(await SellerVerification.countDocuments({ seller: session.seller.id })).toBe(0);
+  });
+});
+
+/* ========================================================================== *
+ * 8. Mandatory documents, through the real endpoints
+ * ========================================================================== */
+
+describe('both mandatory documents are required to submit', () => {
+  it('refuses with every detail filled in but no documents, and names both', async () => {
+    const session = await registeredSeller();
+    await authed(session.token).patch(`${VENDOR}/profile`).send({ ...COMPLETE, businessPhone: '9876543210' });
+
+    const res = await submit(session.token);
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/GST certificate/i);
+    expect(res.body.message).toMatch(/PAN card/i);
+    expect(await SellerVerification.countDocuments({ seller: session.seller.id })).toBe(0);
+  });
+
+  it('accepts a complete application: five details with a 10-digit phone, and both documents', async () => {
+    const session = await registeredSeller();
+    const patched = await authed(session.token)
+      .patch(`${VENDOR}/profile`)
+      .send({ ...COMPLETE, businessPhone: '9876543210' });
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    await addDocument(session.seller.id, session.user.id, 'GST_CERTIFICATE');
+    await addDocument(session.seller.id, session.user.id, 'PAN_CARD');
+
+    const res = await submit(session.token);
+
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.data.seller.status).toBe(SELLER_STATUS.UNDER_REVIEW);
+  });
+});

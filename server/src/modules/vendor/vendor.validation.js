@@ -3,6 +3,11 @@ import { pageParam } from '../shared/pagination.validation.js';
 import { SELLER_TYPES } from '../../models/SellerProfile.js';
 import { DOCUMENT_TYPES } from '../../models/SellerDocument.js';
 import { CHANNEL_VALUES, PRODUCT_STATUS_VALUES, SELLER_STATUS_VALUES } from '../../constants/status.js';
+import {
+  INDIAN_MOBILE_MESSAGE,
+  INDIAN_MOBILE_PATTERN,
+  normaliseIndianMobile,
+} from '../../utils/phone.js';
 
 /**
  * Vendor request validation.
@@ -69,6 +74,17 @@ const panNumber = optionalFormatted(
   trimmed(10).regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/i, 'Enter a valid 10-character PAN'),
 );
 
+/**
+ * Phone: an Indian mobile, exactly 10 digits (`utils/phone.js`). Optional at
+ * registration like GST and PAN; mandatory at submission, where the checklist
+ * counts it only when it meets this same rule. Stored as the bare 10 digits.
+ */
+const businessPhone = optionalFormatted(
+  trimmed(20)
+    .transform(normaliseIndianMobile)
+    .pipe(z.string().regex(INDIAN_MOBILE_PATTERN, INDIAN_MOBILE_MESSAGE)),
+);
+
 export const registerSellerSchema = z.object({
   businessName: required('Business name', 200),
   sellerType: z.enum(SELLER_TYPES),
@@ -76,9 +92,7 @@ export const registerSellerSchema = z.object({
   about: optional(5000),
   contactPerson: optional(120),
   businessEmail: optionalFormatted(z.string().trim().email('Enter a valid business email').max(254)),
-  businessPhone: optionalFormatted(
-    trimmed(20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
-  ),
+  businessPhone,
   gstNumber,
   panNumber,
   businessRegistrationNumber: optional(60),

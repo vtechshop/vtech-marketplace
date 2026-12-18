@@ -7,6 +7,7 @@ import SellerVerification, {
 } from '../models/SellerVerification.js';
 import SellerDocument, { DOCUMENT_STATUS } from '../models/SellerDocument.js';
 import ApiError from '../utils/ApiError.js';
+import { isIndianMobile } from '../utils/phone.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import sellerVisibilityService from './sellerVisibility.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
@@ -268,7 +269,9 @@ export async function setChannels(userId, channels, { req } = {}) {
 export const VERIFICATION_REQUIREMENTS = Object.freeze([
   { key: 'contactPerson', label: 'Full name', field: 'contactPerson' },
   { key: 'businessEmail', label: 'Email address', field: 'businessEmail' },
-  { key: 'businessPhone', label: 'Phone number', field: 'businessPhone' },
+  // `valid`: present is not enough. A phone saved before the 10-digit rule
+  // (`utils/phone.js`) must be corrected before it counts as supplied.
+  { key: 'businessPhone', label: 'Phone number', field: 'businessPhone', valid: isIndianMobile },
   { key: 'gstNumber', label: 'GST number', field: 'gstNumber' },
   { key: 'gstCertificate', label: 'GST certificate', document: 'GST_CERTIFICATE' },
   { key: 'panNumber', label: 'PAN number', field: 'panNumber' },
@@ -294,6 +297,13 @@ function documentSatisfied(documents, type) {
   );
 }
 
+/** A typed detail counts when it is non-blank and, if the row has a format rule, meets it. */
+function fieldSatisfied(value, valid) {
+  const text = String(value ?? '').trim();
+  if (!text) return false;
+  return valid ? valid(text) : true;
+}
+
 /**
  * The checklist, evaluated. Safe to serialise: it names what is required and
  * whether it is present, never the value itself — no PAN or GST number travels
@@ -307,7 +317,7 @@ export function verificationChecklist(seller, documents = []) {
     documentType: requirement.document ?? null,
     satisfied: requirement.document
       ? documentSatisfied(documents, requirement.document)
-      : Boolean(String(seller?.[requirement.field] ?? '').trim()),
+      : fieldSatisfied(seller?.[requirement.field], requirement.valid),
   }));
 }
 

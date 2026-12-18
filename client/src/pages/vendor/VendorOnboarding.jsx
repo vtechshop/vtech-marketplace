@@ -35,6 +35,7 @@ import {
   useUpdateSellerProfile,
   useDocumentLink,
 } from '@/features/vendor/useVendor';
+import { PHONE_LENGTH, phoneError, toPhoneDigits } from '@/features/vendor/phone';
 
 /**
  * Vendor onboarding — registration through to verification.
@@ -131,7 +132,9 @@ function RegisterForm() {
   const [formError, setFormError] = useState(null);
 
   const handleChange = (event) => {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    // The phone field holds digits only, at most 10.
+    const value = name === 'businessPhone' ? toPhoneDigits(event.target.value) : event.target.value;
     setForm((current) => ({ ...current, [name]: value }));
     setFieldErrors((current) => ({ ...current, [name]: undefined }));
   };
@@ -140,6 +143,13 @@ function RegisterForm() {
     event.preventDefault();
     setFormError(null);
     setFieldErrors({});
+
+    // Optional at registration, but a number that IS typed must be 10 digits.
+    const phoneProblem = phoneError(form.businessPhone);
+    if (phoneProblem) {
+      setFieldErrors({ businessPhone: phoneProblem });
+      return;
+    }
 
     const { line1, city, state, pincode, gstNumber, ...rest } = form;
 
@@ -202,9 +212,13 @@ function RegisterForm() {
                 label="Business phone"
                 name="businessPhone"
                 type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="10-digit mobile number"
                 value={form.businessPhone}
                 onChange={handleChange}
                 error={fieldErrors.businessPhone}
+                hint={`${PHONE_LENGTH} digits, e.g. 9876543210`}
               />
             </div>
 
@@ -344,6 +358,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
    * the API refuses.
    */
   const missing = checklist.filter((item) => !item.satisfied);
+  const missingDocuments = missing.filter((item) => item.kind === 'DOCUMENT');
+  const missingDetails = missing.filter((item) => item.kind !== 'DOCUMENT');
   /**
    * A suspended account is readable but not editable — the server refuses every
    * onboarding write while the suspension stands, and it is lifted by an
@@ -584,11 +600,26 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
           <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-ink">Submit for verification</p>
-              <p className="text-xs text-muted">
-                {missing.length > 0
-                  ? `Still needed: ${missing.map((item) => item.label).join(', ')}.`
-                  : 'Our team reviews your documents and business details.'}
-              </p>
+              {missing.length > 0 ? (
+                <div className="text-xs text-danger" role="status" data-testid="seller-missing-requirements">
+                  <p className="font-medium">You can submit once everything below is complete.</p>
+                  {missingDocuments.length > 0 && (
+                    <p>Upload: {missingDocuments.map((item) => item.label).join(', ')}.</p>
+                  )}
+                  {missingDetails.length > 0 && (
+                    <p>
+                      Fill in: {missingDetails.map((item) => item.label).join(', ')}
+                      {missingDetails.some((item) => item.key === 'businessPhone') &&
+                        ' (phone must be a 10-digit mobile number)'}
+                      .
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  Our team reviews your documents and business details.
+                </p>
+              )}
               <Checkbox
                 containerClassName="mt-3"
                 checked={acceptedTerms}
@@ -650,6 +681,19 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
     </Panel>
   );
 
+  /**
+   * Selling channels, then verification documents, then review history: one
+   * full-width column at every screen size, never side by side, so the
+   * document list and its upload form get the whole width.
+   */
+  const onboardingPanels = (
+    <div className="flex min-w-0 flex-col gap-6" data-testid="seller-onboarding-panels">
+      {channelsPanel}
+      {verificationPanel}
+      {historyPanel}
+    </div>
+  );
+
   return (
     <Container className="flex flex-col gap-6">
       <SellerHeader seller={seller} access={access} />
@@ -672,26 +716,14 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
             </div>
           </div>
 
-          <div className="grid items-start gap-6 lg:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-6">
-              {channelsPanel}
-              {historyPanel}
-            </div>
-            {verificationPanel}
-          </div>
+          {onboardingPanels}
         </>
       ) : (
         /*
           Not approved yet: the onboarding task IS the page, so it leads,
           and nothing that would need an approved account is fetched.
         */
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-6">
-            {channelsPanel}
-            {historyPanel}
-          </div>
-          {verificationPanel}
-        </div>
+        onboardingPanels
       )}
     </Container>
   );
@@ -791,9 +823,11 @@ function RequirementChecklist({ items }) {
  *
  * Name, email, phone, GST number and PAN number, through the PATCH endpoint
  * that already existed for exactly these fields (`useUpdateSellerProfile` ->
- * `PATCH /vendor/profile`). No new write path, and nothing here validates
- * FORMAT: `vendor.validation.js` owns the GSTIN and PAN patterns, and a second
- * copy on this side would be a rule that could disagree with the first.
+ * `PATCH /vendor/profile`). No new write path. `vendor.validation.js` owns the
+ * GSTIN and PAN patterns. The phone is the one exception checked here as well
+ * (`features/vendor/phone.js`, mirroring `server/src/utils/phone.js`): the field
+ * accepts digits only and says "10 digits" before anything is sent, while the
+ * server still applies the same rule on save and at submission.
  *
  * Until this existed, these fields could only be set during registration and
  * there was no screen to change them afterwards — a seller who skipped the
@@ -815,24 +849,36 @@ function RequiredDetailsForm({ seller, checklist }) {
   const [form, setForm] = useState({
     contactPerson: seller.contactPerson ?? '',
     businessEmail: seller.businessEmail ?? '',
-    businessPhone: seller.businessPhone ?? '',
+    // A number saved before the 10-digit rule (e.g. "+91 98765 43210") shows as its digits.
+    businessPhone: toPhoneDigits(seller.businessPhone),
     gstNumber: seller.gstNumber ?? '',
     panNumber: seller.panNumber ?? '',
   });
   const [saved, setSaved] = useState(false);
+  // The phone is checked here before sending; the server applies the same rule.
+  const [phoneProblem, setPhoneProblem] = useState(null);
 
   const change = (event) => {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    // The phone field holds digits only, at most 10.
+    const value = name === 'businessPhone' ? toPhoneDigits(event.target.value) : event.target.value;
     setForm((current) => ({ ...current, [name]: value }));
+    if (name === 'businessPhone') setPhoneProblem(null);
     setSaved(false);
   };
 
-  // Field-level messages from the server, keyed by field — the only source.
+  // Field-level messages from the server, keyed by field.
   const fieldErrors = update.error?.fieldErrors ?? {};
 
   const save = async (event) => {
     event.preventDefault();
     setSaved(false);
+
+    const problem = phoneError(form.businessPhone);
+    if (problem) {
+      setPhoneProblem(problem);
+      return;
+    }
 
     try {
       await update.mutateAsync(form);
@@ -890,12 +936,15 @@ function RequiredDetailsForm({ seller, checklist }) {
         <Input
           label="Phone number"
           name="businessPhone"
-          inputMode="tel"
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          placeholder="10-digit mobile number"
           value={form.businessPhone}
           onChange={change}
-          error={fieldErrors.businessPhone}
+          error={phoneProblem ?? fieldErrors.businessPhone}
           required
-          maxLength={20}
+          hint={`${PHONE_LENGTH} digits, e.g. 9876543210`}
         />
         <Input
           label="GST number"
