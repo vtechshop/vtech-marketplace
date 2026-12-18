@@ -21,10 +21,17 @@ import { SHIPMENT_STATUS, SHIPMENT_STATUS_VALUES } from '../constants/status.js'
  * The order keeps a small summary (`fulfillment.shipmentCount`, `shippedAt`)
  * so a list view needs no join. This collection is the detail behind it.
  *
- * NO CARRIER INTEGRATION EXISTS
- * -----------------------------
- * `carrier` and `trackingReference` are recorded exactly as the seller typed
- * them, and `trackingUrl` is a link the seller may supply. Nothing here calls a
+ * MANUAL BY DEFAULT, PARTNER-BOOKED WHEN THE SELLER HAS ONE
+ * ---------------------------------------------------------
+ * A shipment booked through the seller's delivery partner
+ * (`services/shipping/shipmentBooking.service.js`) records which partner and
+ * the partner's own shipment id in `deliveryPartner`, and its tracking
+ * reference is the AWB the partner returned. No live partner adapter exists
+ * yet (`services/shipping/providers.js`), so in practice every shipment today
+ * is still manual, and what follows describes those.
+ *
+ * `carrier` and `trackingReference` on a manual shipment are recorded exactly
+ * as the seller typed them, and `trackingUrl` is a link the seller may supply. Nothing here calls a
  * logistics API, nothing polls for status, and no status here was reported by a
  * carrier — every transition below was made by a person. A field named
  * `trackingReference` that looked live but was hand-typed would be worse than
@@ -117,6 +124,24 @@ const shipmentSchema = new Schema(
     deliveryNote: { type: String, trim: true, maxlength: 1000, default: null },
     sellerNote: { type: String, trim: true, maxlength: 1000, default: null },
 
+    /**
+     * Set only when the shipment was booked through the seller's delivery
+     * partner; null for a manually recorded one. Never holds a credential.
+     */
+    deliveryPartner: {
+      type: new Schema(
+        {
+          provider: { type: String, trim: true, maxlength: 40, required: true },
+          providerShipmentId: { type: String, trim: true, maxlength: 120, default: null },
+          providerOrderId: { type: String, trim: true, maxlength: 120, default: null },
+          /** The courier the partner assigned (e.g. a Shiprocket courier). */
+          courierName: { type: String, trim: true, maxlength: 120, default: null },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+
     /** Unique per order. The duplicate-dispatch guard. */
     idempotencyKey: { type: String, required: true, trim: true },
   },
@@ -201,6 +226,14 @@ shipmentSchema.methods.toSellerJSON = function toSellerJSON() {
     // No buyer account id: the delivery details are on the seller's own order.
     sellerNote: this.sellerNote,
     idempotencyKey: this.idempotencyKey,
+    deliveryPartner: this.deliveryPartner
+      ? {
+          provider: this.deliveryPartner.provider,
+          providerShipmentId: this.deliveryPartner.providerShipmentId,
+          providerOrderId: this.deliveryPartner.providerOrderId ?? null,
+          courierName: this.deliveryPartner.courierName ?? null,
+        }
+      : null,
   };
 };
 

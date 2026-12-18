@@ -5,6 +5,8 @@ import { requireSellerContext } from '../../../middleware/sellerContext.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorB2B.controller.js';
 import * as orders from './vendorOrders.controller.js';
+import * as deliveryPartner from './deliveryPartner.controller.js';
+import { saveDeliveryPartnerSchema, bookShipmentSchema } from './deliveryPartner.validation.js';
 import * as invoices from '../../invoices/invoices.controller.js';
 import { pdfQuerySchema } from '../../invoices/invoices.validation.js';
 import {
@@ -322,6 +324,34 @@ router.post(
   authorize(PERMISSIONS.B2B_ORDER_MANAGE, PERMISSIONS.SHIPMENT_MANAGE),
   validate({ params: shipmentIdSchema, body: trackingEventSchema }),
   orders.addTrackingEvent,
+);
+
+/* --- Delivery partner (one per seller, all orders) ------------------------ */
+
+router.get(
+  '/delivery-partner',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE, PERMISSIONS.SHIPMENT_MANAGE),
+  deliveryPartner.getDeliveryPartner,
+);
+
+router.put(
+  '/delivery-partner',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE, PERMISSIONS.SHIPMENT_MANAGE),
+  validate({ body: saveDeliveryPartnerSchema }),
+  deliveryPartner.saveDeliveryPartner,
+);
+
+router.post(
+  '/delivery-partner/test',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE, PERMISSIONS.SHIPMENT_MANAGE),
+  deliveryPartner.testDeliveryPartner,
+);
+
+router.post(
+  '/orders/:orderId/shipments/book',
+  authorize(PERMISSIONS.B2B_ORDER_MANAGE, PERMISSIONS.SHIPMENT_MANAGE),
+  validate({ params: orderIdSchema, body: bookShipmentSchema }),
+  deliveryPartner.bookShipment,
 );
 
 /* --- Disputes ------------------------------------------------------------- */

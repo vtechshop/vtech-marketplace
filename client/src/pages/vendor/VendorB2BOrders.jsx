@@ -13,6 +13,7 @@ import { formatMoney } from '@/lib/money';
 import { useB2BOrders } from '@/features/b2b/useFulfillment';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { cn } from '@/lib/cn';
+import { DeliveryPartnerAction, DeliveryPartnerDialog } from '@/features/vendor/DeliveryPartner';
 
 /**
  * The supplier's fulfilment queue.
@@ -87,6 +88,21 @@ export function VendorB2BOrders() {
 
   useDocumentTitle(channel === 'B2C' ? 'Retail orders' : 'Wholesale orders');
 
+  /**
+   * The seller's delivery partner is configured HERE, at the Orders page, for
+   * the whole account — never on an order. An order page that needs one links
+   * back with `?deliveryPartner=open`, which opens this same dialog.
+   */
+  const [partnerOpen, setPartnerOpen] = useState(searchParams.get('deliveryPartner') === 'open');
+  const closePartner = () => {
+    setPartnerOpen(false);
+    if (searchParams.has('deliveryPartner')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('deliveryPartner');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -102,16 +118,21 @@ export function VendorB2BOrders() {
 
   return (
     <Container className="flex flex-col gap-6">
-      <header>
-        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
-          {channel === 'B2C' ? 'Retail orders' : 'Wholesale orders'}
-        </h1>
-        <p className="mt-1 text-sm text-muted">
-          {channel === 'B2C'
-            ? 'Orders placed from the storefront. Payment is verified before an order reaches you.'
-            : 'Orders from accepted quotations. Payment is verified before an order reaches you.'}
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+            {channel === 'B2C' ? 'Retail orders' : 'Wholesale orders'}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            {channel === 'B2C'
+              ? 'Orders placed from the storefront. Payment is verified before an order reaches you.'
+              : 'Orders from accepted quotations. Payment is verified before an order reaches you.'}
+          </p>
+        </div>
+        <DeliveryPartnerAction onOpen={() => setPartnerOpen(true)} />
       </header>
+
+      <DeliveryPartnerDialog open={partnerOpen} onClose={closePartner} />
 
       <div
         role="tablist"

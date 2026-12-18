@@ -25,6 +25,7 @@ import {
   useConfirmDelivery,
   useCollectCash,
 } from '@/features/b2b/useFulfillment';
+import { useDeliveryPartner, useBookShipment } from '@/features/vendor/useDeliveryPartner';
 
 /**
  * One wholesale order, supplier side — the fulfilment desk.
@@ -56,6 +57,18 @@ export function VendorB2BOrderDetail() {
   const confirmDelivery = useConfirmDelivery('vendor');
   const collectCash = useCollectCash();
   const [confirmCollect, setConfirmCollect] = useState(false);
+
+  /**
+   * "Ship Order" books through the seller's delivery partner. The partner is
+   * configured on the main Orders page, for every order — never here; this page
+   * only reads which one is set, and links back to the Orders page if none is.
+   * One idempotency key per attempt, kept until it succeeds, so a resend after
+   * a lost response resolves to the same booking.
+   */
+  const deliveryPartner = useDeliveryPartner();
+  const bookShipment = useBookShipment();
+  const bookingKey = useRef(null);
+  const [shipDialog, setShipDialog] = useState(false);
 
   const [showShipment, setShowShipment] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -92,7 +105,8 @@ export function VendorB2BOrderDetail() {
     markShipped.isPending ||
     cancelOrder.isPending ||
     confirmDelivery.isPending ||
-    collectCash.isPending;
+    collectCash.isPending ||
+    bookShipment.isPending;
 
   const failure =
     startProcessing.error ??
@@ -100,9 +114,30 @@ export function VendorB2BOrderDetail() {
     markShipped.error ??
     cancelOrder.error ??
     confirmDelivery.error ??
-    collectCash.error;
+    collectCash.error ??
+    bookShipment.error;
 
   const undispatched = shipments.filter((shipment) => !shipment.dispatchedAt);
+
+  const partner = deliveryPartner.data?.config ?? null;
+  const readyToShip = order.status === 'READY_TO_SHIP';
+  const partnerSettingsLink = `/vendor/b2b/orders?${order.channel === 'B2C' ? 'channel=B2C&' : ''}deliveryPartner=open`;
+  /**
+   * The key is kept until a booking SUCCEEDS, so "try again" after a refused or
+   * lost request is recognised as the same booking, not a second one.
+   */
+  const shipOrder = (parcel) => {
+    bookingKey.current ??= `book-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${performance.now()}`}`;
+    bookShipment.mutate(
+      { orderId: order.id, idempotencyKey: bookingKey.current, ...(parcel && { package: parcel }) },
+      {
+        onSuccess: () => {
+          bookingKey.current = null;
+          setShipDialog(false);
+        },
+      },
+    );
+  };
 
   return (
     <Container className="flex flex-col gap-6">
@@ -163,6 +198,19 @@ export function VendorB2BOrderDetail() {
               Mark ready to ship
             </Button>
           )}
+          {readyToShip && partner && (
+            <Button
+              onClick={() => {
+                bookShipment.reset();
+                setShipDialog(true);
+              }}
+              isLoading={bookShipment.isPending}
+              disabled={busy}
+              data-testid="ship-order"
+            >
+              Ship Order via {partner.providerLabel}
+            </Button>
+          )}
           {canShip && (
             <Button variant="secondary" onClick={() => setShowShipment(true)} disabled={busy}>
               Create a shipment
@@ -192,6 +240,19 @@ export function VendorB2BOrderDetail() {
       </header>
 
       {failure && <Alert tone="danger">{failure.message}</Alert>}
+
+      {readyToShip && deliveryPartner.isSuccess && !partner && (
+        <div data-testid="delivery-partner-required">
+          <Alert tone="warning" title="No delivery partner yet">
+            <p>Please add a delivery partner before creating a shipment.</p>
+            <Link to={partnerSettingsLink}>
+              <Button variant="secondary" size="sm" className="mt-2">
+                Add Delivery Partner
+              </Button>
+            </Link>
+          </Alert>
+        </div>
+      )}
 
       {order.disputeId && (
         <Alert tone="danger" title="This order is in dispute">
@@ -317,6 +378,17 @@ export function VendorB2BOrderDetail() {
         </aside>
       </div>
 
+      {partner && (
+        <ShipOrderDialog
+          open={shipDialog}
+          onClose={() => setShipDialog(false)}
+          partner={partner}
+          onConfirm={shipOrder}
+          isLoading={bookShipment.isPending}
+          error={bookShipment.error}
+        />
+      )}
+
       <ShipmentDialog
         open={showShipment}
         onClose={() => setShowShipment(false)}
@@ -357,6 +429,72 @@ export function VendorB2BOrderDetail() {
         isLoading={collectCash.isPending}
       />
     </Container>
+  );
+}
+
+/**
+ * "Ship Order" through the seller's delivery partner. Asks only for the parcel —
+ * prefilled with the defaults saved for the partner — never for credentials or
+ * partner settings, which live on the Orders page.
+ */
+const PARCEL_FIELDS = [
+  { key: 'lengthCm', label: 'Length (cm)' },
+  { key: 'breadthCm', label: 'Breadth (cm)' },
+  { key: 'heightCm', label: 'Height (cm)' },
+  { key: 'weightKg', label: 'Weight (kg)' },
+];
+
+function ShipOrderDialog({ open, onClose, partner, onConfirm, isLoading, error }) {
+  const asksParcel = PARCEL_FIELDS.some((field) => partner.settings?.[field.key] !== undefined);
+  const [parcel, setParcel] = useState(() =>
+    Object.fromEntries(PARCEL_FIELDS.map((field) => [field.key, partner.settings?.[field.key] ?? ''])),
+  );
+
+  const submit = (event) => {
+    event.preventDefault();
+    onConfirm(
+      asksParcel
+        ? Object.fromEntries(PARCEL_FIELDS.map((field) => [field.key, Number(parcel[field.key])]))
+        : undefined,
+    );
+  };
+
+  return (
+    <Modal open={open} onClose={onClose} title={`Ship via ${partner.providerLabel}`} size="md">
+      <form onSubmit={submit} className="flex flex-col gap-4" data-testid="ship-order-form">
+        {error && <Alert tone="danger">{error.message}</Alert>}
+        <p className="text-sm text-muted">
+          This books the shipment with {partner.providerLabel}. When it returns a tracking number (AWB)
+          the order is marked Shipped. If {partner.providerLabel} refuses, nothing changes and you can try
+          again.
+        </p>
+        {asksParcel && (
+          <div className="grid grid-cols-2 gap-3">
+            {PARCEL_FIELDS.map((field) => (
+              <Input
+                key={field.key}
+                label={field.label}
+                type="number"
+                inputMode="decimal"
+                step="any"
+                min="0"
+                required
+                value={parcel[field.key]}
+                onChange={(event) => setParcel({ ...parcel, [field.key]: event.target.value })}
+              />
+            ))}
+          </div>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose} disabled={isLoading}>
+            Not now
+          </Button>
+          <Button type="submit" isLoading={isLoading} data-testid="confirm-ship-order">
+            Ship Order
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

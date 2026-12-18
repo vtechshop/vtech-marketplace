@@ -33,6 +33,7 @@ const safeProduction = () => ({
   PAYMENT_WEBHOOK_SECRET: 'a-webhook-secret-value',
   PAYOUT_PROVIDER: 'razorpayx',
   PAYOUT_FINGERPRINT_SECRET: 'a-fingerprint-secret',
+  SHIPPING_CREDENTIALS_KEY: 'a-shipping-credentials-key-of-32-plus-chars',
   ADS_PLACEMENT_SECRET: 'an-ads-placement-secret',
   EMAIL_PROVIDER: 'ses',
   EMAIL_FROM: 'no-reply@example.com',
@@ -460,11 +461,13 @@ describe('production configuration safety', () => {
         EMAIL_PROVIDER: 'mock',
         PAYOUT_FINGERPRINT_SECRET: undefined,
         ADS_PLACEMENT_SECRET: undefined,
+        SHIPPING_CREDENTIALS_KEY: undefined,
       });
       expect(fatal).toEqual([]);
       expect(warnings.join(' ')).toMatch(/PAYMENT_PROVIDER/);
       expect(warnings.join(' ')).toMatch(/PAYOUT_FINGERPRINT_SECRET/);
       expect(warnings.join(' ')).toMatch(/ADS_PLACEMENT_SECRET/);
+      expect(warnings.join(' ')).toMatch(/SHIPPING_CREDENTIALS_KEY/);
       expect(warnings.join(' ')).toMatch(/Email is not configured/);
     });
   });

@@ -483,6 +483,13 @@ export function inspectConfiguration(config) {
     );
   }
 
+  if (!config.SHIPPING_CREDENTIALS_KEY) {
+    warnings.push(
+      'SHIPPING_CREDENTIALS_KEY is not set. Sellers cannot save delivery-partner credentials, ' +
+        'because they are stored encrypted and there is no key to encrypt them with.',
+    );
+  }
+
   if (!config.ADS_PLACEMENT_SECRET) {
     warnings.push(
       'ADS_PLACEMENT_SECRET is not set. Sponsored placements will fail to sign, ' +

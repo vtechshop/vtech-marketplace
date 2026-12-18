@@ -322,6 +322,24 @@ const envSchema = z.object({
   // an ephemeral per-process value is generated otherwise, which is correct —
   // a development fingerprint that does not survive a restart is harmless.
   PAYOUT_FINGERPRINT_SECRET: z.string().min(16).optional(),
+  // Encrypts each seller's delivery-partner API credentials at rest
+  // (services/shipping/credentialVault.js, AES-256-GCM). A dedicated value,
+  // shared with nothing else: generate it with
+  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  // Required in production — saving credentials is refused without it. Changing
+  // it makes every stored credential unreadable, so sellers must re-enter them.
+  // Shiprocket's API base. Optional: defaults to the official
+  // https://apiv2.shiprocket.in/v1/external. Vendor credentials are NEVER set
+  // here — each seller enters their own Shiprocket API user in the app.
+  SHIPROCKET_API_BASE_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().optional(),
+  ),
+  // A blank line copied from .env.example counts as unset, not as invalid.
+  SHIPPING_CREDENTIALS_KEY: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().min(32).optional(),
+  ),
   // RazorpayX credentials, and the account the money leaves from. Same
   // reasoning as the payment pair above: optional in the schema, mandatory the
   // moment the razorpayx provider is selected.
