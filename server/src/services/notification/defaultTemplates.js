@@ -261,7 +261,48 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'Dispute {{disputeNumber}} resolved',
   ),
 
+  /* --- Business buyer verification (Phase 3) ---------------------------- */
+  BUYER_APPLICATION_RECEIVED: both(
+    'Business buyer application received',
+    'We have received the business buyer application for {{businessName}}. You will hear from us once it has been reviewed.',
+    'Your business buyer application has been received',
+  ),
+  BUYER_APPROVED: both(
+    'You can now buy wholesale',
+    '{{businessName}} is approved as a business buyer. You can request quotations and place wholesale orders.',
+    'Your business buyer application is approved',
+  ),
+  BUYER_CHANGES_REQUESTED: both(
+    'Your business buyer application needs changes',
+    'Please update the application for {{businessName}} and submit it again. {{reason}}',
+    'Changes needed on your business buyer application',
+  ),
+  BUYER_REJECTED: both(
+    'Business buyer application not approved',
+    'We could not approve {{businessName}} as a business buyer. {{reason}}',
+    'About your business buyer application',
+  ),
+  BUYER_REVOKED: both(
+    'Your business buyer access has been withdrawn',
+    'Wholesale buying for {{businessName}} has been stopped. {{reason}} Your existing orders and history are still available in your account.',
+    'Your business buyer access has changed',
+  ),
+  /**
+   * DRAFT WORDING — for the owner's review before anything is sent (decision 6).
+   * Sent only by scripts/send-b2b-verification-notice.js with --send --confirm.
+   */
+  B2B_VERIFICATION_REQUIRED: both(
+    'Business buyer verification is now required',
+    'Hello {{name}}, to keep buying wholesale, business buyer accounts now need to be verified. Please open your account page and submit your PAN card and GST registration certificate. Your past orders, quotations and messages are unchanged, and you can still pay for wholesale orders you had already placed.',
+    'Action needed: verify your business buyer account',
+  ),
+
   /* --- Affiliate -------------------------------------------------------- */
+  AFFILIATE_APPLICATION_RECEIVED: both(
+    'Affiliate application received',
+    'We have received the affiliate application for {{displayName}}. You will hear from us once it has been reviewed. Your referral link is issued only after approval.',
+    'Your affiliate application has been received',
+  ),
   AFFILIATE_APPROVED: both(
     'You are in the affiliate programme',
     'Welcome {{displayName}}. Your referral link is ready on your affiliate dashboard.',
@@ -423,6 +464,14 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ADMIN_CATEGORY_AWAITING_REVIEW: inApp(
     'A category is awaiting approval',
     '{{businessName}} asked for a new category: {{categoryName}}.',
+  ),
+  ADMIN_BUYER_AWAITING_REVIEW: inApp(
+    'A business buyer application is awaiting review',
+    '{{businessName}} has applied for business buyer access.',
+  ),
+  ADMIN_AFFILIATE_AWAITING_REVIEW: inApp(
+    'An affiliate application is awaiting review',
+    '{{displayName}} has applied to the affiliate programme.',
   ),
   ADMIN_SELLER_AWAITING_REVIEW: inApp(
     'A seller is awaiting review',

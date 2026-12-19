@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import mongoose from 'mongoose';
-import { authed, api, registerAndLogin } from '../helpers/api.js';
+import { authed, api, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
 import {
   CHANNELS,
@@ -133,11 +133,8 @@ async function buyerAccount() {
 /** A buyer an active affiliate referred — so their orders earn a commission. */
 async function referredBuyer() {
   const admin = await adminAccount();
-  const promoter = await registerAndLogin();
-  const registered = await authed(promoter.token)
-    .post(`${AFFILIATE}/register`)
-    .send({ displayName: 'Test Promoter', website: 'https://example.test' });
-  const affiliateId = registered.body.data.affiliate.id;
+  const promoter = await applyAsAffiliate({ displayName: 'Test Promoter', website: 'https://example.test' });
+  const { affiliateId } = promoter;
 
   await authed(admin.token).post(`${ADMIN}/affiliates/${affiliateId}/review`).send({ decision: 'ACTIVATE' });
   await authed(admin.token)

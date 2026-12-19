@@ -232,6 +232,9 @@ function ReviewPanel({ affiliateId }) {
 
   const stats = affiliate.stats ?? {};
 
+  // The applicant is told why; the server refuses a rejection without one.
+  const reasonMissing = !reason.trim();
+
   const decide = async (decision) => {
     await review.mutateAsync({
       affiliateId,
@@ -325,8 +328,13 @@ function ReviewPanel({ affiliateId }) {
             label="Reason"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            hint="Recorded on the account and in the audit trail. Expected for a rejection or suspension."
+            hint="Recorded on the account and in the audit trail. Required to reject: the applicant is emailed it."
+            maxLength={500}
           />
+          <p className="mt-2 text-xs text-muted">
+            Activate grants the affiliate role. Suspend keeps their earnings and payout history
+            visible to them, read-only. Reject and Close remove the role. No record is ever deleted.
+          </p>
         </Card.Body>
         <Card.Footer className="flex flex-wrap justify-end gap-2">
           <Button variant="secondary" onClick={() => decide('CLOSE')} isLoading={review.isPending}>
@@ -335,7 +343,12 @@ function ReviewPanel({ affiliateId }) {
           <Button variant="secondary" onClick={() => decide('SUSPEND')} isLoading={review.isPending}>
             Suspend
           </Button>
-          <Button variant="danger" onClick={() => decide('REJECT')} isLoading={review.isPending}>
+          <Button
+            variant="danger"
+            onClick={() => decide('REJECT')}
+            isLoading={review.isPending}
+            disabled={reasonMissing}
+          >
             Reject
           </Button>
           <Button onClick={() => decide('ACTIVATE')} isLoading={review.isPending}>

@@ -216,7 +216,8 @@ describe('the seller’s billing screen', () => {
           legalBusinessName: 'Acme Tools Private Limited',
           address: { line1: '12 MG Road', line2: '', city: 'Pune', state: 'Maharashtra', pincode: '411001', country: 'India' },
           invoiceEmail: 'billing@acme.example',
-          invoicePhone: '+91 98765 43210',
+          // Typed as "+91 98765 43210"; sent as the 10 digits the server stores.
+          invoicePhone: '9876543210',
           authorizedSignatoryName: 'Riya Sharma',
         },
       },
@@ -224,9 +225,27 @@ describe('the seller’s billing screen', () => {
     expect(within(screen.getByTestId('billing-status')).getByText('Complete')).toBeTruthy();
   });
 
+  it('refuses an incomplete form before sending, beside each field (the server’s own rules)', async () => {
+    await loaded();
+    await fill('billing-pincode', '041001');
+    await fill('billing-email', 'billing@acme.cpm');
+    await fireEvent.press(screen.getByTestId('billing-save'));
+    expect(await screen.findByText('Enter a valid 6-digit PIN code')).toBeTruthy();
+    expect(screen.getByText('Check the email address. Did you mean billing@acme.com?')).toBeTruthy();
+    expect(screen.getByText('Legal business name is required')).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+
   it('shows the server’s refusal beside each field it is about', async () => {
     server.refuseSave = true;
     await loaded();
+    await fill('billing-legal-name', 'Acme Tools Private Limited');
+    await fill('billing-line1', '12 MG Road');
+    await fill('billing-city', 'Pune');
+    await fill('billing-state', 'Maharashtra');
+    await fill('billing-pincode', '411001');
+    await fill('billing-email', 'billing@acme.example');
+    await fill('billing-phone', '9876543210');
     await fireEvent.press(screen.getByTestId('billing-save'));
     expect(await screen.findByText('Enter a valid 6-digit pincode')).toBeTruthy();
     expect(screen.getByText('Enter a valid invoice email')).toBeTruthy();

@@ -21,6 +21,8 @@ import {
 const router = Router();
 
 router.post('/register', authLimiter, validate({ body: registerSchema }), authController.register);
+// Public, read-only: whether "Affiliate" can be chosen on Create Account now.
+router.get('/registration-options', authController.registrationOptions);
 router.post('/login', authLimiter, validate({ body: loginSchema }), authController.login);
 
 /**

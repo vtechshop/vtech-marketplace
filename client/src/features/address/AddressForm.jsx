@@ -2,6 +2,17 @@ import { useState } from 'react';
 import { Input, Select } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkCity,
+  checkIndianMobile,
+  checkPersonName,
+  checkPincode,
+  checkState,
+  checkText,
+} from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
 
 /**
  * Create / edit form for one address.
@@ -34,6 +45,24 @@ const EMPTY = {
   state: '',
   country: 'India',
   pincode: '',
+};
+
+/**
+ * The server's rule for each field (lib/fieldRules.js is a copy of the
+ * server's). Applied to the fields being SENT: a new address sends them all,
+ * an edit sends only what changed, so a value saved before these rules existed
+ * is not questioned until somebody edits it.
+ */
+const CHECKS = {
+  label: (value) => checkText(value, { label: 'Label', max: 60, required: false }),
+  recipientName: (value) => checkPersonName(value, { label: 'Recipient name' }),
+  recipientPhone: (value) => checkIndianMobile(value),
+  line1: (value) => checkAddressLine(value, { label: 'Address line 1' }),
+  line2: (value) => checkAddressLine(value, { label: 'Address line 2', min: 1, required: false }),
+  landmark: (value) => checkText(value, { label: 'Landmark', max: LIMITS.landmark.max, required: false }),
+  city: (value) => checkCity(value),
+  state: (value) => checkState(value),
+  pincode: (value) => checkPincode(value),
 };
 
 /** Only send what the customer actually changed — an empty patch is rejected. */
@@ -75,15 +104,30 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isSubmitting) return;
     setFormError(null);
     setFieldErrors({});
 
-    const payload = isEdit ? changedFields(form, address) : form;
+    const payload = { ...(isEdit ? changedFields(form, address) : form) };
 
     if (isEdit && Object.keys(payload).length === 0) {
       setFormError('Nothing has changed yet.');
       return;
     }
+
+    const { errors, values } = validateForm(
+      Object.fromEntries(
+        Object.keys(payload)
+          .filter((name) => CHECKS[name])
+          .map((name) => [name, CHECKS[name](payload[name])]),
+      ),
+    );
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+    // Cleaned values: the phone as its 10 digits, blank optional lines as null.
+    Object.assign(payload, values);
 
     try {
       await onSubmit(payload);
@@ -104,6 +148,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.label}
           onChange={handleChange}
           error={fieldErrors.label}
+          maxLength={60}
           hint="Optional — e.g. Home, Office"
         />
         <Select
@@ -124,13 +169,17 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.recipientName}
           onChange={handleChange}
           error={fieldErrors.recipientName}
+          maxLength={LIMITS.fullName.max}
           required
         />
         <Input
-          label="Contact number"
+          label="Mobile number"
           name="recipientPhone"
           type="tel"
-          autoComplete="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          placeholder="10-digit mobile number"
+          maxLength={16}
           value={form.recipientPhone}
           onChange={handleChange}
           error={fieldErrors.recipientPhone}
@@ -146,6 +195,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
         value={form.line1}
         onChange={handleChange}
         error={fieldErrors.line1}
+        maxLength={LIMITS.addressLine.max}
         required
       />
 
@@ -157,6 +207,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.line2}
           onChange={handleChange}
           error={fieldErrors.line2}
+          maxLength={LIMITS.addressLine.max}
         />
         <Input
           label="Landmark"
@@ -164,6 +215,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.landmark}
           onChange={handleChange}
           error={fieldErrors.landmark}
+          maxLength={LIMITS.landmark.max}
         />
       </div>
 
@@ -175,6 +227,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.city}
           onChange={handleChange}
           error={fieldErrors.city}
+          maxLength={LIMITS.city.max}
           required
         />
         <Input
@@ -184,6 +237,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
           value={form.state}
           onChange={handleChange}
           error={fieldErrors.state}
+          maxLength={LIMITS.state.max}
           required
         />
         <Input

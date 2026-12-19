@@ -35,4 +35,10 @@ export const ERROR_CODES = Object.freeze({
   INTERNAL_ERROR: 'INTERNAL_ERROR',
   /** A buyer's negotiation text held an email address or phone number (Security Fix 5). */
   CONTACT_DETAILS_NOT_ALLOWED: 'CONTACT_DETAILS_NOT_ALLOWED',
+  /**
+   * Phase 3. A wholesale action by an account that is not an approved business
+   * buyer. Its own code so the apps can show "apply / your application is
+   * pending" rather than a bare "not allowed".
+   */
+  B2B_VERIFICATION_REQUIRED: 'B2B_VERIFICATION_REQUIRED',
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
-import { api, authed, registerAndLogin } from '../helpers/api.js';
+import { api, authed, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput } from '../helpers/factories.js';
 import {
   AUCTION_STATUS,
@@ -248,12 +248,10 @@ async function setSettlementTerms({ sellerHoldDays }) {
  * -------------------------------------------------------------------------- */
 
 async function activeAffiliate(admin) {
-  const account = await registerAndLogin();
-  const registered = await authed(account.token).post(`${AFFILIATE}/register`).send({ displayName: 'Promo Partners' });
-  expect(registered.status, JSON.stringify(registered.body)).toBe(201);
-  const affiliateId = registered.body.data.affiliate.id;
+  const account = await applyAsAffiliate({ displayName: 'Promo Partners' });
+  const { affiliateId } = account;
   await authed(admin.token).post(`${ADMIN}/affiliates/${affiliateId}/review`).send({ decision: 'ACTIVATE' });
-  return { ...account, affiliateId, code: registered.body.data.affiliate.referralCode };
+  return account;
 }
 
 async function referredCustomer(affiliate) {

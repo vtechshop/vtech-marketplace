@@ -1,0 +1,135 @@
+# ==========================================================================
+#  B2B VERIFICATION 01 — a customer applies to be a business buyer (Phase 3)
+# ==========================================================================
+#
+# PROVES: while business buyer verification is required, the wholesale home
+# offers no one-tap upgrade — it says where the application stands and opens
+# the account screen. There the customer enters the business details on the
+# SAME account; the application is saved as "Not submitted" and the account
+# stays a customer (no request form, no "New request").
+#
+# PRECONDITIONS: a LOCAL/test server with Settings → "Business buyer
+# verification → Verification required" switched ON. Never production.
+# (The b2b/ flows assume it OFF — run this folder separately.)
+# Documents are not uploaded here: the picker is the system's.
+# LEAVES BEHIND: a throwaway customer (maestro.<RUN_ID>.bbv@example.test) with a
+# DRAFT application, signed in.
+appId: host.exp.exponent
+name: B2B verification 01 - a customer applies on the account
+---
+- runFlow:
+    file: ../affiliate/lib/register.yaml
+    env:
+      REG_ROUTE: /register
+      FIRST: Maestro
+      LAST: Verify
+      REG_EMAIL: ${'maestro.' + RUN_ID + '.bbv@example.test'}
+      AFF_DISPLAY: ''
+
+# ---------------------------------------------------------------- wholesale says where to apply
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b
+- scrollUntilVisible:
+    element:
+      id: "b2b-verification-notice"
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "become-business-buyer"
+- assertVisible: "Business buyer verification"
+- tapOn:
+    id: "b2b-verification-open"
+
+# ---------------------------------------------------------------- the account screen
+- extendedWaitUntil:
+    visible:
+      id: "business-buyer-legal-name"
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-legal-name"
+- inputText: "Maestro Traders"
+- hideKeyboard
+- tapOn:
+    id: "business-buyer-gstin"
+- inputText: "27AAPFU0939F1ZV"
+- hideKeyboard
+- tapOn:
+    id: "business-buyer-pan"
+- inputText: "AAPFU0939F"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-line1"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-line1"
+- inputText: "12 Market Road"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-city"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-city"
+- inputText: "Pune"
+- hideKeyboard
+- tapOn:
+    id: "business-buyer-state"
+- inputText: "Maharashtra"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-pincode"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-pincode"
+- inputText: "411001"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-save"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-save"
+
+# Saved: the application exists, not yet submitted.
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-status"
+    direction: UP
+    timeout: 60000
+- assertVisible: "Not submitted"
+- takeScreenshot: b2b-verification-01-draft
+
+# Submitting without the PAN card and GST certificate is refused by the server.
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "business-buyer-submit"
+- scrollUntilVisible:
+    element:
+      id: "business-buyer-problem"
+    direction: UP
+    timeout: 60000
+
+# ---------------------------------------------------------------- still a customer
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfqs
+- extendedWaitUntil:
+    visible:
+      id: "b2b-verification-notice"
+    timeout: 60000
+- assertNotVisible:
+    id: "rfqs-new"
+- assertVisible: "Finish your business buyer application"

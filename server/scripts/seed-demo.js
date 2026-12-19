@@ -115,9 +115,11 @@ function must(response, what) {
  * `onboardVendor` turns each one into a seller afterwards through
  * POST /vendor/register, which is the only thing that grants the role.
  *
- * The two affiliate accounts are the same story: AFFILIATE is not claimable
- * either, and the affiliate step below already calls POST /affiliate/register
- * for both — so they only ever needed to be customers at the point of signup.
+ * The two affiliate accounts apply the one way anybody can: "Affiliate" on the
+ * Create Account page, i.e. /auth/register with an `affiliateApplication`. That
+ * makes a customer account with a PENDING application and no affiliate role;
+ * the affiliate step below has an administrator approve one of them. The
+ * programme is opened for the Accounts step and put back afterwards.
  *
  * One user, one seller profile, one identity: the account registered here is
  * the same account that gains the role, so nothing is duplicated.
@@ -132,8 +134,20 @@ export const ACCOUNTS = {
   customer: { email: 'audit.customer@example.com', firstName: 'Chitra', lastName: 'Kumar', role: 'CUSTOMER' },
   customer2: { email: 'audit.customer2@example.com', firstName: 'Deepak', lastName: 'Menon', role: 'CUSTOMER' },
   b2bBuyer: { email: 'audit.b2b@example.com', firstName: 'Bala', lastName: 'Procure', role: 'B2B_BUYER' },
-  affiliate: { email: 'audit.affiliate@example.com', firstName: 'Anita', lastName: 'Link', role: 'CUSTOMER' },
-  affiliate2: { email: 'audit.affiliate2@example.com', firstName: 'Arun', lastName: 'Ref', role: 'CUSTOMER' },
+  affiliate: {
+    email: 'audit.affiliate@example.com',
+    firstName: 'Anita',
+    lastName: 'Link',
+    role: 'CUSTOMER',
+    affiliateApplication: { displayName: 'Anita Link', promotionMethod: 'Audit seed' },
+  },
+  affiliate2: {
+    email: 'audit.affiliate2@example.com',
+    firstName: 'Arun',
+    lastName: 'Ref',
+    role: 'CUSTOMER',
+    affiliateApplication: { displayName: 'Arun Ref', promotionMethod: 'Audit seed' },
+  },
 };
 
 /** root → level 1 → level 2, with four leaves. */
@@ -697,10 +711,26 @@ async function main() {
     must(await admin.login(ACCOUNTS.admin.email, PASSWORD), 'admin login');
     note(`admin: ${ACCOUNTS.admin.email} signed in`);
 
+    // Affiliate applications are accepted only while the programme is open.
+    const settingsBefore = await admin.get('/admin/settings');
+    const wasOpen = settingsBefore.body?.data?.settings?.limits?.affiliateRegistrationOpen === true;
+    if (!wasOpen) {
+      must(
+        await admin.patch('/admin/settings', { limits: { affiliateRegistrationOpen: true } }),
+        'open the affiliate programme for the seed',
+      );
+    }
+
     const actors = {};
-    for (const key of Object.keys(ACCOUNTS)) {
-      if (key === 'admin') continue;
-      actors[key] = await ensureAccount(key);
+    try {
+      for (const key of Object.keys(ACCOUNTS)) {
+        if (key === 'admin') continue;
+        actors[key] = await ensureAccount(key);
+      }
+    } finally {
+      if (!wasOpen) {
+        await admin.patch('/admin/settings', { limits: { affiliateRegistrationOpen: false } });
+      }
     }
     actors.admin = admin;
 
@@ -768,15 +798,12 @@ async function main() {
     step('Affiliates');
     for (const key of ['affiliate', 'affiliate2']) {
       // Same shape as /vendor/me: 200 with `{ affiliate: null }` means "no".
+      // The application was made at signup; an account that predates that
+      // has none, and no other way to make one exists.
       const mine = await actors[key].get('/affiliate/me');
       if (!mine.ok || !mine.body?.data?.affiliate) {
-        must(
-          await actors[key].post('/affiliate/register', {
-            displayName: `${ACCOUNTS[key].firstName} ${ACCOUNTS[key].lastName}`,
-            promotionMethod: 'Audit seed',
-          }),
-          `affiliate register ${key}`,
-        );
+        note(`${key}: no affiliate application (account existed before signup-time applications); skipped`);
+        continue;
       }
       // A new application lands PENDING; only an admin ACTIVATE makes it
       // earn. `affiliate` is left ACTIVE and `affiliate2` PENDING on purpose,

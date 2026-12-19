@@ -38,6 +38,8 @@ export const asTone = (tone: string | null | undefined): Tone =>
 export const B2B_PERMISSIONS = {
   quoteRequest: 'b2b:quote:request',
   orderPlace: 'b2b:order:place',
+  /** Phase 3. Your own wholesale history — held by customers too (an applicant keeps their past). */
+  historyRead: 'b2b:history:read:own',
 } as const;
 
 /**

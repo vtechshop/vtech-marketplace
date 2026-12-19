@@ -77,6 +77,7 @@ const Wishlist = lazy(() => import('@/pages/Wishlist'));
 const Profile = lazy(() => import('@/pages/account/Profile'));
 const Addresses = lazy(() => import('@/pages/account/Addresses'));
 const Security = lazy(() => import('@/pages/account/Security'));
+const BusinessBuyer = lazy(() => import('@/pages/account/BusinessBuyer'));
 
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
@@ -119,6 +120,7 @@ const VendorDisputeDetail = lazy(() =>
 const AdminDashboard = lazy(() => import('@/pages/admin/AdminDashboard'));
 const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const AdminAffiliateReview = lazy(() => import('@/pages/admin/AdminAffiliateReview'));
+const AdminBusinessBuyers = lazy(() => import('@/pages/admin/AdminBusinessBuyers'));
 const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const AdminOrders = lazy(() =>
@@ -230,6 +232,9 @@ export const router = createBrowserRouter([
           // Changing your own password needs a session and nothing else; the
           // endpoint asks for the current password itself.
           { path: 'account/security', element: withSuspense(Security) },
+          // Phase 3. Any signed-in account may apply to buy wholesale — this is
+          // the page you visit BEFORE you have the permission.
+          { path: 'account/business-buyer', element: withSuspense(BusinessBuyer) },
           /**
            * Phase L. ONE page for every audience — it switches between the
            * inboxes this account actually has. No permission gate: reading your
@@ -310,7 +315,12 @@ export const router = createBrowserRouter([
              * ever raising a quote request, so borrowing the RFQ gate here
              * would lock out accounts the server would have served.
              */
-            element: <RoleRoute permissions={[PERMISSIONS.CHAT_READ]} />,
+            // Phase 3: CHAT_READ as before, or B2B_HISTORY_READ_OWN (either one) —
+            // so a buyer under review keeps their past threads. The server adds
+            // that such an account must have an application on file.
+            element: (
+              <RoleRoute permissions={[PERMISSIONS.CHAT_READ, PERMISSIONS.B2B_HISTORY_READ_OWN]} />
+            ),
             children: [
               {
                 path: 'b2b/messages/:conversationId',
@@ -320,8 +330,17 @@ export const router = createBrowserRouter([
           },
           {
             element: <RoleRoute permissions={[PERMISSIONS.B2B_QUOTE_REQUEST]} />,
+            children: [{ path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) }],
+          },
+          /**
+           * Phase 3. Your own wholesale history — gated on B2B_HISTORY_READ_OWN,
+           * the permission these endpoints now require. A buyer whose access is
+           * under review or withdrawn keeps reading (and acting on) what they
+           * already have; starting anything new is refused by the server.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_HISTORY_READ_OWN]} />,
             children: [
-              { path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) },
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },
               { path: 'b2b/quotations/:quotationId', element: withSuspense(QuotationDetail) },
@@ -561,6 +580,11 @@ export const router = createBrowserRouter([
             children: [
               { path: 'admin/affiliates', element: withSuspense(AdminAffiliateReview) },
             ],
+          },
+          // Phase 3. Business buyer verification — the permission the API checks.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.B2B_BUYER_VERIFY]} />,
+            children: [{ path: 'admin/business-buyers', element: withSuspense(AdminBusinessBuyers) }],
           },
           {
             element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_ANY]} />,

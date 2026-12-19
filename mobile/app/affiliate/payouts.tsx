@@ -4,6 +4,7 @@ import { Stack } from 'expo-router';
 import {
   useAffiliateBalance,
   useAffiliatePayouts,
+  useAffiliateProfile,
   useRequestAffiliatePayout,
   useSetAffiliateDestination,
 } from '../../src/features/affiliate/useAffiliate';
@@ -251,6 +252,9 @@ export default function AffiliatePayouts() {
   const balanceQuery = useAffiliateBalance();
   const payouts = useAffiliatePayouts();
   const requestPayout = useRequestAffiliatePayout();
+  // A suspended affiliate reads this screen; only an ACTIVE one may change it.
+  const profileQuery = useAffiliateProfile();
+  const canChange = profileQuery.data?.affiliate?.status === 'ACTIVE';
 
   const [showDestination, setShowDestination] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -285,7 +289,7 @@ export default function AffiliatePayouts() {
 
   // What the website offers the button on. Whether the request is honoured is
   // the server's rule; this only avoids offering one that cannot succeed.
-  const canRequest = balance.available > 0 && Boolean(destination?.isPayable);
+  const canRequest = canChange && balance.available > 0 && Boolean(destination?.isPayable);
 
   const openPayout = () => {
     if (!idempotencyKey) setIdempotencyKey(newPayoutIdempotencyKey());
@@ -330,6 +334,12 @@ export default function AffiliatePayouts() {
       }
     >
       <Stack.Screen options={{ title: 'Payouts' }} />
+
+      {profileQuery.data?.affiliate && !canChange ? (
+        <Alert tone="warning" title="View only" testID="payouts-view-only">
+          Your affiliate account is not active, so payouts cannot be requested and bank details cannot be changed. Your earnings and payout history remain available to view.
+        </Alert>
+      ) : null}
 
       <PageHeader
         title="Payouts"
@@ -416,6 +426,7 @@ export default function AffiliatePayouts() {
               variant="secondary"
               size="sm"
               fullWidth={false}
+              disabled={!canChange}
               onPress={() => setShowDestination(true)}
               testID="payout-destination-change"
             />
@@ -428,6 +439,7 @@ export default function AffiliatePayouts() {
             <Button
               title="Add bank details"
               variant="secondary"
+              disabled={!canChange}
               onPress={() => setShowDestination(true)}
               testID="payout-destination-add"
             />

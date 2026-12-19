@@ -70,7 +70,12 @@ const platformSettingSchema = new Schema(
     limits: {
       /** Whether new sellers may register at all. */
       sellerRegistrationOpen: { type: Boolean, default: true },
-      /** Whether the affiliate programme accepts applications. */
+      /**
+       * RETIRED: nothing reads this. It defaulted to true and was never
+       * enforced, so the value stored on a deployment says nothing about an
+       * administrator's intent. `affiliateProgramme.open` below replaced it.
+       * Kept in the schema only so documents that carry it still load.
+       */
       affiliateRegistrationOpen: { type: Boolean, default: true },
       /** Sponsored slots on a listing page. Capped by ADS_MAX_SLOTS in env. */
       maxSponsoredSlots: { type: Number, min: 0, max: 10, default: 3 },
@@ -297,6 +302,60 @@ const platformSettingSchema = new Schema(
       enabledBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     },
 
+    /* --- Affiliate programme -------------------------------------------- */
+
+    /**
+     * Whether the Create Account page accepts affiliate applications.
+     *
+     * CLOSED by default, and closed until a Super Admin opens it: who pays the
+     * commission and the programme's policy are business decisions, and a
+     * deploy must never open a programme nobody has decided to run. The admin
+     * API still calls this `limits.affiliateRegistrationOpen`, so the existing
+     * switch drives it — but it is stored HERE, under a new name, so a value
+     * the retired field happened to hold cannot open it by accident.
+     *
+     * Closing it stops new applications only. Existing affiliates, pending
+     * reviews and earned commission are untouched.
+     */
+    affiliateProgramme: {
+      open: { type: Boolean, default: false },
+      changedAt: { type: Date, default: null },
+      changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+
+    /**
+     * Phase 3 — business buyer verification.
+     *
+     * `enforced` OFF (the default) keeps today's behaviour exactly: the old
+     * self-upgrade to business buyer still works and no wholesale action is
+     * checked against an application. ON applies the new rules. The safe order
+     * is: run migration 031, review the notice, THEN switch it on.
+     *
+     * PAN and GST certificate are always required whatever
+     * `requiredDocumentTypes` holds — the service adds them back. Numbers that
+     * are null mean "not decided": no cooldown, no cap, never auto-delete.
+     */
+    b2bVerification: {
+      enforced: { type: Boolean, default: false },
+      requiredDocumentTypes: { type: [String], default: () => ['PAN_CARD', 'GST_CERTIFICATE'] },
+      optionalDocumentTypes: {
+        type: [String],
+        default: () => [
+          'PARTNERSHIP_DEED',
+          'UDYAM_CERTIFICATE',
+          'SHOP_ESTABLISHMENT_LICENCE',
+          'TRADE_LICENCE',
+          'INCORPORATION_CERTIFICATE',
+        ],
+      },
+      acceptMaskedAadhaar: { type: Boolean, default: false },
+      reapplyCooldownDays: { type: Number, default: null, min: 0 },
+      maxApplicationsPerAccount: { type: Number, default: null, min: 1 },
+      documentRetentionDays: { type: Number, default: null, min: 1 },
+      changedAt: { type: Date, default: null },
+      changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },
   {
@@ -352,7 +411,8 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
     },
     limits: {
       sellerRegistrationOpen: this.limits?.sellerRegistrationOpen ?? true,
-      affiliateRegistrationOpen: this.limits?.affiliateRegistrationOpen ?? true,
+      // Stored as `affiliateProgramme.open`; see the schema note.
+      affiliateRegistrationOpen: this.affiliateProgramme?.open ?? false,
       maxSponsoredSlots: this.limits?.maxSponsoredSlots ?? 3,
     },
     /**
@@ -377,6 +437,16 @@ platformSettingSchema.methods.toAdminJSON = function toAdminJSON() {
     aiAutoApprove: {
       enabled: this.aiAutoApprove?.enabled ?? false,
       enabledAt: this.aiAutoApprove?.enabledAt ?? null,
+    },
+    b2bVerification: {
+      enforced: this.b2bVerification?.enforced ?? false,
+      requiredDocumentTypes: [...(this.b2bVerification?.requiredDocumentTypes ?? ['PAN_CARD', 'GST_CERTIFICATE'])],
+      optionalDocumentTypes: [...(this.b2bVerification?.optionalDocumentTypes ?? [])],
+      acceptMaskedAadhaar: this.b2bVerification?.acceptMaskedAadhaar ?? false,
+      reapplyCooldownDays: this.b2bVerification?.reapplyCooldownDays ?? null,
+      maxApplicationsPerAccount: this.b2bVerification?.maxApplicationsPerAccount ?? null,
+      documentRetentionDays: this.b2bVerification?.documentRetentionDays ?? null,
+      changedAt: this.b2bVerification?.changedAt ?? null,
     },
     updatedAt: this.updatedAt,
   };

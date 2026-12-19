@@ -55,6 +55,9 @@ name: Wholesale 01 - a new customer becomes a business buyer
 - tapOn:
     id: "register-password"
 - inputText: ${PASSWORD}
+- tapOn:
+    id: "register-confirmPassword"
+- inputText: ${PASSWORD}
 - hideKeyboard
 - scrollUntilVisible:
     element:

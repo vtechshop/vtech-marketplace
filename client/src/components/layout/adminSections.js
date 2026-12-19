@@ -58,6 +58,13 @@ export const ADMIN_SECTIONS = [
     group: 'commerce',
     permission: PERMISSIONS.SPONSORSHIP_MODERATE,
   },
+  // Phase 3. Business buyer verification — PAN, GST and documents.
+  {
+    to: '/admin/business-buyers',
+    label: 'Business buyers',
+    group: 'commerce',
+    permission: PERMISSIONS.B2B_BUYER_VERIFY,
+  },
   {
     to: '/admin/affiliates',
     label: 'Affiliates',
@@ -110,6 +117,7 @@ export const ADMIN_ICON_PATHS = {
   '/admin/disputes': 'M12 3 3 20h18zM12 10v4M12 17h.01',
   '/admin/ads': 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6',
   '/admin/affiliates': 'M3 11l4-4 5 3 5-3 4 4-9 8zM12 10v9',
+  '/admin/business-buyers': 'M4 20V8l8-4 8 4v12M9 20v-6h6v6M4 20h16',
   '/admin/sponsored-spaces': 'M3 4h18v6H3zM3 14h8v6H3zM15 14h6v6h-6z',
   '/admin/ad-auctions': 'M14 4l6 6M11 7l6 6M4 20l8-8M9 5l10 10',
   '/admin/ad-content': 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',

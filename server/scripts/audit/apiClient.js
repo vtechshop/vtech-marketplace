@@ -211,7 +211,7 @@ export class Actor {
    *
    * @returns {Promise<{created: boolean, outcome: 'SIGNED_IN'|'REGISTERED'|'LOGIN_FAILED'|'REGISTRATION_REFUSED', response: object, login: object, register: (object|null)}>}
    */
-  async registerOrLogin({ firstName, lastName, email, password, phone, role }) {
+  async registerOrLogin({ firstName, lastName, email, password, phone, role, affiliateApplication }) {
     const loggedIn = await this.login(email, password);
     if (loggedIn.ok) {
       return { created: false, outcome: 'SIGNED_IN', response: loggedIn, login: loggedIn, register: null };
@@ -224,6 +224,8 @@ export class Actor {
       password,
       ...(phone ? { phone } : {}),
       ...(role ? { role } : {}),
+      // "Affiliate" on Create Account: the only way an application is made.
+      ...(affiliateApplication ? { affiliateApplication } : {}),
     });
 
     if (registered.status === 201) {

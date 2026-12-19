@@ -2,7 +2,6 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendPaginated } from '../../../utils/ApiResponse.js';
 import affiliateService from '../../../services/affiliate.service.js';
 import Commission from '../../../models/Commission.js';
-import { AFFILIATE_STATUS } from '../../../constants/status.js';
 
 /**
  * Administrative affiliate management. Person 2.
@@ -73,14 +72,16 @@ export const reviewAffiliate = asyncHandler(async (req, res) => {
       profile = await affiliateService.suspend(affiliateId, context);
       break;
     case 'REJECT':
-      profile = await affiliateService.setStatus(affiliateId, AFFILIATE_STATUS.REJECTED, context);
+      // Its own transition, audit action and email; never logged as a suspension.
+      profile = await affiliateService.reject(affiliateId, context);
       break;
     default:
-      profile = await affiliateService.setStatus(affiliateId, AFFILIATE_STATUS.CLOSED, context);
+      profile = await affiliateService.close(affiliateId, context);
   }
 
+  const PAST = { ACTIVATE: 'activated', SUSPEND: 'suspended', REJECT: 'rejected', CLOSE: 'closed' };
   return sendSuccess(res, {
-    message: `Affiliate ${decision.toLowerCase()}d`,
+    message: `Affiliate ${PAST[decision]}`,
     data: { affiliate: profile.toAdminJSON() },
   });
 });

@@ -6,6 +6,7 @@ import { PasswordInput } from '@/components/ui/PasswordInput';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { resetPassword } from '@/features/auth/auth.api';
+import { LIMITS, checkNewPassword, checkPasswordConfirmation } from '@/lib/fieldRules';
 
 /**
  * Choose a new password, using the token from the emailed link.
@@ -41,16 +42,21 @@ export function ResetPassword() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (isSubmitting) return;
     setFormError(null);
     setFieldErrors({});
 
     /**
-     * Checked here and nowhere else. The confirmation field is a typo guard for
-     * the person typing, not a security control, so the server never sees it —
-     * there is nothing for it to verify that it does not already know.
+     * The server's password rule (lib/fieldRules.js), checked before sending.
+     *
+     * The confirmation is checked here and nowhere else: it is a typo guard
+     * for the person typing, not a security control, so the server never sees
+     * it. There is nothing for it to verify that it does not already know.
      */
-    if (form.newPassword !== form.confirmPassword) {
-      setFieldErrors({ confirmPassword: 'Both passwords must match' });
+    const passwordError = checkNewPassword(form.newPassword).error;
+    const mismatch = checkPasswordConfirmation(form.newPassword, form.confirmPassword);
+    if (passwordError || mismatch) {
+      setFieldErrors({ newPassword: passwordError ?? undefined, confirmPassword: mismatch ?? undefined });
       return;
     }
 
@@ -120,6 +126,8 @@ export function ResetPassword() {
             value={form.newPassword}
             onChange={handleChange}
             error={fieldErrors.newPassword}
+            hint="8 to 64 characters, with an uppercase letter, a lowercase letter and a number."
+            maxLength={LIMITS.password.max}
             required
           />
 

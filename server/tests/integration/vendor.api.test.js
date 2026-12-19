@@ -30,7 +30,7 @@ const sellerInput = (overrides = {}) => ({
   contactPerson: 'A Person',
   businessEmail: 'trade@example.test',
   businessPhone: '+91 98765 43210',
-  gstNumber: '33ABCDE1234F1Z5',
+  gstNumber: '33ABCDE1234F1Z7',
   address: { line1: '1 Trade Street', city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' },
   ...overrides,
 });

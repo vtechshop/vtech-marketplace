@@ -3,9 +3,22 @@ import { ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { api, ApiError } from '../../src/api/client';
-import { ENDPOINTS } from '../../src/api/endpoints';
-import { AFFILIATE_PROGRAMME_OPEN } from '../../src/features/affiliate/programme';
+import { useRegistrationOptions } from '../../src/features/affiliate/useAffiliate';
 import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen, PasswordInput } from '../../src/ui';
+import {
+  LIMITS,
+  checkBusinessName,
+  checkEmail,
+  checkFirstName,
+  checkGstin,
+  checkGstinMatchesPan,
+  checkLastName,
+  checkPan,
+  checkNewPassword,
+  checkPasswordConfirmation,
+  checkWebsite,
+} from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
 
 /**
  * ==========================================================================
@@ -22,10 +35,22 @@ import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen,
  * obtained by editing it. Selling and promoting are not roles somebody picks:
  * each is a PROFILE an administrator reviews.
  *
- * So choosing Vendor or Affiliate registers an ordinary CUSTOMER account and
- * then calls the one route that creates the profile and grants the role
- * together — `POST /vendor/register` or `POST /affiliate/register` — leaving the
- * application PENDING. The role is never sent to `/auth/register`.
+ * So choosing Vendor registers an ordinary CUSTOMER account and then calls
+ * `POST /vendor/register`, which creates the profile and grants the role
+ * together, leaving the application PENDING. VENDOR is never sent to
+ * `/auth/register`.
+ *
+ * AFFILIATE: THIS SCREEN IS THE ONLY PLACE TO APPLY. One request —
+ * `POST /auth/register` with an `affiliateApplication` — makes the customer
+ * account and a PENDING application together, with NO affiliate role (that
+ * comes with an administrator's approval). Applications are accepted only
+ * while a Super Admin has the programme open (`GET /auth/registration-options`);
+ * while it is closed the option still shows, says so, and cannot be submitted.
+ *
+ * BUSINESS BUYER (Phase 3). While a Super Admin has verification on
+ * (`b2bVerificationRequired`), Business buyer asks for the legal name, GSTIN
+ * and PAN and sends `businessApplication`: a CUSTOMER account with a DRAFT
+ * application, finished (documents) on the account screen. Off: as before.
  *
  * ---------------------------------------------------------------------------
  * TWO STEPS CAN HALF-SUCCEED
@@ -37,15 +62,12 @@ import { Alert, AppText, Button, Input, Select, colors, spacing, KeyboardScreen,
 
 /**
  * `constants/roles.js` `REGISTRATION_ACCOUNT_TYPES`, with the website's words.
- * Affiliate is offered only while the programme is open (`affiliate/programme.ts`).
  */
 const ACCOUNT_TYPES = [
   { value: 'CUSTOMER', label: 'Customer', detail: 'Shop and track your orders.' },
   { value: 'B2B_BUYER', label: 'Business buyer', detail: 'Buy at wholesale terms and request quotes.' },
   { value: 'VENDOR', label: 'Vendor', detail: 'Sell to both retail and business buyers.' },
-  ...(AFFILIATE_PROGRAMME_OPEN
-    ? [{ value: 'AFFILIATE', label: 'Affiliate', detail: 'Promote listings and earn commission.' }]
-    : []),
+  { value: 'AFFILIATE', label: 'Affiliate', detail: 'Promote listings and earn commission.' },
 ];
 
 /** `constants/seller.js` — the server's `SELLER_TYPES`, which `registerSellerSchema` validates against. */
@@ -66,30 +88,42 @@ const VENDOR_REGISTER = '/vendor/register';
 export default function RegisterScreen() {
   const router = useRouter();
   const { signUp, refreshProfile } = useAuth();
+  const registrationOptions = useRegistrationOptions();
+  const affiliateOpen = registrationOptions.data?.affiliateRegistrationOpen === true;
+  const businessVerification = registrationOptions.data?.b2bVerificationRequired === true;
 
   const [form, setForm] = useState({
     firstName: '',
     lastName: '',
     email: '',
     password: '',
+    // Checked here only; never sent.
+    confirmPassword: '',
     role: 'CUSTOMER',
     // Sent only when the account type is Vendor. The server validates both.
     businessName: '',
     sellerType: 'RETAILER',
     // Sent only when the account type is Affiliate.
     displayName: '',
+    website: '',
+    // Sent only for Business buyer while verification is required.
+    legalName: '',
+    gstin: '',
+    pan: '',
   });
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   /** The address already has an account: the way out is signing in, not this form. */
   const [emailTaken, setEmailTaken] = useState(false);
-  /** The account exists and the seller or affiliate profile does not. */
+  /** The account exists and the seller profile does not. */
   const [profileStepFailed, setProfileStepFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const isVendor = form.role === 'VENDOR';
   const isAffiliate = form.role === 'AFFILIATE';
-  const joinsAfterSignup = isVendor || isAffiliate;
+  const isBusinessApplicant = form.role === 'B2B_BUYER' && businessVerification;
+  // Affiliate, chosen while applications are closed (or not yet known).
+  const affiliateUnavailable = isAffiliate && !affiliateOpen;
 
   const set = (key: keyof typeof form) => (value: string) => {
     setForm((previous) => ({ ...previous, [key]: value }));
@@ -102,6 +136,45 @@ export default function RegisterScreen() {
   };
 
   const onSubmit = async () => {
+    // A second tap while the first request is in flight does nothing.
+    if (submitting || affiliateUnavailable) return;
+
+    /**
+     * The server's own rules — `src/lib/fieldRules.js` is a byte-for-byte copy
+     * of the server's and the website's — checked before anything is sent, so
+     * every problem shows at once. The server checks everything again.
+     */
+    const { errors, values } = validateForm({
+      firstName: checkFirstName(form.firstName),
+      lastName: checkLastName(form.lastName),
+      email: checkEmail(form.email),
+      password: checkNewPassword(form.password),
+      confirmPassword: checkPasswordConfirmation(form.password, form.confirmPassword),
+      ...(isVendor ? { businessName: checkBusinessName(form.businessName) } : {}),
+      ...(isAffiliate
+        ? {
+            displayName: checkBusinessName(form.displayName, { label: 'Display name', ...LIMITS.displayName }),
+            website: checkWebsite(form.website),
+          }
+        : {}),
+      ...(isBusinessApplicant
+        ? (() => {
+            const gstin = checkGstin(form.gstin);
+            const pan = checkPan(form.pan);
+            return {
+              legalName: checkBusinessName(form.legalName, { label: 'Legal business name' }),
+              gstin: gstin.error ? gstin : { value: gstin.value, error: checkGstinMatchesPan(gstin.value, pan.value) },
+              pan,
+            };
+          })()
+        : {}),
+    });
+    if (Object.keys(errors).length > 0) {
+      setError(null);
+      setFieldErrors(errors);
+      return;
+    }
+
     setError(null);
     setFieldErrors({});
     setEmailTaken(false);
@@ -111,36 +184,57 @@ export default function RegisterScreen() {
     let accountCreated = false;
 
     try {
-      // Neither VENDOR nor AFFILIATE is ever sent to /auth/register — see the
-      // header. Both are granted by the route that creates their profile.
-      await signUp({
-        firstName: form.firstName,
-        lastName: form.lastName,
-        email: form.email.trim(),
-        password: form.password,
-        role: joinsAfterSignup ? 'CUSTOMER' : form.role,
-      });
+      const identity = {
+        firstName: values.firstName,
+        lastName: values.lastName,
+        email: values.email,
+        password: values.password,
+      };
+
+      if (isAffiliate) {
+        // One request: the account and its PENDING application, together.
+        await signUp({
+          ...identity,
+          role: 'CUSTOMER',
+          affiliateApplication: {
+            displayName: values.displayName,
+            ...(values.website ? { website: values.website } : {}),
+          },
+        });
+        router.replace('/affiliate' as never);
+        return;
+      }
+
+      if (isBusinessApplicant) {
+        // One request: a customer account and a DRAFT application, together.
+        await signUp({
+          ...identity,
+          role: 'B2B_BUYER',
+          businessApplication: { legalName: values.legalName, gstin: values.gstin, pan: values.pan },
+        });
+        router.replace('/account/business-buyer' as never);
+        return;
+      }
+
+      // VENDOR is never sent to /auth/register — see the header. It is granted
+      // by the route that creates the seller profile.
+      await signUp({ ...identity, role: isVendor ? 'CUSTOMER' : form.role });
       accountCreated = true;
 
-      if (!joinsAfterSignup) {
+      if (!isVendor) {
         router.replace('/(tabs)');
         return;
       }
 
-      if (isAffiliate) {
-        // The referral code is issued server-side; only a display name is asked.
-        await api.post(ENDPOINTS.affiliate.register, { displayName: form.displayName.trim() });
-      } else {
-        await api.post(VENDOR_REGISTER, {
-          businessName: form.businessName.trim(),
-          sellerType: form.sellerType,
-        });
-      }
+      await api.post(VENDOR_REGISTER, {
+        businessName: values.businessName,
+        sellerType: form.sellerType,
+      });
 
       // The role was just granted, so the session's copy of the account is out
       // of date. Best effort: the workspace reads the server again regardless.
       await refreshProfile().catch(() => {});
-      router.replace((isAffiliate ? '/affiliate' : '/vendor') as never);
+      router.replace('/vendor' as never);
     } catch (caught) {
       const apiError = caught as ApiError;
       setFieldErrors(
@@ -159,8 +253,10 @@ export default function RegisterScreen() {
        * server again and shows its answer there.
        */
       if (accountCreated) {
-        router.replace((isAffiliate ? '/affiliate' : '/vendor/onboarding') as never);
+        router.replace('/vendor/onboarding' as never);
       }
+      // The switch may have been turned off while the form was open.
+      if (isAffiliate) void registrationOptions.refetch();
       // Only this one status, and only from the server. Guessing from the
       // message would send somebody to sign in over what was a network error.
       setEmailTaken(!accountCreated && apiError.status === 409);
@@ -169,11 +265,13 @@ export default function RegisterScreen() {
     }
   };
 
+  // Everything filled in. Whether it is VALID is checked on submit, with messages.
   const complete =
-    Boolean(form.firstName && form.lastName && form.email) &&
-    form.password.length >= 8 &&
+    Boolean(form.firstName.trim() && form.lastName.trim() && form.email.trim()) &&
+    Boolean(form.password && form.confirmPassword) &&
     (!isVendor || form.businessName.trim().length > 0) &&
-    (!isAffiliate || form.displayName.trim().length >= 2);
+    (!isAffiliate || (affiliateOpen && form.displayName.trim().length > 0)) &&
+    (!isBusinessApplicant || Boolean(form.legalName.trim() && form.gstin.trim() && form.pan.trim()));
 
   const accountType = ACCOUNT_TYPES.find((type) => type.value === form.role);
 
@@ -205,13 +303,11 @@ export default function RegisterScreen() {
                   Your account was created and you are signed in.
                 </AppText>
                 <Button
-                  title={isAffiliate ? 'Finish joining the programme' : 'Finish setting up selling'}
+                  title="Finish setting up selling"
                   variant="secondary"
                   size="sm"
                   fullWidth={false}
-                  onPress={() =>
-                    router.replace((isAffiliate ? '/affiliate' : '/vendor/onboarding') as never)
-                  }
+                  onPress={() => router.replace('/vendor/onboarding' as never)}
                   testID="register-finish-profile"
                 />
               </>
@@ -246,6 +342,7 @@ export default function RegisterScreen() {
           value={form.firstName}
           onChangeText={set('firstName')}
           error={fieldErrors.firstName}
+          maxLength={LIMITS.firstName.max}
           autoComplete="given-name"
           editable={!profileStepFailed}
           testID="register-firstName"
@@ -255,6 +352,7 @@ export default function RegisterScreen() {
           value={form.lastName}
           onChangeText={set('lastName')}
           error={fieldErrors.lastName}
+          maxLength={LIMITS.lastName.max}
           autoComplete="family-name"
           editable={!profileStepFailed}
           testID="register-lastName"
@@ -264,6 +362,7 @@ export default function RegisterScreen() {
           value={form.email}
           onChangeText={set('email')}
           error={fieldErrors.email}
+          maxLength={LIMITS.email.max}
           placeholder="you@example.com"
           autoCapitalize="none"
           keyboardType="email-address"
@@ -277,12 +376,25 @@ export default function RegisterScreen() {
           value={form.password}
           onChangeText={set('password')}
           error={fieldErrors.password}
-          hint="At least 8 characters, including a letter and a number."
+          hint="8 to 64 characters, with an uppercase letter, a lowercase letter and a number."
+          maxLength={LIMITS.password.max}
           autoCapitalize="none"
           autoComplete="new-password"
           textContentType="newPassword"
           editable={!profileStepFailed}
           testID="register-password"
+        />
+        <PasswordInput
+          label="Confirm password"
+          value={form.confirmPassword}
+          onChangeText={set('confirmPassword')}
+          error={fieldErrors.confirmPassword}
+          maxLength={LIMITS.password.max}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          textContentType="newPassword"
+          editable={!profileStepFailed}
+          testID="register-confirmPassword"
         />
 
         <View>
@@ -304,16 +416,78 @@ export default function RegisterScreen() {
           ) : null}
         </View>
 
-        {/* Only a display name is required; the rest is filled in on the affiliate profile. */}
-        {isAffiliate ? (
-          <Input
-            label="Display name"
-            value={form.displayName}
-            onChangeText={set('displayName')}
-            error={fieldErrors.displayName}
-            hint="How you are identified in the programme."
-            testID="register-displayName"
-          />
+        {/* Affiliate while applications are closed: say so, ask for nothing. */}
+        {affiliateUnavailable ? (
+          <Alert tone="warning" title="Affiliate registration is currently unavailable" testID="register-affiliate-unavailable">
+            {registrationOptions.isPending
+              ? 'Checking whether applications are open…'
+              : 'We are not accepting affiliate applications right now. Please check again later, or create a customer account.'}
+          </Alert>
+        ) : null}
+
+        {isBusinessApplicant ? (
+          <>
+            <Input
+              label="Legal business name"
+              value={form.legalName}
+              onChangeText={set('legalName')}
+              error={fieldErrors['businessApplication.legalName'] ?? fieldErrors.legalName}
+              maxLength={LIMITS.businessName.max}
+              testID="register-legalName"
+            />
+            <Input
+              label="GSTIN"
+              value={form.gstin}
+              onChangeText={set('gstin')}
+              error={fieldErrors['businessApplication.gstin'] ?? fieldErrors.gstin}
+              autoCapitalize="characters"
+              maxLength={15}
+              testID="register-gstin"
+            />
+            <Input
+              label="PAN"
+              value={form.pan}
+              onChangeText={set('pan')}
+              error={fieldErrors['businessApplication.pan'] ?? fieldErrors.pan}
+              autoCapitalize="characters"
+              maxLength={10}
+              testID="register-pan"
+            />
+            <AppText variant="caption" color={colors.muted}>
+              Next, upload your PAN card and GST certificate from your account. Wholesale buying opens once our
+              team approves your application.
+            </AppText>
+          </>
+        ) : null}
+
+        {isAffiliate && affiliateOpen ? (
+          <>
+            <Input
+              label="Display name"
+              value={form.displayName}
+              onChangeText={set('displayName')}
+              error={fieldErrors['affiliateApplication.displayName'] ?? fieldErrors.displayName}
+              maxLength={LIMITS.displayName.max}
+              hint="How you are identified in the programme."
+              testID="register-displayName"
+            />
+            <Input
+              label="Website or channel"
+              value={form.website}
+              onChangeText={set('website')}
+              error={fieldErrors['affiliateApplication.website'] ?? fieldErrors.website}
+              maxLength={LIMITS.website.max}
+              placeholder="https://"
+              keyboardType="url"
+              autoCapitalize="none"
+              autoCorrect={false}
+              hint="Optional."
+              testID="register-website"
+            />
+            <AppText variant="caption" color={colors.muted}>
+              Your application is reviewed by our team. Affiliate features open once it is approved.
+            </AppText>
+          </>
         ) : null}
 
         {/* The only two fields `registerSellerSchema` requires. The rest is onboarding's. */}
@@ -324,6 +498,7 @@ export default function RegisterScreen() {
               value={form.businessName}
               onChangeText={set('businessName')}
               error={fieldErrors.businessName}
+              maxLength={LIMITS.businessName.max}
               testID="register-businessName"
             />
             <View>

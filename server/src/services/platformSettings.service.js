@@ -6,6 +6,7 @@ import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import env from '../config/env.js';
 import ApiError from '../utils/ApiError.js';
 import { PERMISSIONS, hasPermission } from '../constants/permissions.js';
+import { ALWAYS_REQUIRED_DOCUMENTS, BUYER_DOCUMENT_TYPES } from '../constants/b2bVerification.js';
 
 /**
  * ==========================================================================
@@ -106,7 +107,7 @@ export async function update(patch = {}, { actorId, req } = {}) {
     supportEmail: settings.supportEmail,
     maintenanceEnabled: settings.maintenance?.enabled ?? false,
     sellerRegistrationOpen: settings.limits?.sellerRegistrationOpen ?? true,
-    affiliateRegistrationOpen: settings.limits?.affiliateRegistrationOpen ?? true,
+    affiliateRegistrationOpen: settings.affiliateProgramme?.open ?? false,
     maxSponsoredSlots: settings.limits?.maxSponsoredSlots ?? 3,
     platformFeeBasisPoints: settings.settlement?.platformFeeBasisPoints ?? 1000,
     b2cFeeBasisPoints: settings.settlement?.b2cFeeBasisPoints ?? null,
@@ -118,6 +119,7 @@ export async function update(patch = {}, { actorId, req } = {}) {
     codEnabled: settings.cod?.enabled ?? false,
     codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
     aiAutoApproveEnabled: settings.aiAutoApprove?.enabled ?? false,
+    b2bVerification: b2bVerificationSnapshot(settings),
   };
 
   /**
@@ -157,7 +159,14 @@ export async function update(patch = {}, { actorId, req } = {}) {
     settings.limits.sellerRegistrationOpen = patch.limits.sellerRegistrationOpen;
   }
   if (patch.limits?.affiliateRegistrationOpen !== undefined) {
-    settings.limits.affiliateRegistrationOpen = patch.limits.affiliateRegistrationOpen;
+    // The switch keeps its API name; the value lives in `affiliateProgramme`
+    // (see models/PlatformSetting.js), with who changed it and when.
+    if (!settings.affiliateProgramme) settings.affiliateProgramme = {};
+    if (settings.affiliateProgramme.open !== patch.limits.affiliateRegistrationOpen) {
+      settings.affiliateProgramme.changedAt = new Date();
+      settings.affiliateProgramme.changedBy = actorId ?? null;
+    }
+    settings.affiliateProgramme.open = patch.limits.affiliateRegistrationOpen;
   }
   if (patch.limits?.maxSponsoredSlots !== undefined) {
     settings.limits.maxSponsoredSlots = patch.limits.maxSponsoredSlots;
@@ -230,6 +239,8 @@ export async function update(patch = {}, { actorId, req } = {}) {
     }
   }
 
+  applyB2bVerificationPatch(settings, patch.b2bVerification, actorId);
+
   settings.updatedBy = actorId ?? null;
   await settings.save();
 
@@ -240,7 +251,7 @@ export async function update(patch = {}, { actorId, req } = {}) {
     supportEmail: settings.supportEmail,
     maintenanceEnabled: settings.maintenance.enabled,
     sellerRegistrationOpen: settings.limits.sellerRegistrationOpen,
-    affiliateRegistrationOpen: settings.limits.affiliateRegistrationOpen,
+    affiliateRegistrationOpen: settings.affiliateProgramme?.open ?? false,
     maxSponsoredSlots: settings.limits.maxSponsoredSlots,
     platformFeeBasisPoints: settings.settlement.platformFeeBasisPoints,
     sellerHoldDays: settings.settlement.sellerHoldDays,
@@ -250,6 +261,7 @@ export async function update(patch = {}, { actorId, req } = {}) {
     codEnabled: settings.cod?.enabled ?? false,
     codMaxOrderAmount: settings.cod?.maxOrderAmount ?? null,
     aiAutoApproveEnabled: settings.aiAutoApprove?.enabled ?? false,
+    b2bVerification: b2bVerificationSnapshot(settings),
   };
 
   await recordAudit({
@@ -308,6 +320,97 @@ export async function update(patch = {}, { actorId, req } = {}) {
   }
 
   return settings;
+}
+
+/**
+ * Whether the Create Account page accepts affiliate applications right now.
+ * Closed unless a Super Admin opened it (models/PlatformSetting.js).
+ */
+/* -------------------------------------------------------------------------- *
+ * Phase 3 — business buyer verification
+ * -------------------------------------------------------------------------- */
+
+function b2bVerificationSnapshot(settings) {
+  const block = settings.b2bVerification ?? {};
+  return {
+    enforced: block.enforced ?? false,
+    requiredDocumentTypes: [...(block.requiredDocumentTypes ?? [])],
+    optionalDocumentTypes: [...(block.optionalDocumentTypes ?? [])],
+    acceptMaskedAadhaar: block.acceptMaskedAadhaar ?? false,
+    reapplyCooldownDays: block.reapplyCooldownDays ?? null,
+    maxApplicationsPerAccount: block.maxApplicationsPerAccount ?? null,
+    documentRetentionDays: block.documentRetentionDays ?? null,
+  };
+}
+
+/**
+ * Field by field, like the rest of `update()`. PAN and GST certificate are
+ * put back into the required list whatever the patch says: the owner decided
+ * they are always mandatory, and a setting must not be able to undo that.
+ */
+function applyB2bVerificationPatch(settings, patch, actorId) {
+  if (!patch) return;
+  if (!settings.b2bVerification) settings.b2bVerification = {};
+  const block = settings.b2bVerification;
+
+  if (patch.enforced !== undefined && block.enforced !== patch.enforced) {
+    block.enforced = patch.enforced;
+    block.changedAt = new Date();
+    block.changedBy = actorId ?? null;
+  }
+  if (patch.requiredDocumentTypes !== undefined) {
+    block.requiredDocumentTypes = [
+      ...new Set([...ALWAYS_REQUIRED_DOCUMENTS, ...patch.requiredDocumentTypes]),
+    ];
+  }
+  if (patch.optionalDocumentTypes !== undefined) {
+    block.optionalDocumentTypes = [...new Set(patch.optionalDocumentTypes)];
+  }
+  // A type is never both: required wins.
+  if (patch.requiredDocumentTypes !== undefined || patch.optionalDocumentTypes !== undefined) {
+    const required = new Set(block.requiredDocumentTypes ?? []);
+    block.optionalDocumentTypes = (block.optionalDocumentTypes ?? []).filter((type) => !required.has(type));
+  }
+  if (patch.acceptMaskedAadhaar !== undefined) block.acceptMaskedAadhaar = patch.acceptMaskedAadhaar;
+  if (patch.reapplyCooldownDays !== undefined) block.reapplyCooldownDays = patch.reapplyCooldownDays;
+  if (patch.maxApplicationsPerAccount !== undefined) {
+    block.maxApplicationsPerAccount = patch.maxApplicationsPerAccount;
+  }
+  if (patch.documentRetentionDays !== undefined) block.documentRetentionDays = patch.documentRetentionDays;
+}
+
+/**
+ * The verification policy, every default resolved. Unreadable settings read
+ * as NOT enforced — the legacy behaviour, which is what production runs today.
+ */
+export async function b2bVerificationConfig({ fresh = false } = {}) {
+  const settings = await current({ fresh });
+  const block = settings?.b2bVerification ?? {};
+  const required = [...new Set([...ALWAYS_REQUIRED_DOCUMENTS, ...(block.requiredDocumentTypes ?? [])])];
+  const optional = (block.optionalDocumentTypes ?? []).filter((type) => !required.includes(type));
+  if (block.acceptMaskedAadhaar === true && !optional.includes(BUYER_DOCUMENT_TYPES.MASKED_AADHAAR)) {
+    optional.push(BUYER_DOCUMENT_TYPES.MASKED_AADHAAR);
+  }
+  return {
+    enforced: block.enforced === true,
+    requiredDocumentTypes: required.filter((type) => type !== BUYER_DOCUMENT_TYPES.MASKED_AADHAAR),
+    // Aadhaar is never required (owner's decision): only offered, and only when allowed.
+    optionalDocumentTypes: block.acceptMaskedAadhaar === true
+      ? optional
+      : optional.filter((type) => type !== BUYER_DOCUMENT_TYPES.MASKED_AADHAAR),
+    acceptMaskedAadhaar: block.acceptMaskedAadhaar === true,
+    reapplyCooldownDays: Number.isInteger(block.reapplyCooldownDays) ? block.reapplyCooldownDays : null,
+    maxApplicationsPerAccount: Number.isInteger(block.maxApplicationsPerAccount)
+      ? block.maxApplicationsPerAccount
+      : null,
+    documentRetentionDays: Number.isInteger(block.documentRetentionDays) ? block.documentRetentionDays : null,
+  };
+}
+
+export async function affiliateRegistrationOpen({ fresh = false } = {}) {
+  const settings = await current({ fresh });
+  // Unreadable settings read as closed: the safe direction for opening a programme.
+  return settings?.affiliateProgramme?.open === true;
 }
 
 /**
@@ -382,6 +485,8 @@ export function feeBasisPointsForChannel(config, channel) {
 }
 
 export const platformSettingsService = Object.freeze({
+  affiliateRegistrationOpen,
+  b2bVerificationConfig,
   settlementConfig,
   codConfig,
   feeBasisPointsForChannel,

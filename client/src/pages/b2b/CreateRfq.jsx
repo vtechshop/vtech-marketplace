@@ -11,6 +11,8 @@ import { toMinor } from '@/lib/money';
 import { useCreateRfq } from '@/features/b2b/useB2B';
 import { WholesaleProductPicker } from '@/features/b2b/WholesaleProductPicker';
 import { ContactDetailsNotice, ContactDetailsErrors } from '@/features/b2b/ContactDetailsNotice';
+import { LIMITS, checkCity, checkPincode, checkState } from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
 
 /**
  * Create a request for quotation.
@@ -78,7 +80,21 @@ export function CreateRfq() {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (createRfq.isPending) return;
     setFieldErrors({});
+
+    // Delivery details are optional; whatever is typed must be valid
+    // (lib/fieldRules.js, the server's own rules). Keys match the server's.
+    const optional = { required: false };
+    const deliveryCheck = validateForm({
+      'delivery.city': checkCity(delivery.city, { label: 'Delivery city', ...optional }),
+      'delivery.state': checkState(delivery.state, optional),
+      'delivery.pincode': checkPincode(delivery.pincode, optional),
+    });
+    if (!deliveryCheck.ok) {
+      setFieldErrors(deliveryCheck.errors);
+      return;
+    }
 
     const payload = {
       lines: lines
@@ -93,7 +109,9 @@ export function CreateRfq() {
         })),
       ...(requirements.trim() && { requirements: requirements.trim() }),
       delivery: Object.fromEntries(
-        Object.entries(delivery).filter(([, value]) => value.trim()),
+        Object.entries(deliveryCheck.values)
+          .filter(([, value]) => value)
+          .map(([key, value]) => [key.replace('delivery.', ''), value]),
       ),
       submit: true,
     };
@@ -213,17 +231,23 @@ export function CreateRfq() {
               <Input
                 label="Delivery city"
                 value={delivery.city}
+                maxLength={LIMITS.city.max}
+                error={fieldErrors['delivery.city']}
                 onChange={(event) => setDelivery({ ...delivery, city: event.target.value })}
               />
               <Input
                 label="State"
                 value={delivery.state}
+                maxLength={LIMITS.state.max}
+                error={fieldErrors['delivery.state']}
                 onChange={(event) => setDelivery({ ...delivery, state: event.target.value })}
               />
               <Input
                 label="PIN code"
                 inputMode="numeric"
+                maxLength={6}
                 value={delivery.pincode}
+                error={fieldErrors['delivery.pincode']}
                 onChange={(event) => setDelivery({ ...delivery, pincode: event.target.value })}
               />
             </div>

@@ -72,6 +72,8 @@ let server: {
   requests: string[];
   isSeller: boolean;
   affiliateRegistered: boolean;
+  /** The application's status, when registered. ACTIVE unless a test says otherwise. */
+  affiliateStatus?: string;
   rfqCounts: Record<string, number>;
 };
 
@@ -117,7 +119,11 @@ const answer = async (url: unknown) => {
     case '/customer/b2b/rfqs/summary':
       return ok({ counts: server.rfqCounts });
     case '/affiliate/me':
-      return ok(server.affiliateRegistered ? { isRegistered: true, affiliate: AFFILIATE } : { isRegistered: false, affiliate: null });
+      return ok(
+        server.affiliateRegistered
+          ? { isRegistered: true, affiliate: { ...AFFILIATE, status: server.affiliateStatus ?? AFFILIATE.status } }
+          : { isRegistered: false, affiliate: null },
+      );
     case '/affiliate/dashboard':
       return ok({ affiliate: AFFILIATE, effectiveRateBasisPoints: 500, recentReferrals: [], recentCommissions: [] });
     default:
@@ -205,10 +211,13 @@ describe('a customer', () => {
     expect(screen.getByTestId('profile-recent-orders')).toBeTruthy();
     expect(screen.queryByTestId('profile-workspaces')).toBeNull();
     expect(screen.getByTestId('profile-sell')).toBeTruthy();
-    // The affiliate programme is closed to new members (`affiliate/programme.ts`).
+    // Nobody is invited to join: applying is on Create Account only.
     expect(screen.queryByTestId('profile-affiliate')).toBeNull();
+    expect(screen.queryByTestId('profile-affiliate-application')).toBeNull();
 
-    for (const path of ['/admin/dashboard', '/vendor/me', '/affiliate/me', '/customer/b2b/rfqs/summary']) {
+    // `/affiliate/me` IS asked, for every signed-in account: an applicant holds
+    // no affiliate permission and still needs the way back to their application.
+    for (const path of ['/admin/dashboard', '/vendor/me', '/affiliate/dashboard', '/customer/b2b/rfqs/summary']) {
       expect(asked(path)).toBe(false);
     }
   });
@@ -377,13 +386,30 @@ describe('an affiliate — `GET /affiliate/me` says registered', () => {
     expect(screen.queryByTestId('profile-affiliate')).toBeNull();
   });
 
-  it('not registered: no affiliate card, and — the programme being closed — no invitation to join', async () => {
+  it('an APPLICANT (pending, no role) sees the application and its status — no workspace, no earnings asked for', async () => {
+    server.affiliateRegistered = true;
+    server.affiliateStatus = 'PENDING';
+    signIn(['CUSTOMER'], CUSTOMER);
+    await mount();
+
+    await waitFor(() => expect(screen.getByTestId('profile-affiliate-application')).toBeTruthy());
+    expect(screen.getByText('Awaiting approval')).toBeTruthy();
+    expect(screen.queryByTestId('profile-affiliate-card')).toBeNull();
+    expect(screen.queryByTestId('profile-referral-code')).toBeNull();
+    expect(asked('/affiliate/dashboard')).toBe(false);
+
+    await fireEvent.press(screen.getByTestId('profile-affiliate-application'));
+    expect(mockPush).toHaveBeenCalledWith('/affiliate');
+  });
+
+  it('not registered: no affiliate card, and no invitation to join', async () => {
     server.affiliateRegistered = false;
     signIn(['CUSTOMER'], AFFILIATE_PERMS);
     await mount();
     await waitFor(() => expect(asked('/affiliate/me')).toBe(true));
     expect(screen.queryByTestId('profile-affiliate-card')).toBeNull();
     expect(screen.queryByTestId('profile-affiliate')).toBeNull();
+    expect(screen.queryByTestId('profile-affiliate-application')).toBeNull();
     expect(asked('/affiliate/dashboard')).toBe(false);
   });
 });

@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { ADDRESS_TYPES } from '../../../models/Address.js';
+import { fields, optionalFields } from '../../shared/fields.validation.js';
+import { LIMITS } from '../../shared/fieldRules.js';
 
 /**
  * Zod schemas for the address book.
@@ -15,9 +17,6 @@ import { ADDRESS_TYPES } from '../../../models/Address.js';
 
 const trimmed = (max) => z.string().trim().max(max);
 
-const requiredText = (label, max) =>
-  trimmed(max).min(1, `${label} is required`);
-
 const optionalText = (max) =>
   trimmed(max)
     .optional()
@@ -25,15 +24,12 @@ const optionalText = (max) =>
     .transform((value) => (value === '' ? null : value))
     .nullable();
 
-const pincode = z
-  .string()
-  .trim()
-  .regex(/^[1-9][0-9]{5}$/, 'Enter a valid 6-digit PIN code');
-
-const phone = z
-  .string()
-  .trim()
-  .regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid contact number');
+/**
+ * Formats come from `shared/fieldRules.js`, the rules the website and the app
+ * run before sending. A phone is saved as its 10 digits ("+91 98765 43210"
+ * arrives, "9876543210" is stored); older addresses keep the text they have
+ * until they are next edited.
+ */
 
 /**
  * Every field a customer can set — declared WITHOUT defaults.
@@ -47,15 +43,15 @@ const phone = z
 const addressFields = {
   label: optionalText(60),
   type: z.enum(ADDRESS_TYPES),
-  recipientName: requiredText('Recipient name', 120),
-  recipientPhone: phone,
-  line1: requiredText('Address line 1', 200),
-  line2: optionalText(200),
-  landmark: optionalText(120),
-  city: requiredText('City', 100),
-  state: requiredText('State', 100),
+  recipientName: fields.personName('Recipient name'),
+  recipientPhone: fields.mobile('Mobile number'),
+  line1: fields.addressLine('Address line 1'),
+  line2: optionalFields.addressLine('Address line 2'),
+  landmark: optionalFields.text('Landmark', LIMITS.landmark.max),
+  city: fields.city(),
+  state: fields.state(),
   country: trimmed(100).min(1, 'Country is required'),
-  pincode,
+  pincode: fields.pincode(),
   isDefault: z.boolean(),
 };
 

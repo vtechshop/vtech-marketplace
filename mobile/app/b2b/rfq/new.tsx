@@ -9,6 +9,8 @@ import { Overline, fieldError } from '../../../src/components/b2b/bits';
 import { WholesaleProductPicker } from '../../../src/components/b2b/WholesaleProductPicker';
 import { Alert, AppText, Button, Card, Divider, Input, colors, spacing, KeyboardScreen } from '../../../src/ui';
 import { ContactDetailsNotice, ContactDetailsErrors } from '../../../src/components/b2b/ContactDetailsNotice';
+import { LIMITS, checkCity, checkPincode, checkState } from '../../../src/lib/fieldRules';
+import { validateForm } from '../../../src/lib/validateForm';
 
 /**
  * ==========================================================================
@@ -69,6 +71,8 @@ export default function CreateRfq() {
   ]);
   const [requirements, setRequirements] = useState('');
   const [delivery, setDelivery] = useState({ city: '', state: '', pincode: '' });
+  // Delivery problems found before sending (src/lib/fieldRules.js), keyed like the server's.
+  const [deliveryProblems, setDeliveryProblems] = useState<Record<string, string>>({});
   const [linesError, setLinesError] = useState<string | null>(null);
 
   const canTransact = hasPermission(user, B2B_PERMISSIONS.quoteRequest);
@@ -111,8 +115,19 @@ export default function CreateRfq() {
   const invalid = problems.some((problem) => problem.quantity || problem.targetPrice);
 
   const submit = () => {
+    if (createRfq.isPending) return;
     setLinesError(null);
     if (invalid) return;
+
+    // Delivery details are optional; whatever is typed must be valid.
+    const optional = { required: false };
+    const deliveryCheck = validateForm({
+      'delivery.city': checkCity(delivery.city, { label: 'Delivery city', ...optional }),
+      'delivery.state': checkState(delivery.state, optional),
+      'delivery.pincode': checkPincode(delivery.pincode, optional),
+    });
+    setDeliveryProblems(deliveryCheck.errors);
+    if (!deliveryCheck.ok) return;
 
     // The index a sent line has in the payload — which is how the server names it in an error.
     const sent = lines.filter((line) => line.productId.trim() && line.quantity.trim());
@@ -131,9 +146,9 @@ export default function CreateRfq() {
       }),
       ...(requirements.trim() ? { requirements: requirements.trim() } : {}),
       delivery: Object.fromEntries(
-        Object.entries(delivery)
-          .map(([key, value]) => [key, value.trim()])
-          .filter(([, value]) => value),
+        Object.entries(deliveryCheck.values)
+          .filter(([, value]) => value)
+          .map(([key, value]) => [key.replace('delivery.', ''), value]),
       ),
       submit: true,
     };
@@ -319,8 +334,8 @@ export default function CreateRfq() {
             value={delivery.city}
             onChangeText={(city) => setDelivery({ ...delivery, city })}
             textContentType="addressCity"
-            maxLength={120}
-            error={fieldError(error, 'delivery.city')}
+            maxLength={LIMITS.city.max}
+            error={deliveryProblems['delivery.city'] ?? fieldError(error, 'delivery.city')}
             testID="rfq-delivery-city"
           />
           <Input
@@ -328,8 +343,8 @@ export default function CreateRfq() {
             value={delivery.state}
             onChangeText={(state) => setDelivery({ ...delivery, state })}
             textContentType="addressState"
-            maxLength={120}
-            error={fieldError(error, 'delivery.state')}
+            maxLength={LIMITS.state.max}
+            error={deliveryProblems['delivery.state'] ?? fieldError(error, 'delivery.state')}
             testID="rfq-delivery-state"
           />
           <Input
@@ -338,8 +353,8 @@ export default function CreateRfq() {
             onChangeText={(pincode) => setDelivery({ ...delivery, pincode })}
             keyboardType="number-pad"
             textContentType="postalCode"
-            maxLength={12}
-            error={fieldError(error, 'delivery.pincode')}
+            maxLength={6}
+            error={deliveryProblems['delivery.pincode'] ?? fieldError(error, 'delivery.pincode')}
             testID="rfq-delivery-pincode"
           />
 

@@ -22,6 +22,8 @@ import {
   KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import { LIMITS, checkFirstName, checkIndianMobile, checkLastName } from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
 
 /**
  * ==========================================================================
@@ -45,6 +47,8 @@ export default function ProfileDetailsScreen() {
   const [lastName, setLastName] = useState(user?.lastName ?? '');
   const [phone, setPhone] = useState(user?.phone ?? '');
   const [saved, setSaved] = useState(false);
+  // Problems found before sending, with the server's own rules (src/lib/fieldRules.js).
+  const [problems, setProblems] = useState<Record<string, string>>({});
 
   if (!user) return <ErrorState title="You are not signed in" />;
 
@@ -59,7 +63,34 @@ export default function ProfileDetailsScreen() {
 
   const error = update.error as ApiError | null;
   const serverField = (field: string) =>
-    error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
+    problems[field] ?? error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
+
+  /**
+   * Only the fields being changed are checked, so a value saved before these
+   * rules existed is left alone until it is edited. A cleared phone is null.
+   */
+  const save = () => {
+    if (update.isPending) return;
+    const { errors, values } = validateForm({
+      ...(changes.firstName !== undefined ? { firstName: checkFirstName(changes.firstName) } : {}),
+      ...(changes.lastName !== undefined ? { lastName: checkLastName(changes.lastName) } : {}),
+      ...(changes.phone !== undefined ? { phone: checkIndianMobile(changes.phone ?? '', { required: false }) } : {}),
+    });
+    setProblems(errors);
+    if (Object.keys(errors).length > 0) return;
+    update.mutate(
+      { ...changes, ...values },
+      {
+        onSuccess: () => {
+          // Show what was SAVED: "+91 98765 43210" is stored as "9876543210".
+          if (typeof values.phone === 'string') setPhone(values.phone);
+          if (typeof values.firstName === 'string') setFirstName(values.firstName);
+          if (typeof values.lastName === 'string') setLastName(values.lastName);
+          setSaved(true);
+        },
+      },
+    );
+  };
 
   return (
     <KeyboardScreen
@@ -75,10 +106,11 @@ export default function ProfileDetailsScreen() {
             value={firstName}
             onChangeText={(value) => {
               setFirstName(value);
+              setProblems(({ firstName: _cleared, ...rest }) => rest);
               setSaved(false);
             }}
             textContentType="givenName"
-            maxLength={60}
+            maxLength={LIMITS.firstName.max}
             error={serverField('firstName')}
             testID="profile-firstName"
           />
@@ -87,23 +119,26 @@ export default function ProfileDetailsScreen() {
             value={lastName}
             onChangeText={(value) => {
               setLastName(value);
+              setProblems(({ lastName: _cleared, ...rest }) => rest);
               setSaved(false);
             }}
             textContentType="familyName"
-            maxLength={60}
+            maxLength={LIMITS.lastName.max}
             error={serverField('lastName')}
             testID="profile-lastName"
           />
           <Input
-            label="Phone"
+            label="Mobile number"
             value={phone}
             onChangeText={(value) => {
               setPhone(value);
+              setProblems(({ phone: _cleared, ...rest }) => rest);
               setSaved(false);
             }}
             keyboardType="phone-pad"
             textContentType="telephoneNumber"
-            maxLength={20}
+            maxLength={LIMITS.phone.max}
+            placeholder="10-digit mobile number"
             hint="Optional. Used if a courier needs to reach you."
             error={serverField('phone')}
             testID="profile-phone"
@@ -125,7 +160,7 @@ export default function ProfileDetailsScreen() {
 
           <Button
             title="Save changes"
-            onPress={() => update.mutate(changes, { onSuccess: () => setSaved(true) })}
+            onPress={save}
             loading={update.isPending}
             disabled={!dirty || !valid}
             testID="profile-save"

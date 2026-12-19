@@ -27,7 +27,7 @@ function requestContext(req) {
 }
 
 export const register = asyncHandler(async (req, res) => {
-  const { user, accessToken, refreshToken } = await authService.register(
+  const { user, affiliate, businessApplication, accessToken, refreshToken } = await authService.register(
     req.validated.body,
     requestContext(req),
   );
@@ -35,10 +35,28 @@ export const register = asyncHandler(async (req, res) => {
   setRefreshCookie(res, refreshToken);
 
   return sendCreated(res, {
-    message: 'Account created successfully',
-    data: sessionPayload(req, { user, accessToken, refreshToken }),
+    message: affiliate
+      ? 'Account created. Your affiliate application is pending review.'
+      : businessApplication && !user.roles.includes('B2B_BUYER')
+        ? 'Account created. Upload your PAN card and GST certificate from your account page to finish your business buyer application.'
+        : 'Account created successfully',
+    data: {
+      ...sessionPayload(req, { user, accessToken, refreshToken }),
+      // Only for an affiliate application: its PENDING status, no link yet.
+      ...(affiliate && { affiliate: affiliate.toOwnerJSON({ referralUrl: null }) }),
+      // Phase 3: the business buyer application opened with the account (a DRAFT).
+      ...(businessApplication && { businessApplication: businessApplication.toOwnerJSON() }),
+    },
   });
 });
+
+/** Public. What the Create Account page may offer right now. */
+export const registrationOptions = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Registration options',
+    data: await authService.registrationOptions(),
+  }),
+);
 
 export const login = asyncHandler(async (req, res) => {
   const { user, accessToken, refreshToken } = await authService.login(

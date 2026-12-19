@@ -10,8 +10,6 @@
  * same commit.
  */
 
-import { AFFILIATE_PROGRAMME_OPEN } from '../config/features.js';
-
 export const ROLES = Object.freeze({
   CUSTOMER: 'CUSTOMER',
   B2B_BUYER: 'B2B_BUYER',
@@ -57,17 +55,20 @@ export const SELF_ASSIGNABLE_ROLES = Object.freeze([
  * AffiliateProfile behind them - and, worse, with no PENDING status for an
  * administrator to review. The programme's admission control WAS that status.
  *
- * So Affiliate is offered here and registered the same way Vendor is: an
- * ordinary customer account, then `POST /affiliate/register`, which creates the
- * profile and grants the role in one transaction and leaves it PENDING.
+ * Affiliate is offered here, and ONLY here (the Create Account page is the one
+ * place to apply). Choosing it sends `POST /auth/register` with an
+ * `affiliateApplication`: a customer account and a PENDING application, made
+ * together, with NO affiliate role — that comes with an administrator's
+ * approval. Whether applications are being accepted is a Super Admin switch
+ * read at run time (`GET /auth/registration-options`); while it is off the
+ * option stays visible and says registration is unavailable.
  *
  * See `pages/Register.jsx`.
  */
 export const REGISTRATION_ACCOUNT_TYPES = Object.freeze([
   ...SELF_ASSIGNABLE_ROLES,
   ROLES.VENDOR,
-  // Not offered while the programme is hidden (config/features.js).
-  ...(AFFILIATE_PROGRAMME_OPEN ? [ROLES.AFFILIATE] : []),
+  ROLES.AFFILIATE,
 ]);
 
 export const ROLE_LABELS = Object.freeze({
@@ -101,6 +102,11 @@ export const PERMISSIONS = Object.freeze({
   B2B_CATALOG_READ: 'b2b:catalog:read',
   B2B_QUOTE_REQUEST: 'b2b:quote:request',
   B2B_ORDER_PLACE: 'b2b:order:place',
+  // Phase 3. Your own wholesale history (held by customers too, so a buyer
+  // under review or revoked keeps it). Starting anything new needs the above.
+  B2B_HISTORY_READ_OWN: 'b2b:history:read:own',
+  // Phase 3. Review business buyer applications (admin).
+  B2B_BUYER_VERIFY: 'b2b:buyer:verify',
   B2B_RFQ_READ: 'b2b:rfq:read',
   B2B_RFQ_RESPOND: 'b2b:rfq:respond',
   B2B_NEGOTIATION_MANAGE: 'b2b:negotiation:manage',

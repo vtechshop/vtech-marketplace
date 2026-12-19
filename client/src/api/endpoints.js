@@ -24,6 +24,8 @@ export const ENDPOINTS = Object.freeze({
 
   auth: {
     register: '/auth/register',
+    // Public: whether "Affiliate" can be chosen on Create Account right now.
+    registrationOptions: '/auth/registration-options',
     login: '/auth/login',
     refresh: '/auth/refresh',
     logout: '/auth/logout',
@@ -104,6 +106,12 @@ export const ENDPOINTS = Object.freeze({
       banners: '/customer/b2b/banners',
       // Adds the business buyer role to the SIGNED-IN account. Takes no body.
       register: '/customer/b2b/register',
+      // Phase 3 — the caller's own business buyer application.
+      application: '/customer/b2b/application',
+      applicationDocuments: '/customer/b2b/application/documents',
+      applicationDocument: (id) => `/customer/b2b/application/documents/${id}`,
+      applicationDocumentLink: (id) => `/customer/b2b/application/documents/${id}/link`,
+      submitApplication: '/customer/b2b/application/submit',
       rfqs: '/customer/b2b/rfqs',
       rfqSummary: '/customer/b2b/rfqs/summary',
       rfqById: (id) => `/customer/b2b/rfqs/${id}`,
@@ -183,7 +191,6 @@ export const ENDPOINTS = Object.freeze({
 
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
-    register: '/affiliate/register',
     me: '/affiliate/me',
     dashboard: '/affiliate/dashboard',
     referrals: '/affiliate/referrals',
@@ -377,6 +384,11 @@ export const ENDPOINTS = Object.freeze({
     reviewDispute: (id) => `/admin/disputes/${id}/review`,
     resolveDispute: (id) => `/admin/disputes/${id}/resolve`,
 
+    // Phase 3 — business buyer verification.
+    businessBuyers: '/admin/business-buyers',
+    businessBuyerById: (id) => `/admin/business-buyers/${id}`,
+    businessBuyerDocumentLink: (id, documentId) => `/admin/business-buyers/${id}/documents/${documentId}/link`,
+    reviewBusinessBuyer: (id) => `/admin/business-buyers/${id}/review`,
     affiliates: '/admin/affiliates',
     affiliateById: (id) => `/admin/affiliates/${id}`,
     reviewAffiliate: (id) => `/admin/affiliates/${id}/review`,

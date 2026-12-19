@@ -86,6 +86,8 @@ export interface AdminSummary {
     disputes: number;
     campaigns: number;
     affiliates: number;
+    /** Phase 3. Business buyer applications awaiting a decision. */
+    businessBuyers?: number;
     payouts?: number;
   };
   generatedAt: string;
@@ -474,7 +476,19 @@ export interface PlatformSettings {
    * (`allowedByDeployment`, the server's AI_AUTO_APPROVE_ALLOWED).
    */
   aiAutoApprove?: { enabled: boolean; enabledAt: string | null; allowedByDeployment: boolean };
+  /** Phase 3. Business buyer verification. Null numbers: not decided (no cooldown / cap / auto-delete). */
+  b2bVerification?: B2bVerificationSettings;
   updatedAt: string | null;
+}
+
+export interface B2bVerificationSettings {
+  enforced: boolean;
+  requiredDocumentTypes: string[];
+  optionalDocumentTypes: string[];
+  acceptMaskedAadhaar: boolean;
+  reapplyCooldownDays: number | null;
+  maxApplicationsPerAccount: number | null;
+  documentRetentionDays: number | null;
 }
 
 /** The parts of `updateSettingsSchema` the website's settings page sends. */
@@ -486,4 +500,11 @@ export interface SettingsPatch {
   cod?: { enabled?: boolean; maxOrderAmount?: number | null };
   /** Only the switch: `enabledAt` is the server's. */
   aiAutoApprove?: { enabled: boolean };
+  /** Phase 3. Business buyer verification. */
+  b2bVerification?: Partial<
+    Pick<
+      B2bVerificationSettings,
+      'enforced' | 'acceptMaskedAadhaar' | 'reapplyCooldownDays' | 'maxApplicationsPerAccount' | 'documentRetentionDays'
+    >
+  >;
 }

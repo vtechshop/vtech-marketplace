@@ -21,7 +21,11 @@
 # ends signed in as the same account either way.
 #
 # It ends on whatever screen the app chose: the tabs for a customer, the
-# affiliate programme for an affiliate.
+# affiliate screen for an affiliate APPLICANT (one request makes the account and
+# the PENDING application together; the affiliate role comes with approval).
+# Choosing "Affiliate" needs the programme open (flow 00).
+#
+# LAST must be letters only: the name rule refuses digits.
 appId: host.exp.exponent
 ---
 - runFlow: ../../common/sign-out.yaml
@@ -59,6 +63,9 @@ appId: host.exp.exponent
 - tapOn:
     id: "register-password"
 - inputText: ${PASSWORD}
+- tapOn:
+    id: "register-confirmPassword"
+- inputText: ${PASSWORD}
 - hideKeyboard
 
 # Account type: Affiliate, and the one extra field it asks for.
@@ -84,6 +91,12 @@ appId: host.exp.exponent
             text: "Account type: Affiliate"
           timeout: 15000
       - assertVisible: 'Promote listings and earn commission\.'
+      # Applications are accepted only while the programme is open (flow 00).
+      - assertNotVisible: "Affiliate registration is currently unavailable"
+      - extendedWaitUntil:
+          visible:
+            id: "register-displayName"
+          timeout: 30000
       - scrollUntilVisible:
           element:
             id: "register-submit"
@@ -134,7 +147,7 @@ appId: host.exp.exponent
       true: ${AFF_DISPLAY != ''}
     commands:
       - extendedWaitUntil:
-          visible: "Sign in instead|Your application is being reviewed|Join the affiliate programme"
+          visible: "Sign in instead|Your application is being reviewed"
           timeout: 60000
 - runFlow:
     when:

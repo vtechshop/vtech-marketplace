@@ -86,7 +86,8 @@ export default function SecurityScreen() {
             onChangeText={setNext}
             autoCapitalize="none"
             textContentType="newPassword"
-            hint="At least 8 characters, with a letter and a number."
+            hint="8 to 64 characters, with an uppercase letter, a lowercase letter and a number."
+            maxLength={64}
             error={
               serverField('newPassword') ??
               problem ??

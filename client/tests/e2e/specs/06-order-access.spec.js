@@ -19,9 +19,9 @@ test.describe('order history access', () => {
    *
    * This asserted that an affiliate has no ORDER_READ_OWN and so is offered no
    * Orders link. Joining the programme no longer replaces the account's roles:
-   * `/affiliate/register` adds AFFILIATE to a CUSTOMER account, which is the
-   * whole point - claiming the role at signup used to COST the person the
-   * buying permissions their signup had granted them.
+   * an affiliate applies on Create Account as a CUSTOMER, and approval adds
+   * AFFILIATE to that same account - claiming the role at signup used to COST
+   * the person the buying permissions their signup had granted them.
    *
    * So an affiliate keeps customer order history, exactly as this file's header
    * says a seller does. What still matters, and is what is asserted here, is

@@ -16,6 +16,7 @@ import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { ROLES } from '../constants/roles.js';
 import { SELLER_STATUS, CHANNELS, CHANNEL_VALUES } from '../constants/status.js';
 import { SELLER_TERMS_VERSION } from '../constants/sellerTerms.js';
+import { checkGstinMatchesPan } from '../modules/shared/fieldRules.js';
 
 /**
  * ==========================================================================
@@ -404,6 +405,18 @@ export async function submitVerification(userId, { note, acceptSellerTerms } = {
           .join(', ')}.`,
       );
     }
+
+    /**
+     * The GSTIN must be the one issued on this PAN (characters 3-12 of a GSTIN
+     * ARE the PAN). Checked here rather than in the request schema because the
+     * two are often saved on different visits; only at submission are both
+     * known together.
+     */
+    const mismatch = checkGstinMatchesPan(
+      String(seller.gstNumber ?? '').toUpperCase(),
+      String(seller.panNumber ?? '').toUpperCase(),
+    );
+    if (mismatch) throw ApiError.badRequest(`${mismatch}. Correct one of them before you submit.`);
 
     const lastRound = await SellerVerification.findOne({ seller: seller._id })
       .sort({ round: -1 })

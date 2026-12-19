@@ -5,7 +5,7 @@
 # PROVES  · Reached from the hub ("Addresses"); a new account sees "No addresses yet".
 #         · The full form: label, type (a sheet of choices), recipient, phone,
 #           two address lines, landmark, city, state, PIN, country (India filled in).
-#         · VALIDATION as typed: a bad phone -> "Enter a valid contact number";
+#         · VALIDATION as typed: a bad phone -> "Mobile number must be exactly 10 digits";
 #           a PIN that starts with 0 -> "Enter a valid 6-digit PIN code"; Save
 #           unavailable until both are right.
 #         · Saved: the card shows every field, and the FIRST address is the
@@ -73,7 +73,7 @@ name: Customer 48 - addresses - add, validation, make default
     env:
       FIELD: address-phone
       VALUE: "12345"
-- assertVisible: "Enter a valid contact number"
+- assertVisible: "Mobile number must be exactly 10 digits"
 - takeScreenshot: customer-48-02-phone-error
 - runFlow:
     file: parts-b/type.yaml
@@ -140,7 +140,7 @@ name: Customer 48 - addresses - add, validation, make default
     env:
       FIELD: address-phone
       VALUE: "+91 98400 22222"
-- assertNotVisible: "Enter a valid contact number"
+- assertNotVisible: "Mobile number must be exactly 10 digits"
 - scrollUntilVisible:
     element:
       id: "save-address"
@@ -169,7 +169,7 @@ name: Customer 48 - addresses - add, validation, make default
 - assertVisible: "Near Clock Tower"
 - assertVisible: "Chennai, Tamil Nadu 600001"
 - assertVisible: "India"
-- assertVisible: "Phone \\+91 98400 22222"
+- assertVisible: "Phone 9840022222"
 - assertNotVisible:
     id: "address-default-[0-9a-f]{24}"
 - takeScreenshot: customer-48-04-first-address-default

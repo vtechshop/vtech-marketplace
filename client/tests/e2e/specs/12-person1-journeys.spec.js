@@ -240,7 +240,7 @@ test('a customer adds, edits and deletes a delivery address', async ({ page, sig
   // ("City*"), so these are prefix matches, not exact ones.
   await page.getByLabel(/^label/i).fill(LABEL);
   await page.getByLabel(/recipient name/i).fill('Audit Recipient');
-  await page.getByLabel(/contact number/i).fill('+91 98400 22222');
+  await page.getByLabel(/mobile number/i).fill('+91 98400 22222');
   await page.getByLabel(/address line 1/i).fill('12 Audit Street');
   await page.getByLabel(/^city/i).fill('Bengaluru');
   await page.getByLabel(/^state/i).fill('Karnataka');

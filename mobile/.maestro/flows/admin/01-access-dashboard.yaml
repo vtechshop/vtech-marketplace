@@ -92,7 +92,7 @@ name: Admin - console from Profile, dashboard sections and figures
     timeout: 60000
 - assertVisible:
     id: "admin-attention-status"
-    text: "All six clear|[0-6] of 6 queues waiting"
+    text: "All clear|[0-7] of 7 queues waiting"
 - assertVisible:
     id: "admin-queue-sellers"
     text: "Seller applications: [0-9]+, (waiting|clear)\\. Awaiting verification review"

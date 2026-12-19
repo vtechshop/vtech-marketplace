@@ -88,6 +88,18 @@ export const PERMISSIONS = Object.freeze({
   B2B_CATALOG_READ: 'b2b:catalog:read',
   B2B_QUOTE_REQUEST: 'b2b:quote:request',
   B2B_ORDER_PLACE: 'b2b:order:place',
+  /**
+   * Phase 3. Read your OWN wholesale history — RFQs, quotations, conversations,
+   * orders, shipments, disputes — and act on orders you already have.
+   *
+   * Held by CUSTOMER as well as B2B_BUYER, because a business buyer moved to
+   * verification (migration 031) or revoked keeps the CUSTOMER role and must
+   * still see what they bought and track it. Ownership is enforced by every
+   * query (`buyer: userId`), so for somebody who never bought wholesale it
+   * reads empty lists. Starting anything NEW stays on B2B_QUOTE_REQUEST,
+   * B2B_ORDER_PLACE and CHAT_SEND.
+   */
+  B2B_HISTORY_READ_OWN: 'b2b:history:read:own',
 
   // B2B seller side (§37-§42)
   B2B_QUOTE_MANAGE: 'b2b:quote:manage',
@@ -274,6 +286,13 @@ export const PERMISSIONS = Object.freeze({
    * order. Never by a buyer: nobody may declare their own cash received.
    */
   PAYMENT_COD_COLLECT: 'payment:cod:collect',
+
+  /**
+   * Phase 3. Review business buyer applications: open the documents, approve,
+   * ask for changes, reject, revoke, block a re-application. Its own grant —
+   * the reviewer sees PAN, GSTIN and identity documents.
+   */
+  B2B_BUYER_VERIFY: 'b2b:buyer:verify',
 });
 
 export const PERMISSION_VALUES = Object.freeze(Object.values(PERMISSIONS));
@@ -304,6 +323,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.ORDER_READ_OWN,
     PERMISSIONS.PAYMENT_READ_OWN,
     PERMISSIONS.PAYMENT_INITIATE,
+    PERMISSIONS.B2B_HISTORY_READ_OWN,
   ]),
 
   [ROLES.B2B_BUYER]: Object.freeze([
@@ -311,6 +331,7 @@ export const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.ORDER_READ_OWN,
     PERMISSIONS.PAYMENT_READ_OWN,
     PERMISSIONS.PAYMENT_INITIATE,
+    PERMISSIONS.B2B_HISTORY_READ_OWN,
     PERMISSIONS.B2B_QUOTE_REQUEST,
     PERMISSIONS.B2B_ORDER_PLACE,
     // A business buyer is the other half of every conversation (§21).

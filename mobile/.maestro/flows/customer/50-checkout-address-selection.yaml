@@ -114,7 +114,7 @@ name: Customer 50 - checkout address selection
       id: "order-status"
     timeout: 60000
 - scrollUntilVisible:
-    element: "\\+91 98400 22222"
+    element: "9840022222"
     direction: DOWN
     timeout: 60000
 - assertVisible: "Maestro Receiver"

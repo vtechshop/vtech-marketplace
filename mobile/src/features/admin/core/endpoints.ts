@@ -7,6 +7,13 @@
 export const ADMIN_ENDPOINTS = {
   dashboard: '/admin/dashboard',
 
+  // Phase 3 — business buyer verification.
+  businessBuyers: '/admin/business-buyers',
+  businessBuyerById: (id: string) => `/admin/business-buyers/${id}`,
+  businessBuyerDocumentLink: (id: string, documentId: string) =>
+    `/admin/business-buyers/${id}/documents/${documentId}/link`,
+  reviewBusinessBuyer: (id: string) => `/admin/business-buyers/${id}/review`,
+
   users: '/admin/users',
   suspendUser: (id: string) => `/admin/users/${id}/suspend`,
   reactivateUser: (id: string) => `/admin/users/${id}/reactivate`,

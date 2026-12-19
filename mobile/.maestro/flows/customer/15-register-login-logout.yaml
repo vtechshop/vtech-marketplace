@@ -23,7 +23,8 @@ appId: host.exp.exponent
 name: Customer 15 - Register a new customer, sign out, sign in again
 ---
 - evalScript: ${output.newEmail = 'maestro.' + RUN_ID + '.new@example.test'}
-- evalScript: ${output.newLastName = 'Runner' + RUN_ID}
+# Letters only: the name rule refuses digits, and RUN_ID may contain them.
+- evalScript: ${output.newLastName = 'Runner' + RUN_ID.replace(/[0-9]/g, function (d) { return 'QRSTUVWXYZ'.charAt(Number(d)); }).replace(/[^A-Za-z]/g, '')}
 
 # Ends on Profile, signed out.
 - runFlow: ../common/sign-out.yaml
@@ -46,6 +47,9 @@ name: Customer 15 - Register a new customer, sign out, sign in again
 - inputText: ${output.newEmail}
 - tapOn:
     id: "register-password"
+- inputText: ${PASSWORD}
+- tapOn:
+    id: "register-confirmPassword"
 - inputText: ${PASSWORD}
 - hideKeyboard
 - assertVisible:

@@ -15,7 +15,7 @@ import { ROLE_LABELS } from '@/constants/roles';
 /**
  * The platform console home — a command centre, read top to bottom:
  *
- *   What needs me?         the six review queues, beside health checks
+ *   What needs me?         the review queues, beside health checks
  *   What is the platform?  a rail of headline totals
  *   Where do I go?         quick actions into the console's own screens
  *   What is happening?     orders, catalogue, trade, people, growth
@@ -113,6 +113,14 @@ export function AdminDashboard() {
       operator holding AFFILIATE_READ_ANY, the permission that screen's
       endpoints require.
     */
+    // Phase 3. Business buyer applications awaiting a decision.
+    {
+      label: 'Business buyer applications',
+      count: actionRequired.businessBuyers ?? 0,
+      to: reach('/admin/business-buyers'),
+      icon: '/admin/business-buyers',
+      description: 'PAN and GST documents to verify',
+    },
     {
       label: 'Affiliate applications',
       count: actionRequired.affiliates,

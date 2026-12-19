@@ -182,6 +182,11 @@ affiliateProfileSchema.methods.toOwnerJSON = function toOwnerJSON({ referralUrl 
       recomputedAt: this.stats?.recomputedAt ?? null,
     },
     suspensionReason: this.suspensionReason,
+    // What the applicant is told on a rejection: the reason from its history.
+    rejectionReason:
+      this.status === AFFILIATE_STATUS.REJECTED
+        ? (this.statusHistory?.at?.(-1)?.note ?? null)
+        : null,
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,
   };

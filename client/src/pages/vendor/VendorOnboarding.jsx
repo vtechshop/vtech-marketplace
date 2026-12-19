@@ -24,6 +24,21 @@ import { groupForScope, inboxPathForScope } from '@/features/notifications/notif
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkGstin,
+  checkGstinMatchesPan,
+  checkIndianPhone,
+  checkPan,
+  checkPersonName,
+  checkPincode,
+  checkState,
+} from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
 import { PERMISSIONS } from '@/constants/roles';
 import {
   useMySeller,
@@ -133,21 +148,52 @@ function RegisterForm() {
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
-    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+    setFieldErrors((current) => ({ ...current, [name]: undefined, [`address.${name}`]: undefined }));
   };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (register.isPending) return;
     setFormError(null);
     setFieldErrors({});
 
-    const { line1, city, state, pincode, gstNumber, ...rest } = form;
+    /**
+     * The server's rules (lib/fieldRules.js). Only the business name is
+     * required now; anything else that was typed must be valid. Error keys
+     * match the server's, `address.city` included, so one set of props shows
+     * both.
+     */
+    const optional = { required: false };
+    const { errors, values } = validateForm({
+      businessName: checkBusinessName(form.businessName),
+      contactPerson: checkPersonName(form.contactPerson, { label: 'Contact person', ...optional }),
+      businessPhone: checkIndianPhone(form.businessPhone, { label: 'Business phone', ...optional }),
+      businessEmail: checkEmail(form.businessEmail, { label: 'Business email', ...optional }),
+      gstNumber: checkGstin(form.gstNumber, optional),
+      'address.line1': checkAddressLine(form.line1, { label: 'Address', ...optional }),
+      'address.city': checkCity(form.city, optional),
+      'address.state': checkState(form.state, optional),
+      'address.pincode': checkPincode(form.pincode, optional),
+    });
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
 
     try {
       await register.mutateAsync({
-        ...rest,
-        gstNumber: gstNumber.trim() || undefined,
-        address: { line1, city, state, pincode },
+        businessName: values.businessName,
+        sellerType: form.sellerType,
+        contactPerson: values.contactPerson ?? undefined,
+        businessEmail: values.businessEmail ?? undefined,
+        businessPhone: values.businessPhone ?? undefined,
+        gstNumber: values.gstNumber ?? undefined,
+        address: {
+          line1: values['address.line1'] ?? '',
+          city: values['address.city'] ?? '',
+          state: values['address.state'] ?? '',
+          pincode: values['address.pincode'] ?? '',
+        },
       });
     } catch (mutationError) {
       setFieldErrors(mutationError.fieldErrors ?? {});
@@ -178,6 +224,7 @@ function RegisterForm() {
                 value={form.businessName}
                 onChange={handleChange}
                 error={fieldErrors.businessName}
+                maxLength={LIMITS.businessName.max}
                 required
               />
               <Select
@@ -197,6 +244,7 @@ function RegisterForm() {
                 value={form.contactPerson}
                 onChange={handleChange}
                 error={fieldErrors.contactPerson}
+                maxLength={LIMITS.fullName.max}
               />
               <Input
                 label="Business phone"
@@ -205,6 +253,8 @@ function RegisterForm() {
                 value={form.businessPhone}
                 onChange={handleChange}
                 error={fieldErrors.businessPhone}
+                maxLength={LIMITS.phone.max}
+                hint="Mobile number, or landline with STD code"
               />
             </div>
 
@@ -216,6 +266,7 @@ function RegisterForm() {
                 value={form.businessEmail}
                 onChange={handleChange}
                 error={fieldErrors.businessEmail}
+                maxLength={LIMITS.email.max}
               />
               <Input
                 label="GSTIN"
@@ -223,6 +274,7 @@ function RegisterForm() {
                 value={form.gstNumber}
                 onChange={handleChange}
                 error={fieldErrors.gstNumber}
+                maxLength={LIMITS.gstin.length}
                 hint="15 characters. Optional now, required for verification."
               />
             </div>
@@ -233,11 +285,26 @@ function RegisterForm() {
               value={form.line1}
               onChange={handleChange}
               error={fieldErrors['address.line1']}
+              maxLength={LIMITS.addressLine.max}
             />
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <Input label="City" name="city" value={form.city} onChange={handleChange} />
-              <Input label="State" name="state" value={form.state} onChange={handleChange} />
+              <Input
+                label="City"
+                name="city"
+                value={form.city}
+                onChange={handleChange}
+                error={fieldErrors['address.city']}
+                maxLength={LIMITS.city.max}
+              />
+              <Input
+                label="State"
+                name="state"
+                value={form.state}
+                onChange={handleChange}
+                error={fieldErrors['address.state']}
+                maxLength={LIMITS.state.max}
+              />
               <Input
                 label="PIN code"
                 name="pincode"
@@ -245,6 +312,7 @@ function RegisterForm() {
                 maxLength={6}
                 value={form.pincode}
                 onChange={handleChange}
+                error={fieldErrors['address.pincode']}
               />
             </div>
 
@@ -820,22 +888,45 @@ function RequiredDetailsForm({ seller, checklist }) {
     panNumber: seller.panNumber ?? '',
   });
   const [saved, setSaved] = useState(false);
+  // Problems found before sending, with the server's own rules.
+  const [clientErrors, setClientErrors] = useState({});
 
   const change = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
+    setClientErrors((current) => ({ ...current, [name]: undefined }));
     setSaved(false);
   };
 
-  // Field-level messages from the server, keyed by field — the only source.
-  const fieldErrors = update.error?.fieldErrors ?? {};
+  // The server's field messages, unless a check here already found one.
+  const fieldErrors = { ...(update.error?.fieldErrors ?? {}), ...clientErrors };
 
   const save = async (event) => {
     event.preventDefault();
+    if (update.isPending) return;
     setSaved(false);
 
+    const optional = { required: false };
+    const { errors, values } = validateForm({
+      contactPerson: checkPersonName(form.contactPerson, { label: 'Full name', ...optional }),
+      businessEmail: checkEmail(form.businessEmail, optional),
+      businessPhone: checkIndianPhone(form.businessPhone, optional),
+      gstNumber: checkGstin(form.gstNumber, optional),
+      panNumber: checkPan(form.panNumber, optional),
+    });
+    // The GSTIN is issued on the PAN: characters 3-12 of one ARE the other.
+    const mismatch = !errors.gstNumber && !errors.panNumber
+      ? checkGstinMatchesPan(values.gstNumber, values.panNumber)
+      : null;
+    if (mismatch) errors.panNumber = mismatch;
+    if (Object.keys(errors).length > 0) {
+      setClientErrors(errors);
+      return;
+    }
+    setClientErrors({});
+
     try {
-      await update.mutateAsync(form);
+      await update.mutateAsync(values);
       setSaved(true);
     } catch {
       // Rendered below from `update.error`; nothing to do here.
@@ -875,7 +966,7 @@ function RequiredDetailsForm({ seller, checklist }) {
           onChange={change}
           error={fieldErrors.contactPerson}
           required
-          maxLength={120}
+          maxLength={LIMITS.fullName.max}
         />
         <Input
           label="Email"
@@ -895,7 +986,7 @@ function RequiredDetailsForm({ seller, checklist }) {
           onChange={change}
           error={fieldErrors.businessPhone}
           required
-          maxLength={20}
+          maxLength={LIMITS.phone.max}
         />
         <Input
           label="GST number"
@@ -904,7 +995,7 @@ function RequiredDetailsForm({ seller, checklist }) {
           onChange={change}
           error={fieldErrors.gstNumber}
           required
-          maxLength={20}
+          maxLength={LIMITS.gstin.length}
           hint="15 characters, e.g. 33ABCDE1234F1Z5"
         />
         <Input

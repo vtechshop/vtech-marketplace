@@ -1,12 +1,14 @@
 import { z } from 'zod';
 import { pageParam } from '../shared/pagination.validation.js';
 import { ROLE_VALUES } from '../../constants/roles.js';
+import { fields, optionalFields } from '../shared/fields.validation.js';
 
 export const updateProfileSchema = z
   .object({
-    firstName: z.string().trim().min(1).max(60).optional(),
-    lastName: z.string().trim().min(1).max(60).optional(),
-    phone: z.string().trim().min(6).max(20).nullable().optional(),
+    firstName: fields.firstName().optional(),
+    lastName: fields.lastName().optional(),
+    // null or blank removes the number; anything typed must be a mobile number.
+    phone: optionalFields.mobile(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update',

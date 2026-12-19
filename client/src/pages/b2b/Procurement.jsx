@@ -16,6 +16,7 @@ import { HomeBanners } from '@/features/banners/HomeBanners';
 import { useCategories } from '@/features/catalog/useCatalog';
 import { WholesaleProductCard } from '@/features/b2b/WholesaleProductCard';
 import { BecomeBusinessBuyer } from '@/features/b2b/BecomeBusinessBuyer';
+import { useMyBuyerApplication } from '@/features/b2b/useBusinessBuyerApplication';
 import { groupWholesaleCategories } from '@/features/b2b/wholesale';
 import { RfqList, RfqRow } from '@/features/b2b/rfq/RfqList';
 
@@ -77,12 +78,25 @@ export function Procurement() {
    */
   const { hasPermission } = useAuth();
   const canTransact = hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST);
+  /**
+   * Phase 3. An account with a business buyer application — under review,
+   * moved to verification, or withdrawn — keeps its own history, read-only.
+   * The server answers those reads (B2B_HISTORY_READ_OWN) and refuses anything new.
+   */
+  const application = useMyBuyerApplication({
+    enabled: Boolean(tab) && !canTransact && hasPermission(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  });
+  const keepsHistory = Boolean(application.data?.application);
 
   if (legacy) {
     const view = LEGACY_TABS[requested];
     return <Navigate to={`/b2b?tab=rfqs${view ? `&view=${view}` : ''}`} replace />;
   }
-  if (tab) return canTransact ? <Workspace tab={tab} /> : <WorkspaceUnavailable />;
+  if (tab) {
+    if (canTransact) return <Workspace tab={tab} />;
+    if (keepsHistory) return <Workspace tab={tab} readOnly />;
+    return <WorkspaceUnavailable />;
+  }
   return <B2BHome />;
 }
 
@@ -350,7 +364,7 @@ function SectionHeading({ id, title, description, action }) {
  * Procurement workspace — the tabs
  * ========================================================================== */
 
-function Workspace({ tab }) {
+function Workspace({ tab, readOnly = false }) {
   useDocumentTitle('Procurement');
 
   return (
@@ -370,12 +384,17 @@ function Workspace({ tab }) {
             <Link to="/b2b/orders">
               <Button variant="secondary">Wholesale Orders</Button>
             </Link>
-            <Link to="/b2b/rfqs/new">
-              <Button>New request</Button>
-            </Link>
+            {!readOnly && (
+              <Link to="/b2b/rfqs/new">
+                <Button>New request</Button>
+              </Link>
+            )}
           </>
         }
       />
+
+      {/* Phase 3: history stays readable; the notice says what is needed to buy again. */}
+      {readOnly && <BecomeBusinessBuyer />}
 
       <nav aria-label="Procurement sections" className="scroll-row -mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <ul className="flex w-max gap-1 rounded-full border border-trade-200 bg-surface p-1 shadow-soft">

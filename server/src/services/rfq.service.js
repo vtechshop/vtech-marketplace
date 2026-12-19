@@ -10,6 +10,7 @@ import { createStateMachine } from '../utils/stateMachine.js';
 import { CHANNELS, QUOTE_STATUS, RFQ_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
 
 /**
  * ==========================================================================
@@ -192,6 +193,9 @@ function assertActionable(rfq) {
 export async function create(buyerId, input, { req } = {}) {
   const { lines = [], requirements, notes, delivery = {}, expiresAt, submit = true } = input;
 
+  // Phase 3: only an approved business buyer starts a request (no-op while not enforced).
+  await assertApprovedBuyer(buyerId);
+
   if (!Array.isArray(lines) || lines.length === 0) {
     throw ApiError.badRequest('An RFQ needs at least one product line');
   }
@@ -314,6 +318,8 @@ export async function submit(rfqId, buyerId, { req } = {}) {
     throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be submitted.`);
   }
 
+  await assertApprovedBuyer(buyerId);
+
   rfqStateMachine.assertTransition(RFQ_STATUS.DRAFT, RFQ_STATUS.NEW);
   const now = new Date();
   const sent = await RFQ.findOneAndUpdate(
@@ -379,6 +385,7 @@ export async function withdraw(rfqId, buyerId, { reason, req } = {}) {
 export async function answerClarification(rfqId, buyerId, { clarificationId, answer, req } = {}) {
   const rfq = await getForBuyer(rfqId, buyerId);
   assertActionable(rfq);
+  await assertApprovedBuyer(buyerId);
 
   const entry = rfq.clarifications.id(clarificationId);
   if (!entry) throw ApiError.notFound('Clarification not found');

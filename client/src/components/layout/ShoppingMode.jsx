@@ -275,13 +275,14 @@ const B2B_SECTIONS = [
   {
     to: '/b2b/orders',
     label: 'Wholesale Orders',
-    permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    // Phase 3: your own orders stay reachable while your access is under review.
+    permission: PERMISSIONS.B2B_HISTORY_READ_OWN,
     match: (path) => path.startsWith('/b2b/orders'),
   },
   {
     to: '/b2b/disputes',
     label: 'Disputes',
-    permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    permission: PERMISSIONS.B2B_HISTORY_READ_OWN,
     match: (path) => path.startsWith('/b2b/disputes'),
   },
 ];

@@ -26,10 +26,9 @@
 #   45-day window, both channels.  The seeded pending affiliate is not touched.
 #   Signed in as the administrator.
 #
-# NOTE ON "REQUIRED REASONS": the reason field is optional on the server
-# (affiliate.validation.js reviewAffiliateSchema) and on this screen ("Expected
-# for a rejection or suspension"). This flow always gives one; it does not
-# assert that leaving it empty is refused, because nothing refuses it.
+# NOTE ON REASONS: a REJECTION needs one — the server refuses it without one
+# (affiliate.validation.js reviewAffiliateSchema) and this screen keeps Reject
+# unavailable until one is typed. This flow always gives one.
 appId: host.exp.exponent
 name: Affiliate 10 - admin rejects one applicant, activates and configures another
 ---

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { optionalFields } from '../shared/fields.validation.js';
 import { pageParam } from '../shared/pagination.validation.js';
 import { RFQ_STATUS_VALUES, QUOTE_STATUS_VALUES, RFQ_VIEW_VALUES } from '../../constants/status.js';
 
@@ -53,9 +54,9 @@ export const createRfqSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
   delivery: z
     .object({
-      city: z.string().trim().max(120).optional(),
-      state: z.string().trim().max(120).optional(),
-      pincode: z.string().trim().max(12).optional(),
+      city: optionalFields.city('Delivery city'),
+      state: optionalFields.state('Delivery state'),
+      pincode: optionalFields.pincode('Delivery PIN code'),
       country: z.string().trim().max(80).optional(),
       expectedBy: z.coerce.date().optional(),
       incoterms: z.string().trim().max(40).optional(),

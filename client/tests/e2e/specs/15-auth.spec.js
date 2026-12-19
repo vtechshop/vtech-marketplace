@@ -193,13 +193,14 @@ test('registration offers exactly the account types the server accepts', async (
    * ADMIN is still absent, and that assertion has not moved - it is the one
    * that matters, and the backend schema refuses it regardless.
    *
-   * Affiliate is offered only while the programme is open to new members
-   * (`config/features.js` AFFILIATE_PROGRAMME_OPEN), and it is closed.
+   * Affiliate is always offered here — this page is the only place to apply —
+   * and says plainly when a Super Admin has applications closed.
    */
   expect(options.map((text) => text.trim())).toEqual([
     'Customer',
     'Business buyer',
     'Vendor',
+    'Affiliate',
   ]);
   await expect(page.getByRole('option', { name: /admin/i })).toHaveCount(0);
 
@@ -217,6 +218,16 @@ test('registration offers exactly the account types the server accepts', async (
   await expect(page.locator('input[name="businessName"]')).toBeVisible();
   await expect(page.locator('select[name="sellerType"]')).toBeVisible();
 
+  /**
+   * Affiliate, while applications are closed (the default): a clear message,
+   * no application fields, and a submit that cannot be pressed.
+   */
+  await accountType.selectOption({ label: 'Affiliate' });
+  await expect(accountType).toHaveValue('AFFILIATE');
+  await expect(page.getByText(/affiliate registration is currently unavailable/i)).toBeVisible();
+  await expect(page.locator('input[name="displayName"]')).toHaveCount(0);
+  await expect(page.locator('form').getByRole('button', { name: /create account/i })).toBeDisabled();
+
   page.expectClean();
 });
 
@@ -230,13 +241,16 @@ test('the registration password hides itself too, and the form still creates an 
   await field.fill(PASSWORD);
   expect(await typeAttr(field)).toBe('password');
 
-  await page.getByRole('button', { name: /show password/i }).click();
+  // The first reveal control is the password's own; the second is the
+  // confirmation's.
+  await page.getByRole('button', { name: /show password/i }).first().click();
   expect(await typeAttr(field)).toBe('text');
   await expect(field).toHaveValue(PASSWORD);
   await expect(page, 'revealing the password submitted the registration form').toHaveURL(
     /\/register/,
   );
-  await page.getByRole('button', { name: /hide password/i }).click();
+  await page.getByRole('button', { name: /hide password/i }).first().click();
+  await page.locator('input[name="confirmPassword"]').fill(PASSWORD);
 
   // A real registration, with an address nothing else uses.
   const email = `polish.${Date.now()}@example.test`;

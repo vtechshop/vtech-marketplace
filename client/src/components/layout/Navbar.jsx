@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
 import { ROLE_LABELS, PERMISSIONS, ROLES } from '@/constants/roles';
-import { AFFILIATE_PROGRAMME_OPEN } from '@/config/features';
+import { useAffiliateProfile } from '@/features/affiliate/useAffiliate';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { MessagesMenu } from '@/features/b2b/MessagesMenu';
 import { Button } from '@/components/ui/Button';
@@ -79,9 +79,9 @@ const WORKSPACE_LINKS = [
     requiresAuth: true,
     description: 'Sell on this marketplace',
   },
-  // Phase H. Shown to everyone signed in, because this is also where you join
-  // the programme — a permission gate here would hide the way in. While the
-  // programme is hidden (config/features.js), only an existing affiliate sees it.
+  // Phase H. Shown only to an account that HAS an affiliate application or
+  // account (any status): it is where they follow it. Nobody joins from here;
+  // the one place to apply is the Create Account page.
   {
     to: '/affiliate',
     label: 'Affiliate',
@@ -405,6 +405,10 @@ export function Navbar() {
    * does not, whatever their token permits.
    */
   const { data: sellerState } = useMySeller();
+  // An applicant (pending, rejected, closed) holds no affiliate role, but still
+  // needs the way back to the status of their application.
+  const affiliateState = useAffiliateProfile();
+  const hasAffiliateApplication = Boolean(affiliateState.data?.isRegistered);
   const isSeller = sellerState?.isSeller ?? Boolean(sellerState?.seller);
 
   const allowed = (link) =>
@@ -412,8 +416,8 @@ export function Navbar() {
     (!link.permission || hasPermission(link.permission)) &&
     (!link.requiresSeller || isSeller) &&
     (!link.affiliateProgramme ||
-      AFFILIATE_PROGRAMME_OPEN ||
-      Boolean(user?.roles?.includes(ROLES.AFFILIATE)));
+      Boolean(user?.roles?.includes(ROLES.AFFILIATE)) ||
+      hasAffiliateApplication);
   const visibleLinks = NAV_LINKS.filter(allowed);
   const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
 

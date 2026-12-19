@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, authed, registerAndLogin } from '../helpers/api.js';
+import { api, authed, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, addressInput } from '../helpers/factories.js';
 import {
   CHANNELS,
@@ -650,18 +650,9 @@ describe('O6 — affiliate commission follows a real order', () => {
    * walk the real admin review to produce an affiliate who can actually earn.
    */
   async function affiliateAccount() {
-    // A plain customer: AFFILIATE is not claimable at signup, and the
-    // register call below is what grants it, with the profile.
-    const account = await registerAndLogin();
-    const registered = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'A Publisher' });
-
-    if (registered.status !== 201 && registered.status !== 200) {
-      throw new Error(`affiliate fixture: ${registered.status} ${JSON.stringify(registered.body)}`);
-    }
-
-    const affiliateId = registered.body.data.affiliate.id;
+    // Applied on Create Account: a PENDING application, no affiliate role yet.
+    const account = await applyAsAffiliate({ displayName: 'A Publisher' });
+    const { affiliateId } = account;
     const admin = await adminAccount();
     const activated = await authed(admin.token)
       .post(`/api/v1/admin/affiliates/${affiliateId}/review`)
@@ -671,21 +662,18 @@ describe('O6 — affiliate commission follows a real order', () => {
       throw new Error(`affiliate activation: ${activated.status} ${JSON.stringify(activated.body)}`);
     }
 
-    return { ...account, affiliateId, code: registered.body.data.affiliate.referralCode };
+    return account;
   }
 
   it('refuses a PENDING affiliate’s code until an admin activates it', async () => {
     // The guard that made the fixture above necessary. An unreviewed account
     // must not be able to start attributing customers to itself.
-    const account = await registerAndLogin();
-    const registered = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Not Yet Reviewed' });
+    const applicant = await applyAsAffiliate({ displayName: 'Not Yet Reviewed' });
 
     const customer = await registerAndLogin();
     const attempt = await authed(customer.token)
       .post(`${AFFILIATE}/attribute`)
-      .send({ code: registered.body.data.affiliate.referralCode });
+      .send({ code: applicant.code });
 
     expect(attempt.status).toBe(400);
   });

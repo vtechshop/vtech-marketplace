@@ -80,7 +80,7 @@ name: Affiliate 21 - referral link followed signed-out and claimed on sign-up
     env:
       REG_ROUTE: ${'/register?ref=' + output.code}
       FIRST: Maestro
-      LAST: ${'Ref ' + RUN_ID}
+      LAST: Referred
       REG_EMAIL: ${output.refEmail}
       AFF_DISPLAY: ''
 # Signed in as the new customer, on the tabs. Nothing about a referral is

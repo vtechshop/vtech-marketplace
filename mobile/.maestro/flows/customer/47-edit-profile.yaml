@@ -5,7 +5,7 @@
 # PROVES  · Reached from the hub ("Personal information").
 #         · Nothing changed -> Save unavailable. An empty first name -> Save
 #           unavailable. The email is shown and cannot be edited.
-#         · A phone the server refuses (too short) is said under the Phone
+#         · A phone that is too short is refused, said under the Mobile number
 #           field, in the server's words, and nothing is saved.
 #         · A valid change saves ("Your details have been saved."), and the hub
 #           greets the new name at once.
@@ -14,7 +14,8 @@
 #
 # NEEDS   customer/46 (the throwaway account, still on the shared password).
 #         A throwaway is used so no seeded account's name changes.
-# LEAVES  the throwaway named "Marigold Tester", phone +91 98765 43210.
+# LEAVES  the throwaway named "Marigold Tester", phone 9876543210 (typed as
+#         +91 98765 43210; the +91 is dropped when saved).
 appId: host.exp.exponent
 name: Customer 47 - edit profile
 ---
@@ -71,7 +72,7 @@ name: Customer 47 - edit profile
     id: "profile-save"
     enabled: false
 
-# ----------------------------------------------------------------- the server refuses a phone that is too short
+# ----------------------------------------------------------------- a phone that is too short is refused before sending
 - runFlow:
     file: parts-b/retype-up.yaml
     env:
@@ -97,9 +98,9 @@ name: Customer 47 - edit profile
     enabled: true
 - tapOn:
     id: "profile-save"
-# zod's own wording for `min(6)` on /users/me (no custom message on the server).
+# The shared rule's message (src/lib/fieldRules.js), the same one the server gives.
 - scrollUntilVisible:
-    element: ".*(>=6|at least 6).*"
+    element: "Mobile number must be exactly 10 digits"
     direction: UP
     timeout: 30000
 - assertNotVisible:
@@ -183,5 +184,5 @@ name: Customer 47 - edit profile
     timeout: 30000
 - assertVisible:
     id: "profile-phone"
-    text: "\\+91 98765 43210"
+    text: "9876543210"
 - takeScreenshot: customer-47-03-persisted

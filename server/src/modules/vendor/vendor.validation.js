@@ -3,6 +3,7 @@ import { pageParam } from '../shared/pagination.validation.js';
 import { SELLER_TYPES } from '../../models/SellerProfile.js';
 import { DOCUMENT_TYPES } from '../../models/SellerDocument.js';
 import { CHANNEL_VALUES, PRODUCT_STATUS_VALUES, SELLER_STATUS_VALUES } from '../../constants/status.js';
+import { fields, optionalFields } from '../shared/fields.validation.js';
 
 /**
  * Vendor request validation.
@@ -23,62 +24,38 @@ const optional = (max) =>
     .transform((value) => (value === '' ? null : value))
     .nullable();
 
+/**
+ * The seller's registered address. Every part is optional while the profile is
+ * being filled in over several visits; whatever IS typed has to be valid.
+ */
 const addressSchema = z.object({
-  line1: optional(200),
-  line2: optional(200),
-  city: optional(100),
-  state: optional(100),
+  line1: optionalFields.addressLine('Address line 1'),
+  line2: optionalFields.addressLine('Address line 2'),
+  city: optionalFields.city(),
+  state: optionalFields.state(),
   country: trimmed(100).default('India'),
-  pincode: optional(20),
+  pincode: optionalFields.pincode(),
 });
 
 /**
- * An optional field that, when actually given, has a FORMAT to meet.
- *
- * Blank means "not given" — exactly as `optional()` above treats plain text.
- * `.optional()` on its own accepts a missing key but still runs the format check
- * on the empty string a form sends for a field the person left empty, so a
- * customer who skipped the optional business email could not become a seller at
- * all: "Enter a valid business email", for an email nobody typed. Anything that
- * WAS typed is still validated.
+ * GSTIN and PAN are optional at REGISTRATION and become mandatory only at
+ * submission, where `seller.service.js` checks the whole checklist at once (and
+ * that the GSTIN is the one issued on the PAN). A seller filling in their
+ * profile over several visits is not refused for an empty field they have not
+ * reached yet; anything they DO type is checked, the GSTIN down to its check
+ * character. Blank means "not given", never "invalid".
  */
-const optionalFormatted = (schema) =>
-  z.preprocess(
-    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
-    schema.nullable().optional(),
-  );
-
-/** GSTIN: 15 chars, state code + PAN + entity + Z + checksum. */
-const gstNumber = optionalFormatted(
-  trimmed(20).regex(
-    /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/i,
-    'Enter a valid 15-character GSTIN',
-  ),
-);
-
-/**
- * PAN: five letters, four digits, one letter — AAAAA9999A.
- *
- * `optionalFormatted` for the same reason `gstNumber` uses it: the field is
- * optional at REGISTRATION, and becomes mandatory only at submission, where
- * `seller.service.js` checks the whole checklist at once. A seller filling in
- * their profile over several visits should not be refused for an empty field
- * they have not reached yet; one asking to be reviewed should.
- */
-const panNumber = optionalFormatted(
-  trimmed(10).regex(/^[A-Z]{5}[0-9]{4}[A-Z]$/i, 'Enter a valid 10-character PAN'),
-);
+const gstNumber = optionalFields.gstin();
+const panNumber = optionalFields.pan();
 
 export const registerSellerSchema = z.object({
-  businessName: required('Business name', 200),
+  businessName: fields.businessName(),
   sellerType: z.enum(SELLER_TYPES),
   businessType: optional(120),
   about: optional(5000),
-  contactPerson: optional(120),
-  businessEmail: optionalFormatted(z.string().trim().email('Enter a valid business email').max(254)),
-  businessPhone: optionalFormatted(
-    trimmed(20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
-  ),
+  contactPerson: optionalFields.personName('Contact person'),
+  businessEmail: optionalFields.email('Business email'),
+  businessPhone: optionalFields.phone('Business phone'),
   gstNumber,
   panNumber,
   businessRegistrationNumber: optional(60),
@@ -123,10 +100,10 @@ const requiredText = (label, max) =>
 const billingAddressSchema = z
   .object(
     {
-      line1: requiredText('Address line 1', 200),
-      line2: optional(200),
-      city: requiredText('City', 100),
-      state: requiredText('State', 100),
+      line1: fields.addressLine('Address line 1'),
+      line2: optionalFields.addressLine('Address line 2'),
+      city: fields.city(),
+      state: fields.state(),
       country: trimmed(100).default('India'),
       pincode: requiredText('Pincode', 20),
     },
@@ -141,11 +118,11 @@ const billingAddressSchema = z
 
 export const billingDetailsSchema = z
   .object({
-    legalBusinessName: requiredText('Legal business name', 200),
+    legalBusinessName: fields.businessName('Legal business name'),
     address: billingAddressSchema,
-    invoiceEmail: requiredText('Invoice email', 254).pipe(z.email('Enter a valid invoice email')),
-    invoicePhone: requiredText('Invoice phone', 20).regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid phone number'),
-    authorizedSignatoryName: optional(120),
+    invoiceEmail: fields.email('Invoice email'),
+    invoicePhone: fields.phone('Invoice phone'),
+    authorizedSignatoryName: optionalFields.personName('Authorised signatory'),
     gstNumber: z.never({ message: REGISTRATION_ONLY }).optional(),
     panNumber: z.never({ message: REGISTRATION_ONLY }).optional(),
     gstin: z.never({ message: REGISTRATION_ONLY }).optional(),

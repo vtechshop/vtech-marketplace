@@ -1,0 +1,58 @@
+# ==========================================================================
+#  AFFILIATE 00 — the administrator opens the affiliate programme
+# ==========================================================================
+#
+# WHY IT IS FIRST
+#   Affiliate applications are made only on Create Account, and only while a
+#   Super Admin has the programme open. It is CLOSED on a freshly seeded stack
+#   (PlatformSetting affiliateProgramme.open defaults to false), so flows 01 and
+#   02, which apply, need this first.
+#
+# PROVES
+#   - Console → Settings → "Affiliate registration open": the switch is found,
+#     and after this flow it is ON. If it was already on, nothing is pressed.
+#
+# PRECONDITIONS
+#   None.
+#
+# LEAVES BEHIND
+#   The programme open. Nothing else on the screen is touched. Signed in as the
+#   administrator. Close it again from the same switch when the run is over.
+appId: host.exp.exponent
+name: Affiliate 00 - admin opens the affiliate programme (if it is closed)
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${ADMIN_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /admin/settings
+- scrollUntilVisible:
+    element:
+      id: "admin-settings-affiliate-registration"
+    direction: DOWN
+    timeout: 90000
+- assertVisible:
+    id: "admin-settings-affiliate-registration"
+    text: "Affiliate registration open"
+- takeScreenshot: affiliate-00-programme-before
+
+- runFlow:
+    when:
+      visible:
+        id: "admin-settings-affiliate-registration"
+        checked: false
+    commands:
+      - tapOn:
+          id: "admin-settings-affiliate-registration"
+
+- extendedWaitUntil:
+    visible:
+      id: "admin-settings-affiliate-registration"
+      checked: true
+    timeout: 30000
+- assertNotVisible:
+    id: "admin-settings-registration-error"
+- takeScreenshot: affiliate-00-programme-open

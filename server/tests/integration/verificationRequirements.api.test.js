@@ -57,7 +57,7 @@ const COMPLETE = Object.freeze({
   contactPerson: 'Priya Raman',
   businessEmail: 'priya@verified.test',
   businessPhone: '+919876543210',
-  gstNumber: '33ABCDE1234F1Z5',
+  gstNumber: '33ABCDE1234F1Z7',
   panNumber: 'ABCDE1234F',
 });
 

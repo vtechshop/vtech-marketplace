@@ -10,6 +10,18 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkIndianPhone,
+  checkPersonName,
+  checkPincode,
+  checkState,
+} from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
+import {
   useRemoveBillingImage,
   useReplaceBillingImage,
   useSaveBilling,
@@ -160,33 +172,61 @@ function ReadOnly({ label, value, note, testId }) {
 function DetailsForm({ form, setForm, complete }) {
   const save = useSaveBilling();
   const [saved, setSaved] = useState(false);
-  const fieldErrors = save.error?.fieldErrors ?? {};
+  // Problems found before sending, with the server's own rules (lib/fieldRules.js).
+  const [clientErrors, setClientErrors] = useState({});
+  const fieldErrors = { ...(save.error?.fieldErrors ?? {}), ...clientErrors };
 
   const change = (event) => {
     setSaved(false);
+    const { name } = event.target;
+    setClientErrors((current) => ({ ...current, [name]: undefined, [`address.${name}`]: undefined }));
     setForm((current) => ({
       ...current,
-      [event.target.name]: event.target.value,
+      [name]: event.target.value,
     }));
   };
 
   const submit = async (event) => {
     event.preventDefault();
+    if (save.isPending) return;
     setSaved(false);
+
+    const country = form.country.trim() || 'India';
+    const { errors, values } = validateForm({
+      legalBusinessName: checkBusinessName(form.legalBusinessName, { label: 'Legal business name' }),
+      'address.line1': checkAddressLine(form.line1, { label: 'Address line 1' }),
+      'address.line2': checkAddressLine(form.line2, { label: 'Address line 2', min: 1, required: false }),
+      'address.city': checkCity(form.city),
+      'address.state': checkState(form.state),
+      // A 6-digit PIN is an Indian rule; the server applies it to Indian addresses only.
+      ...(/^india$/i.test(country) && { 'address.pincode': checkPincode(form.pincode) }),
+      invoiceEmail: checkEmail(form.invoiceEmail, { label: 'Invoice email' }),
+      invoicePhone: checkIndianPhone(form.invoicePhone, { label: 'Invoice phone' }),
+      authorizedSignatoryName: checkPersonName(form.authorizedSignatoryName, {
+        label: 'Authorised signatory',
+        required: false,
+      }),
+    });
+    if (Object.keys(errors).length > 0) {
+      setClientErrors(errors);
+      return;
+    }
+    setClientErrors({});
+
     try {
       await save.mutateAsync({
-        legalBusinessName: form.legalBusinessName.trim(),
+        legalBusinessName: values.legalBusinessName,
         address: {
-          line1: form.line1.trim(),
-          line2: form.line2.trim(),
-          city: form.city.trim(),
-          state: form.state.trim(),
-          pincode: form.pincode.trim(),
-          country: form.country.trim() || 'India',
+          line1: values['address.line1'],
+          line2: values['address.line2'] ?? '',
+          city: values['address.city'],
+          state: values['address.state'],
+          pincode: values['address.pincode'] ?? form.pincode.trim(),
+          country,
         },
-        invoiceEmail: form.invoiceEmail.trim(),
-        invoicePhone: form.invoicePhone.trim(),
-        authorizedSignatoryName: form.authorizedSignatoryName.trim(),
+        invoiceEmail: values.invoiceEmail,
+        invoicePhone: values.invoicePhone,
+        authorizedSignatoryName: values.authorizedSignatoryName ?? '',
       });
       setSaved(true);
     } catch {
@@ -222,6 +262,7 @@ function DetailsForm({ form, setForm, complete }) {
             error={fieldErrors.legalBusinessName}
             hint="As registered — for example “Acme Tools Private Limited”."
             required
+            maxLength={LIMITS.businessName.max}
             data-testid="billing-legal-name"
           />
           <Input
@@ -231,6 +272,7 @@ function DetailsForm({ form, setForm, complete }) {
             onChange={change}
             error={fieldErrors['address.line1'] ?? fieldErrors.address}
             required
+            maxLength={LIMITS.addressLine.max}
             data-testid="billing-line1"
           />
           <Input
@@ -239,6 +281,7 @@ function DetailsForm({ form, setForm, complete }) {
             value={form.line2}
             onChange={change}
             error={fieldErrors['address.line2']}
+            maxLength={LIMITS.addressLine.max}
             data-testid="billing-line2"
           />
           <div className="grid gap-4 sm:grid-cols-3">
@@ -249,7 +292,8 @@ function DetailsForm({ form, setForm, complete }) {
               onChange={change}
               error={fieldErrors['address.city']}
               required
-              data-testid="billing-city"
+              maxLength={LIMITS.city.max}
+            data-testid="billing-city"
             />
             <Input
               label="State"
@@ -258,7 +302,8 @@ function DetailsForm({ form, setForm, complete }) {
               onChange={change}
               error={fieldErrors['address.state']}
               required
-              data-testid="billing-state"
+              maxLength={LIMITS.state.max}
+            data-testid="billing-state"
             />
             <Input
               label="Pincode"
@@ -268,7 +313,8 @@ function DetailsForm({ form, setForm, complete }) {
               error={fieldErrors['address.pincode']}
               inputMode="numeric"
               required
-              data-testid="billing-pincode"
+              maxLength={6}
+            data-testid="billing-pincode"
             />
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -280,7 +326,8 @@ function DetailsForm({ form, setForm, complete }) {
               onChange={change}
               error={fieldErrors.invoiceEmail}
               required
-              data-testid="billing-email"
+              maxLength={LIMITS.email.max}
+            data-testid="billing-email"
             />
             <Input
               label="Invoice phone"
@@ -290,7 +337,8 @@ function DetailsForm({ form, setForm, complete }) {
               onChange={change}
               error={fieldErrors.invoicePhone}
               required
-              data-testid="billing-phone"
+              maxLength={LIMITS.phone.max}
+            data-testid="billing-phone"
             />
           </div>
           <Input
@@ -300,6 +348,7 @@ function DetailsForm({ form, setForm, complete }) {
             onChange={change}
             error={fieldErrors.authorizedSignatoryName}
             hint="The person who signs your invoices. Printed under the signature."
+            maxLength={LIMITS.fullName.max}
             data-testid="billing-signatory"
           />
           <div>

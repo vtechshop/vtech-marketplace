@@ -713,7 +713,11 @@ describe('reading notifications', () => {
     });
 
     const response = await authed(stranger.token).get(AFFILIATE_N);
-    expect(response.body.data).toHaveLength(0);
+    // The stranger has their own "application received" notice; what matters
+    // is that nothing addressed to the owner is in their list.
+    expect(response.status).toBe(200);
+    expect(response.body.data.map((row) => row.type)).not.toContain('AFFILIATE_COMMISSION_PAYABLE');
+    expect(JSON.stringify(response.body.data)).not.toContain('ORD-AFF');
   });
 
   /**

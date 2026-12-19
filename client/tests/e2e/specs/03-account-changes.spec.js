@@ -21,6 +21,7 @@ async function registerCustomer(page, tag) {
   await page.getByLabel(/last name/i).fill('Tester');
   await page.getByLabel(/^email/i).fill(email);
   await page.getByLabel(/^password/i).fill(PASSWORD);
+  await page.locator('input[name="confirmPassword"]').fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: /create account/i }).click();
   await expect(page).not.toHaveURL(/\/register/, { timeout: 20_000 });
   return email;
@@ -98,29 +99,18 @@ test.describe('an account that changes mid-session', () => {
     await expect(page).toHaveURL(/\/vendor\/products/);
   });
 
-  test('a new affiliate can open their commissions without reloading', async ({ page }) => {
+  /**
+   * The Create Account page is the only place to apply. An account without
+   * an application finds no way to join on the affiliate page, and no header
+   * link to it.
+   */
+  test('an account without an affiliate application is offered no way to join', async ({ page }) => {
     await registerCustomer(page, 'affiliate');
 
-    // The programme is closed to new members (`config/features.js`), so the
-    // header no longer links to it; the page itself still opens.
     await navigateInApp(page, '/affiliate');
-    const join = page.locator('form').filter({ has: page.locator('button[type="submit"]') }).last();
-    await expect(join.locator('input').first(), 'the join form never rendered').toBeVisible({
-      timeout: 20_000,
-    });
-    await join.locator('input').first().fill(`Change Tester ${Date.now().toString(36)}`);
-
-    const reread = waitForUserReread(page);
-    const [joined] = await Promise.all([
-      page.waitForResponse((r) => r.url().includes('/affiliate/register'), { timeout: 30_000 }),
-      join.locator('button[type="submit"]').click(),
-    ]);
-    expect(joined.status()).toBe(201);
-    await reread;
-
-    await navigateInApp(page, '/affiliate/commissions');
-    await expect(page, 'the new affiliate was sent to /forbidden').not.toHaveURL(/\/forbidden/);
-    await expect(page).toHaveURL(/\/affiliate\/commissions/);
+    await expect(page.getByText(/no affiliate account/i)).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: /^apply$/i })).toHaveCount(0);
+    await expect(page.getByLabel(/display name/i)).toHaveCount(0);
   });
 
   /**

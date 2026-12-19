@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fields } from '../../shared/fields.validation.js';
 import { pageParam } from '../../shared/pagination.validation.js';
 import {
   CHANNEL_VALUES,
@@ -211,7 +212,7 @@ const warrantySchema = z.object({
 
 export const createProductSchema = z
   .object({
-    name: trimmed(200).min(1, 'Product name is required'),
+    name: fields.productName(),
     sku: trimmed(60).min(1, 'SKU is required').toUpperCase(),
     brand: optionalText(120),
     productCode: optionalText(60),
@@ -247,7 +248,7 @@ export const createProductSchema = z
 /** Common data only. Channel configuration goes through its own endpoint. */
 export const updateProductSchema = z
   .object({
-    name: trimmed(200).min(1).optional(),
+    name: fields.productName().optional(),
     brand: optionalText(120),
     productCode: optionalText(60),
     category: objectId.optional(),

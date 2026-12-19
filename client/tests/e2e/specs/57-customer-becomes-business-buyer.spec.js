@@ -40,6 +40,7 @@ async function registerCustomer(page, tag) {
   await page.getByLabel(/last name/i).fill('Newcomer');
   await page.getByLabel(/^email/i).fill(email);
   await page.getByLabel(/^password/i).fill(PASSWORD);
+  await page.locator('input[name="confirmPassword"]').fill(PASSWORD);
   await page.locator('form').getByRole('button', { name: /create account/i }).click();
   await expect(page).not.toHaveURL(/\/register/, { timeout: 20_000 });
   return email;

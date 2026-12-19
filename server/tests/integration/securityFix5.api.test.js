@@ -408,10 +408,13 @@ describe('before an order, a buyer cannot send a supplier their contact details'
     expectContactRefusal(await createRfq(buyerA, supplier1, { requirements: `Call me on ${buyerA.phone}` }), 'body.requirements');
     expectContactRefusal(await createRfq(buyerA, supplier1, { line: { notes: `mail ${buyerA.email}` } }), 'body.lines.0.notes');
     expectContactRefusal(await createRfq(buyerA, supplier1, { notes: 'WhatsApp +91 98765 43210' }), 'body.notes');
-    expectContactRefusal(
-      await createRfq(buyerA, supplier1, { delivery: { city: 'Pune 9876543210', state: 'Maharashtra', pincode: '411001' } }),
-      'body.delivery.city',
-    );
+    // A city cannot carry a phone number at all now: the city rule (letters
+    // only, fieldRules.js) refuses it before the contact check is reached.
+    const cityWithPhone = await createRfq(buyerA, supplier1, {
+      delivery: { city: 'Pune 9876543210', state: 'Maharashtra', pincode: '411001' },
+    });
+    expect(cityWithPhone.status, JSON.stringify(cityWithPhone.body)).toBe(422);
+    expect(cityWithPhone.body.errors.map((e) => e.field)).toContain('body.delivery.city');
     // The buyer is shown exactly what matched.
     const refused = await createRfq(buyerA, supplier1, { requirements: `Call me on ${buyerA.phone}` });
     expect(refused.body.errors[0].message).toContain(buyerA.phone);

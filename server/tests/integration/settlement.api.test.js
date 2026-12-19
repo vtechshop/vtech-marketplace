@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { authed, api, registerAndLogin } from '../helpers/api.js';
+import { authed, api, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, COMMISSION_STATUS, LEDGER_STATE, PAYOUT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
@@ -929,15 +929,9 @@ describe('affiliate payout', () => {
    */
   async function payableAffiliate() {
     const admin = await adminAccount();
-    // A plain customer: AFFILIATE is not claimable at signup, and the
-    // register call below is what grants it, with the profile.
-    const account = await registerAndLogin();
-
-    const registered = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Test Promoter', website: 'https://example.test' });
-
-    const affiliateId = registered.body.data.affiliate.id;
+    // Applied on Create Account; the role arrives with the approval below.
+    const account = await applyAsAffiliate({ displayName: 'Test Promoter', website: 'https://example.test' });
+    const { affiliateId } = account;
 
     await authed(admin.token)
       .post(`${ADMIN}/affiliates/${affiliateId}/review`)
@@ -1269,11 +1263,15 @@ describe('financial authorization', () => {
 
   it('answers 404 for another affiliate payout', async () => {
     const admin = await adminAccount();
-    const owner = await registerAndLogin();
-    await authed(owner.token).post(`${AFFILIATE}/register`).send({ displayName: 'Owner' });
-
-    const stranger = await registerAndLogin();
-    await authed(stranger.token).post(`${AFFILIATE}/register`).send({ displayName: 'Stranger' });
+    // Both approved: an applicant holds no affiliate role, and would be
+    // refused before ownership was ever asked.
+    const owner = await applyAsAffiliate({ displayName: 'Owner' });
+    const stranger = await applyAsAffiliate({ displayName: 'Stranger' });
+    for (const account of [owner, stranger]) {
+      await authed(admin.token)
+        .post(`${ADMIN}/affiliates/${account.affiliateId}/review`)
+        .send({ decision: 'ACTIVATE' });
+    }
 
     // A payout id that does not belong to the stranger — a well-formed guess.
     const response = await authed(stranger.token).get(

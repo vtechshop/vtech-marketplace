@@ -9,6 +9,19 @@ import {
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkGstin,
+  checkIndianPhone,
+  checkPersonName,
+  checkPincode,
+  checkState,
+} from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
 import { SellerImagePicker } from '../../src/components/vendor/SellerImagePicker';
 import {
   CHANNEL_LABEL,
@@ -143,16 +156,46 @@ function RegisterForm() {
   };
 
   const submit = async () => {
+    if (register.isPending) return;
     setFormError(null);
     setFieldErrors({});
 
-    const { line1, city, state, pincode, gstNumber, ...rest } = form;
+    /**
+     * The server's rules (src/lib/fieldRules.js). Only the business name is
+     * required now; anything else that was typed must be valid. Keys match the
+     * server's field errors, `address.city` included.
+     */
+    const optional = { required: false };
+    const { errors, values } = validateForm({
+      businessName: checkBusinessName(form.businessName),
+      contactPerson: checkPersonName(form.contactPerson, { label: 'Contact person', ...optional }),
+      businessPhone: checkIndianPhone(form.businessPhone, { label: 'Business phone', ...optional }),
+      businessEmail: checkEmail(form.businessEmail, { label: 'Business email', ...optional }),
+      gstNumber: checkGstin(form.gstNumber, optional),
+      'address.line1': checkAddressLine(form.line1, { label: 'Address', ...optional }),
+      'address.city': checkCity(form.city, optional),
+      'address.state': checkState(form.state, optional),
+      'address.pincode': checkPincode(form.pincode, optional),
+    });
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
 
     try {
       await register.mutateAsync({
-        ...rest,
-        gstNumber: gstNumber.trim() || undefined,
-        address: { line1, city, state, pincode },
+        businessName: values.businessName,
+        sellerType: form.sellerType,
+        contactPerson: values.contactPerson ?? undefined,
+        businessEmail: values.businessEmail ?? undefined,
+        businessPhone: values.businessPhone ?? undefined,
+        gstNumber: values.gstNumber ?? undefined,
+        address: {
+          line1: values['address.line1'] ?? '',
+          city: values['address.city'] ?? '',
+          state: values['address.state'] ?? '',
+          pincode: values['address.pincode'] ?? '',
+        },
       });
       // Nothing to navigate to: `/vendor/me` now answers with a seller, and
       // this screen redraws as the onboarding checklist.
@@ -196,7 +239,7 @@ function RegisterForm() {
             label="Business name"
             value={form.businessName}
             onChangeText={set('businessName')}
-            maxLength={200}
+            maxLength={LIMITS.businessName.max}
             textContentType="organizationName"
             error={fieldErrors.businessName || undefined}
             testID="seller-business-name"
@@ -217,7 +260,7 @@ function RegisterForm() {
             label="Contact person"
             value={form.contactPerson}
             onChangeText={set('contactPerson')}
-            maxLength={120}
+            maxLength={LIMITS.fullName.max}
             textContentType="name"
             error={fieldErrors.contactPerson || undefined}
             testID="seller-contact-person"
@@ -228,7 +271,8 @@ function RegisterForm() {
             onChangeText={set('businessPhone')}
             keyboardType="phone-pad"
             textContentType="telephoneNumber"
-            maxLength={20}
+            maxLength={LIMITS.phone.max}
+            hint="Mobile number, or landline with STD code"
             error={fieldErrors.businessPhone || undefined}
             testID="seller-business-phone"
           />
@@ -259,7 +303,7 @@ function RegisterForm() {
             label="Address"
             value={form.line1}
             onChangeText={set('line1')}
-            maxLength={200}
+            maxLength={LIMITS.addressLine.max}
             textContentType="streetAddressLine1"
             error={fieldErrors['address.line1'] || undefined}
             testID="seller-address-line1"
@@ -268,7 +312,7 @@ function RegisterForm() {
             label="City"
             value={form.city}
             onChangeText={set('city')}
-            maxLength={100}
+            maxLength={LIMITS.city.max}
             textContentType="addressCity"
             error={fieldErrors['address.city'] || undefined}
             testID="seller-address-city"
@@ -277,7 +321,7 @@ function RegisterForm() {
             label="State"
             value={form.state}
             onChangeText={set('state')}
-            maxLength={100}
+            maxLength={LIMITS.state.max}
             textContentType="addressState"
             error={fieldErrors['address.state'] || undefined}
             testID="seller-address-state"

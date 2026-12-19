@@ -30,6 +30,17 @@ import {
   KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkCity,
+  checkIndianMobile,
+  checkPersonName,
+  checkPincode,
+  checkState,
+  checkText,
+} from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
 
 /**
  * ==========================================================================
@@ -61,8 +72,23 @@ const TYPES = [
   { value: 'OTHER', label: 'Other' },
 ];
 
-const PINCODE = /^[1-9][0-9]{5}$/;
-const PHONE = /^\+?[0-9][0-9\s-]{7,18}[0-9]$/;
+/**
+ * The server's rule for each field (src/lib/fieldRules.js is a byte-for-byte
+ * copy of the server's). Applied to the fields being SENT: a new address sends
+ * them all, an edit only what changed, so a value saved before these rules
+ * existed is not questioned until it is edited.
+ */
+const CHECKS: Record<string, (value: string) => { value: unknown; error: string | null }> = {
+  label: (value) => checkText(value, { label: 'Label', max: 60, required: false }),
+  recipientName: (value) => checkPersonName(value, { label: 'Recipient name' }),
+  recipientPhone: (value) => checkIndianMobile(value),
+  line1: (value) => checkAddressLine(value, { label: 'Address line 1' }),
+  line2: (value) => checkAddressLine(value, { label: 'Address line 2', min: 1, required: false }),
+  landmark: (value) => checkText(value, { label: 'Landmark', max: LIMITS.landmark.max, required: false }),
+  city: (value) => checkCity(value),
+  state: (value) => checkState(value),
+  pincode: (value) => checkPincode(value),
+};
 
 const BLANK = {
   label: '',
@@ -113,26 +139,34 @@ function AddressForm({
   const [form, setForm] = useState<FormState>(original);
   const [makeDefault, setMakeDefault] = useState(false);
 
-  const set = (key: FormKey) => (value: string) => setForm((previous) => ({ ...previous, [key]: value }));
+  // Problems found before sending, keyed like the server's field errors.
+  const [problems, setProblems] = useState<Record<string, string>>({});
+
+  const set = (key: FormKey) => (value: string) => {
+    setForm((previous) => ({ ...previous, [key]: value }));
+    setProblems(({ [key]: _cleared, ...rest }) => rest);
+  };
 
   const mutation = editing ? update : create;
   const error = mutation.error as ApiError | null;
   const serverField = (field: string) =>
-    error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
+    problems[field] ?? error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
 
-  const phoneProblem =
-    form.recipientPhone.trim() && !PHONE.test(form.recipientPhone.trim()) ? 'Enter a valid contact number' : undefined;
-  const pinProblem =
-    form.pincode.trim() && !PINCODE.test(form.pincode.trim()) ? 'Enter a valid 6-digit PIN code' : undefined;
+  // Said as typed, because these two are the ones people get wrong.
+  const phoneProblem = form.recipientPhone.trim() ? CHECKS.recipientPhone(form.recipientPhone).error ?? undefined : undefined;
+  const pinProblem = form.pincode.trim() ? CHECKS.pincode(form.pincode).error ?? undefined : undefined;
 
+  // Everything required is filled in, phone and PIN valid; the rest is checked on save, with messages.
   const complete =
     form.recipientName.trim() &&
-    PHONE.test(form.recipientPhone.trim()) &&
+    form.recipientPhone.trim() &&
+    !phoneProblem &&
     form.line1.trim() &&
     form.city.trim() &&
     form.state.trim() &&
     form.country.trim() &&
-    PINCODE.test(form.pincode.trim());
+    form.pincode.trim() &&
+    !pinProblem;
 
   // Exactly what differs from the address as the server last sent it.
   const changes: Partial<AddressDTO> = {};
@@ -145,9 +179,25 @@ function AddressForm({
   }
   const dirty = !editing || Object.keys(changes).length > 0;
 
+  /** Check what is about to be sent; returns the cleaned values, or null after showing the problems. */
+  const checked = (fields: Record<string, unknown>) => {
+    const { errors, values } = validateForm(
+      Object.fromEntries(
+        Object.keys(fields)
+          .filter((key) => CHECKS[key])
+          .map((key) => [key, CHECKS[key](String(fields[key] ?? ''))]),
+      ),
+    );
+    setProblems(errors);
+    return Object.keys(errors).length > 0 ? null : values;
+  };
+
   const submit = () => {
+    if (mutation.isPending) return;
     if (editing) {
-      update.mutate({ addressId: editing.id, changes }, { onSuccess: onDone });
+      const values = checked(changes as Record<string, unknown>);
+      if (!values) return;
+      update.mutate({ addressId: editing.id, changes: { ...changes, ...values } }, { onSuccess: onDone });
       return;
     }
     const input: Record<string, string | boolean> = { isDefault: makeDefault };
@@ -156,7 +206,9 @@ function AddressForm({
       // An optional field left empty is simply not sent.
       if (value !== '') input[key] = value;
     });
-    create.mutate(input as Partial<AddressDTO>, { onSuccess: onDone });
+    const values = checked(input);
+    if (!values) return;
+    create.mutate({ ...input, ...values } as Partial<AddressDTO>, { onSuccess: onDone });
   };
 
   return (
@@ -181,12 +233,12 @@ function AddressForm({
             value={form.recipientName}
             onChangeText={set('recipientName')}
             textContentType="name"
-            maxLength={120}
+            maxLength={LIMITS.fullName.max}
             error={serverField('recipientName')}
             testID="address-name"
           />
           <Input
-            label="Phone"
+            label="Mobile number"
             value={form.recipientPhone}
             onChangeText={set('recipientPhone')}
             keyboardType="phone-pad"
@@ -226,7 +278,7 @@ function AddressForm({
             value={form.city}
             onChangeText={set('city')}
             textContentType="addressCity"
-            maxLength={100}
+            maxLength={LIMITS.city.max}
             error={serverField('city')}
             testID="address-city"
           />
@@ -235,7 +287,7 @@ function AddressForm({
             value={form.state}
             onChangeText={set('state')}
             textContentType="addressState"
-            maxLength={100}
+            maxLength={LIMITS.state.max}
             error={serverField('state')}
             testID="address-state"
           />

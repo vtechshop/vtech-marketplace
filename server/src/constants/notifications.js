@@ -195,6 +195,58 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['name', 'status', 'reason'],
   },
 
+  /* --- Business buyer verification (Phase 3) ---------------------------- *
+   * To the applicant's CUSTOMER inbox: they hold no business role until
+   * approved. The business name only — never the PAN, GSTIN or documents.
+   */
+  BUYER_APPLICATION_RECEIVED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName'],
+    link: () => '/account/business-buyer',
+  },
+  BUYER_APPROVED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName'],
+    link: () => '/b2b',
+  },
+  BUYER_CHANGES_REQUESTED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+    link: () => '/account/business-buyer',
+  },
+  BUYER_REJECTED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+    link: () => '/account/business-buyer',
+  },
+  BUYER_REVOKED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['businessName', 'reason'],
+    link: () => '/account/business-buyer',
+  },
+  /**
+   * The one-time notice to an existing business buyer moved to verification
+   * by migration 031. Sent ONLY by scripts/send-b2b-verification-notice.js,
+   * run by a person with --send --confirm, after the wording is approved.
+   */
+  B2B_VERIFICATION_REQUIRED: {
+    category: C.ACCOUNT,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['name'],
+    link: () => '/account/business-buyer',
+  },
+
   /* --- Seller onboarding ------------------------------------------------ */
   SELLER_SUBMITTED: {
     category: C.SELLER,
@@ -515,6 +567,18 @@ export const NOTIFICATION_TYPES = Object.freeze({
   },
 
   /* --- Affiliate -------------------------------------------------------- */
+  /**
+   * To the APPLICANT. They hold no affiliate role yet (it comes with
+   * approval), but the affiliate inbox is open to them for exactly this
+   * (affiliate.routes.js, the notifications router).
+   */
+  AFFILIATE_APPLICATION_RECEIVED: {
+    category: C.AFFILIATE,
+    audience: R.AFFILIATE,
+    channels: [IN_APP, EMAIL],
+    variables: ['displayName'],
+    link: () => '/affiliate',
+  },
   AFFILIATE_APPROVED: {
     category: C.AFFILIATE,
     audience: R.AFFILIATE,
@@ -782,6 +846,20 @@ export const NOTIFICATION_TYPES = Object.freeze({
     channels: [IN_APP],
     variables: ['disputeNumber', 'reason'],
     link: () => '/admin/disputes',
+  },
+  ADMIN_BUYER_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['businessName'],
+    link: () => '/admin/business-buyers',
+  },
+  ADMIN_AFFILIATE_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['displayName'],
+    link: () => '/admin/affiliates',
   },
   ADMIN_SELLER_AWAITING_REVIEW: {
     category: C.ADMIN_OPS,

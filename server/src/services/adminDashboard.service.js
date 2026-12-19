@@ -8,6 +8,7 @@ import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import Inventory from '../models/Inventory.js';
 import AffiliateProfile from '../models/AffiliateProfile.js';
+import BusinessBuyerApplication from '../models/BusinessBuyerApplication.js';
 import Commission from '../models/Commission.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
 import SpaceBooking from '../models/SpaceBooking.js';
@@ -108,6 +109,8 @@ export async function getSummary() {
        * have read: 0.
        */
       sellersAwaitingReview: () => sellerService.countAwaitingVerificationReview(),
+      /** Phase 3. Business buyer applications submitted and not yet decided. */
+      businessBuyersAwaitingReview: () => BusinessBuyerApplication.countDocuments({ status: 'PENDING' }),
       /**
        * Those eight are still worth knowing about — they are just not review
        * work. Reported separately, under wording that says what they are.
@@ -247,6 +250,8 @@ export async function getSummary() {
      */
     actionRequired: {
       sellers: people.sellersAwaitingReview,
+      /** Phase 3. Business buyer applications waiting for a decision. */
+      businessBuyers: people.businessBuyersAwaitingReview,
       products: catalogue.productsAwaitingReview,
       disputes: procurement.openDisputes,
       campaigns: growth.campaignsAwaitingReview,

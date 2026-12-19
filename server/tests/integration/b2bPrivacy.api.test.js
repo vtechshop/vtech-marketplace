@@ -49,7 +49,8 @@ const tag = () => `${Date.now().toString(36)}${(seq += 1)}`;
 /** A business buyer with a distinctive name and phone, and a delivery address. */
 async function businessBuyer(firstName) {
   const account = await registerAndLogin({ role: ROLES.B2B_BUYER });
-  const lastName = `Private${tag()}`;
+  // Letters only: a name with digits is refused by the name rule (fieldRules.js).
+  const lastName = `Private${tag().replace(/[0-9]/g, (digit) => 'QRSTUVWXYZ'[digit])}`;
   const phone = `98${String(Math.floor(Math.random() * 1e8)).padStart(8, '0')}`;
   await User.updateOne({ _id: account.user.id }, { $set: { firstName, lastName, phone } });
   const address = await authed(account.token)

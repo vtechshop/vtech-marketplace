@@ -12,6 +12,8 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ROLE_LABELS } from '@/constants/roles';
 import { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
+import { LIMITS, checkFirstName, checkIndianMobile, checkLastName } from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
 
 /**
  * Account profile.
@@ -60,6 +62,7 @@ export function Profile() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (updateProfile.isPending) return;
     setFormError(null);
     setFieldErrors({});
 
@@ -74,8 +77,27 @@ export function Profile() {
       return;
     }
 
+    /**
+     * Only the fields being changed are checked, with the server's own rules
+     * (lib/fieldRules.js). A value saved before these rules existed is left
+     * alone until the person edits it. A cleared phone is sent as null.
+     */
+    const checks = {
+      ...('firstName' in payload && { firstName: checkFirstName(payload.firstName) }),
+      ...('lastName' in payload && { lastName: checkLastName(payload.lastName) }),
+      ...('phone' in payload && { phone: checkIndianMobile(payload.phone, { required: false }) }),
+    };
+    const { errors, values } = validateForm(checks);
+    if (Object.keys(errors).length > 0) {
+      setFieldErrors(errors);
+      return;
+    }
+    Object.assign(payload, values);
+
     try {
       await updateProfile.mutateAsync(payload);
+      // Show what was SAVED: "+91 98765 43210" is stored as "9876543210".
+      setForm((current) => ({ ...current, ...values, phone: values.phone ?? (payload.phone === null ? '' : current.phone) }));
     } catch (error) {
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);
@@ -143,6 +165,7 @@ export function Profile() {
                   value={form.firstName}
                   onChange={handleChange}
                   error={fieldErrors.firstName}
+                  maxLength={LIMITS.firstName.max}
                   required
                 />
                 <Input
@@ -152,16 +175,20 @@ export function Profile() {
                   value={form.lastName}
                   onChange={handleChange}
                   error={fieldErrors.lastName}
+                  maxLength={LIMITS.lastName.max}
                   required
                 />
                 <Input
-                  label="Phone"
+                  label="Mobile number"
                   name="phone"
                   type="tel"
-                  autoComplete="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  placeholder="10-digit mobile number"
                   value={form.phone}
                   onChange={handleChange}
                   error={fieldErrors.phone}
+                  maxLength={16}
                   hint="Used for delivery updates"
                 />
                 {/* Not editable here: the lock says so before the reader tries. */}
@@ -277,6 +304,12 @@ const SHORTCUTS = [
     to: '/account/addresses',
     label: 'Delivery addresses',
     icon: <path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21ZM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />,
+  },
+  {
+    // Phase 3. Apply for (or see the status of) business buying, on this account.
+    to: '/account/business-buyer',
+    label: 'Business buyer',
+    icon: <path d="M4 20V8l8-4 8 4v12M9 20v-6h6v6M4 20h16" />,
   },
   {
     to: '/wishlist',
