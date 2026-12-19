@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import mongoose from 'mongoose';
 import { api, authed, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import {
   AUCTION_STATUS,
   BOOKING_DISPLAY_STATUS,
@@ -201,7 +201,7 @@ async function acceptedWholesaleOrder({ quantity = 100, stock = 5000 } = {}) {
   const supplier = await sellerAccount();
   const buyer = await b2bBuyer();
   const product = await wholesaleProduct(supplier.seller, { stock });
-  const rfq = await authed(buyer.token).post(`${BUYER_B2B}/rfqs`).send({ lines: [{ productId: product.id, quantity }] });
+  const rfq = await authed(buyer.token).post(`${BUYER_B2B}/rfqs`).send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
   const quotation = await authed(supplier.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
     .send({

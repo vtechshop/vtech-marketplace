@@ -240,10 +240,10 @@ test('a customer adds, edits and deletes a delivery address', async ({ page, sig
   // ("City*"), so these are prefix matches, not exact ones.
   await page.getByLabel(/^label/i).fill(LABEL);
   await page.getByLabel(/recipient name/i).fill('Audit Recipient');
-  await page.getByLabel(/mobile number/i).fill('+91 98400 22222');
+  await page.getByLabel(/phone number/i).fill('+91 98400 22222');
   await page.getByLabel(/address line 1/i).fill('12 Audit Street');
   await page.getByLabel(/^city/i).fill('Bengaluru');
-  await page.getByLabel(/^state/i).fill('Karnataka');
+  await page.getByLabel(/^state/i).selectOption('Karnataka');
   await page.getByLabel(/pin code/i).fill('560001');
 
   const [written] = await Promise.all([
@@ -411,6 +411,11 @@ test('every link the admin console offers leads to a route the app has', async (
   page,
   signIn,
 }) => {
+  // A crawl: its length grows with the console. Each page waits for
+  // `settled`, which allows up to 10 s for a status message to clear — and a
+  // page that keeps a standing notice (Settings' "Before turning this on")
+  // always spends it. 90 s no longer covers every page on CI.
+  test.setTimeout(240_000);
   await signIn('admin');
 
   const sources = [

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { authed, api, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, COMMISSION_STATUS, LEDGER_STATE, PAYOUT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor, applyRate } from '../../src/utils/money.js';
@@ -136,7 +136,7 @@ async function deliveredOrder({
 
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
 
   const quotation = await authed(supplier.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
@@ -368,7 +368,7 @@ describe('settlement on delivery', () => {
 
     const rfq = await authed(buyerAccount.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
 
     const quotation = await authed(supplier.token)
       .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)

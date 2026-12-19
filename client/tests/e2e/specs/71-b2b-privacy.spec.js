@@ -46,6 +46,7 @@ test.describe('a draft request, then a sent one', () => {
     const created = await request.post(`${API}/customer/b2b/rfqs`, {
       ...bearer(buyerToken),
       data: {
+        delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' },
         lines: [{ productId: (await helmet(request, buyerToken)).id, quantity: 120, targetUnitPrice: 45000 }],
         requirements: 'Draft — not to be seen yet.',
         submit: false,

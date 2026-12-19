@@ -221,6 +221,10 @@ test.describe('wholesale on a phone', () => {
     expect(await sideways(page), 'the request form scrolls sideways').toBeLessThanOrEqual(1);
     await quantity.tap();
     await quantity.fill(String(QUANTITY));
+    // Delivery city, state (from the list) and PIN code are required.
+    await page.getByLabel(/^delivery city/i).fill('Chennai');
+    await page.getByLabel(/^state/i).selectOption('Tamil Nadu');
+    await page.getByLabel(/^pin code/i).fill('600001');
     const created = page.waitForResponse(
       (r) => /\/api\/v1\/customer\/b2b\/rfqs$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST',
     );

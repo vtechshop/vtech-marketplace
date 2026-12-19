@@ -164,7 +164,7 @@ name: Customer 49 - addresses - edit, default on create, delete
       FIELD: address-city
       VALUE: Salem
 - runFlow:
-    file: parts-b/type.yaml
+    file: parts-b/choose.yaml
     env:
       FIELD: address-state
       VALUE: Tamil Nadu

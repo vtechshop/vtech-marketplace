@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { FlatList, ScrollView, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { FlatList, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import { Stack } from 'expo-router';
 import {
   useAddresses,
@@ -31,16 +31,23 @@ import {
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 import {
+  COUNTRY_NAMES,
+  DEFAULT_COUNTRY,
   LIMITS,
   checkAddressLine,
   checkCity,
+  checkCountry,
   checkIndianMobile,
   checkPersonName,
-  checkPincode,
-  checkState,
+  checkPostalCode,
+  checkRegion,
   checkText,
+  findCountry,
+  matchRegion,
+  regionsFor,
 } from '../../src/lib/fieldRules';
 import { validateForm } from '../../src/lib/validateForm';
+import { PHONE_LENGTH, toDigits, toPhoneDigits } from '../../src/lib/phone';
 
 /**
  * ==========================================================================
@@ -76,18 +83,20 @@ const TYPES = [
  * The server's rule for each field (src/lib/fieldRules.js is a byte-for-byte
  * copy of the server's). Applied to the fields being SENT: a new address sends
  * them all, an edit only what changed, so a value saved before these rules
- * existed is not questioned until it is edited.
+ * existed is not questioned until it is edited. State and PIN code follow the
+ * chosen country.
  */
-const CHECKS: Record<string, (value: string) => { value: unknown; error: string | null }> = {
+const CHECKS: Record<string, (value: string, form: FormState) => { value: unknown; error: string | null }> = {
   label: (value) => checkText(value, { label: 'Label', max: 60, required: false }),
   recipientName: (value) => checkPersonName(value, { label: 'Recipient name' }),
-  recipientPhone: (value) => checkIndianMobile(value),
+  recipientPhone: (value) => checkIndianMobile(value, { label: 'Phone number' }),
   line1: (value) => checkAddressLine(value, { label: 'Address line 1' }),
   line2: (value) => checkAddressLine(value, { label: 'Address line 2', min: 1, required: false }),
   landmark: (value) => checkText(value, { label: 'Landmark', max: LIMITS.landmark.max, required: false }),
+  country: (value) => checkCountry(value),
   city: (value) => checkCity(value),
-  state: (value) => checkState(value),
-  pincode: (value) => checkPincode(value),
+  state: (value, form) => checkRegion(value, form.country),
+  pincode: (value, form) => checkPostalCode(value, form.country),
 };
 
 const BLANK = {
@@ -100,7 +109,7 @@ const BLANK = {
   landmark: '',
   city: '',
   state: '',
-  country: 'India',
+  country: DEFAULT_COUNTRY as string,
   pincode: '',
 };
 
@@ -110,7 +119,41 @@ type FormKey = keyof FormState;
 /** Fields the server lets a form clear by sending nothing in them. */
 const OPTIONAL: FormKey[] = ['label', 'line2', 'landmark'];
 
-const toForm = (address: AddressDTO): FormState => ({
+/** The order the fields appear in, so a failed save scrolls to the first one. */
+const FIELD_ORDER: FormKey[] = ['label', 'recipientName', 'recipientPhone', 'line1', 'line2', 'landmark', 'country', 'city', 'state', 'pincode'];
+
+const postalLength = (country: string) => findCountry(country)?.postalLength ?? 10;
+
+/** What a field may hold as it is typed or pasted: digits only, no more than fit. */
+const SANITISE: Partial<Record<FormKey, (value: string, form: FormState) => string>> = {
+  recipientPhone: (value) => toPhoneDigits(value),
+  pincode: (value, form) => toDigits(value, postalLength(form.country)),
+};
+
+/**
+ * A saved address as the form shows it. An older address may hold a phone like
+ * "+91 98400 00000" (shown as its 10 digits) or a state typed by hand: one the
+ * list knows is shown by its official name, one it does not is left to choose.
+ */
+const toForm = (address: AddressDTO): FormState => {
+  const country = findCountry(address.country)?.name ?? DEFAULT_COUNTRY;
+  return {
+    label: address.label ?? '',
+    type: address.type,
+    recipientName: address.recipientName,
+    recipientPhone: toPhoneDigits(address.recipientPhone),
+    line1: address.line1,
+    line2: address.line2 ?? '',
+    landmark: address.landmark ?? '',
+    city: address.city,
+    state: matchRegion(address.state, country) ?? '',
+    country,
+    pincode: address.pincode,
+  };
+};
+
+/** The address exactly as the server last sent it, to tell what an edit changed. */
+const asSaved = (address: AddressDTO): FormState => ({
   label: address.label ?? '',
   type: address.type,
   recipientName: address.recipientName,
@@ -135,16 +178,44 @@ function AddressForm({
   const create = useCreateAddress();
   const update = useUpdateAddress();
 
-  const original = editing ? toForm(editing) : BLANK;
-  const [form, setForm] = useState<FormState>(original);
+  const saved = editing ? asSaved(editing) : BLANK;
+  const [form, setForm] = useState<FormState>(() => (editing ? toForm(editing) : BLANK));
   const [makeDefault, setMakeDefault] = useState(false);
 
   // Problems found before sending, keyed like the server's field errors.
   const [problems, setProblems] = useState<Record<string, string>>({});
 
-  const set = (key: FormKey) => (value: string) => {
-    setForm((previous) => ({ ...previous, [key]: value }));
-    setProblems(({ [key]: _cleared, ...rest }) => rest);
+  // Where each field sits, so a failed save can scroll to the first problem.
+  const scroll = useRef<ScrollView>(null);
+  const cardTop = useRef(0);
+  const fieldTop = useRef<Partial<Record<FormKey, number>>>({});
+  const place = (key: FormKey, event: LayoutChangeEvent) => {
+    fieldTop.current[key] = event.nativeEvent.layout.y;
+  };
+
+  const country = findCountry(form.country);
+  const states = regionsFor(form.country);
+
+  /**
+   * Digits-only fields never hold more than fit (typed or pasted). A field
+   * already marked wrong is checked again on every change, so its message goes
+   * the moment the value is right. A new country clears the state.
+   */
+  const set = (key: FormKey) => (raw: string) => {
+    const sanitise = SANITISE[key];
+    const next = { ...form, [key]: sanitise ? sanitise(raw, form) : raw };
+    if (key === 'country' && next.country !== form.country) next.state = '';
+    setForm(next);
+    setProblems((current) => {
+      const updated = { ...current };
+      if (current[key]) {
+        const problem = CHECKS[key]?.(next[key], next).error;
+        if (problem) updated[key] = problem;
+        else delete updated[key];
+      }
+      if (key === 'country') delete updated.state;
+      return updated;
+    });
   };
 
   const mutation = editing ? update : create;
@@ -152,32 +223,26 @@ function AddressForm({
   const serverField = (field: string) =>
     problems[field] ?? error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
 
-  // Said as typed, because these two are the ones people get wrong.
-  const phoneProblem = form.recipientPhone.trim() ? CHECKS.recipientPhone(form.recipientPhone).error ?? undefined : undefined;
-  const pinProblem = form.pincode.trim() ? CHECKS.pincode(form.pincode).error ?? undefined : undefined;
-
-  // Everything required is filled in, phone and PIN valid; the rest is checked on save, with messages.
-  const complete =
-    form.recipientName.trim() &&
-    form.recipientPhone.trim() &&
-    !phoneProblem &&
-    form.line1.trim() &&
-    form.city.trim() &&
-    form.state.trim() &&
-    form.country.trim() &&
-    form.pincode.trim() &&
-    !pinProblem;
-
   // Exactly what differs from the address as the server last sent it.
   const changes: Partial<AddressDTO> = {};
   if (editing) {
     (Object.keys(form) as FormKey[]).forEach((key) => {
       const value = form[key].trim();
-      if (value === original[key]) return;
+      if (value === saved[key]) return;
       (changes as Record<string, string | null>)[key] = OPTIONAL.includes(key) && value === '' ? null : value;
     });
+    // A new country is always sent with its state (the server checks them together).
+    if ('country' in changes) (changes as Record<string, string>).state = form.state;
   }
   const dirty = !editing || Object.keys(changes).length > 0;
+
+  /** Shows these problems, and scrolls to the first of them. */
+  const show = (errors: Record<string, string>) => {
+    setProblems(errors);
+    const first = FIELD_ORDER.find((key) => errors[key]);
+    const y = first ? fieldTop.current[first] : undefined;
+    if (y !== undefined) scroll.current?.scrollTo({ y: Math.max(0, cardTop.current + y - spacing.lg), animated: true });
+  };
 
   /** Check what is about to be sent; returns the cleaned values, or null after showing the problems. */
   const checked = (fields: Record<string, unknown>) => {
@@ -185,11 +250,15 @@ function AddressForm({
       Object.fromEntries(
         Object.keys(fields)
           .filter((key) => CHECKS[key])
-          .map((key) => [key, CHECKS[key](String(fields[key] ?? ''))]),
+          .map((key) => [key, CHECKS[key](String(fields[key] ?? ''), form)]),
       ),
     );
-    setProblems(errors);
-    return Object.keys(errors).length > 0 ? null : values;
+    if (Object.keys(errors).length > 0) {
+      show(errors);
+      return null;
+    }
+    setProblems({});
+    return values;
   };
 
   const submit = () => {
@@ -200,15 +269,15 @@ function AddressForm({
       update.mutate({ addressId: editing.id, changes: { ...changes, ...values } }, { onSuccess: onDone });
       return;
     }
-    const input: Record<string, string | boolean> = { isDefault: makeDefault };
-    (Object.keys(form) as FormKey[]).forEach((key) => {
-      const value = form[key].trim();
-      // An optional field left empty is simply not sent.
-      if (value !== '') input[key] = value;
-    });
-    const values = checked(input);
+    // Every field is checked — an empty required one is named, not skipped.
+    const values = checked(form as unknown as Record<string, unknown>);
     if (!values) return;
-    create.mutate({ ...input, ...values } as Partial<AddressDTO>, { onSuccess: onDone });
+    const input: Record<string, unknown> = { isDefault: makeDefault, type: form.type };
+    Object.entries({ ...form, ...values }).forEach(([key, value]) => {
+      // An optional field left empty is simply not sent.
+      if (key !== 'type' && value !== null && value !== '') input[key] = typeof value === 'string' ? value.trim() : value;
+    });
+    create.mutate(input as Partial<AddressDTO>, { onSuccess: onDone });
   };
 
   return (
@@ -216,8 +285,13 @@ function AddressForm({
       style={{ flex: 1, backgroundColor: colors.background }}
     >
       <Stack.Screen options={{ title: editing ? 'Edit address' : 'Add an address' }} />
-      <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scroll} contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }} keyboardShouldPersistTaps="handled">
+        <View onLayout={(event) => (cardTop.current = event.nativeEvent.layout.y)}>
         <Card>
+          <AppText variant="caption" color={colors.muted} style={{ marginBottom: spacing.sm }}>
+            Fields marked (optional) can be left empty. Everything else is required.
+          </AppText>
+          <View onLayout={(event) => place('label', event)}>
           <Input
             label="Label (optional)"
             value={form.label}
@@ -227,7 +301,9 @@ function AddressForm({
             error={serverField('label')}
             testID="address-label"
           />
+          </View>
           <Select label="Address type" value={form.type} options={TYPES} onChange={set('type')} testID="address-type" />
+          <View onLayout={(event) => place('recipientName', event)}>
           <Input
             label="Recipient name"
             value={form.recipientName}
@@ -237,16 +313,21 @@ function AddressForm({
             error={serverField('recipientName')}
             testID="address-name"
           />
+          </View>
+          <View onLayout={(event) => place('recipientPhone', event)}>
           <Input
-            label="Mobile number"
+            label="Phone number"
             value={form.recipientPhone}
             onChangeText={set('recipientPhone')}
-            keyboardType="phone-pad"
+            keyboardType="number-pad"
             textContentType="telephoneNumber"
-            maxLength={20}
-            error={serverField('recipientPhone') ?? phoneProblem}
+            placeholder={`${PHONE_LENGTH}-digit mobile number`}
+            hint="The courier calls this number."
+            error={serverField('recipientPhone')}
             testID="address-phone"
           />
+          </View>
+          <View onLayout={(event) => place('line1', event)}>
           <Input
             label="Address line 1"
             value={form.line1}
@@ -256,6 +337,8 @@ function AddressForm({
             error={serverField('line1')}
             testID="address-line1"
           />
+          </View>
+          <View onLayout={(event) => place('line2', event)}>
           <Input
             label="Address line 2 (optional)"
             value={form.line2}
@@ -265,6 +348,8 @@ function AddressForm({
             error={serverField('line2')}
             testID="address-line2"
           />
+          </View>
+          <View onLayout={(event) => place('landmark', event)}>
           <Input
             label="Landmark (optional)"
             value={form.landmark}
@@ -273,6 +358,19 @@ function AddressForm({
             error={serverField('landmark')}
             testID="address-landmark"
           />
+          </View>
+          <View onLayout={(event) => place('country', event)}>
+          <Select
+            label="Country"
+            value={form.country}
+            options={COUNTRY_NAMES.map((name) => ({ value: name, label: name }))}
+            onChange={set('country')}
+            error={serverField('country')}
+            hint={COUNTRY_NAMES.length === 1 ? `Addresses in ${COUNTRY_NAMES[0]} only.` : 'Choose the country first: the state list follows it.'}
+            testID="address-country"
+          />
+          </View>
+          <View onLayout={(event) => place('city', event)}>
           <Input
             label="City"
             value={form.city}
@@ -282,34 +380,31 @@ function AddressForm({
             error={serverField('city')}
             testID="address-city"
           />
-          <Input
-            label="State"
+          </View>
+          <View onLayout={(event) => place('state', event)}>
+          <Select
+            label={country?.regionLabel ?? 'State'}
             value={form.state}
-            onChangeText={set('state')}
-            textContentType="addressState"
-            maxLength={LIMITS.state.max}
+            options={states.map((name) => ({ value: name, label: name }))}
+            onChange={set('state')}
+            placeholder={country ? `Select ${country.regionLabel.toLowerCase()}` : 'Select a country first'}
+            disabled={!country}
             error={serverField('state')}
             testID="address-state"
           />
+          </View>
+          <View onLayout={(event) => place('pincode', event)}>
           <Input
-            label="PIN code"
+            label={country?.postalLabel ?? 'Postal code'}
             value={form.pincode}
             onChangeText={set('pincode')}
             keyboardType="number-pad"
             textContentType="postalCode"
-            maxLength={6}
-            error={serverField('pincode') ?? pinProblem}
+            placeholder={country ? `${country.postalLength} digits` : undefined}
+            error={serverField('pincode')}
             testID="address-pincode"
           />
-          <Input
-            label="Country"
-            value={form.country}
-            onChangeText={set('country')}
-            textContentType="countryName"
-            maxLength={100}
-            error={serverField('country')}
-            testID="address-country"
-          />
+          </View>
 
           {editing ? null : (
             <Checkbox
@@ -326,7 +421,7 @@ function AddressForm({
           <View style={{ gap: spacing.sm, marginTop: spacing.sm }}>
             <Button
               title={editing ? 'Save changes' : 'Save address'}
-              disabled={!complete || !dirty || mutation.isPending}
+              disabled={!dirty || mutation.isPending}
               loading={mutation.isPending}
               onPress={submit}
               testID="save-address"
@@ -334,6 +429,7 @@ function AddressForm({
             <Button title="Cancel" variant="ghost" onPress={onDone} testID="cancel-address" />
           </View>
         </Card>
+        </View>
       </ScrollView>
     </KeyboardScreen>
   );

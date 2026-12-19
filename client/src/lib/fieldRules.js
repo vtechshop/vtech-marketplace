@@ -288,6 +288,106 @@ export function checkPincode(raw, { label = 'PIN code', required = true } = {}) 
 }
 
 // ---------------------------------------------------------------------------
+//  Countries and their states
+// ---------------------------------------------------------------------------
+
+/** India's 28 states and 8 union territories, as the Government of India names them. */
+export const INDIAN_STATES = Object.freeze([
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh', 'Goa', 'Gujarat',
+  'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka', 'Kerala', 'Madhya Pradesh',
+  'Maharashtra', 'Manipur', 'Meghalaya', 'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan',
+  'Sikkim', 'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand', 'West Bengal',
+]);
+export const INDIAN_UNION_TERRITORIES = Object.freeze([
+  'Andaman and Nicobar Islands', 'Chandigarh', 'Dadra and Nagar Haveli and Daman and Diu', 'Delhi',
+  'Jammu and Kashmir', 'Ladakh', 'Lakshadweep', 'Puducherry',
+]);
+
+/**
+ * The countries an address may be in, each with its own states and postal
+ * code rule. Only India today: delivery (Shiprocket), the phone rule (+91) and
+ * the PIN code are Indian, so offering another country would accept an address
+ * nothing can deliver to. Supporting one later is one entry here — its
+ * `regions` fill the State list and `postal` checks its postal code — and every
+ * form and the server follow.
+ */
+export const COUNTRIES = Object.freeze([
+  Object.freeze({
+    name: 'India',
+    regionLabel: 'State',
+    regions: Object.freeze([...INDIAN_STATES, ...INDIAN_UNION_TERRITORIES].sort()),
+    postalLabel: 'PIN code',
+    postalLength: 6,
+    postal: (raw, options) => checkPincode(raw, options),
+  }),
+]);
+export const DEFAULT_COUNTRY = 'India';
+export const COUNTRY_NAMES = Object.freeze(COUNTRIES.map((country) => country.name));
+
+const placeKey = (raw) =>
+  String(raw ?? '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z]+/g, ' ').trim();
+
+/** Older spellings and what map services return, to the official name. */
+const REGION_ALIASES = Object.freeze({
+  orissa: 'Odisha',
+  pondicherry: 'Puducherry',
+  uttaranchal: 'Uttarakhand',
+  'new delhi': 'Delhi',
+  'nct of delhi': 'Delhi',
+  'national capital territory of delhi': 'Delhi',
+  'andaman and nicobar': 'Andaman and Nicobar Islands',
+  'dadra and nagar haveli': 'Dadra and Nagar Haveli and Daman and Diu',
+  'daman and diu': 'Dadra and Nagar Haveli and Daman and Diu',
+});
+
+/** The country entry for a name (any case), or null. */
+export function findCountry(name) {
+  const key = placeKey(name);
+  return COUNTRIES.find((country) => placeKey(country.name) === key) ?? null;
+}
+
+/** The states of a country, for a dropdown. Empty for an unknown country. */
+export function regionsFor(countryName) {
+  return findCountry(countryName)?.regions ?? [];
+}
+
+/** The official name of a state of `countryName` ("tamil nadu", "Orissa" → itself), or null. */
+export function matchRegion(raw, countryName) {
+  const country = findCountry(countryName);
+  if (!country) return null;
+  const key = placeKey(raw);
+  if (!key) return null;
+  return country.regions.find((region) => placeKey(region) === key) ??
+    (country.regions.includes(REGION_ALIASES[key]) ? REGION_ALIASES[key] : null);
+}
+
+/** A country from `COUNTRIES`. */
+export function checkCountry(raw, { label = 'Country', required = true } = {}) {
+  const value = singleLine(raw);
+  if (!value) return required ? fail(`${label} is required`) : ok(null);
+  const country = findCountry(value);
+  return country ? ok(country.name) : fail(`Choose a ${label.toLowerCase()} from the list`);
+}
+
+/** A state of the given country, from its list. */
+export function checkRegion(raw, countryName, { label, required = true } = {}) {
+  const country = findCountry(countryName);
+  const name = label ?? country?.regionLabel ?? 'State';
+  const value = singleLine(raw);
+  if (!value) return required ? fail(`${name} is required`) : ok(null);
+  if (!country) return fail('Choose a country first');
+  const region = matchRegion(value, country.name);
+  return region ? ok(region) : fail(`Choose a ${name.toLowerCase()} in ${country.name} from the list`);
+}
+
+/** The postal code, by the country's own rule (India: a 6-digit PIN code). */
+export function checkPostalCode(raw, countryName, { label, required = true } = {}) {
+  const country = findCountry(countryName);
+  if (!country) return fail('Choose a country first');
+  return country.postal(raw, { label: label ?? country.postalLabel, required });
+}
+
+// ---------------------------------------------------------------------------
 //  Tax identifiers
 // ---------------------------------------------------------------------------
 

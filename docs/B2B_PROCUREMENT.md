@@ -107,10 +107,19 @@ correct here and nowhere else. A quotation exists precisely because the price is
 not the catalogue price. What the request still cannot set is the tax rate, the
 counterparty, or any total.
 
-MOQ is **not** enforced at RFQ time — asking below a published minimum is a
-legitimate opening position, and enforcing it there would make negotiation
-unreachable for exactly the buyers it exists for. It **is** enforced at order
-conversion, on the agreed quantity.
+MOQ **is** enforced when an RFQ is created: every item's quantity must be a
+whole number at or above the listing's minimum order (and at or below its
+maximum, when it publishes one), and the request is refused with a 422 naming
+the item (`lines.<i>.quantity`) otherwise. It is enforced again at order
+conversion, on the agreed quantity — a quotation may still name fewer units.
+(Until December 2026 an RFQ could ask below the minimum; requests stored then
+are kept and answered as they are.)
+
+A new RFQ also needs where the goods go: delivery city, a state from the
+country's list and a valid postal code (India: a 6-digit PIN code), checked with
+the shared `fieldRules.js`. Every item must be an eligible wholesale listing
+(B2B-visible, open to quote requests) from ONE supplier; an item from another
+supplier is refused with a 422 under `lines.<i>.productId`.
 
 ---
 

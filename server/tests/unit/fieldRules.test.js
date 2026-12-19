@@ -240,3 +240,50 @@ describe('the request schemas use the rules', () => {
     expect(registerAffiliateSchema.safeParse({ displayName: 'Arun Deals', website: '' }).success).toBe(true);
   });
 });
+
+describe('countries, states and postal codes', () => {
+  it('lists India’s 28 states and 8 union territories, and only India', () => {
+    expect(rules.INDIAN_STATES).toHaveLength(28);
+    expect(rules.INDIAN_UNION_TERRITORIES).toHaveLength(8);
+    expect(rules.COUNTRY_NAMES).toEqual(['India']);
+    expect(rules.regionsFor('India')).toHaveLength(36);
+    expect(rules.regionsFor('india')).toContain('Puducherry');
+    expect(rules.regionsFor('France')).toEqual([]);
+  });
+
+  it('takes a state only from its country’s list, by its official name', () => {
+    expect(rules.checkRegion('tamil  nadu', 'India')).toEqual({ value: 'Tamil Nadu', error: null });
+    expect(rules.checkRegion('Jammu & Kashmir', 'India').value).toBe('Jammu and Kashmir');
+    expect(rules.checkRegion('Orissa', 'India').value).toBe('Odisha');
+    expect(rules.checkRegion('Pondicherry', 'India').value).toBe('Puducherry');
+    expect(rules.checkRegion('Atlantis', 'India').error).toBe('Choose a state in India from the list');
+    expect(rules.checkRegion('', 'India').error).toBe('State is required');
+    expect(rules.checkRegion('Kerala', 'Narnia').error).toBe('Choose a country first');
+  });
+
+  it('takes a country only from the list', () => {
+    expect(rules.checkCountry(' INDIA ')).toEqual({ value: 'India', error: null });
+    expect(rules.checkCountry('Narnia').error).toBe('Choose a country from the list');
+    expect(rules.checkCountry('').error).toBe('Country is required');
+  });
+
+  it('checks a postal code by the country’s rule (India: 6 digits)', () => {
+    expect(rules.checkPostalCode('600001', 'India')).toEqual({ value: '600001', error: null });
+    for (const bad of ['60001', '6000011', '60000a', '012345']) {
+      expect(rules.checkPostalCode(bad, 'India').error, bad).toBe('Enter a valid 6-digit PIN code');
+    }
+    expect(rules.checkPostalCode('', 'India').error).toBe('PIN code is required');
+  });
+
+  it('says a short phone number is short, in the address’s words', () => {
+    expect(rules.checkIndianMobile('987654321', { label: 'Phone number' }).error).toBe(
+      'Phone number must be exactly 10 digits',
+    );
+    expect(rules.checkIndianMobile('98765432101', { label: 'Phone number' }).error).toBe(
+      'Phone number must be exactly 10 digits',
+    );
+    expect(rules.checkIndianMobile('98765abcde', { label: 'Phone number' }).error).toBe(
+      'Phone number can contain digits only',
+    );
+  });
+});

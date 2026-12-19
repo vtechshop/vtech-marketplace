@@ -42,7 +42,7 @@ test('a phone number in a message is refused with the reason; a product question
   expect(product, 'the seeded GuardPro helmet').toBeTruthy();
   const created = await request.post(`${API}/customer/b2b/rfqs`, {
     ...bearer(buyerToken),
-    data: { lines: [{ productId: product.id, quantity: 150 }], requirements: 'EN 397, white, 6-point harness.', submit: true },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity: 150 }], requirements: 'EN 397, white, 6-point harness.', submit: true },
   });
   expect(created.status()).toBe(201);
   const rfq = (await created.json()).data.rfq;

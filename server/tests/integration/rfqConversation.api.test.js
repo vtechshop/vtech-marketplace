@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, QUOTE_STATUS, RFQ_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor, formatMoney } from '../../src/utils/money.js';
@@ -75,7 +75,7 @@ async function openRequest({ quantity = 100 } = {}) {
   const product = await wholesaleProduct(supplier.seller);
   const created = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity, targetUnitPrice: toMinor('90.00') }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity, targetUnitPrice: toMinor('90.00') }] });
   expect(created.status).toBe(201);
   return { supplier, buyer, product, rfqId: created.body.data.rfq.id, quantity };
 }
@@ -451,7 +451,7 @@ describe('filters and counts', () => {
       // eslint-disable-next-line no-await-in-loop
       const res = await authed(buyer.token)
         .post(`${BUYER}/rfqs`)
-        .send({ lines: [{ productId: product.id, quantity: 100 }] });
+        .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
       ids.push(res.body.data.rfq.id);
     }
     // One quoted (buyer to act), one countered (supplier to act), one untouched.

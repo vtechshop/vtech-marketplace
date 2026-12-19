@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, ORDER_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
@@ -98,7 +98,7 @@ async function wholesaleOrder(supplier) {
 
   const rfq = await authed(account.token)
     .post(`${BUYER_B2B}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity: 50 }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 50 }] });
   const quotation = await authed(supplier.token)
     .post(`${VENDOR}/rfqs/${rfq.body.data.rfq.id}/quotations`)
     .send({

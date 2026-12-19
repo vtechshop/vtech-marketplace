@@ -128,6 +128,10 @@ test.describe('a customer becomes a business buyer', () => {
     await expect(page).toHaveURL(/\/b2b\/rfqs\/new\?productId=[0-9a-f]{24}/);
     await expect(main(page).getByText(/selected product/i)).toBeVisible({ timeout: 20_000 });
     await page.getByLabel(/^quantity/i).fill('120');
+    // Delivery city, state (from the list) and PIN code are required.
+    await page.getByLabel(/^delivery city/i).fill('Chennai');
+    await page.getByLabel(/^state/i).selectOption('Tamil Nadu');
+    await page.getByLabel(/^pin code/i).fill('600001');
     const [created] = await Promise.all([
       page.waitForResponse(
         (r) => /\/api\/v1\/customer\/b2b\/rfqs$/.test(new URL(r.url()).pathname) && r.request().method() === 'POST',

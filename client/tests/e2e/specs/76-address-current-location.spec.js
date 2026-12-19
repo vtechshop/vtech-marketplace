@@ -77,7 +77,7 @@ async function openAddresses(page, request) {
 
 async function fillRecipient(dialog) {
   await dialog.getByLabel(/recipient name/i).fill('Loc Tester');
-  await dialog.getByLabel(/mobile number/i).fill('+91 98400 22222');
+  await dialog.getByLabel(/phone number/i).fill('+91 98400 22222');
 }
 
 /** Press "Save address" and return the JSON body it sent. */
@@ -111,7 +111,7 @@ test('1. "Add address" works as before and never asks for a location', async ({ 
   await fillRecipient(dialog);
   await dialog.getByLabel(/address line 1/i).fill('7 Manual Street');
   await dialog.getByLabel(/^city/i).fill('Bengaluru');
-  await dialog.getByLabel(/^state/i).fill('Karnataka');
+  await dialog.getByLabel(/^state/i).selectOption('Karnataka');
   await dialog.getByLabel(/pin code/i).fill('560001');
   const sent = await saveAddress(page, dialog);
 
@@ -199,7 +199,7 @@ test('3. permission denied: says so, and the manual form still saves without a l
   await fillRecipient(dialog);
   await dialog.getByLabel(/address line 1/i).fill('9 Typed Road');
   await dialog.getByLabel(/^city/i).fill('Madurai');
-  await dialog.getByLabel(/^state/i).fill('Tamil Nadu');
+  await dialog.getByLabel(/^state/i).selectOption('Tamil Nadu');
   await dialog.getByLabel(/pin code/i).fill('625001');
   const sent = await saveAddress(page, dialog);
   expect(sent).not.toHaveProperty('location');
@@ -237,7 +237,7 @@ test('6. no address found (real API, geocoding off): coordinates kept, address t
   await fillRecipient(dialog);
   await dialog.getByLabel(/address line 1/i).fill('3 Harbour Lane');
   await dialog.getByLabel(/^city/i).fill('Chennai');
-  await dialog.getByLabel(/^state/i).fill('Tamil Nadu');
+  await dialog.getByLabel(/^state/i).selectOption('Tamil Nadu');
   await dialog.getByLabel(/pin code/i).fill('600001');
   const sent = await saveAddress(page, dialog);
   expect(sent.location).toEqual(CHENNAI);
@@ -258,7 +258,7 @@ test('"Don\'t save my location" drops the coordinates before saving', async ({ p
   await fillRecipient(dialog);
   await dialog.getByLabel(/address line 1/i).fill('5 Private Road');
   await dialog.getByLabel(/^city/i).fill('Chennai');
-  await dialog.getByLabel(/^state/i).fill('Tamil Nadu');
+  await dialog.getByLabel(/^state/i).selectOption('Tamil Nadu');
   await dialog.getByLabel(/pin code/i).fill('600002');
   const sent = await saveAddress(page, dialog);
   expect(sent).not.toHaveProperty('location');

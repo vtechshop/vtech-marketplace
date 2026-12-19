@@ -3,16 +3,23 @@ import { Input, Select } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import {
+  COUNTRY_NAMES,
+  DEFAULT_COUNTRY,
   LIMITS,
   checkAddressLine,
   checkCity,
+  checkCountry,
   checkIndianMobile,
   checkPersonName,
-  checkPincode,
-  checkState,
+  checkPostalCode,
+  checkRegion,
   checkText,
+  findCountry,
+  matchRegion,
+  regionsFor,
 } from '@/lib/fieldRules';
 import { validateForm } from '@/lib/validateForm';
+import { toPhoneDigits } from '@/features/vendor/phone';
 import { useCurrentLocation } from './useCurrentLocation';
 
 /**
@@ -44,8 +51,18 @@ const EMPTY = {
   landmark: '',
   city: '',
   state: '',
-  country: 'India',
+  country: DEFAULT_COUNTRY,
   pincode: '',
+};
+
+/** The order fields appear in, so a failed save scrolls to the first one. */
+const FIELD_ORDER = ['label', 'type', 'recipientName', 'recipientPhone', 'line1', 'line2', 'landmark', 'country', 'city', 'state', 'pincode'];
+
+/** What a field may hold as it is typed or pasted: digits only, and no more than fit. */
+const postalLength = (country) => findCountry(country)?.postalLength ?? 10;
+const SANITISE = {
+  recipientPhone: (value) => toPhoneDigits(value),
+  pincode: (value, form) => String(value ?? '').replace(/\D/g, '').slice(0, postalLength(form.country)),
 };
 
 /**
@@ -57,21 +74,50 @@ const EMPTY = {
 const CHECKS = {
   label: (value) => checkText(value, { label: 'Label', max: 60, required: false }),
   recipientName: (value) => checkPersonName(value, { label: 'Recipient name' }),
-  recipientPhone: (value) => checkIndianMobile(value),
+  recipientPhone: (value) => checkIndianMobile(value, { label: 'Phone number' }),
   line1: (value) => checkAddressLine(value, { label: 'Address line 1' }),
   line2: (value) => checkAddressLine(value, { label: 'Address line 2', min: 1, required: false }),
   landmark: (value) => checkText(value, { label: 'Landmark', max: LIMITS.landmark.max, required: false }),
   city: (value) => checkCity(value),
-  state: (value) => checkState(value),
-  pincode: (value) => checkPincode(value),
+  state: (value, form) => checkRegion(value, form.country),
+  pincode: (value, form) => checkPostalCode(value, form.country),
+  country: (value) => checkCountry(value),
 };
 
-/** Only send what the customer actually changed — an empty patch is rejected. */
+/**
+ * Only send what the customer actually changed — an empty patch is rejected.
+ * A new country is always sent with its state (the server checks them together).
+ */
 function changedFields(current, original) {
   if (!original) return current;
-  return Object.fromEntries(
+  const changed = Object.fromEntries(
     Object.entries(current).filter(([key, value]) => value !== (original[key] ?? '')),
   );
+  if ('country' in changed) changed.state = current.state;
+  return changed;
+}
+
+/**
+ * A saved address as the form shows it. An older address may hold a phone like
+ * "+91 98400 00000" (shown as its 10 digits) or a state typed by hand: one the
+ * list knows is shown by its official name, one it does not is left for the
+ * customer to choose.
+ */
+function fromAddress(address) {
+  const country = findCountry(address.country)?.name ?? DEFAULT_COUNTRY;
+  return {
+    label: address.label ?? '',
+    type: address.type ?? 'HOME',
+    recipientName: address.recipientName ?? '',
+    recipientPhone: toPhoneDigits(address.recipientPhone ?? ''),
+    line1: address.line1 ?? '',
+    line2: address.line2 ?? '',
+    landmark: address.landmark ?? '',
+    city: address.city ?? '',
+    state: matchRegion(address.state, country) ?? '',
+    country,
+    pincode: address.pincode ?? '',
+  };
 }
 
 /** The fields a located address may fill. Name, phone, label and type are the customer's. */
@@ -92,25 +138,24 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
   /** Coordinates the customer kept; sent only with their own "Save address". */
   const [location, setLocation] = useState(null);
 
-  const [form, setForm] = useState(() =>
-    address
-      ? {
-          label: address.label ?? '',
-          type: address.type ?? 'HOME',
-          recipientName: address.recipientName ?? '',
-          recipientPhone: address.recipientPhone ?? '',
-          line1: address.line1 ?? '',
-          line2: address.line2 ?? '',
-          landmark: address.landmark ?? '',
-          city: address.city ?? '',
-          state: address.state ?? '',
-          country: address.country ?? 'India',
-          pincode: address.pincode ?? '',
-        }
-      : EMPTY,
-  );
+  const formRef = useRef(null);
+  const [form, setForm] = useState(() => (address ? fromAddress(address) : EMPTY));
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
+  const states = regionsFor(form.country);
+  const country = findCountry(form.country);
+
+  /** Shows these errors, and takes the customer to the first of them. */
+  const showErrors = (errors) => {
+    setFieldErrors(errors);
+    const first = FIELD_ORDER.find((name) => errors[name]);
+    if (!first) return;
+    requestAnimationFrame(() => {
+      const element = formRef.current?.querySelector(`[name="${first}"]`);
+      element?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      element?.focus?.({ preventScroll: true });
+    });
+  };
 
   const fillFromCurrentLocation = async () => {
     const result = await geo.locate();
@@ -121,6 +166,14 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
       const found = Object.fromEntries(
         LOCATED_FIELDS.filter((key) => result.address[key]).map((key) => [key, result.address[key]]),
       );
+      // Country and state only as the lists name them; anything else is left to the customer.
+      const located = findCountry(found.country ?? form.country);
+      if (located) found.country = located.name;
+      else delete found.country;
+      const state = located ? matchRegion(found.state, located.name) : null;
+      if (state) found.state = state;
+      else delete found.state;
+      if (found.pincode) found.pincode = SANITISE.pincode(found.pincode, { country: located?.name ?? form.country });
       setForm((current) => ({ ...current, ...found }));
       setFieldErrors((current) => ({ ...current, ...Object.fromEntries(Object.keys(found).map((key) => [key, undefined])) }));
     }
@@ -141,10 +194,23 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /**
+   * Digits-only fields never hold more than fit (typed or pasted). A field
+   * already marked wrong is checked again on every change, so its message goes
+   * the moment the value is right. A new country clears the state.
+   */
   const handleChange = (event) => {
-    const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
-    setFieldErrors((current) => ({ ...current, [name]: undefined }));
+    const { name } = event.target;
+    const next = { ...form };
+    next[name] = SANITISE[name] ? SANITISE[name](event.target.value, form) : event.target.value;
+    if (name === 'country' && next.country !== form.country) next.state = '';
+    setForm(next);
+    setFieldErrors((current) => {
+      const updated = { ...current };
+      if (current[name]) updated[name] = (CHECKS[name]?.(next[name], next).error) ?? undefined;
+      if (name === 'country') updated.state = undefined;
+      return updated;
+    });
   };
 
   const handleSubmit = async (event) => {
@@ -166,11 +232,11 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
       Object.fromEntries(
         Object.keys(payload)
           .filter((name) => CHECKS[name])
-          .map((name) => [name, CHECKS[name](payload[name])]),
+          .map((name) => [name, CHECKS[name](payload[name], form)]),
       ),
     );
     if (Object.keys(errors).length > 0) {
-      setFieldErrors(errors);
+      showErrors(errors);
       return;
     }
     // Cleaned values: the phone as its 10 digits, blank optional lines as null.
@@ -179,13 +245,13 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
     try {
       await onSubmit(payload);
     } catch (error) {
-      setFieldErrors(error.fieldErrors ?? {});
+      showErrors(error.fieldErrors ?? {});
       setFormError(error.message);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+    <form ref={formRef} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
       {formError && <Alert tone="danger">{formError}</Alert>}
 
       {offersLocation && (
@@ -201,6 +267,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
           error={fieldErrors.label}
           maxLength={60}
           hint="Optional — e.g. Home, Office"
+          placeholder="Optional"
         />
         <Select
           label="Address type"
@@ -224,13 +291,14 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
           required
         />
         <Input
-          label="Mobile number"
+          label="Phone number"
           name="recipientPhone"
           type="tel"
           inputMode="numeric"
           autoComplete="tel-national"
           placeholder="10-digit mobile number"
-          maxLength={16}
+          // No maxLength: it would cut a pasted "+91 98765 43210" before it is
+          // read. SANITISE keeps the field to 10 digits instead.
           value={form.recipientPhone}
           onChange={handleChange}
           error={fieldErrors.recipientPhone}
@@ -259,6 +327,7 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
           onChange={handleChange}
           error={fieldErrors.line2}
           maxLength={LIMITS.addressLine.max}
+          placeholder="Optional"
         />
         <Input
           label="Landmark"
@@ -267,8 +336,21 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
           onChange={handleChange}
           error={fieldErrors.landmark}
           maxLength={LIMITS.landmark.max}
+          placeholder="Optional"
         />
       </div>
+
+      <Select
+        label="Country"
+        name="country"
+        autoComplete="country-name"
+        value={form.country}
+        onChange={handleChange}
+        error={fieldErrors.country}
+        options={COUNTRY_NAMES.map((name) => ({ value: name, label: name }))}
+        hint={COUNTRY_NAMES.length === 1 ? `Addresses in ${COUNTRY_NAMES[0]} only.` : 'Choose the country first: the state list follows it.'}
+        required
+      />
 
       <div className="grid gap-4 sm:grid-cols-3">
         <Input
@@ -281,22 +363,26 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
           maxLength={LIMITS.city.max}
           required
         />
-        <Input
-          label="State"
+        <Select
+          label={country?.regionLabel ?? 'State'}
           name="state"
           autoComplete="address-level1"
           value={form.state}
           onChange={handleChange}
           error={fieldErrors.state}
-          maxLength={LIMITS.state.max}
+          disabled={!country}
+          options={[
+            { value: '', label: country ? `Select ${country.regionLabel.toLowerCase()}` : 'Select a country first' },
+            ...states.map((name) => ({ value: name, label: name })),
+          ]}
           required
         />
         <Input
-          label="PIN code"
+          label={country?.postalLabel ?? 'Postal code'}
           name="pincode"
           inputMode="numeric"
           autoComplete="postal-code"
-          maxLength={6}
+          placeholder={country ? `${country.postalLength} digits` : undefined}
           value={form.pincode}
           onChange={handleChange}
           error={fieldErrors.pincode}
@@ -304,14 +390,6 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLo
         />
       </div>
 
-      <Input
-        label="Country"
-        name="country"
-        autoComplete="country-name"
-        value={form.country}
-        onChange={handleChange}
-        error={fieldErrors.country}
-      />
 
       <div className="flex justify-end gap-2 pt-1">
         <Button variant="secondary" onClick={onCancel} disabled={isSubmitting}>

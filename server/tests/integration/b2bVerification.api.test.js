@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { rfqDelivery } from '../helpers/factories.js';
 
 /**
  * ==========================================================================
@@ -160,7 +161,7 @@ async function supplierWithProduct() {
 async function quotationFor(buyer, supplier, quantity = 100) {
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: supplier.product.id, quantity }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: supplier.product.id, quantity }] });
   expect(rfq.status, JSON.stringify(rfq.body)).toBe(201);
   const quotation = await authed(supplier.token)
     .post(`${VENDOR}/rfqs/${rfq.body.data.rfq.id}/quotations`)
@@ -657,7 +658,7 @@ describe('wholesale actions while verification is enforced', () => {
     for (const account of [customer, pending, rejected]) {
       const res = await authed(account.token)
         .post(`${BUYER}/rfqs`)
-        .send({ lines: [{ productId: supplier.product.id, quantity: 100 }] });
+        .send({ delivery: rfqDelivery(), lines: [{ productId: supplier.product.id, quantity: 100 }] });
       expect(res.status).toBe(403);
     }
   });
@@ -674,7 +675,7 @@ describe('wholesale actions while verification is enforced', () => {
     await User.updateOne({ _id: rogue.user.id }, { $set: { roles: [ROLES.B2B_BUYER] } });
     const res = await authed(rogue.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: supplier.product.id, quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: supplier.product.id, quantity: 100 }] });
     expect(res.status).toBe(403);
     expect(res.body.code).toBe('B2B_VERIFICATION_REQUIRED');
 
@@ -704,7 +705,7 @@ describe('wholesale actions while verification is enforced', () => {
 
     // New actions refused.
     expect((await authed(buyer.token).post(`${BUYER}/quotations/${second.quotationId}/accept`).send({ shippingAddressId: buyer.addressId })).status).toBe(403);
-    expect((await authed(buyer.token).post(`${BUYER}/rfqs`).send({ lines: [{ productId: supplier.product.id, quantity: 100 }] })).status).toBe(403);
+    expect((await authed(buyer.token).post(`${BUYER}/rfqs`).send({ delivery: rfqDelivery(), lines: [{ productId: supplier.product.id, quantity: 100 }] })).status).toBe(403);
     const pay = await authed(buyer.token).post(PAYMENTS).send({ orderId, method: 'UPI' });
     expect(pay.status).toBe(403);
     expect(pay.body.code).toBe('B2B_VERIFICATION_REQUIRED');

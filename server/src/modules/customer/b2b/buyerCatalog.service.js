@@ -26,9 +26,9 @@ import { CHANNELS } from '../../../constants/status.js';
  *   2. WHAT A BUYER RECEIVES — `toContractShape(..., { channel: 'B2B' })`: the
  *      frozen DTO with the retail configuration withheld.
  *
- * READ ONLY. MOQ and tiers are DISPLAYED from here and enforced nowhere here: an
- * RFQ may ask below the minimum, and order conversion is where the minimum holds
- * (docs/B2B_PROCUREMENT.md).
+ * READ ONLY. MOQ and tiers are DISPLAYED from here and enforced nowhere here:
+ * creating an RFQ and order conversion are where the minimum holds
+ * (rfq.service.js, docs/B2B_PROCUREMENT.md).
  */
 
 const CHANNEL = CHANNELS.B2B;
@@ -39,7 +39,14 @@ const CHANNEL = CHANNELS.B2B;
  * @returns {Promise<{items: object[], total: number, page: number, limit: number}>}
  *          `items` are B2B-scoped ProductDTOs — frozen, with `b2c: null`.
  */
-export async function listProducts({ q, category, seller, page = 1, limit = 24 } = {}) {
+export async function listProducts({
+  q,
+  category,
+  seller,
+  rfqEnabled = false,
+  page = 1,
+  limit = 24,
+} = {}) {
   const filter = await productService.buildBuyerVisibilityFilter({ channel: CHANNEL });
   const narrowing = [];
 
@@ -53,6 +60,9 @@ export async function listProducts({ q, category, seller, page = 1, limit = 24 }
    * to one supplier: the picker offers a second line from the same one.
    */
   if (seller) narrowing.push({ seller });
+
+  // The RFQ picker's "eligible": a listing whose supplier takes quote requests.
+  if (rfqEnabled) narrowing.push({ 'b2b.rfqEnabled': true });
 
   if (q) {
     const safe = escapeRegex(q);

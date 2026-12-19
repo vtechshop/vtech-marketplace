@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionalFields } from '../shared/fields.validation.js';
+import { rules } from '../shared/fields.validation.js';
 import { pageParam } from '../shared/pagination.validation.js';
 import { RFQ_STATUS_VALUES, QUOTE_STATUS_VALUES, RFQ_VIEW_VALUES } from '../../constants/status.js';
 
@@ -40,29 +40,89 @@ export const conversationIdSchema = z.object({ conversationId: objectId });
  * RFQ
  * -------------------------------------------------------------------------- */
 
+/**
+ * One requested item. The messages are the ones the website and the app show
+ * under the same fields, so a request that slipped past a form still reads
+ * right. The product's own minimum order (and maximum, when it has one) is
+ * checked in `rfq.service.js`, where the product is loaded.
+ */
 const rfqLineSchema = z.object({
-  productId: objectId,
-  quantity: z.number().int().min(1).max(10_000_000),
+  productId: z
+    .string({ error: 'Choose a product for this item' })
+    .regex(/^[0-9a-fA-F]{24}$/, 'Choose a product for this item'),
+  quantity: z
+    .number({ error: 'Enter a quantity' })
+    .int('Enter a whole number of units')
+    .min(1, 'Enter a whole number of units')
+    .max(10_000_000, 'Enter at most 10,000,000 units'),
   /** What the buyer hopes to pay. An input to a negotiation, never a price. */
   targetUnitPrice: minor.optional(),
   notes: z.string().trim().max(1000).optional(),
 });
 
-export const createRfqSchema = z.object({
-  lines: z.array(rfqLineSchema).min(1).max(50),
-  requirements: z.string().trim().max(4000).optional(),
-  notes: z.string().trim().max(2000).optional(),
-  delivery: z
+const isBlank = (raw) =>
+  raw === undefined || raw === null || (typeof raw === 'string' && !raw.trim());
+
+/**
+ * Where the goods go: city, state and postal code are REQUIRED on a new
+ * request, checked with the shared rules (`fieldRules.js`) the forms use — the
+ * state from the country's own list, the postal code by the country's rule
+ * (India: a 6-digit PIN code). The country defaults to India, the only one
+ * offered today.
+ *
+ * Every field is checked in one pass, so a request with three problems is told
+ * about all three. Only NEW requests pass through here: RFQs stored before
+ * these rules are read and answered as they are.
+ */
+const rfqDeliverySchema = z.preprocess(
+  (raw) => (raw === undefined || raw === null ? {} : raw),
+  z
     .object({
-      city: optionalFields.city('Delivery city'),
-      state: optionalFields.state('Delivery state'),
-      pincode: optionalFields.pincode('Delivery PIN code'),
-      country: z.string().trim().max(80).optional(),
+      city: z.unknown().optional(),
+      state: z.unknown().optional(),
+      pincode: z.unknown().optional(),
+      country: z.unknown().optional(),
       expectedBy: z.coerce.date().optional(),
       incoterms: z.string().trim().max(40).optional(),
     })
-    .optional()
-    .default({}),
+    .transform((delivery, ctx) => {
+      const country = rules.checkCountry(
+        isBlank(delivery.country) ? rules.DEFAULT_COUNTRY : delivery.country,
+      );
+      const checks = {
+        city: rules.checkCity(delivery.city, { label: 'Delivery city' }),
+        state: rules.checkRegion(delivery.state, country.value),
+        pincode: rules.checkPostalCode(delivery.pincode, country.value ?? rules.DEFAULT_COUNTRY),
+        country,
+      };
+
+      let failed = false;
+      for (const [key, result] of Object.entries(checks)) {
+        if (result.error) {
+          failed = true;
+          ctx.addIssue({ code: 'custom', message: result.error, path: [key] });
+        }
+      }
+      if (failed) return z.NEVER;
+
+      return {
+        ...delivery,
+        city: checks.city.value,
+        state: checks.state.value,
+        pincode: checks.pincode.value,
+        country: checks.country.value,
+      };
+    }),
+);
+
+export const createRfqSchema = z.object({
+  lines: z
+    .array(rfqLineSchema, { error: 'Choose at least one product' })
+    .min(1, 'Choose at least one product')
+    .max(50),
+  requirements: z.string().trim().max(4000).optional(),
+  notes: z.string().trim().max(2000).optional(),
+  delivery: rfqDeliverySchema,
   expiresAt: z.coerce.date().optional(),
   /** false keeps it in DRAFT so the buyer can finish it later. */
   submit: z.boolean().default(true),

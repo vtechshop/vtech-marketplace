@@ -860,7 +860,7 @@ export default function PaymentScreen() {
         })}
 
         <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
-          The amount is taken from your order on the server. Nothing on this screen can change it.
+          Your payable amount is calculated securely from your order.
         </AppText>
       </Card>
 

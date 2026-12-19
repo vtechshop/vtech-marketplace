@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { authed, api, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, SELLER_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
@@ -116,7 +116,7 @@ async function paidOrder({ quantity = 100, buyer: existing = null } = {}) {
 
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
 
   const quotation = await authed(supplier.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
@@ -339,7 +339,7 @@ describe('event-driven notifications', () => {
 
     await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
 
     const notification = await Notification.findOne({
       recipient: supplier.user.id,
@@ -356,7 +356,7 @@ describe('event-driven notifications', () => {
 
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
 
     await authed(supplier.token)
       .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)

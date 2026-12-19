@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { authed, api, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import {
   CHANNELS,
   PRODUCT_STATUS,
@@ -135,7 +135,7 @@ async function settledOrder({ buyer: existing = null } = {}) {
   const inventory = await inventoryService.ensureFor(product._id);
   await Inventory.updateOne({ _id: inventory._id }, { $set: { 'buckets.ALL.onHand': 5000, 'buckets.ALL.available': 5000 } });
 
-  const rfq = await authed(buyer.token).post(`${BUYER}/rfqs`).send({ lines: [{ productId: product.id, quantity: 100 }] });
+  const rfq = await authed(buyer.token).post(`${BUYER}/rfqs`).send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
   const quotation = await authed(sellerAccount.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
     .send({

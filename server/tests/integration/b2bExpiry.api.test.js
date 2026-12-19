@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, QUOTE_STATUS, RFQ_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
@@ -91,7 +91,7 @@ async function openRequest({ deadline = null } = {}) {
   const product = await wholesaleProduct(supplier.seller);
   const created = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity: 100, targetUnitPrice: toMinor('90.00') }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100, targetUnitPrice: toMinor('90.00') }] });
   expect(created.status).toBe(201);
 
   const rfqId = created.body.data.rfq.id;

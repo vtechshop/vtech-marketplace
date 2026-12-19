@@ -167,7 +167,7 @@ name: Customer 32 - checkout summary, order note, place order
 - assertVisible:
     id: "pay-continue"
     enabled: false
-- assertVisible: "The amount is taken from your order on the server\\. Nothing on this screen can change it\\."
+- assertVisible: "Your payable amount is calculated securely from your order\\."
 # Choosing, and changing one's mind.
 - tapOn:
     id: "method-UPI"

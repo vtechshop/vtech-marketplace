@@ -56,6 +56,10 @@ test.describe('B2B buyer product discovery', () => {
     await expect(page.getByText(B2B_ONLY)).toBeVisible();
 
     await page.getByLabel(/^quantity/i).fill('25');
+    // Delivery city, state (from the list) and PIN code are required.
+    await page.getByLabel(/^delivery city/i).fill('Chennai');
+    await page.getByLabel(/^state/i).selectOption('Tamil Nadu');
+    await page.getByLabel(/^pin code/i).fill('600001');
     const [created] = await Promise.all([
       page.waitForResponse(
         (r) =>

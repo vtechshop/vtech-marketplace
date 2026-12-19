@@ -1,12 +1,17 @@
 # ==========================================================================
-#  WHOLESALE 21 — the supplier quotes the below-minimum request as asked
+#  WHOLESALE 21 — the supplier quotes FEWER than the minimum order
 # ==========================================================================
 #
-# PROVES: the supplier can price the 3 units the buyer asked for.
+# PROVES: the supplier can price fewer units than the buyer asked for — 3
+# against the request's 5 (the listing's minimum). The request itself had to
+# meet the minimum (20); the quotation is where a lower quantity can appear,
+# and accepting it is refused at the order (22).
+#
+# The steps are `sub/seller-send-quotation.yaml`'s, with the quantity changed.
 #
 # PRECONDITIONS: 20. LEAVES BEHIND: quotation v1 — 3 x 5,800.00.
 appId: host.exp.exponent
-name: Wholesale 21 - supplier quotes the below-minimum request
+name: Wholesale 21 - supplier quotes below the minimum order
 ---
 - runFlow:
     file: ../common/sign-in.yaml
@@ -18,12 +23,86 @@ name: Wholesale 21 - supplier quotes the below-minimum request
       PRODUCT: "CutMaster 1200W Heavy Grinder"
       STAGE: "New request"
       TAG: "Maestro moq ${RUN_ID}"
-- runFlow:
-    file: sub/seller-send-quotation.yaml
-    env:
-      PRICE: "5800"
-      SHOWN: "5,800.00"
-      LEAD: "10"
-      PAYTERMS: "On delivery ${RUN_ID}"
-      MESSAGE: "Three units ${RUN_ID}"
+- scrollUntilVisible:
+    element:
+      id: "rfq-send-quotation"
+    direction: UP
+    timeout: 60000
+- tapOn:
+    id: "rfq-send-quotation"
+- extendedWaitUntil:
+    visible:
+      id: "quote-unit-price-0"
+    timeout: 30000
+
+# The buyer asked for 5 (the minimum); the supplier quotes 3 — below it.
+- tapOn:
+    id: "quote-quantity-0"
+- eraseText: 8
+- inputText: "3"
+- hideKeyboard
+- tapOn:
+    id: "quote-unit-price-0"
+- inputText: "5800"
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-lead-time"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-lead-time"
+- inputText: "10"
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-valid-15"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-valid-15"
+
+- scrollUntilVisible:
+    element:
+      id: "quote-payment-terms"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-payment-terms"
+- inputText: "On delivery ${RUN_ID}"
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-message"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-message"
+- inputText: "Three units ${RUN_ID}"
+- hideKeyboard
+
+- scrollUntilVisible:
+    element:
+      id: "quote-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "quote-submit"
+
+# Back on the request, with the quotation on the table and the move the buyer's.
+- extendedWaitUntil:
+    visible: "Quote sent"
+    timeout: 60000
+- assertVisible:
+    id: "rfq-current-unit-price"
+    text: ".*5,800.00.*"
+- scrollUntilVisible:
+    element: "Your quotation is with the buyer. You will be notified when they respond."
+    direction: DOWN
+    timeout: 60000
+- assertNotVisible:
+    id: "rfq-send-quotation"
 - takeScreenshot: b2b-21-quoted

@@ -19,6 +19,14 @@ export const listWholesaleProductsSchema = z.object({
   category: objectId.optional(),
   /** Narrows within what is visible — used to keep an RFQ to one supplier. */
   seller: objectId.optional(),
+  /**
+   * Only listings a quotation can be requested for (`b2b.rfqEnabled`) — the RFQ
+   * product picker offers nothing the RFQ itself would then refuse.
+   */
+  rfqEnabled: z
+    .enum(['true', 'false'])
+    .transform((value) => value === 'true')
+    .optional(),
 });
 
 export const wholesaleProductIdSchema = z.object({ productId: objectId });

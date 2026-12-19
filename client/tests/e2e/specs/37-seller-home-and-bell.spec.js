@@ -53,7 +53,7 @@ async function raiseRequest(request) {
   expect(product, 'the seeded GuardPro helmet').toBeTruthy();
   const raised = await request.post(`${API}/customer/b2b/rfqs`, {
     headers: bearer(buyer),
-    data: { lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }] },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }] },
   });
   expect(raised.status(), await raised.text()).toBe(201);
 }

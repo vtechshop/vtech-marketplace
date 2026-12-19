@@ -83,7 +83,7 @@ name: Wholesale 03 - listing terms, then a request for quotation from it
 - inputText: "3"
 - hideKeyboard
 - extendedWaitUntil:
-    visible: "Below the supplier.s 10-.* minimum. You can still ask, but an order needs at least 10."
+    visible: "Below the supplier.s 10-.* minimum. A quotation request needs at least 10."
     timeout: 30000
 - takeScreenshot: b2b-03-below-minimum
 
@@ -166,6 +166,30 @@ name: Wholesale 03 - listing terms, then a request for quotation from it
     id: "rfq-delivery-city"
 - inputText: "Chennai"
 - hideKeyboard
+# State from the list and the PIN code are required too.
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-state"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-state"
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-state-option-Tamil Nadu"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-state-option-Tamil Nadu"
+- scrollUntilVisible:
+    element:
+      id: "rfq-delivery-pincode"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-delivery-pincode"
+- inputText: "600002"
+- hideKeyboard
 - scrollUntilVisible:
     element:
       id: "rfq-submit"
@@ -188,7 +212,7 @@ name: Wholesale 03 - listing terms, then a request for quotation from it
     direction: DOWN
     timeout: 60000
 - assertVisible: ".*target .*6,500.00"
-- assertVisible: "Deliver to Chennai"
+- assertVisible: "Deliver to Chennai, Tamil Nadu, 600002"
 
 # ---------------------------------------------------------------- a message to the supplier
 - scrollUntilVisible:

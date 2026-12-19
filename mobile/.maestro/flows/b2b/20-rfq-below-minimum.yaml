@@ -1,30 +1,82 @@
 # ==========================================================================
-#  WHOLESALE 20 — a request BELOW the minimum order (start of MOQ branch)
+#  WHOLESALE 20 — a request BELOW the minimum order is refused (start of MOQ branch)
 # ==========================================================================
 #
 # BRANCH 20 -> 24: CutMaster 1200W Heavy Grinder, supplier A, minimum order 5.
 #
-# PROVES: asking for less than the supplier's published minimum is allowed at
-# the request stage — 3 units against a minimum of 5 is sent like any other
-# request. (The minimum is enforced when a quotation becomes an order: 22.)
+# PROVES: a request must meet the supplier's published minimum — 3 units
+# against a minimum of 5 is refused on the form, under the quantity, and
+# nothing is sent; at 5 it goes like any other request. (The minimum is held
+# again when a quotation becomes an order: 21 quotes 3, 22 is refused.)
 #
 # PRECONDITIONS: seed only.
-# LEAVES BEHIND: the buyer's newest request — 3 x CutMaster 1200W, "Maestro
+# LEAVES BEHIND: the buyer's newest request — 5 x CutMaster 1200W, "Maestro
 # moq <RUN_ID>" — at "Quote requested".
 appId: host.exp.exponent
-name: Wholesale 20 - a request below the minimum order quantity is accepted
+name: Wholesale 20 - a request below the minimum order quantity is refused, at the minimum it is sent
 ---
 - runFlow:
     file: ../common/sign-in.yaml
     env:
       EMAIL: ${B2B_EMAIL}
+
+# ---------------------------------------------------------------- three: refused
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /b2b/rfq/new
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-search"
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-product-search"
+- inputText: "CutMaster 1200W"
+- hideKeyboard
+- tapOn:
+    id: "rfq-line-0-product-search-submit"
+- extendedWaitUntil:
+    visible: "CutMaster 1200W Heavy Grinder"
+    timeout: 30000
+- tapOn:
+    id: "rfq-line-0-product-select-.*"
+    rightOf: "CutMaster 1200W Heavy Grinder"
+- extendedWaitUntil:
+    visible:
+      id: "rfq-line-0-product-change"
+    timeout: 30000
+- scrollUntilVisible:
+    element:
+      id: "rfq-line-0-quantity"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-line-0-quantity"
+- inputText: "3"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "rfq-submit"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "rfq-submit"
+- scrollUntilVisible:
+    element: "Minimum order is 5 pieces"
+    direction: UP
+    timeout: 60000
+- assertVisible:
+    id: "create-rfq"
+- takeScreenshot: b2b-20-below-minimum-refused
+
+# ---------------------------------------------------------------- five: sent
 - runFlow:
     file: sub/create-rfq.yaml
     env:
       SEARCH: "CutMaster 1200W"
       PRODUCT: "CutMaster 1200W Heavy Grinder"
       HINT: "Minimum order 5 "
-      QTY: "3"
+      QTY: "5"
       TARGET: "5500"
       TAG: "Maestro moq ${RUN_ID}"
-- takeScreenshot: b2b-20-below-minimum-request
+- takeScreenshot: b2b-20-request-at-minimum

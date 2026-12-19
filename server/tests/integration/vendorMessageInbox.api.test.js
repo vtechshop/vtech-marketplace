@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, rfqDelivery } from '../helpers/factories.js';
 import User from '../../src/models/User.js';
 import Conversation from '../../src/models/Conversation.js';
 import categoryService from '../../src/services/category.service.js';
@@ -319,7 +319,7 @@ describe('RFQ threads are in the same inbox', () => {
     // (b) a real RFQ, and its thread
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: mine.product._id.toString(), quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: mine.product._id.toString(), quantity: 100 }] });
     expect(rfq.status, JSON.stringify(rfq.body)).toBe(201);
 
     const rfqThread = await authed(buyer.token)
@@ -354,7 +354,7 @@ describe('RFQ threads are in the same inbox', () => {
 
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: mine.product._id.toString(), quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: mine.product._id.toString(), quantity: 100 }] });
     const opened = await authed(buyer.token)
       .post(`${BUYER}/conversations`)
       .send({ rfqId: rfq.body.data.rfq.id });
