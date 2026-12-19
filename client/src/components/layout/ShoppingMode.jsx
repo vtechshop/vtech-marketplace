@@ -5,6 +5,7 @@ import { useShoppingMode, SHOPPING_DESTINATION as DESTINATION } from './useShopp
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useRfqSummary } from '@/features/b2b/useB2B';
+import { useB2BHistoryAccess } from '@/features/b2b/useBusinessBuyerApplication';
 import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 
 /**
@@ -275,14 +276,15 @@ const B2B_SECTIONS = [
   {
     to: '/b2b/orders',
     label: 'Wholesale Orders',
-    // Phase 3: your own orders stay reachable while your access is under review.
-    permission: PERMISSIONS.B2B_HISTORY_READ_OWN,
+    // Phase 3: your own orders stay reachable while your access is under review
+    // — for an account with a business buyer application (useB2BHistoryAccess).
+    history: true,
     match: (path) => path.startsWith('/b2b/orders'),
   },
   {
     to: '/b2b/disputes',
     label: 'Disputes',
-    permission: PERMISSIONS.B2B_HISTORY_READ_OWN,
+    history: true,
     match: (path) => path.startsWith('/b2b/disputes'),
   },
 ];
@@ -300,6 +302,7 @@ export function ShoppingBar() {
   const { visible, mode, pathname } = useShoppingMode();
   const [searchParams] = useSearchParams();
   const { hasPermission } = useAuth();
+  const history = useB2BHistoryAccess();
   const countId = useId();
   // Asked only on the wholesale side, and only by an account that can hold requests.
   const summary = useRfqSummary('customer', {
@@ -341,7 +344,8 @@ export function ShoppingBar() {
         >
           <ul className="flex items-center gap-1">
             {B2B_SECTIONS.filter(
-              (section) => !section.permission || hasPermission(section.permission),
+              (section) =>
+                (!section.permission || hasPermission(section.permission)) && (!section.history || history.allowed),
             ).map((section) => {
               const active = section.match(pathname, tab);
               const count = section.counts ? summary.data?.[section.counts] : 0;

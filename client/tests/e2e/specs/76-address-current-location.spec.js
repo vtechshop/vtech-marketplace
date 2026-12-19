@@ -77,7 +77,7 @@ async function openAddresses(page, request) {
 
 async function fillRecipient(dialog) {
   await dialog.getByLabel(/recipient name/i).fill('Loc Tester');
-  await dialog.getByLabel(/contact number/i).fill('+91 98400 22222');
+  await dialog.getByLabel(/mobile number/i).fill('+91 98400 22222');
 }
 
 /** Press "Save address" and return the JSON body it sent. */

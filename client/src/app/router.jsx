@@ -9,6 +9,7 @@ import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { SellerRoute } from '@/routes/SellerRoute';
 import { GuestRoute } from '@/routes/GuestRoute';
 import { RoleRoute } from '@/routes/RoleRoute';
+import { B2BHistoryRoute } from '@/routes/B2BHistoryRoute';
 import { PERMISSIONS } from '@/constants/roles';
 import Home from '@/pages/Home';
 
@@ -315,12 +316,10 @@ export const router = createBrowserRouter([
              * ever raising a quote request, so borrowing the RFQ gate here
              * would lock out accounts the server would have served.
              */
-            // Phase 3: CHAT_READ as before, or B2B_HISTORY_READ_OWN (either one) —
-            // so a buyer under review keeps their past threads. The server adds
-            // that such an account must have an application on file.
-            element: (
-              <RoleRoute permissions={[PERMISSIONS.CHAT_READ, PERMISSIONS.B2B_HISTORY_READ_OWN]} />
-            ),
+            // Phase 3: CHAT_READ as before, or wholesale history (B2B_HISTORY_READ_OWN
+            // with a business buyer application on file) — so a buyer under
+            // review keeps their past threads. Same rule as the server.
+            element: <B2BHistoryRoute alsoAllow={[PERMISSIONS.CHAT_READ]} />,
             children: [
               {
                 path: 'b2b/messages/:conversationId',
@@ -333,13 +332,14 @@ export const router = createBrowserRouter([
             children: [{ path: 'b2b/rfqs/new', element: withSuspense(CreateRfq) }],
           },
           /**
-           * Phase 3. Your own wholesale history — gated on B2B_HISTORY_READ_OWN,
-           * the permission these endpoints now require. A buyer whose access is
+           * Phase 3. Your own wholesale history — B2BHistoryRoute: quote
+           * permission, or B2B_HISTORY_READ_OWN with an application on file,
+           * which is what these endpoints now require. A buyer whose access is
            * under review or withdrawn keeps reading (and acting on) what they
            * already have; starting anything new is refused by the server.
            */
           {
-            element: <RoleRoute permissions={[PERMISSIONS.B2B_HISTORY_READ_OWN]} />,
+            element: <B2BHistoryRoute />,
             children: [
               { path: 'b2b/rfqs/:rfqId', element: withSuspense(RfqDetail) },
               { path: 'b2b/rfqs/:rfqId/compare', element: withSuspense(CompareQuotations) },

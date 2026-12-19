@@ -117,11 +117,17 @@ test.describe('a seller’s billing & invoice details', () => {
     await expect(page.getByTestId('billing-preview')).not.toContainText('PAN');
     await expect(page.getByTestId('billing-preview-signatory')).toContainText(DETAILS.authorizedSignatoryName);
 
-    // The server's refusal, beside the field it is about.
-    const refused = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/vendor/billing' && r.request().method() === 'PUT');
+    // Refused in the browser, beside the field it is about — nothing is sent
+    // (the server refuses it as well; the API specs cover that).
+    const puts = [];
+    const onRequest = (r) => {
+      if (new URL(r.url()).pathname === '/api/v1/vendor/billing' && r.method() === 'PUT') puts.push(r);
+    };
+    page.on('request', onRequest);
     await page.getByTestId('billing-save').click();
-    expect((await refused).status()).toBe(422);
-    await expect(page.getByText('Enter a valid 6-digit pincode')).toBeVisible();
+    await expect(page.getByText('Enter a valid 6-digit PIN code')).toBeVisible();
+    page.off('request', onRequest);
+    expect(puts).toHaveLength(0);
 
     await field(page, 'billing-pincode').fill(DETAILS.address.pincode);
     const saved = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/vendor/billing' && r.request().method() === 'PUT');

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import apiClient, { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 
 /**
  * Phase 3 — business buyer verification.
@@ -24,6 +25,27 @@ export function useMyBuyerApplication({ enabled = true } = {}) {
     queryFn: () => api.get(ENDPOINTS.customer.b2b.application),
     enabled,
   });
+}
+
+/**
+ * May this account see its wholesale HISTORY (orders, disputes, past requests)?
+ * The server's rule (middleware/b2bHistoryAccess.js): an account that may
+ * request quotes, or one holding `B2B_HISTORY_READ_OWN` that has a business
+ * buyer application on file. Every customer holds that permission, so the
+ * application is what separates a buyer under review from a shopper who never
+ * applied. `alsoAllow` adds permissions that open the page on their own
+ * (conversations: CHAT_READ, as before Phase 3).
+ */
+export function useB2BHistoryAccess({ alsoAllow = [] } = {}) {
+  const { isAuthenticated, isLoading, hasPermission, hasAnyPermission } = useAuth();
+  const direct =
+    hasPermission(PERMISSIONS.B2B_QUOTE_REQUEST) || (alsoAllow.length > 0 && hasAnyPermission(alsoAllow));
+  const needsApplication = Boolean(isAuthenticated) && !direct && hasPermission(PERMISSIONS.B2B_HISTORY_READ_OWN);
+  const mine = useMyBuyerApplication({ enabled: needsApplication });
+  return {
+    allowed: Boolean(isAuthenticated) && (direct || (needsApplication && Boolean(mine.data?.application))),
+    isLoading: Boolean(isLoading) || (needsApplication && mine.isPending),
+  };
 }
 
 function useApplicationMutation(mutationFn) {

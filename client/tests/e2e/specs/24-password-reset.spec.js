@@ -136,7 +136,7 @@ test('mismatched passwords are caught before anything is sent', async ({ page })
   await page.locator('input[name="confirmPassword"]').fill('DifferentPass123');
   await page.getByRole('button', { name: /update password/i }).click();
 
-  await expect(page.getByText(/both passwords must match/i)).toBeVisible();
+  await expect(page.getByText(/the passwords do not match/i)).toBeVisible();
 
   /**
    * The typo guard is local, so the server was never asked — and the token, if

@@ -28,7 +28,8 @@ async function customer(request, label, run) {
   const { accessToken: token, user } = (await registered.json()).data;
 
   const street = `${run} ${label} Avenue`;
-  const recipient = `${label} Recipient ${run}`;
+  // Still unique to this run, but in letters: a person's name takes no digits.
+  const recipient = `${label} Recipient ${run.replace(/\d/g, (d) => 'abcdefghij'[d])}`;
   const address = await request.post(`${API}/customer/addresses`, {
     ...bearer(token),
     data: {

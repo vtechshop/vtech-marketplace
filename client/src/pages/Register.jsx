@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { AuthLayout } from '@/components/layout/AuthLayout';
@@ -73,6 +73,21 @@ export function Register() {
 
   const { register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  // The page's own state as it arrived, put back if a sign-up is refused.
+  const arrivedState = useRef(location.state);
+  /**
+   * Where a NEW account goes once it exists. The moment sign-up succeeds the
+   * guest-only route around this page sends the now signed-in person on — to
+   * `state.from` when there is one (GuestRoute, returnPath), otherwise to the
+   * dashboard — and that can happen before this page's own navigate() lands.
+   * Setting the destination first makes both agree.
+   */
+  const headFor = (pathname) =>
+    navigate(`${location.pathname}${location.search}`, {
+      replace: true,
+      state: { ...location.state, from: { pathname }, fromUserId: null },
+    });
   const registerSeller = useRegisterSeller();
   const registrationOptions = useRegistrationOptions();
   const affiliateOpen = registrationOptions.data?.affiliateRegistrationOpen === true;
@@ -184,6 +199,7 @@ export function Register() {
       };
 
       if (isAffiliate) {
+        headFor('/affiliate');
         // One request: the account and its PENDING application, together.
         await register({
           ...identity,
@@ -198,6 +214,7 @@ export function Register() {
       }
 
       if (isBusinessApplicant) {
+        headFor('/account/business-buyer');
         // One request: a customer account and a DRAFT application, together.
         await register({
           ...identity,
@@ -227,6 +244,10 @@ export function Register() {
       });
       navigate('/vendor', { replace: true });
     } catch (error) {
+      // Refused: no account, so no destination either (see headFor).
+      if (isAffiliate || isBusinessApplicant) {
+        navigate(`${location.pathname}${location.search}`, { replace: true, state: arrivedState.current });
+      }
       setFieldErrors(error.fieldErrors ?? {});
       setFormError(error.message);
       setProfileStepFailed(accountCreated);

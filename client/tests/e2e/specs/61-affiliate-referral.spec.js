@@ -329,7 +329,9 @@ test.describe('a referral becomes a commission', () => {
     const tooEarly = await request.get(`${API}/r/${code}`, { maxRedirects: 0 });
     expect(tooEarly.status()).toBe(302);
     expect(tooEarly.headers().location, 'an unapproved affiliate’s link carries their code').toBe(`${webOrigin}/`);
-    expect(await referralsOf(request, affiliateToken)).toHaveLength(0);
+    // An applicant is not an affiliate yet (Phase 2: no role until approved), so
+    // there are no referrals to read at all.
+    expect((await request.get(`${API}/affiliate/referrals?limit=50`, bearer(affiliateToken))).status()).toBe(403);
 
     // Nobody but an administrator decides it. Asked now, while there is something to decide.
     for (const [who, token] of [['a customer', otherCustomerToken], ['a seller', vendorToken], ['the applicant', affiliateToken]]) {

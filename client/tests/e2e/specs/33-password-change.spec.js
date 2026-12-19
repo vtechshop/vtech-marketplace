@@ -71,9 +71,12 @@ test.describe('the password screen is part of the account', () => {
     await expect(shortcuts.getByRole('link')).toHaveText([
       'Password and security',
       'Delivery addresses',
+      // Phase 3: apply for business buying on this account.
+      'Business buyer',
       'Saved items',
       'Your cart',
     ]);
+    await expect(shortcuts.getByRole('link', { name: 'Business buyer' })).toHaveAttribute('href', '/account/business-buyer');
     await expect(shortcuts.getByRole('link', { name: 'Delivery addresses' })).toHaveAttribute('href', '/account/addresses');
     await expect(shortcuts.getByRole('link', { name: 'Saved items' })).toHaveAttribute('href', '/wishlist');
     await expect(shortcuts.getByRole('link', { name: 'Your cart' })).toHaveAttribute('href', '/cart');
@@ -116,13 +119,14 @@ test.describe('a slip is caught before anything is sent', () => {
     // The two new-password fields disagree.
     await fill(page, { current: PASSWORD, next: NEW_PASSWORD, confirm: `${NEW_PASSWORD}x` });
     await submit(page).click();
-    await expect(page.getByText('Both passwords must match')).toBeVisible();
+    await expect(page.getByText('The passwords do not match')).toBeVisible();
 
-    // The server's own rules, in the server's words.
+    // The shared password rules (Phase 1), in the same words as the server's.
     for (const [weak, message] of [
       ['Ab1', 'Password must be at least 8 characters'],
-      ['12345678', 'Password must contain at least one letter'],
-      ['abcdefgh', 'Password must contain at least one number'],
+      ['12345678', 'Password must contain a lowercase letter'],
+      ['abcdefgh', 'Password must contain an uppercase letter'],
+      ['Abcdefgh', 'Password must contain a number'],
     ]) {
       await fill(page, { current: PASSWORD, next: weak, confirm: weak });
       await submit(page).click();
