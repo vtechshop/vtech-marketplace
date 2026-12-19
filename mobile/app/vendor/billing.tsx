@@ -5,6 +5,18 @@ import { Stack, useRouter } from 'expo-router';
 import { SellerImagePicker } from '../../src/components/vendor/SellerImagePicker';
 import { fieldErrorMap } from '../../src/features/vendor/sellerProfile';
 import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkIndianPhone,
+  checkPersonName,
+  checkPincode,
+  checkState,
+} from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
+import {
   BILLING_IMAGE_RULES,
   BILLING_IMAGE_TYPES,
   useRemoveBillingImage,
@@ -174,29 +186,54 @@ function ReadOnly({ label, value, testID }: { label: string; value: string | nul
 function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.Dispatch<React.SetStateAction<Form>>; complete: boolean }) {
   const save = useSaveBilling();
   const [saved, setSaved] = useState(false);
-  const errors = fieldErrorMap(save.error);
+  // Problems found before sending, with the server's own rules (src/lib/fieldRules.js).
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const serverErrors = fieldErrorMap(save.error);
+  const errors: Record<string, string | undefined> = { ...serverErrors, ...problems };
 
   const set = (name: keyof Form) => (value: string) => {
     setSaved(false);
+    setProblems(({ [name]: _a, [`address.${name}`]: _b, ...rest }) => rest);
     setForm((current) => ({ ...current, [name]: value }));
   };
 
   const submit = async () => {
+    if (save.isPending) return;
     setSaved(false);
+
+    const country = form.country.trim() || 'India';
+    const { errors: found, values } = validateForm({
+      legalBusinessName: checkBusinessName(form.legalBusinessName, { label: 'Legal business name' }),
+      'address.line1': checkAddressLine(form.line1, { label: 'Address line 1' }),
+      'address.line2': checkAddressLine(form.line2, { label: 'Address line 2', min: 1, required: false }),
+      'address.city': checkCity(form.city),
+      'address.state': checkState(form.state),
+      // A 6-digit PIN is an Indian rule; the server applies it to Indian addresses only.
+      ...(/^india$/i.test(country) ? { 'address.pincode': checkPincode(form.pincode) } : {}),
+      invoiceEmail: checkEmail(form.invoiceEmail, { label: 'Invoice email' }),
+      invoicePhone: checkIndianPhone(form.invoicePhone, { label: 'Invoice phone' }),
+      authorizedSignatoryName: checkPersonName(form.authorizedSignatoryName, {
+        label: 'Authorised signatory',
+        required: false,
+      }),
+    });
+    setProblems(found);
+    if (Object.keys(found).length > 0) return;
+
     try {
       await save.mutateAsync({
-        legalBusinessName: form.legalBusinessName.trim(),
+        legalBusinessName: values.legalBusinessName,
         address: {
-          line1: form.line1.trim(),
-          line2: form.line2.trim(),
-          city: form.city.trim(),
-          state: form.state.trim(),
-          pincode: form.pincode.trim(),
-          country: form.country.trim() || 'India',
+          line1: values['address.line1'],
+          line2: values['address.line2'] ?? '',
+          city: values['address.city'],
+          state: values['address.state'],
+          pincode: values['address.pincode'] ?? form.pincode.trim(),
+          country,
         },
-        invoiceEmail: form.invoiceEmail.trim(),
-        invoicePhone: form.invoicePhone.trim(),
-        authorizedSignatoryName: form.authorizedSignatoryName.trim(),
+        invoiceEmail: values.invoiceEmail,
+        invoicePhone: values.invoicePhone,
+        authorizedSignatoryName: values.authorizedSignatoryName ?? '',
       });
       setSaved(true);
     } catch {
@@ -204,7 +241,7 @@ function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.D
     }
   };
 
-  const generalError = save.isError && Object.keys(errors).length === 0 ? save.error.message : null;
+  const generalError = save.isError && Object.keys(serverErrors).length === 0 ? save.error.message : null;
 
   return (
     <Card style={{ gap: spacing.md }} testID="billing-form">
@@ -224,25 +261,25 @@ function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.D
         onChangeText={set('legalBusinessName')}
         error={errors.legalBusinessName}
         hint="As registered — for example “Acme Tools Private Limited”."
-        testID="billing-legal-name"
+        maxLength={LIMITS.businessName.max} testID="billing-legal-name"
       />
       <Input
         label="Billing address"
         value={form.line1}
         onChangeText={set('line1')}
         error={errors['address.line1'] ?? errors.address}
-        testID="billing-line1"
+        maxLength={LIMITS.addressLine.max} testID="billing-line1"
       />
-      <Input label="Address line 2 (optional)" value={form.line2} onChangeText={set('line2')} error={errors['address.line2']} testID="billing-line2" />
-      <Input label="City" value={form.city} onChangeText={set('city')} error={errors['address.city']} testID="billing-city" />
-      <Input label="State" value={form.state} onChangeText={set('state')} error={errors['address.state']} testID="billing-state" />
+      <Input label="Address line 2 (optional)" value={form.line2} onChangeText={set('line2')} error={errors['address.line2']} maxLength={LIMITS.addressLine.max} testID="billing-line2" />
+      <Input label="City" value={form.city} onChangeText={set('city')} error={errors['address.city']} maxLength={LIMITS.city.max} testID="billing-city" />
+      <Input label="State" value={form.state} onChangeText={set('state')} error={errors['address.state']} maxLength={LIMITS.state.max} testID="billing-state" />
       <Input
         label="Pincode"
         value={form.pincode}
         onChangeText={set('pincode')}
         error={errors['address.pincode']}
         keyboardType="number-pad"
-        testID="billing-pincode"
+        maxLength={6} testID="billing-pincode"
       />
       <Input
         label="Invoice email"
@@ -251,7 +288,7 @@ function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.D
         error={errors.invoiceEmail}
         keyboardType="email-address"
         autoCapitalize="none"
-        testID="billing-email"
+        maxLength={LIMITS.email.max} testID="billing-email"
       />
       <Input
         label="Invoice phone"
@@ -259,7 +296,7 @@ function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.D
         onChangeText={set('invoicePhone')}
         error={errors.invoicePhone}
         keyboardType="phone-pad"
-        testID="billing-phone"
+        maxLength={LIMITS.phone.max} testID="billing-phone"
       />
       <Input
         label="Authorised signatory (optional)"
@@ -267,7 +304,7 @@ function DetailsForm({ form, setForm, complete }: { form: Form; setForm: React.D
         onChangeText={set('authorizedSignatoryName')}
         error={errors.authorizedSignatoryName}
         hint="The person who signs your invoices. Printed under the signature."
-        testID="billing-signatory"
+        maxLength={LIMITS.fullName.max} testID="billing-signatory"
       />
 
       {generalError ? (

@@ -127,7 +127,7 @@ async function placeWholesaleOrder(request, { buyerToken, vendorToken }, product
 
   const raised = await request.post(`${API}/customer/b2b/rfqs`, {
     ...bearer(buyerToken),
-    data: { lines: [{ productId: product.id, quantity: QUANTITY, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity: QUANTITY, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
   });
   expect(raised.status(), await raised.text()).toBe(201);
   const { rfq } = (await raised.json()).data;

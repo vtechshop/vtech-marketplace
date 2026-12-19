@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct } from '../helpers/factories.js';
+import { makeSeller, makeProduct, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { PRODUCT_DTO_FIELDS } from '../../src/services/product.service.js';
@@ -209,7 +209,7 @@ describe('a discovered product goes into an RFQ by its own identity', () => {
 
     const created = await authed(buyer.token)
       .post(RFQS)
-      .send({ lines: [{ productId: chosen.id, quantity: chosen.b2b.moq }], submit: true });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: chosen.id, quantity: chosen.b2b.moq }], submit: true });
     expect(created.status).toBe(201);
 
     const rfq = await RFQ.findById(created.body.data.rfq.id).lean();

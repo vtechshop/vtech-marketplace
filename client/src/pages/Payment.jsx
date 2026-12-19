@@ -781,7 +781,7 @@ function IdlePanel({ total, methods, loading, failed, retrying, onRetry, method,
       </fieldset>
 
       <p className="text-xs text-muted">
-        The amount is taken from your order on the server. Nothing on this page can change it.
+        Your payable amount is calculated securely from your order.
       </p>
     </div>
   );

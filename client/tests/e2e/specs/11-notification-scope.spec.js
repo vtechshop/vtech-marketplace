@@ -339,7 +339,7 @@ test.describe('"All notifications" opens the inbox of the workspace it was click
     expect(product, 'the seeded GuardPro helmet').toBeTruthy();
     const raised = await request.post(`${api}/customer/b2b/rfqs`, {
       headers: bearer(buyer.token),
-      data: { lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
+      data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
     });
     expect(raised.status(), await raised.text()).toBe(201);
 

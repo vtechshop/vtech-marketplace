@@ -1,5 +1,5 @@
 import asyncHandler from '../../utils/asyncHandler.js';
-import { sendSuccess, sendCreated, sendPaginated } from '../../utils/ApiResponse.js';
+import { sendSuccess, sendPaginated } from '../../utils/ApiResponse.js';
 import affiliateService from '../../services/affiliate.service.js';
 import commissionService from '../../services/commission.service.js';
 import env from '../../config/env.js';
@@ -25,17 +25,6 @@ import env from '../../config/env.js';
 /* -------------------------------------------------------------------------- *
  * Account
  * -------------------------------------------------------------------------- */
-
-export const register = asyncHandler(async (req, res) => {
-  const profile = await affiliateService.register(req.auth.userId, req.validated.body, { req });
-
-  return sendCreated(res, {
-    message: 'Your affiliate application has been received',
-    data: {
-      affiliate: profile.toOwnerJSON({ referralUrl: affiliateService.referralUrlFor(profile, { req }) }),
-    },
-  });
-});
 
 /** The affiliate's own profile. `null` rather than 404 for a non-affiliate. */
 export const getMyProfile = asyncHandler(async (req, res) => {

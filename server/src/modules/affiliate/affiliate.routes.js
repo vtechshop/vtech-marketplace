@@ -4,9 +4,12 @@ import { authorize } from '../../middleware/authorize.js';
 import { validate } from '../../middleware/validate.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as controller from './affiliate.controller.js';
+import asyncHandler from '../../utils/asyncHandler.js';
+import ApiError from '../../utils/ApiError.js';
+import affiliateService from '../../services/affiliate.service.js';
+import { AFFILIATE_STATUS } from '../../constants/status.js';
 import * as payoutsController from './payouts/affiliatePayouts.controller.js';
 import {
-  registerAffiliateSchema,
   updateAffiliateSchema,
   attributeSchema,
   listReferralsSchema,
@@ -33,11 +36,23 @@ import { RECIPIENT_TYPE } from '../../constants/notifications.js';
  * affiliate who also sells must not reach seller endpoints from here or these
  * endpoints from there.
  *
- * TWO ROUTES THAT ARE DELIBERATELY NOT BEHIND AN AFFILIATE PERMISSION:
+ * NOBODY JOINS FROM HERE
+ * ----------------------
+ * An affiliate account is created only on the Create Account page
+ * (`POST /auth/register` with an `affiliateApplication`), which opens a
+ * PENDING application without the affiliate role. `POST /register` survives
+ * only to refuse, with directions, so an old app version gets an answer it can
+ * show rather than a bare 404.
  *
- *   POST /register    the caller is a signed-in user who is not an affiliate
- *                     yet, by definition. Guarding it with an affiliate
- *                     permission would make the programme unjoinable.
+ * READ-ONLY WHEN SUSPENDED
+ * ------------------------
+ * A suspended affiliate keeps the role, so their earnings, referrals and
+ * payout history stay readable. `requireActiveAffiliate` closes every route
+ * that CHANGES something (profile, payout destination, payout request) to
+ * anything but an ACTIVE account. Earning itself (attribution, commission)
+ * already requires ACTIVE in the services.
+ *
+ * A ROUTE THAT IS DELIBERATELY NOT BEHIND AN AFFILIATE PERMISSION:
  *
  *   POST /attribute   the caller is a CUSTOMER attaching themselves to
  *                     somebody else's referral. Requiring an affiliate
@@ -50,14 +65,27 @@ import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 
 const router = Router();
 
+/** Only an ACTIVE affiliate may change anything. See the header. */
+const requireActiveAffiliate = asyncHandler(async (req, res, next) => {
+  const profile = await affiliateService.findByUser(req.auth.userId);
+  if (profile?.status !== AFFILIATE_STATUS.ACTIVE) {
+    throw ApiError.forbidden(
+      'Only an active affiliate account can do this. Your earnings and payout history remain available to view.',
+    );
+  }
+  next();
+});
+
 router.use(authenticate);
 
 /* --- Joining, and being referred ------------------------------------------ */
 
-router.post(
-  '/register',
-  validate({ body: registerAffiliateSchema }),
-  controller.register,
+router.post('/register', (req, res, next) =>
+  next(
+    ApiError.forbidden(
+      'Affiliate accounts are created on the Create Account page. Sign up there and choose Affiliate.',
+    ),
+  ),
 );
 
 router.post(
@@ -78,6 +106,7 @@ router.get('/me', controller.getMyProfile);
 router.patch(
   '/me',
   authorize(PERMISSIONS.AFFILIATE_PROFILE_MANAGE),
+  requireActiveAffiliate,
   validate({ body: updateAffiliateSchema }),
   controller.updateMyProfile,
 );
@@ -136,6 +165,7 @@ router
   .get(authorize(PERMISSIONS.PAYOUT_READ_OWN), payoutsController.getDestination)
   .put(
     authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+    requireActiveAffiliate,
     validate({ body: upsertPayoutProfileSchema }),
     payoutsController.setDestination,
   );
@@ -149,6 +179,7 @@ router
   )
   .post(
     authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+    requireActiveAffiliate,
     validate({ body: requestPayoutSchema }),
     payoutsController.requestPayout,
   );

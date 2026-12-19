@@ -20,6 +20,13 @@ import * as adminSellers from './sellers/adminSellers.controller.js';
 import * as adminProducts from './products/adminProducts.controller.js';
 import * as adminPayments from './payments/adminPayments.controller.js';
 import * as adminAffiliates from './affiliates/adminAffiliates.controller.js';
+import * as adminBusinessBuyers from './businessBuyers/adminBusinessBuyers.controller.js';
+import {
+  applicationIdSchema as businessBuyerIdSchema,
+  adminApplicationDocumentSchema as businessBuyerDocumentSchema,
+  listApplicationsQuerySchema as listBusinessBuyersSchema,
+  reviewApplicationSchema as reviewBusinessBuyerSchema,
+} from '../customer/b2b/buyerApplication.validation.js';
 import * as adminAds from './ads/adminAds.controller.js';
 import * as adminSpaces from './spaces/adminSpaces.controller.js';
 import * as adminAuctions from './auctions/adminAuctions.controller.js';
@@ -714,6 +721,51 @@ affiliates.get(
 );
 
 router.use('/affiliates', affiliates);
+
+/* ========================================================================== *
+ * Business buyers — verification (Phase 3)
+ * ========================================================================== */
+
+/**
+ * One permission, B2B_BUYER_VERIFY, for reading and deciding: the reviewer
+ * must see the PAN, the GSTIN and the documents to decide at all. Every read
+ * is access-logged; the list carries masked numbers only. Nobody reviews
+ * their own application (the service refuses).
+ */
+const businessBuyers = Router();
+
+businessBuyers.get(
+  '/',
+  authorize(PERMISSIONS.B2B_BUYER_VERIFY),
+  validate({ query: listBusinessBuyersSchema }),
+  audit.businessBuyersList,
+  adminBusinessBuyers.listApplications,
+);
+
+businessBuyers.get(
+  '/:id',
+  authorize(PERMISSIONS.B2B_BUYER_VERIFY),
+  validate({ params: businessBuyerIdSchema }),
+  audit.businessBuyerDetail,
+  adminBusinessBuyers.getApplication,
+);
+
+businessBuyers.get(
+  '/:id/documents/:documentId/link',
+  authorize(PERMISSIONS.B2B_BUYER_VERIFY),
+  validate({ params: businessBuyerDocumentSchema }),
+  audit.businessBuyerDocument,
+  adminBusinessBuyers.getDocumentLink,
+);
+
+businessBuyers.post(
+  '/:id/review',
+  authorize(PERMISSIONS.B2B_BUYER_VERIFY),
+  validate({ params: businessBuyerIdSchema, body: reviewBusinessBuyerSchema }),
+  adminBusinessBuyers.reviewApplication,
+);
+
+router.use('/business-buyers', businessBuyers);
 
 /* ========================================================================== *
  * Sponsored ads — moderation

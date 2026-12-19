@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { authed, api, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { authed, api, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import {
   CHANNELS,
   PRODUCT_STATUS,
@@ -108,11 +108,8 @@ async function buyerAccount() {
 /** A buyer an active affiliate referred, so their order carries a commission. */
 async function referredBuyer() {
   const admin = await adminAccount();
-  const promoter = await registerAndLogin();
-  const registered = await authed(promoter.token)
-    .post(`${AFFILIATE}/register`)
-    .send({ displayName: 'Test Promoter', website: 'https://example.test' });
-  const affiliateId = registered.body.data.affiliate.id;
+  const promoter = await applyAsAffiliate({ displayName: 'Test Promoter', website: 'https://example.test' });
+  const { affiliateId } = promoter;
   await authed(admin.token).post(`${ADMIN}/affiliates/${affiliateId}/review`).send({ decision: 'ACTIVATE' });
   await authed(admin.token).patch(`${ADMIN}/affiliates/${affiliateId}/configuration`).send({ eligibleChannels: ['B2C', 'B2B'] });
   const profile = await authed(promoter.token).get(`${AFFILIATE}/me`);
@@ -138,7 +135,7 @@ async function settledOrder({ buyer: existing = null } = {}) {
   const inventory = await inventoryService.ensureFor(product._id);
   await Inventory.updateOne({ _id: inventory._id }, { $set: { 'buckets.ALL.onHand': 5000, 'buckets.ALL.available': 5000 } });
 
-  const rfq = await authed(buyer.token).post(`${BUYER}/rfqs`).send({ lines: [{ productId: product.id, quantity: 100 }] });
+  const rfq = await authed(buyer.token).post(`${BUYER}/rfqs`).send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
   const quotation = await authed(sellerAccount.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
     .send({

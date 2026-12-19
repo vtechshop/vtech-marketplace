@@ -114,6 +114,41 @@ export const audit = Object.freeze({
     summarise: (_req, body) => ({ subjectUser: data(body).affiliate?.userId }),
   }),
 
+  /** Phase 3. The business buyer queue: masked PAN and GSTIN only. */
+  businessBuyersList: auditAccess({
+    scope: S.LIST,
+    resourceType: 'BusinessBuyerApplication',
+    permission: P.B2B_BUYER_VERIFY,
+    categories: [C.TAX_IDENTITY],
+  }),
+
+  /** One application in full: PAN, GSTIN, address, the applicant, the document list. */
+  businessBuyerDetail: auditAccess({
+    scope: S.RECORD,
+    resourceType: 'BusinessBuyerApplication',
+    idParam: 'id',
+    permission: P.B2B_BUYER_VERIFY,
+    categories: [C.TAX_IDENTITY, C.POSTAL_ADDRESS, C.CONTACT_DETAILS, C.ACCOUNT_PROFILE],
+    summarise: (_req, body) => {
+      const documents = Array.isArray(data(body).documents) ? data(body).documents : [];
+      return {
+        subjectUser: data(body).application?.userId,
+        documentIds: documents.map((document) => document?.id),
+        resultCount: documents.length,
+      };
+    },
+  }),
+
+  /** A signed link to one buyer document (PAN card, GST certificate, ...). */
+  businessBuyerDocument: auditAccess({
+    scope: S.DOCUMENT,
+    resourceType: 'BuyerDocument',
+    idParam: 'documentId',
+    permission: P.B2B_BUYER_VERIFY,
+    categories: [C.KYC_DOCUMENT, C.TAX_IDENTITY],
+    summarise: (req) => ({ documentIds: [req.validated?.params?.documentId], resultCount: 1 }),
+  }),
+
   payoutsList: auditAccess({
     scope: S.LIST,
     resourceType: 'Payout',

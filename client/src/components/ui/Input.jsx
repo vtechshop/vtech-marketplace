@@ -102,6 +102,7 @@ export function Select({ label, error, hint, id, options = [], className, contai
       {label && (
         <label htmlFor={selectId} className="text-sm font-semibold text-ink">
           {label}
+          {props.required && <span className="text-danger ml-0.5">*</span>}
         </label>
       )}
 

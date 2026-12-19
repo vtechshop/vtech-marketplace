@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import { useAuth } from '../../auth/AuthProvider';
 import type { SessionUser } from '../../auth/session';
+import { checkNewPassword } from '../../lib/fieldRules';
 
 /**
  * ==========================================================================
@@ -18,18 +19,15 @@ import type { SessionUser } from '../../auth/session';
  *   POST  /auth/forgot-password  ask for a reset link by email
  *   POST  /auth/reset-password   set a new password with the emailed token
  *
- * The password rules are the SERVER's (`auth.validation.js`): 8 to 128
- * characters, with at least one letter and one number. `passwordProblem` states
- * them so a form can say what is wrong before sending; the server decides.
+ * The password rule is the SERVER's, from `src/lib/fieldRules.js` (a
+ * byte-for-byte copy of the server's): 8 to 64 characters, with an uppercase
+ * letter, a lowercase letter and a number. `passwordProblem` states it so a
+ * form can say what is wrong before sending; the server decides.
  */
 
 /** What is wrong with a proposed password, in the server's words — or null. */
 export function passwordProblem(value: string): string | null {
-  if (value.length < 8) return 'Password must be at least 8 characters';
-  if (value.length > 128) return 'Password must be at most 128 characters';
-  if (!/[a-zA-Z]/.test(value)) return 'Password must contain at least one letter';
-  if (!/\d/.test(value)) return 'Password must contain at least one number';
-  return null;
+  return checkNewPassword(value).error;
 }
 
 /**

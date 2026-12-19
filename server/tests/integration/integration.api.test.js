@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2cConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2cConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import User from '../../src/models/User.js';
@@ -161,7 +161,7 @@ describe('O3 — B2B negotiation produces an immutable order', () => {
 
     const rfq = await authed(buyer.token)
       .post(`${BUYER_B2B}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
     expect(rfq.status).toBeLessThan(300);
 
     const quotation = await authed(supplier.token)

@@ -51,6 +51,7 @@ export function consoleGroups(user: SessionUser | null | undefined): ConsoleGrou
 const DETAIL_OF: Record<string, string> = {
   ad: '/admin/ads',
   affiliate: '/admin/affiliates',
+  'business-buyer': '/admin/business-buyers',
   dispute: '/admin/disputes',
   payout: '/admin/payouts',
   product: '/admin/products',

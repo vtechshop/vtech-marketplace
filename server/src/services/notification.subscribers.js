@@ -2,6 +2,7 @@ import { DOMAIN_EVENTS, on } from '../domain/events.js';
 import Order from '../models/Order.js';
 import SellerProfile from '../models/SellerProfile.js';
 import AffiliateProfile from '../models/AffiliateProfile.js';
+import BusinessBuyerApplication from '../models/BusinessBuyerApplication.js';
 import Payment from '../models/Payment.js';
 import Commission from '../models/Commission.js';
 import Payout from '../models/Payout.js';
@@ -1082,6 +1083,79 @@ export function registerNotificationSubscribers() {
      * owed a figure and an explanation of how it was reached — Phase H made
      * that decision for the commission DTO and it holds here (L34).
      * ==================================================================== */
+
+    /**
+     * An application from the Create Account page. The applicant is told it
+     * arrived (in the affiliate inbox, which is open to applicants), and the
+     * review queue grew, so administrators are told too.
+     */
+    /* --- Business buyer verification (Phase 3) ----------------------------- */
+    on(DOMAIN_EVENTS.BUYER_APPLICATION_SUBMITTED, async ({ applicationId, userId, round }) => {
+      const application = await BusinessBuyerApplication.findById(applicationId, { legalName: 1 }).lean();
+      const businessName = application?.legalName ?? 'your business';
+
+      await notify({
+        type: 'BUYER_APPLICATION_RECEIVED',
+        recipientId: userId,
+        recipientType: RECIPIENT_TYPE.CUSTOMER,
+        scope: 'businessBuyer',
+        // Per round: a resubmission is a new submission, and is told so.
+        scopeId: `${applicationId}:${round ?? 0}`,
+        sourceEvent: DOMAIN_EVENTS.BUYER_APPLICATION_SUBMITTED,
+        data: { businessName },
+      });
+
+      await notifyAdmins({
+        type: 'ADMIN_BUYER_AWAITING_REVIEW',
+        scope: 'businessBuyer',
+        // Per round: a resubmission is a new submission, and is told so.
+        scopeId: `${applicationId}:${round ?? 0}`,
+        sourceEvent: DOMAIN_EVENTS.BUYER_APPLICATION_SUBMITTED,
+        data: { businessName },
+      });
+    }),
+
+    ...['BUYER_APPROVED', 'BUYER_CHANGES_REQUESTED', 'BUYER_REJECTED', 'BUYER_REVOKED'].map((type) =>
+      on(DOMAIN_EVENTS[type], async ({ applicationId, userId, reason, round }) => {
+        const application = await BusinessBuyerApplication.findById(applicationId, { legalName: 1 }).lean();
+        await notify({
+          type,
+          recipientId: userId,
+          recipientType: RECIPIENT_TYPE.CUSTOMER,
+          scope: 'businessBuyer',
+          scopeId: `${applicationId}:${round ?? 0}`,
+          sourceEvent: DOMAIN_EVENTS[type],
+          data: {
+            businessName: application?.legalName ?? 'your business',
+            ...(type !== 'BUYER_APPROVED' && { reason: reason ?? 'No further detail was given.' }),
+          },
+        });
+      }),
+    ),
+
+    on(DOMAIN_EVENTS.AFFILIATE_APPLIED, async ({ affiliateId }) => {
+      const affiliate = await affiliateUser(affiliateId);
+      if (!affiliate?.user) return;
+      const displayName = affiliate.displayName ?? 'your account';
+
+      await notify({
+        type: 'AFFILIATE_APPLICATION_RECEIVED',
+        recipientId: affiliate.user,
+        recipientType: RECIPIENT_TYPE.AFFILIATE,
+        scope: 'affiliate',
+        scopeId: affiliateId,
+        sourceEvent: DOMAIN_EVENTS.AFFILIATE_APPLIED,
+        data: { displayName },
+      });
+
+      await notifyAdmins({
+        type: 'ADMIN_AFFILIATE_AWAITING_REVIEW',
+        scope: 'affiliate',
+        scopeId: affiliateId,
+        sourceEvent: DOMAIN_EVENTS.AFFILIATE_APPLIED,
+        data: { displayName },
+      });
+    }),
 
     ...['AFFILIATE_APPROVED', 'AFFILIATE_REJECTED', 'AFFILIATE_SUSPENDED', 'AFFILIATE_REACTIVATED'].map(
       (type) =>

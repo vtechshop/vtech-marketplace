@@ -227,6 +227,25 @@ describe('confirming an order for cash on delivery', () => {
     expect(await onHand(product._id)).toBe(before - 2);
   });
 
+  it('takes the amount from the order alone — an amount sent by the screen changes nothing', async () => {
+    const { token, orderId } = await placedOrder(product, { quantity: 2 });
+    const { grandTotal } = (await Order.findById(orderId).lean()).totals;
+    expect(grandTotal).toBeGreaterThan(1);
+
+    // What a tampered screen could send: a tiny amount, another currency, a status.
+    const res = await authed(token)
+      .post(`${ORDERS}/${orderId}/cod`)
+      .send({ amount: 1, grandTotal: 1, total: 1, currency: 'USD', status: 'PAID', paymentStatus: 'PAID' });
+    expect(res.status).toBe(200);
+    expect(res.body.data.order.paymentStatus).toBe(PAYMENT_STATUS.PENDING);
+
+    const order = await Order.findById(orderId).lean();
+    expect(order.totals.grandTotal).toBe(grandTotal);
+    const [payment] = await Payment.find({ order: orderId }).lean();
+    expect(payment.amount).toBe(grandTotal);
+    expect(payment.status).toBe(PAYMENT_TXN_STATUS.PENDING);
+  });
+
   it('opens no gateway attempt — the only payment is the cash one, due', async () => {
     const { token, orderId } = await placedOrder(product);
     await authed(token).post(`${ORDERS}/${orderId}/cod`);

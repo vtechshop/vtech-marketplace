@@ -14,6 +14,7 @@ import { formatMoney, fromMinor, toMinor } from '@/lib/money';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useAdminSettings, useUpdateSettings } from '@/features/admin/useAdmin';
+import { LIMITS, checkEmail } from '@/lib/fieldRules';
 
 /**
  * ==========================================================================
@@ -72,10 +73,18 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
     platformName !== (settings.platformName ?? '') ||
     supportEmail !== (settings.supportEmail ?? '');
 
+  // The server's email rule (lib/fieldRules.js), checked only once it is edited.
+  const supportEmailChanged = supportEmail !== (settings.supportEmail ?? '');
+  const supportEmailProblem = supportEmailChanged
+    ? checkEmail(supportEmail, { label: 'Support email', required: false }).error
+    : null;
+
   const saveGeneral = () =>
     update.mutate({
       platformName,
-      supportEmail: supportEmail.trim() || null,
+      ...(supportEmailChanged && {
+        supportEmail: checkEmail(supportEmail, { required: false }).value,
+      }),
     });
 
   const toggleMaintenance = () => {
@@ -130,6 +139,8 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
             value={supportEmail}
             onChange={(event) => setSupportEmail(event.target.value)}
             disabled={!canEdit}
+            maxLength={LIMITS.email.max}
+            error={supportEmailProblem ?? undefined}
             hint="Shown to customers who need to reach a human."
           />
         </Card.Body>
@@ -144,7 +155,7 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
               this form with the stored values (see the `key` below), which
               would take any "Saved" state in this component with it.
             */}
-            <Button onClick={saveGeneral} isLoading={update.isPending} disabled={!dirty}>
+            <Button onClick={saveGeneral} isLoading={update.isPending} disabled={!dirty || Boolean(supportEmailProblem)}>
               Save
             </Button>
           </Card.Footer>
@@ -167,8 +178,8 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
 
           <ToggleRow
             label="Affiliate registration open"
-            description="When closed, new affiliate applications are not accepted."
-            checked={settings.limits?.affiliateRegistrationOpen ?? true}
+            description="When open, “Affiliate” can be chosen on the Create Account page. When closed, it shows that registration is currently unavailable. Existing affiliates are not affected."
+            checked={settings.limits?.affiliateRegistrationOpen ?? false}
             disabled={!canEdit || update.isPending}
             onChange={(event) => setLimit('affiliateRegistrationOpen', event.target.checked)}
           />
@@ -223,6 +234,9 @@ function SettingsForm({ settings, canEdit, canApproveProducts }) {
           </Card.Footer>
         )}
       </Card>
+
+      {/* Phase 3. Business buyer verification — off until the owner switches it on. */}
+      <BusinessBuyerVerificationCard settings={settings} canEdit={canEdit} update={update} />
 
       {/*
         Product AI auto-approval (Phase 3.5). The server decides, by fixed
@@ -446,3 +460,110 @@ export function AdminSettings() {
 }
 
 export default AdminSettings;
+
+/* ========================================================================== *
+ * Phase 3 — business buyer verification
+ * ========================================================================== */
+
+const NUMBER_FIELDS = [
+  {
+    key: 'reapplyCooldownDays',
+    label: 'Days before a rejected applicant may apply again',
+    hint: 'Empty: no waiting period.',
+    min: 0,
+    max: 3650,
+  },
+  {
+    key: 'maxApplicationsPerAccount',
+    label: 'Most applications one account may make',
+    hint: 'Empty: no limit.',
+    min: 1,
+    max: 100,
+  },
+  {
+    key: 'documentRetentionDays',
+    label: 'Days to keep documents of rejected or revoked applications',
+    hint: 'Empty: kept until a period is decided. Files are removed only by the retention job, run by a person.',
+    min: 30,
+    max: 36500,
+  },
+];
+
+function BusinessBuyerVerificationCard({ settings, canEdit, update }) {
+  const block = settings.b2bVerification ?? {};
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(NUMBER_FIELDS.map(({ key }) => [key, block[key] == null ? '' : String(block[key])])),
+  );
+
+  const parsed = Object.fromEntries(
+    NUMBER_FIELDS.map(({ key, min, max }) => {
+      const typed = values[key].trim();
+      if (typed === '') return [key, { value: null, error: null }];
+      const number = Number(typed);
+      const ok = Number.isInteger(number) && number >= min && number <= max;
+      return [key, { value: ok ? number : null, error: ok ? null : `A whole number from ${min} to ${max}` }];
+    }),
+  );
+  const invalid = Object.values(parsed).some((entry) => entry.error);
+  const dirty = NUMBER_FIELDS.some(({ key }) => parsed[key].value !== (block[key] ?? null));
+
+  const save = () =>
+    update.mutate({
+      b2bVerification: Object.fromEntries(NUMBER_FIELDS.map(({ key }) => [key, parsed[key].value])),
+    });
+
+  return (
+    <Card>
+      <Card.Header
+        title="Business buyer verification"
+        description="When on, wholesale buying needs an administrator-approved application with PAN card and GST certificate."
+      />
+      <Card.Body className="flex flex-col gap-4">
+        <Alert tone="warning" title="Before turning this on">
+          Run migration 031 and review the notice to existing business buyers first. While off, business buyers work
+          exactly as before.
+        </Alert>
+        <div className="divide-y divide-border-subtle">
+          <ToggleRow
+            label="Verification required"
+            description="New business buyers apply with documents; existing ones are reviewed. Retail shopping is not affected."
+            checked={block.enforced ?? false}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => update.mutate({ b2bVerification: { enforced: event.target.checked } })}
+          />
+          <ToggleRow
+            label="Accept masked Aadhaar"
+            description="Optional extra proof, only as a masked copy (last 4 digits). Never required."
+            checked={block.acceptMaskedAadhaar ?? false}
+            disabled={!canEdit || update.isPending}
+            onChange={(event) => update.mutate({ b2bVerification: { acceptMaskedAadhaar: event.target.checked } })}
+          />
+        </div>
+        <p className="text-sm text-muted">
+          Required documents: PAN card and GST registration certificate (always).
+        </p>
+        <div className="grid gap-4 sm:max-w-xl">
+          {NUMBER_FIELDS.map((field) => (
+            <Input
+              key={field.key}
+              label={field.label}
+              inputMode="numeric"
+              value={values[field.key]}
+              onChange={(event) => setValues((prev) => ({ ...prev, [field.key]: event.target.value }))}
+              disabled={!canEdit}
+              error={parsed[field.key].error}
+              hint={field.hint}
+            />
+          ))}
+        </div>
+      </Card.Body>
+      {canEdit && (
+        <Card.Footer className="flex items-center justify-end gap-3">
+          <Button onClick={save} isLoading={update.isPending} disabled={!dirty || invalid}>
+            Save
+          </Button>
+        </Card.Footer>
+      )}
+    </Card>
+  );
+}

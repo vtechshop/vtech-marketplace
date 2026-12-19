@@ -101,6 +101,9 @@ const WEBP = Buffer.concat([Buffer.from('RIFF'), Buffer.alloc(4), Buffer.from('W
 const NOT_AN_IMAGE = Buffer.from('plain text dressed up as a png');
 const oversized = (bytes) => Buffer.concat([PNG, Buffer.alloc(bytes - PNG.length + 1)]);
 
+/** What `invoicePhone` is stored as: the 10-digit mobile number. */
+const SAVED_PHONE = '9876543210';
+
 const DETAILS = {
   legalBusinessName: 'Acme Tools Private Limited',
   address: { line1: '12 MG Road', line2: 'Camp', city: 'Pune', state: 'Maharashtra', pincode: '411001' },
@@ -266,7 +269,8 @@ describe('saving the details', () => {
       legalBusinessName: DETAILS.legalBusinessName,
       address: { ...DETAILS.address, country: 'India' },
       invoiceEmail: DETAILS.invoiceEmail,
-      invoicePhone: DETAILS.invoicePhone,
+      // Stored as the 10-digit number (fieldRules.js strips +91 and spaces).
+      invoicePhone: SAVED_PHONE,
       authorizedSignatoryName: DETAILS.authorizedSignatoryName,
       logo: null,
       signature: null,
@@ -520,7 +524,7 @@ describe('invoices take a copy at issue', () => {
       legalBusinessName: DETAILS.legalBusinessName,
       gstNumber: GSTIN,
       businessEmail: DETAILS.invoiceEmail,
-      businessPhone: DETAILS.invoicePhone,
+      businessPhone: SAVED_PHONE,
       signatoryName: DETAILS.authorizedSignatoryName,
       address: { line1: '12 MG Road', city: 'Pune', state: 'Maharashtra', pincode: '411001' },
     });
@@ -714,7 +718,7 @@ describe('never public', () => {
     const res = await api().get(`/api/v1/catalog/products/${product._id}`);
     expect(res.status).toBe(200);
     const body = JSON.stringify(res.body);
-    for (const value of [DETAILS.legalBusinessName, DETAILS.invoiceEmail, DETAILS.invoicePhone, 'billingDetails', PAN]) {
+    for (const value of [DETAILS.legalBusinessName, DETAILS.invoiceEmail, DETAILS.invoicePhone, SAVED_PHONE, 'billingDetails', PAN]) {
       expect(body).not.toContain(value);
     }
   });

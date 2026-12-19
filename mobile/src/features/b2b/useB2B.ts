@@ -164,6 +164,8 @@ export interface WholesaleProductParams {
   q?: string;
   category?: string;
   seller?: string;
+  /** Only listings open to quote requests — the RFQ product picker. */
+  rfqEnabled?: boolean;
   page?: number;
   limit?: number;
 }
@@ -181,6 +183,7 @@ export function useWholesaleProducts(params: WholesaleProductParams = {}, enable
     q: params.q?.trim() || undefined,
     category: params.category || undefined,
     seller: params.seller || undefined,
+    rfqEnabled: params.rfqEnabled ? 'true' : undefined,
     page: params.page ?? 1,
     limit: params.limit ?? 24,
   };
@@ -312,7 +315,8 @@ export function useRfq(rfqId: string | undefined) {
 export interface CreateRfqInput {
   lines: { productId: string; quantity: number; targetUnitPrice?: number; notes?: string }[];
   requirements?: string;
-  delivery: { city?: string; state?: string; pincode?: string };
+  /** Required on a new request: city, a state from the list, the PIN code; country defaults to India. */
+  delivery: { city: string; state: string; pincode: string; country?: string };
   submit: boolean;
 }
 

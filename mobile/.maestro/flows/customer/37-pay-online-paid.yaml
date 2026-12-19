@@ -153,11 +153,11 @@ name: Customer 37 - online payment 2/2 - paid by the app's own polling
 
 # ----------------------------------------------------------------- paid, so not cancellable here
 - scrollUntilVisible:
-    element: "\\+91 98400 11111"
+    element: "(\\+91 98400 11111|9840011111)"
     direction: DOWN
     timeout: 30000
 - scroll
-- assertVisible: "\\+91 98400 11111"
+- assertVisible: "(\\+91 98400 11111|9840011111)"
 - assertNotVisible:
     id: "cancel-order"
 - assertNotVisible:

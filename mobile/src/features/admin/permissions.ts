@@ -46,6 +46,8 @@ export const PERMISSIONS = {
   DISPUTE_MANAGE: 'dispute:manage',
   SPONSORSHIP_MODERATE: 'sponsorship:moderate',
   AFFILIATE_READ_ANY: 'affiliate:read:any',
+  /** Phase 3. Review business buyer applications (PAN, GST, documents). */
+  B2B_BUYER_VERIFY: 'b2b:buyer:verify',
   AUDIT_LOG_READ: 'audit:log:read',
   PLATFORM_SETTINGS_READ: 'platform:settings:read',
   PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
@@ -124,6 +126,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/sponsored-spaces', label: 'Ad spaces', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
   { to: '/admin/ad-auctions', label: 'Auctions', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
   { to: '/admin/ad-content', label: 'Ad creative', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
+  { to: '/admin/business-buyers', label: 'Business buyers', group: 'commerce', permission: PERMISSIONS.B2B_BUYER_VERIFY },
   { to: '/admin/affiliates', label: 'Affiliates', group: 'commerce', permission: PERMISSIONS.AFFILIATE_READ_ANY },
   { to: '/admin/payments', label: 'Payments', group: 'money', permission: PERMISSIONS.PAYMENT_READ_ANY },
   { to: '/admin/settlements', label: 'Settlement', group: 'money', permission: PERMISSIONS.SETTLEMENT_READ_ANY },

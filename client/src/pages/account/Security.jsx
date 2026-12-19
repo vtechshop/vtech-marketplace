@@ -8,6 +8,7 @@ import { Alert } from '@/components/ui/Alert';
 import { useAuth } from '@/features/auth/useAuth';
 import { changePassword } from '@/features/auth/auth.api';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { LIMITS, checkNewPassword, checkPasswordConfirmation } from '@/lib/fieldRules';
 
 /**
  * Change your password.
@@ -25,8 +26,9 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
  *
  * WHAT THE CHECKS BELOW ARE FOR
  * -----------------------------
- * They are the server's own rules (8 to 128 characters, a letter, a number,
- * different from the current one), repeated so a slip is caught before a
+ * They are the server's own rules (`lib/fieldRules.js`, a byte-for-byte copy
+ * of the server's: 8 to 64 characters, upper and lower case, a number), plus
+ * "different from the current one", run so a slip is caught before a
  * request is made. They decide nothing: the server validates the same request
  * again and its answer is the one shown. The confirmation field is a typo
  * guard and is never sent.
@@ -38,28 +40,20 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 
 const EMPTY = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
-/** The server's password rule, in the server's words. First failure only. */
-function passwordProblem(value) {
-  if (value.length < 8) return 'Password must be at least 8 characters';
-  if (value.length > 128) return 'Password must be at most 128 characters';
-  if (!/[a-zA-Z]/.test(value)) return 'Password must contain at least one letter';
-  if (!/\d/.test(value)) return 'Password must contain at least one number';
-  return null;
-}
-
 function validate(form) {
   const errors = {};
 
   if (!form.currentPassword) errors.currentPassword = 'Current password is required';
 
-  const problem = passwordProblem(form.newPassword);
+  const problem = checkNewPassword(form.newPassword).error;
   if (problem) {
     errors.newPassword = problem;
   } else if (form.currentPassword && form.newPassword === form.currentPassword) {
     errors.newPassword = 'New password must be different from the current password';
   }
 
-  if (form.confirmPassword !== form.newPassword) errors.confirmPassword = 'Both passwords must match';
+  const mismatch = checkPasswordConfirmation(form.newPassword, form.confirmPassword);
+  if (mismatch) errors.confirmPassword = mismatch;
 
   return errors;
 }
@@ -154,7 +148,8 @@ export function Security() {
               value={form.newPassword}
               onChange={handleChange}
               error={fieldErrors.newPassword}
-              hint="8 to 128 characters, with at least one letter and one number."
+              hint="8 to 64 characters, with an uppercase letter, a lowercase letter and a number."
+              maxLength={LIMITS.password.max}
               required
             />
 

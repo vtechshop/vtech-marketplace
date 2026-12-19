@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import { ADDRESS_TYPES } from '../../../models/Address.js';
+import { field, fields, optionalFields } from '../../shared/fields.validation.js';
+import { DEFAULT_COUNTRY, LIMITS, checkCountry, checkRegion } from '../../shared/fieldRules.js';
 
 /**
  * Zod schemas for the address book.
@@ -15,9 +17,6 @@ import { ADDRESS_TYPES } from '../../../models/Address.js';
 
 const trimmed = (max) => z.string().trim().max(max);
 
-const requiredText = (label, max) =>
-  trimmed(max).min(1, `${label} is required`);
-
 const optionalText = (max) =>
   trimmed(max)
     .optional()
@@ -25,15 +24,28 @@ const optionalText = (max) =>
     .transform((value) => (value === '' ? null : value))
     .nullable();
 
-const pincode = z
-  .string()
-  .trim()
-  .regex(/^[1-9][0-9]{5}$/, 'Enter a valid 6-digit PIN code');
+/**
+ * Formats come from `shared/fieldRules.js`, the rules the website and the app
+ * run before sending. A phone is saved as its 10 digits ("+91 98765 43210"
+ * arrives, "9876543210" is stored); older addresses keep the text they have
+ * until they are next edited.
+ *
+ * Country comes from the list in `fieldRules.COUNTRIES` and the state must be
+ * one of that country's states (stored by its official name, "tamil nadu" →
+ * "Tamil Nadu"). A patch that sends only the state is checked against the
+ * address's saved country by the service.
+ */
 
-const phone = z
-  .string()
-  .trim()
-  .regex(/^\+?[0-9][0-9\s-]{7,18}[0-9]$/, 'Enter a valid contact number');
+/** A state of `country`, or an issue on `state`; returns the official name. */
+function regionIssue(data, ctx) {
+  if (data.state === undefined || data.country === undefined) return;
+  const { error } = checkRegion(data.state, data.country);
+  if (error) ctx.addIssue({ code: 'custom', path: ['state'], message: error });
+}
+const withOfficialRegion = (data) =>
+  data.state === undefined || data.country === undefined
+    ? data
+    : { ...data, state: checkRegion(data.state, data.country).value };
 
 /**
  * Coordinates from the browser's "Use current location". Optional, and `null`
@@ -55,27 +67,30 @@ const location = z.object({ latitude, longitude }).strict().nullable();
 const addressFields = {
   label: optionalText(60),
   type: z.enum(ADDRESS_TYPES),
-  recipientName: requiredText('Recipient name', 120),
-  recipientPhone: phone,
-  line1: requiredText('Address line 1', 200),
-  line2: optionalText(200),
-  landmark: optionalText(120),
-  city: requiredText('City', 100),
-  state: requiredText('State', 100),
-  country: trimmed(100).min(1, 'Country is required'),
-  pincode,
+  recipientName: fields.personName('Recipient name'),
+  recipientPhone: fields.mobile('Phone number'),
+  line1: fields.addressLine('Address line 1'),
+  line2: optionalFields.addressLine('Address line 2'),
+  landmark: optionalFields.text('Landmark', LIMITS.landmark.max),
+  city: fields.city(),
+  state: fields.state(),
+  country: field(checkCountry, { label: 'Country' }),
+  pincode: fields.pincode(),
   isDefault: z.boolean(),
   location,
 };
 
 /** Create applies the defaults a new address needs. */
-export const createAddressSchema = z.object({
-  ...addressFields,
-  type: addressFields.type.default('HOME'),
-  country: addressFields.country.default('India'),
-  isDefault: addressFields.isDefault.default(false),
-  location: addressFields.location.optional(),
-});
+export const createAddressSchema = z
+  .object({
+    ...addressFields,
+    type: addressFields.type.default('HOME'),
+    country: addressFields.country.default(DEFAULT_COUNTRY),
+    isDefault: addressFields.isDefault.default(false),
+    location: addressFields.location.optional(),
+  })
+  .superRefine(regionIssue)
+  .transform(withOfficialRegion);
 
 /**
  * Partial, and genuinely empty when nothing was sent — a PATCH with no fields
@@ -86,7 +101,15 @@ export const updateAddressSchema = z
   .partial()
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to update',
-  });
+  })
+  // A new country needs a state of that country.
+  .superRefine((data, ctx) => {
+    if (data.country !== undefined && data.state === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['state'], message: `Choose a state in ${data.country}` });
+    }
+    regionIssue(data, ctx);
+  })
+  .transform(withOfficialRegion);
 
 export const addressIdSchema = z.object({
   addressId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid address id'),

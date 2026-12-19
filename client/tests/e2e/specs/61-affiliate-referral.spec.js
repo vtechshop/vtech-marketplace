@@ -195,18 +195,6 @@ const earning = (page, label) =>
   main(page).locator('dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd');
 const isAttribution = (r) => new URL(r.url()).pathname === '/api/v1/affiliate/attribute' && r.method() === 'POST';
 
-/** A brand-new account, opened through the real registration form. */
-async function registerInPage(page, email) {
-  await page.goto('/register');
-  await expect(page.getByLabel(/first name/i), 'the registration form never rendered').toBeVisible({ timeout: 30_000 });
-  await page.getByLabel(/first name/i).fill('Referral');
-  await page.getByLabel(/last name/i).fill('Promoter');
-  await page.getByLabel(/^email/i).fill(email);
-  await page.getByLabel(/^password/i).fill(PASSWORD);
-  await page.locator('form').getByRole('button', { name: /create account/i }).click();
-  await expect(page).not.toHaveURL(/\/register/, { timeout: 20_000 });
-}
-
 /** Sign in through the real form, in whatever tab this is. */
 async function signInThroughTheForm(page, email) {
   await page.goto('/login');
@@ -281,39 +269,57 @@ test.describe('a referral becomes a commission', () => {
     expect(addressed.status(), await addressed.text()).toBeLessThan(300);
 
     /* ---------------------------------------------------------------------- *
-     * SOMEBODY JOINS — through the form
+     * SOMEBODY APPLIES — on Create Account, the only place to apply
      * ---------------------------------------------------------------------- */
     const affiliateEmail = `e2e.promoter.${stamp}@example.test`;
     const displayName = `Referral Promoter ${stamp}`;
-    await registerInPage(page, affiliateEmail);
+
+    // A Super Admin opens the programme (closed by default), and closes it again
+    // at the end of this test.
+    const setProgramme = (open) =>
+      request.patch(`${API}/admin/settings`, {
+        ...bearer(adminToken),
+        data: { limits: { affiliateRegistrationOpen: open } },
+      });
+    expect((await setProgramme(true)).status()).toBe(200);
+
+    let applied;
+    try {
+      await page.goto('/register');
+      await expect(page.getByLabel(/first name/i), 'the registration form never rendered').toBeVisible({ timeout: 30_000 });
+      await page.getByLabel(/first name/i).fill('Referral');
+      await page.getByLabel(/last name/i).fill('Promoter');
+      await page.getByLabel(/^email/i).fill(affiliateEmail);
+      await page.getByLabel(/^password/i).fill(PASSWORD);
+      await page.locator('input[name="confirmPassword"]').fill(PASSWORD);
+      await page.getByLabel(/account type/i).selectOption({ label: 'Affiliate' });
+      await page.getByLabel(/display name/i).fill(displayName);
+
+      const [joined] = await Promise.all([
+        page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/auth/register' && r.request().method() === 'POST'),
+        page.locator('form').getByRole('button', { name: /create account/i }).click(),
+      ]);
+      expect(joined.status(), await joined.text()).toBe(201);
+      // One request: a customer account and its application. No role, no status, no rate.
+      const sent = joined.request().postDataJSON();
+      expect(sent.role).toBe('CUSTOMER');
+      expect(Object.keys(sent.affiliateApplication).sort()).toEqual(['displayName']);
+      applied = (await joined.json()).data.affiliate;
+    } finally {
+      await setProgramme(false);
+    }
+    expect(applied).toMatchObject({ status: 'PENDING', displayName, referralUrl: null });
+    const affiliateId = applied.id;
     const webOrigin = new URL(page.url()).origin;
 
-    await page.goto('/affiliate');
+    // Told so — and given no link, because there is nothing to share yet.
+    await expect(page).toHaveURL(/\/affiliate$/, { timeout: 20_000 });
     await settled(page);
-    await expect(main(page).getByRole('heading', { level: 1, name: 'Join the affiliate programme' })).toBeVisible();
-    const apply = main(page).getByRole('button', { name: 'Apply', exact: true });
-    await expect(apply).toBeDisabled();
-    await main(page).getByLabel('Display name').fill(displayName);
-    await main(page).getByLabel('How will you promote?').fill('A newsletter for workshop owners.');
-
-    const [joined] = await Promise.all([
-      page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/affiliate/register' && r.request().method() === 'POST'),
-      apply.click(),
-    ]);
-    expect(joined.status(), await joined.text()).toBe(201);
-    // Only what the form asks: no account, no role, no status, no rate.
-    expect(Object.keys(joined.request().postDataJSON()).sort()).toEqual(['displayName', 'promotionMethod']);
-    const applied = (await joined.json()).data.affiliate;
-    expect(applied).toMatchObject({ status: 'PENDING', displayName });
-    const affiliateId = applied.id;
-
-    // Told so, and told the link does nothing yet.
     await expect(main(page).getByRole('heading', { level: 1, name: 'Affiliate', exact: true })).toBeVisible();
     await expect(main(page).locator('header')).toContainText('Awaiting approval');
     await expect(main(page).getByText('Your application is being reviewed')).toBeVisible();
-    await expect(main(page).getByText('This starts working once your account is approved.')).toBeVisible();
-    const code = await main(page).getByLabel('Referral code').inputValue();
-    expect(code).toBe(applied.referralCode);
+    await expect(main(page).getByLabel('Referral code')).toHaveCount(0);
+    const code = applied.referralCode;
     expect(code).toMatch(/^[A-Z0-9]{4,}$/);
 
     const affiliateToken = await loginOverApi(request, affiliateEmail);
@@ -323,7 +329,9 @@ test.describe('a referral becomes a commission', () => {
     const tooEarly = await request.get(`${API}/r/${code}`, { maxRedirects: 0 });
     expect(tooEarly.status()).toBe(302);
     expect(tooEarly.headers().location, 'an unapproved affiliate’s link carries their code').toBe(`${webOrigin}/`);
-    expect(await referralsOf(request, affiliateToken)).toHaveLength(0);
+    // An applicant is not an affiliate yet (Phase 2: no role until approved), so
+    // there are no referrals to read at all.
+    expect((await request.get(`${API}/affiliate/referrals?limit=50`, bearer(affiliateToken))).status()).toBe(403);
 
     // Nobody but an administrator decides it. Asked now, while there is something to decide.
     for (const [who, token] of [['a customer', otherCustomerToken], ['a seller', vendorToken], ['the applicant', affiliateToken]]) {
@@ -359,7 +367,6 @@ test.describe('a referral becomes a commission', () => {
       await queued.click();
 
       await expect(main(adminPage).getByRole('heading', { name: displayName, exact: true })).toBeVisible();
-      await expect(main(adminPage).getByText('A newsletter for workshop owners.')).toBeVisible();
       const [decided] = await Promise.all([
         adminPage.waitForResponse(
           (r) => new URL(r.url()).pathname === `/api/v1/admin/affiliates/${affiliateId}/review` && r.request().method() === 'POST',

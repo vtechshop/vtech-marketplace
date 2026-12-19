@@ -32,7 +32,7 @@ import { B2B_PERMISSIONS, hasPermission } from '../../src/features/b2b/display';
 import { PERMISSIONS, can } from '../../src/features/admin/permissions';
 import { useMySeller } from '../../src/features/vendor/sellerProfile';
 import { useAffiliateProfile } from '../../src/features/affiliate/useAffiliate';
-import { AFFILIATE_PROGRAMME_OPEN } from '../../src/features/affiliate/programme';
+import { affiliateLabel } from '../../src/features/affiliate/affiliateDisplay';
 import { APP_NAME } from '../../src/features/legal/config';
 import {
   ListGroup,
@@ -91,7 +91,6 @@ const ORDER_READ_OWN = 'order:read:own';
 const B2B_CATALOG_READ = 'b2b:catalog:read';
 const SELLER_PROFILE_MANAGE = 'seller:profile:manage';
 const SETTLEMENT_READ_OWN = 'settlement:read:own';
-const COMMISSION_READ_OWN = 'commission:read:own';
 
 /** Reachable by anyone, signed in or not — the website's footer. */
 const HELP_LINKS: { key: string; label: string; description: string; href: string }[] = [
@@ -679,9 +678,20 @@ export default function ProfileScreen() {
   const seller = useMySeller(holds(SELLER_PROFILE_MANAGE));
   const isSeller = Boolean(seller.data?.isSeller ?? seller.data?.seller);
 
-  /** Affiliate: `GET /affiliate/me`, which answers "not registered" rather than refusing. */
-  const affiliate = useAffiliateProfile(holds(COMMISSION_READ_OWN));
-  const affiliateProfile = affiliate.data?.isRegistered ? affiliate.data.affiliate : null;
+  /**
+   * Affiliate: `GET /affiliate/me`, which answers "not registered" rather than
+   * refusing — asked for every signed-in account, because an APPLICANT holds no
+   * affiliate permission yet still needs the way back to their application.
+   * The workspace is for an approved (or suspended, read-only) affiliate only.
+   */
+  const affiliate = useAffiliateProfile();
+  const affiliateRecord = affiliate.data?.isRegistered ? affiliate.data.affiliate : null;
+  const affiliateProfile =
+    affiliateRecord && (affiliateRecord.status === 'ACTIVE' || affiliateRecord.status === 'SUSPENDED')
+      ? affiliateRecord
+      : null;
+  /** Pending, not approved or closed: a link to the status, never an invitation. */
+  const affiliateApplication = affiliateRecord && !affiliateProfile ? affiliateRecord : null;
 
   const [showAccess, setShowAccess] = useState(false);
   const [pulling, setPulling] = useState(false);
@@ -867,7 +877,7 @@ export default function ProfileScreen() {
         )}
 
         {/* ------------------------------------------------------------- do more */}
-        {!isSeller || (!affiliateProfile && AFFILIATE_PROGRAMME_OPEN) ? (
+        {!isSeller || affiliateApplication ? (
           <View style={styles.pair}>
             {!isSeller ? (
               <OpportunityTile
@@ -877,12 +887,13 @@ export default function ProfileScreen() {
                 testID="profile-sell"
               />
             ) : null}
-            {!affiliateProfile && AFFILIATE_PROGRAMME_OPEN ? (
+            {/* Nobody joins from here: applying is on Create Account only. */}
+            {affiliateApplication ? (
               <OpportunityTile
-                label="Affiliate programme"
-                hint="Promote listings and earn commission"
+                label="Affiliate application"
+                hint={affiliateLabel(affiliateApplication.status)}
                 onPress={() => open('/affiliate')}
-                testID="profile-affiliate"
+                testID="profile-affiliate-application"
               />
             ) : null}
           </View>
@@ -905,6 +916,14 @@ export default function ProfileScreen() {
               icon="lock"
               onPress={() => router.push('/account/security')}
               testID="profile-security"
+            />
+            {/* Phase 3. Apply for (or see the status of) business buying, on this account. */}
+            <ListRow
+              label="Business buyer"
+              description="Apply to buy at wholesale terms"
+              icon="seller"
+              onPress={() => router.push('/account/business-buyer' as never)}
+              testID="profile-business-buyer"
             />
             {shopper ? null : (
               <ListRow

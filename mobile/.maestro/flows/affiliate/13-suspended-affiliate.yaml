@@ -30,7 +30,7 @@ name: Affiliate 13 - the suspended affiliate is told why
 - assertVisible:
     id: "affiliate-suspended"
 - assertVisible: "Your account is suspended"
-- assertVisible: ${'Maestro suspension ' + RUN_ID + ' New referrals are not being tracked. Commissions already earned are unaffected.'}
+- assertVisible: ${'Maestro suspension ' + RUN_ID + ' New referrals and commissions are not being recorded, and changes are paused. Your earnings and payout history remain available to view.'}
 - assertNotVisible:
     id: "affiliate-pending"
 # Still able to reach what was earned.
@@ -39,11 +39,14 @@ name: Affiliate 13 - the suspended affiliate is told why
 - assertVisible:
     id: "affiliate-payouts"
 - takeScreenshot: affiliate-13-suspended-notice
+# No link to share while suspended; the earnings stay readable.
+- assertNotVisible:
+    id: "share-referral"
+- assertNotVisible:
+    id: "affiliate-referral-card"
 - scrollUntilVisible:
     element:
-      id: "share-referral"
+      id: "affiliate-earnings"
     direction: DOWN
     timeout: 30000
-- assertVisible: 'This starts working once your account is approved\.'
-- assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
-- takeScreenshot: affiliate-13-suspended-referral-card
+- takeScreenshot: affiliate-13-suspended-earnings-read-only

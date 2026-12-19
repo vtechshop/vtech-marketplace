@@ -8,6 +8,7 @@ import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import rfqService from './rfq.service.js';
 import orderService from './order.service.js';
+import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { addMoney, applyRate, assertMinor } from '../utils/money.js';
@@ -643,6 +644,7 @@ export async function withdrawQuotation(quotationId, sellerId, { reason, actorId
 export async function counterAsBuyer(quotationId, buyerId, input, { req } = {}) {
   const quotation = await getForBuyer(quotationId, buyerId);
   assertMutable(quotation);
+  await assertApprovedBuyer(buyerId);
 
   if (quotation.finalisedAt) {
     throw ApiError.conflict(
@@ -773,6 +775,9 @@ export async function acceptAsBuyer(quotationId, buyerId, { shippingAddressId, b
   if (quotation.status === QUOTE_STATUS.ACCEPTED) {
     return { quotation, orderId: quotation.order?.toString() ?? null, alreadyAccepted: true };
   }
+
+  // Phase 3: accepting creates a wholesale order — approved business buyers only.
+  await assertApprovedBuyer(buyerId);
 
   assertMutable(quotation);
 

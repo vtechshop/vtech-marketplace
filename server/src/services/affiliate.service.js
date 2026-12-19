@@ -163,6 +163,10 @@ function originOf(req) {
  * was already set.
  */
 export function referralUrlFor(profile, { req } = {}) {
+  // Only an approved, active affiliate has a link to share: a pending,
+  // suspended, rejected or closed one would hand out a link that tracks nothing.
+  if (profile?.status !== AFFILIATE_STATUS.ACTIVE) return null;
+
   if (env.AFFILIATE_REFERRAL_BASE_URL) {
     const base = env.AFFILIATE_REFERRAL_BASE_URL.replace(/\/$/, '');
     return `${base}/r/${profile.referralCode}`;
@@ -185,70 +189,93 @@ function move(profile, next, { by, note } = {}) {
 }
 
 /**
- * Apply to the affiliate programme.
+ * The AFFILIATE role follows the profile's standing, and nothing else.
  *
- * Does NOT create a second account. It creates a profile against the signed-in
- * user and adds the AFFILIATE role to their existing roles — the arrangement
- * `seller.service.js` uses, for the same reason: one person, one login, several
- * capabilities.
+ *   PENDING    no role   an application is not an affiliate
+ *   ACTIVE     role      approved: dashboard, referral link, earning
+ *   SUSPENDED  role      READ-ONLY: past earnings and payouts stay visible;
+ *                        nothing new is earned (attribution, commission and
+ *                        payout requests all require ACTIVE, and the write
+ *                        routes are closed to it in affiliate.routes.js)
+ *   REJECTED   no role   never approved
+ *   CLOSED     no role   ended; history is kept, never deleted
  *
- * `tokenVersion` is deliberately not bumped. `middleware/authenticate.js`
- * re-reads the user on every request and resolves permissions from the live
- * roles array, so the new role takes effect on the next call without forcing a
- * needless re-login.
+ * `$addToSet` / `$pull`, so running either twice changes nothing.
+ * `tokenVersion` is not bumped: `middleware/authenticate.js` re-reads the
+ * roles on every request, so the change applies to the very next call.
  */
-export async function register(userId, input, { req } = {}) {
-  const existing = await AffiliateProfile.findOne({ user: userId });
+const ROLE_HOLDING = new Set([AFFILIATE_STATUS.ACTIVE, AFFILIATE_STATUS.SUSPENDED]);
+
+async function syncRole(profile, { session } = {}) {
+  const update = ROLE_HOLDING.has(profile.status)
+    ? { $addToSet: { roles: ROLES.AFFILIATE } }
+    : { $pull: { roles: ROLES.AFFILIATE } };
+  await User.updateOne({ _id: profile.user }, update, { session });
+}
+
+/** Save a status change and the role that goes with it, together. */
+async function saveWithRole(profile, label) {
+  await withTransaction(
+    async (session) => {
+      await profile.save({ session });
+      await syncRole(profile, { session });
+    },
+    { label },
+  );
+}
+
+/**
+ * Open an affiliate APPLICATION for an account that is being created.
+ *
+ * Called only by `POST /auth/register` (auth.service.js), inside the same
+ * transaction that creates the account: the Create Account page is the one
+ * place an affiliate application is made, and an account with a half-made
+ * application cannot exist.
+ *
+ * The profile starts PENDING and the account gets NO affiliate role. The role
+ * arrives with an administrator's approval (`activate`). Until then the
+ * applicant can see the status of the application and nothing else.
+ *
+ * Emits nothing: the caller emits `AFFILIATE_APPLIED` after its commit.
+ */
+export async function createApplication(userId, input, { session } = {}) {
+  const existing = await AffiliateProfile.findOne({ user: userId }).session(session ?? null);
   if (existing) {
-    throw ApiError.conflict('This account is already registered as an affiliate.');
+    throw ApiError.conflict('This account already has an affiliate application.');
   }
 
   const referralCode = await generateUniqueCode();
-
-  const profile = await withTransaction(async (session) => {
-    const [created] = await AffiliateProfile.create(
-      [
-        {
-          user: userId,
-          displayName: input.displayName,
-          website: input.website ?? null,
-          promotionMethod: input.promotionMethod ?? null,
-          referralCode,
-          status: AFFILIATE_STATUS.PENDING,
-          statusHistory: [
-            { status: AFFILIATE_STATUS.PENDING, at: new Date(), by: userId, note: 'Applied' },
-          ],
-        },
-      ],
-      { session },
-    );
-
-    await User.updateOne(
-      { _id: userId },
-      { $addToSet: { roles: ROLES.AFFILIATE } },
-      { session },
-    );
-
-    return created;
-  }, { label: 'affiliate.register' });
-
-  await recordAudit({
-    req,
-    actor: userId,
-    action: AUDIT_ACTIONS.AFFILIATE_REGISTERED,
-    resourceType: 'AffiliateProfile',
-    resourceId: profile._id,
-    message: `Affiliate application from ${input.displayName}`,
-  }).catch(() => {});
-
-  return profile;
+  const [created] = await AffiliateProfile.create(
+    [
+      {
+        user: userId,
+        displayName: input.displayName,
+        website: input.website ?? null,
+        promotionMethod: input.promotionMethod ?? null,
+        referralCode,
+        status: AFFILIATE_STATUS.PENDING,
+        statusHistory: [
+          { status: AFFILIATE_STATUS.PENDING, at: new Date(), by: userId, note: 'Applied' },
+        ],
+      },
+    ],
+    { session },
+  );
+  return created;
 }
 
-/** Administrative approval. Idempotent. */
+/**
+ * Administrative approval. Idempotent. Grants the AFFILIATE role, in the same
+ * transaction as the status change.
+ */
 export async function activate(affiliateId, { actorId, note, req } = {}) {
   const profile = await loadById(affiliateId);
 
-  if (profile.status === AFFILIATE_STATUS.ACTIVE) return profile;
+  if (profile.status === AFFILIATE_STATUS.ACTIVE) {
+    // Already approved: make sure the role is there too, and stop.
+    await syncRole(profile);
+    return profile;
+  }
 
   // Captured before the move: it is what distinguishes a first approval from a
   // reinstatement, and both are this same transition.
@@ -258,7 +285,7 @@ export async function activate(affiliateId, { actorId, note, req } = {}) {
   profile.approvedAt = profile.approvedAt ?? new Date();
   profile.suspendedAt = null;
   profile.suspensionReason = null;
-  await profile.save();
+  await saveWithRole(profile, 'affiliate.activate');
 
   await recordAudit({
     req,
@@ -291,6 +318,9 @@ export async function activate(affiliateId, { actorId, note, req } = {}) {
  * commercial decision with legal consequences, and silently voiding them here
  * would take that decision away from whoever is entitled to make it. Reversing
  * a specific commission is a separate, auditable act.
+ *
+ * The role is KEPT, so the affiliate can still read what they earned and were
+ * paid. Every route that earns or moves money requires ACTIVE.
  */
 export async function suspend(affiliateId, { actorId, reason, req } = {}) {
   const profile = await loadById(affiliateId);
@@ -300,7 +330,7 @@ export async function suspend(affiliateId, { actorId, reason, req } = {}) {
   move(profile, AFFILIATE_STATUS.SUSPENDED, { by: actorId, note: reason ?? 'Suspended' });
   profile.suspendedAt = new Date();
   profile.suspensionReason = reason ?? null;
-  await profile.save();
+  await saveWithRole(profile, 'affiliate.suspend');
 
   // Live attributions stop earning immediately.
   await Referral.updateMany(
@@ -323,24 +353,60 @@ export async function suspend(affiliateId, { actorId, reason, req } = {}) {
   return profile;
 }
 
-/** Reject an application, or close an account. Both terminal. */
-export async function setStatus(affiliateId, status, { actorId, note, req } = {}) {
-  const profile = await loadById(affiliateId);
-  if (profile.status === status) return profile;
+/**
+ * Refuse an application. Terminal. A reason is required: it is what the
+ * applicant is told.
+ */
+export async function reject(affiliateId, { actorId, reason, req } = {}) {
+  const note = typeof reason === 'string' ? reason.trim() : '';
+  if (!note) throw ApiError.badRequest('Give a reason for the rejection. The applicant is told it.');
 
-  move(profile, status, { by: actorId, note });
-  await profile.save();
+  const profile = await loadById(affiliateId);
+  if (profile.status === AFFILIATE_STATUS.REJECTED) return profile;
+
+  move(profile, AFFILIATE_STATUS.REJECTED, { by: actorId, note });
+  await saveWithRole(profile, 'affiliate.reject');
 
   await recordAudit({
     req,
     actor: actorId,
-    action:
-      status === AFFILIATE_STATUS.CLOSED
-        ? AUDIT_ACTIONS.AFFILIATE_CLOSED
-        : AUDIT_ACTIONS.AFFILIATE_SUSPENDED,
+    action: AUDIT_ACTIONS.AFFILIATE_REJECTED,
     resourceType: 'AffiliateProfile',
     resourceId: profile._id,
-    message: `Affiliate ${profile.referralCode} -> ${status}`,
+    message: `Affiliate application ${profile.referralCode} rejected`,
+    after: { reason: note },
+  }).catch(() => {});
+
+  await emit(DOMAIN_EVENTS.AFFILIATE_REJECTED, { affiliateId: profile._id, reason: note });
+
+  return profile;
+}
+
+/**
+ * Close an affiliate account. Terminal. The role goes; every referral,
+ * commission and payout record stays exactly as it is.
+ */
+export async function close(affiliateId, { actorId, reason, req } = {}) {
+  const profile = await loadById(affiliateId);
+  if (profile.status === AFFILIATE_STATUS.CLOSED) return profile;
+
+  move(profile, AFFILIATE_STATUS.CLOSED, { by: actorId, note: reason ?? 'Closed' });
+  await saveWithRole(profile, 'affiliate.close');
+
+  // A closed account introduces nobody new.
+  await Referral.updateMany(
+    { affiliate: profile._id, status: REFERRAL_STATUS.ACTIVE },
+    { $set: { status: REFERRAL_STATUS.EXPIRED } },
+  );
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    action: AUDIT_ACTIONS.AFFILIATE_CLOSED,
+    resourceType: 'AffiliateProfile',
+    resourceId: profile._id,
+    message: `Affiliate ${profile.referralCode} closed`,
+    after: { reason: reason ?? null },
   }).catch(() => {});
 
   return profile;
@@ -356,6 +422,10 @@ export async function setStatus(affiliateId, status, { actorId, note, req } = {}
  */
 export async function updateOwnProfile(userId, patch, { req } = {}) {
   const profile = await getByUser(userId);
+  // The route already requires ACTIVE; this is the backstop for other callers.
+  if (profile.status !== AFFILIATE_STATUS.ACTIVE) {
+    throw ApiError.forbidden('Only an active affiliate account can change its profile.');
+  }
 
   if (patch.displayName !== undefined) profile.displayName = patch.displayName;
   if (patch.website !== undefined) profile.website = patch.website;
@@ -714,10 +784,11 @@ export async function listForAdmin({ page = 1, limit = 20, status } = {}) {
 
 export const affiliateService = Object.freeze({
   affiliateStateMachine,
-  register,
+  createApplication,
   activate,
   suspend,
-  setStatus,
+  reject,
+  close,
   updateOwnProfile,
   configure,
   resolveCode,

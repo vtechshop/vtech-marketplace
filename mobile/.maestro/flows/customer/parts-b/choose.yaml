@@ -1,0 +1,25 @@
+# CUSTOMER (part) — pick VALUE in the list (Select) whose testID is FIELD.
+#
+#   - runFlow: {file: parts-b/choose.yaml, env: {FIELD: address-state, VALUE: Tamil Nadu}}
+#
+# Scrolls DOWN to the field, opens its sheet, and taps the option whose testID
+# is "<FIELD>-option-<VALUE>" (the sheet scrolls to it if it is further down).
+appId: host.exp.exponent
+---
+- scrollUntilVisible:
+    element:
+      id: ${FIELD}
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: ${FIELD}
+- scrollUntilVisible:
+    element:
+      id: ${FIELD + '-option-' + VALUE}
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: ${FIELD + '-option-' + VALUE}
+- assertVisible:
+    id: ${FIELD}
+    text: ${'.*: ' + VALUE}

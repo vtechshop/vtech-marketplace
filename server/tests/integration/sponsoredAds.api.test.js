@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { api, authed, registerAndLogin } from '../helpers/api.js';
+import { api, authed, registerAndLogin, applyAsAffiliate } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, b2bConfig } from '../helpers/factories.js';
 import {
   CHANNELS,
@@ -953,14 +953,12 @@ describe('SECURITY: ownership and permissions', () => {
   });
 
   it('an AFFILIATE cannot manage campaigns', async () => {
-    const account = await registerAndLogin();
-    await authed(account.token)
-      .post('/api/v1/affiliate/register')
-      .send({ displayName: 'Promoter' });
-    const login = await api()
-      .post('/api/v1/auth/login')
-      .send({ email: account.email, password: account.password });
-    const token = login.body.data.accessToken;
+    // An approved affiliate: an applicant holds no affiliate role at all.
+    const account = await applyAsAffiliate({ displayName: 'Promoter' });
+    await authed(await adminToken())
+      .post(`/api/v1/admin/affiliates/${account.affiliateId}/review`)
+      .send({ decision: 'ACTIVATE' });
+    const { token } = account;
 
     expect((await authed(token).get(`${VENDOR}/campaigns`)).status).toBe(403);
     expect((await authed(token).get(`${ADMIN}/campaigns`)).status).toBe(403);

@@ -11,6 +11,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import { ApiError } from '../../api/client';
 import type { Channel } from '../../api/types';
 import { formatMoney } from '../../lib/money';
+import { LIMITS, checkProductDescription, checkProductName } from '../../lib/fieldRules';
 import { fieldErrorMap } from '../../features/vendor/sellerProfile';
 import {
   LIVE_STATUSES,
@@ -314,12 +315,24 @@ function CreateForm({
     amountsReadable;
 
   const submit = async () => {
+    if (createProduct.isPending) return;
     setFormError(null);
     setFieldErrors({});
 
+    // The server's own rules (src/lib/fieldRules.js), checked before sending.
+    const name = checkProductName(form.name);
+    const description = checkProductDescription(form.description);
+    if (name.error || description.error) {
+      setFieldErrors({
+        ...(name.error ? { name: name.error } : {}),
+        ...(description.error ? { description: description.error } : {}),
+      });
+      return;
+    }
+
     try {
       const result = await createProduct.mutateAsync({
-        name: form.name,
+        name: name.value as string,
         sku: form.sku,
         brand: form.brand || undefined,
         category: form.category,
@@ -404,6 +417,7 @@ function CreateForm({
             onChangeText={set('description')}
             multiline
             error={fieldErrors.description || undefined}
+            maxLength={LIMITS.productDescription.max}
             testID="product-description"
           />
 
@@ -745,11 +759,26 @@ function CommonPanel({
   };
 
   const hasWarranty = form.warrantyMonths.trim() !== '';
-  const errors = fieldErrorMap(update.error);
+  // Problems found before sending, with the server's own rules (src/lib/fieldRules.js).
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const errors: Record<string, string | undefined> = { ...fieldErrorMap(update.error), ...problems };
   const categoryLabel = categoryOptions(categories).find((option) => option.value === form.category)?.label;
 
   const save = () => {
+    if (update.isPending) return;
     setSaved(false);
+    const found: Record<string, string> = {};
+    const name = checkProductName(form.name);
+    const short = checkProductDescription(form.shortDescription, {
+      label: 'Short description',
+      max: LIMITS.productShortDescription.max,
+    });
+    const description = checkProductDescription(form.description);
+    if (name.error) found.name = name.error;
+    if (short.error) found.shortDescription = short.error;
+    if (description.error) found.description = description.error;
+    setProblems(found);
+    if (Object.keys(found).length > 0) return;
     update.mutate(
       {
         productId: product.id,
@@ -845,7 +874,8 @@ function CommonPanel({
           multiline
           editable={editable}
           error={errors.description}
-          testID="product-edit-description"
+          maxLength={LIMITS.productDescription.max}
+            testID="product-edit-description"
         />
 
         <View style={styles.fieldset}>

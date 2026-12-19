@@ -153,3 +153,18 @@ export const adEventLimiter = rateLimit({
   keyGenerator: (req) => ipKeyGenerator(req.ip),
   handler: limitReachedResponse,
 });
+
+/**
+ * Phase 3 — business buyer application writes (details, uploads, submit).
+ *
+ * Per ACCOUNT, not per address: the route is behind `authenticate`, and an
+ * office of buyers behind one NAT must not share a bucket. Generous for a
+ * person filling in a form; a ceiling for a script uploading files in a loop
+ * (uploads cost storage, and every submission lands in a reviewer's queue).
+ */
+export const buyerApplicationLimiter = rateLimit({
+  ...baseOptions,
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  keyGenerator: (req) => (req.auth?.userId ? `user:${req.auth.userId}` : ipKeyGenerator(req.ip)),
+});

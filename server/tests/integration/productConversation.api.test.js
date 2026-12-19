@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, rfqDelivery } from '../helpers/factories.js';
 import User from '../../src/models/User.js';
 import Conversation from '../../src/models/Conversation.js';
 import Product from '../../src/models/Product.js';
@@ -442,7 +442,7 @@ describe('the existing RFQ conversation path still works', () => {
 
     const rfq = await authed(shopper.token)
       .post(`${B2B}/rfqs`)
-      .send({ lines: [{ productId: product._id.toString(), quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product._id.toString(), quantity: 100 }] });
     expect(rfq.status, JSON.stringify(rfq.body)).toBe(201);
 
     const opened = await authed(shopper.token)

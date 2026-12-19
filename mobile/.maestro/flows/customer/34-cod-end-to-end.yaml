@@ -222,13 +222,13 @@ name: Customer 34 - cash on delivery end to end
 
 # ----------------------------------------------------------------- no cancel once confirmed
 - scrollUntilVisible:
-    element: "\\+91 98400 11111"
+    element: "(\\+91 98400 11111|9840011111)"
     direction: DOWN
     timeout: 30000
 # To the very end of the page: the action buttons, when there are any, are the
 # last things on it.
 - scroll
-- assertVisible: "\\+91 98400 11111"
+- assertVisible: "(\\+91 98400 11111|9840011111)"
 - assertNotVisible:
     id: "cancel-order"
 - assertNotVisible:

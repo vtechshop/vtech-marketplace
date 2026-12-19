@@ -3,6 +3,12 @@ import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { ROLES, SELF_ASSIGNABLE_ROLES } from '../constants/roles.js';
 import { recordAudit } from './auditLog.service.js';
 import ApiError from '../utils/ApiError.js';
+import { ERROR_CODES } from '../constants/httpStatus.js';
+import {
+  isEnforced,
+  hasApprovedApplication,
+  wasMovedToVerification,
+} from './businessBuyerAccess.service.js';
 
 /**
  * ==========================================================================
@@ -48,6 +54,27 @@ import ApiError from '../utils/ApiError.js';
 export async function registerBusinessBuyer(userId, { req } = {}) {
   if (!SELF_ASSIGNABLE_ROLES.includes(ROLES.B2B_BUYER)) {
     throw ApiError.forbidden('Business buyer access cannot be added to an account from here.');
+  }
+
+  // Phase 3: once verification is enforced the role comes only with an
+  // administrator's approval of an application. This route then points there.
+  if (await isEnforced()) {
+    throw new ApiError(
+      403,
+      'Business buyer accounts now need verification. Apply from your account page with your PAN and GST certificate.',
+      { code: ERROR_CODES.B2B_VERIFICATION_REQUIRED },
+    );
+  }
+
+  // Phase 3: an account moved to verification by migration 031 cannot take the
+  // role back here, even while the switch is still OFF — only approval of its
+  // application returns it.
+  if ((await wasMovedToVerification(userId)) && !(await hasApprovedApplication(userId))) {
+    throw new ApiError(
+      403,
+      'Your business buyer account is being moved to verification. Complete your application from your account page.',
+      { code: ERROR_CODES.B2B_VERIFICATION_REQUIRED },
+    );
   }
 
   const user = await User.findById(userId);

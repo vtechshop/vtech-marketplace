@@ -796,6 +796,9 @@ export function Select({
   testID,
   compact = false,
   icon,
+  error,
+  hint,
+  disabled = false,
 }: {
   label: string;
   value: string;
@@ -803,6 +806,12 @@ export function Select({
   onChange: (value: string) => void;
   placeholder?: string;
   testID?: string;
+  /** A problem with the choice: a red frame and the message under it, as Input shows. */
+  error?: string;
+  /** A line under the field when there is no error. */
+  hint?: string;
+  /** Shown, but cannot be opened (e.g. a State list before a country is chosen). */
+  disabled?: boolean;
   /**
    * A toolbar control: one short line — the label small, the choice beside it —
    * instead of a label above a full-height field. The same list opens, and the
@@ -821,14 +830,18 @@ export function Select({
       <Pressable
         testID={testID}
         onPress={() => setOpen(true)}
+        disabled={disabled}
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${current?.label ?? placeholder}`}
-        accessibilityHint="Opens the list of choices"
+        accessibilityHint={error ?? hint ?? 'Opens the list of choices'}
+        accessibilityState={{ disabled }}
         style={({ pressed }) => [
           styles.input,
           styles.selectField,
           compact && styles.selectCompact,
           compact && pressed && { backgroundColor: colors.surfaceMuted },
+          error ? { borderColor: colors.danger } : null,
+          disabled ? { backgroundColor: colors.surfaceMuted } : null,
         ]}
       >
         {compact ? (
@@ -864,6 +877,15 @@ export function Select({
           </>
         )}
       </Pressable>
+      {error ? (
+        <AppText variant="caption" color={colors.danger} accessibilityLiveRegion="polite">
+          {error}
+        </AppText>
+      ) : hint ? (
+        <AppText variant="caption" color={colors.muted}>
+          {hint}
+        </AppText>
+      ) : null}
 
       <Sheet open={open} onClose={() => setOpen(false)} title={label}>
         {options.map((option) => {

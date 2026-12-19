@@ -5,10 +5,11 @@
 # PROVES
 #   - The form offers four account types (Customer, Business buyer, Vendor,
 #     Affiliate) and never Administrator.
-#   - "Create account" cannot be pressed until the form is complete and the
-#     password is at least 8 characters.
-#   - A malformed email and a password with no number are refused by the SERVER
-#     (422) and each field shows the server's own message under it.
+#   - "Create account" cannot be pressed until every field is filled in.
+#   - A malformed email, a short password, a password with no uppercase letter
+#     and a confirmation that does not match are refused ON THE PHONE, before
+#     anything is sent, each with the shared rule's message under its field
+#     (src/lib/fieldRules.js, the server's own rules).
 #   - An email that already has an account is refused (409) with the server's
 #     message, and the form then offers the two ways out: "Sign in instead"
 #     (which opens sign-in with the address already typed) and "Reset your
@@ -38,7 +39,7 @@ name: Customer 14 - Registration validation and the duplicate-email offers
 # ----------------------------------------------------------------- the empty form
 - assertVisible: "Create your account"
 - assertVisible: "One account, whether you are buying for yourself or for a business."
-- assertVisible: "At least 8 characters, including a letter and a number."
+- assertVisible: "8 to 64 characters, with an uppercase letter, a lowercase letter and a number."
 - assertVisible:
     id: "register-role"
     text: "Account type: Customer"
@@ -87,7 +88,7 @@ name: Customer 14 - Registration validation and the duplicate-email offers
       id: "register-role-option-VENDOR"
     timeout: 15000
 
-# ----------------------------------------------------------------- too short a password: not sendable
+# ----------------------------------------------------------------- incomplete: not sendable
 - scrollUntilVisible:
     element:
       id: "register-firstName"
@@ -111,21 +112,20 @@ name: Customer 14 - Registration validation and the duplicate-email offers
       id: "register-submit"
     direction: DOWN
     timeout: 30000
-# Six characters: the form will not send it.
+# No confirmation yet: the form will not send it.
 - assertVisible:
     id: "register-submit"
     enabled: false
 
-# ----------------------------------------------------------------- long enough, but no number: the server refuses
+# ----------------------------------------------------------------- complete but invalid: refused on the phone
 - scrollUntilVisible:
     element:
-      id: "register-password"
+      id: "register-confirmPassword"
     direction: UP
     timeout: 30000
 - tapOn:
-    id: "register-password"
-- eraseText: 20
-- inputText: "passwordonly"
+    id: "register-confirmPassword"
+- inputText: "short2"
 - hideKeyboard
 - scrollUntilVisible:
     element:
@@ -138,23 +138,49 @@ name: Customer 14 - Registration validation and the duplicate-email offers
 - tapOn:
     id: "register-submit"
 - scrollUntilVisible:
-    element:
-      id: "register-error"
+    element: "Enter a valid email address, like name@example.com"
     direction: UP
-    timeout: 45000
-- assertVisible: "Request validation failed"
-- scrollUntilVisible:
-    element: "Enter a valid email address"
-    direction: DOWN
     timeout: 30000
 - scrollUntilVisible:
-    element: "Password must contain at least one number"
+    element: "Password must be at least 8 characters"
     direction: DOWN
     timeout: 30000
-# A validation refusal is not "this address is taken".
+- assertVisible: "The passwords do not match"
+# Nothing was sent, so there is no server alert and no "address taken" offer.
+- assertNotVisible:
+    id: "register-error"
 - assertNotVisible:
     id: "register-sign-in-instead"
-- takeScreenshot: customer-14-server-validation-errors
+- takeScreenshot: customer-14-validation-errors
+
+# ----------------------------------------------------------------- long enough, but no uppercase letter
+- scrollUntilVisible:
+    element:
+      id: "register-password"
+    direction: UP
+    timeout: 30000
+- tapOn:
+    id: "register-password"
+- eraseText: 20
+- inputText: "passwordonly1"
+- hideKeyboard
+- tapOn:
+    id: "register-confirmPassword"
+- eraseText: 20
+- inputText: "passwordonly1"
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "register-submit"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "register-submit"
+- scrollUntilVisible:
+    element: "Password must contain an uppercase letter"
+    direction: UP
+    timeout: 30000
+- assertNotVisible: "The passwords do not match"
 
 # ----------------------------------------------------------------- an address that already has an account
 - scrollUntilVisible:
@@ -175,7 +201,12 @@ name: Customer 14 - Registration validation and the duplicate-email offers
 - tapOn:
     id: "register-password"
 - eraseText: 20
-# A well-formed throwaway: a letter, a number, more than 8 characters.
+# A well-formed throwaway: upper and lower case, a number, more than 8 characters.
+- inputText: ${'Maestro' + RUN_ID + 'x9'}
+- hideKeyboard
+- tapOn:
+    id: "register-confirmPassword"
+- eraseText: 20
 - inputText: ${'Maestro' + RUN_ID + 'x9'}
 - hideKeyboard
 - scrollUntilVisible:

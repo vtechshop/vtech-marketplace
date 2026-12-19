@@ -144,8 +144,13 @@ name: Affiliate 22 - referred customer places a cash-on-delivery order
           timeout: 30000
       - tapOn:
           id: "address-state"
-      - inputText: "Tamil Nadu"
-      - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: "address-state-option-Tamil Nadu"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "address-state-option-Tamil Nadu"
       - scrollUntilVisible:
           element:
             id: "address-pincode"

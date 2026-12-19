@@ -7,6 +7,7 @@ import SellerProfile from '../models/SellerProfile.js';
 import User from '../models/User.js';
 import Product from '../models/Product.js';
 import productService from './product.service.js';
+import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
 import ApiError from '../utils/ApiError.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { signPrivateUrl, isAssetInFolder, FOLDERS } from '../config/storage.js';
@@ -94,6 +95,9 @@ export async function openForRfq(rfqId, userId, { asSeller = false, sellerId } =
   const existing = await Conversation.findOne({ rfq: rfq._id });
   if (existing) return existing;
 
+  // Phase 3: a buyer starting a new thread must be an approved business buyer.
+  if (!asSeller) await assertApprovedBuyer(userId);
+
   const sellerUserId = await resolveSellerUser(rfq.seller);
 
   try {
@@ -148,6 +152,8 @@ export async function openForProduct(productId, userId) {
     product: product.id,
   });
   if (existing) return existing;
+
+  await assertApprovedBuyer(userId);
 
   const sellerUserId = await resolveSellerUser(product.seller);
 
@@ -296,6 +302,8 @@ export async function sendMessage(conversationId, userId, { body, attachments = 
   }
 
   const me = conversation.participantFor(userId);
+  // Phase 3: the buyer side writes only while approved. The seller side is untouched.
+  if (me?.role === 'BUYER') await assertApprovedBuyer(userId);
   const trimmed = typeof body === 'string' ? body.trim() : '';
 
   // An attachment is a private asset id, and one that arrives in a request is

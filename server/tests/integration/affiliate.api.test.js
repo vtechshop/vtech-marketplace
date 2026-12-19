@@ -1,5 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { api, authed, registerAndLogin } from '../helpers/api.js';
+import {
+  api,
+  authed,
+  registerAndLogin,
+  applyAsAffiliate,
+  setAffiliateProgrammeOpen,
+} from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig, b2bConfig, addressInput } from '../helpers/factories.js';
 import {
   CHANNELS,
@@ -17,6 +23,8 @@ import Inventory from '../../src/models/Inventory.js';
 import AffiliateProfile from '../../src/models/AffiliateProfile.js';
 import Referral from '../../src/models/Referral.js';
 import Commission from '../../src/models/Commission.js';
+import Notification from '../../src/models/Notification.js';
+import AuditLog from '../../src/models/AuditLog.js';
 import inventoryService from '../../src/services/inventory.service.js';
 import commissionService from '../../src/services/commission.service.js';
 import fulfillmentService from '../../src/services/fulfillment.service.js';
@@ -66,22 +74,19 @@ async function adminToken() {
   return login.body.data.accessToken;
 }
 
-/** A signed-in user who has applied and been approved. */
+/** A signed-in user who has applied (on Create Account) and been approved. */
 async function activeAffiliate({ rateBasisPoints } = {}) {
-  const account = await registerAndLogin();
-
-  const registered = await authed(account.token)
-    .post(`${AFFILIATE}/register`)
-    .send({ displayName: 'Promo Partners' });
-
-  if (registered.status !== 201) {
-    throw new Error(`affiliate fixture failed: ${registered.status} ${JSON.stringify(registered.body)}`);
-  }
-
-  const affiliateId = registered.body.data.affiliate.id;
+  const account = await applyAsAffiliate({ displayName: 'Promo Partners' });
+  const { affiliateId } = account;
   const token = await adminToken();
 
-  await authed(token).post(`${ADMIN}/affiliates/${affiliateId}/review`).send({ decision: 'ACTIVATE' });
+  const activated = await authed(token)
+    .post(`${ADMIN}/affiliates/${affiliateId}/review`)
+    .send({ decision: 'ACTIVATE' });
+
+  if (activated.status !== 200) {
+    throw new Error(`affiliate fixture failed: ${activated.status} ${JSON.stringify(activated.body)}`);
+  }
 
   if (rateBasisPoints !== undefined) {
     await authed(token)
@@ -89,17 +94,8 @@ async function activeAffiliate({ rateBasisPoints } = {}) {
       .send({ commissionRateBasisPoints: rateBasisPoints });
   }
 
-  // The role arrived on the existing account; re-login so the token carries it.
-  const login = await api()
-    .post('/api/v1/auth/login')
-    .send({ email: account.email, password: account.password });
-
-  return {
-    ...account,
-    token: login.body.data.accessToken,
-    affiliateId,
-    code: registered.body.data.affiliate.referralCode,
-  };
+  // Roles are read live on every request, so the same token now carries it.
+  return account;
 }
 
 async function publishedProduct({ stock = 5000, b2c = {}, channels = [CHANNELS.B2C] } = {}) {
@@ -199,21 +195,16 @@ async function paidOrder(customer, options = {}) {
  * ========================================================================== */
 
 describe('affiliate account', () => {
-  it('registers against the EXISTING login rather than a second account', async () => {
-    const account = await registerAndLogin();
+  it('applies on Create Account: ONE account, a PENDING application, no affiliate role', async () => {
+    const account = await applyAsAffiliate({ displayName: 'Promo Partners', website: 'https://example.test' });
 
-    const res = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Promo Partners', website: 'https://example.test' });
+    expect(account.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
 
-    expect(res.status).toBe(201);
-    expect(res.body.data.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
-
-    // One user, one more role — not a new account.
     const user = await User.findById(account.user.id);
-    expect(user.roles).toContain(ROLES.AFFILIATE);
-    expect(user.email).toBe(account.email);
+    expect(user.roles, 'an application is a customer account').toEqual([ROLES.CUSTOMER]);
+    expect(user.roles).not.toContain(ROLES.AFFILIATE);
     expect(await User.countDocuments({ email: account.email })).toBe(1);
+    expect(await AffiliateProfile.countDocuments({ user: user._id })).toBe(1);
   });
 
   it('issues a server-generated, unique, uppercase referral code', async () => {
@@ -226,31 +217,37 @@ describe('affiliate account', () => {
     expect(first.code).not.toMatch(/[OIL01]/);
   });
 
-  it('IGNORES a referral code or status a client tries to choose', async () => {
-    const account = await registerAndLogin();
+  it('REFUSES a referral code, status or rate a client tries to choose, and creates nothing', async () => {
+    await setAffiliateProgrammeOpen(true);
+    const email = `chancer-${Date.now()}@example.test`;
 
-    const res = await authed(account.token).post(`${AFFILIATE}/register`).send({
-      displayName: 'Chancer',
-      referralCode: 'FREEMONEY',
-      status: AFFILIATE_STATUS.ACTIVE,
-      commissionRateBasisPoints: 9000,
+    const res = await api().post('/api/v1/auth/register').send({
+      firstName: 'Chancer',
+      lastName: 'Tester',
+      email,
+      password: 'TestPass123',
+      affiliateApplication: {
+        displayName: 'Chancer',
+        referralCode: 'FREEMONEY',
+        status: AFFILIATE_STATUS.ACTIVE,
+        commissionRateBasisPoints: 9000,
+      },
     });
 
-    const profile = await AffiliateProfile.findById(res.body.data.affiliate.id);
-    expect(profile.referralCode).not.toBe('FREEMONEY');
-    expect(profile.status).toBe(AFFILIATE_STATUS.PENDING);
-    expect(profile.commissionRateBasisPoints).toBeUndefined();
+    expect(res.status).toBe(422);
+    expect(await User.findOne({ email })).toBeNull();
+    expect(await AffiliateProfile.countDocuments({ referralCode: 'FREEMONEY' })).toBe(0);
   });
 
   it('refuses a second application from the same account', async () => {
-    const account = await registerAndLogin();
-    await authed(account.token).post(`${AFFILIATE}/register`).send({ displayName: 'One' });
+    const account = await applyAsAffiliate({ displayName: 'One' });
 
+    // The only door left for an existing account is the retired one.
     const again = await authed(account.token)
       .post(`${AFFILIATE}/register`)
       .send({ displayName: 'Two' });
 
-    expect(again.status).toBe(409);
+    expect(again.status).toBe(403);
     expect(await AffiliateProfile.countDocuments({ user: account.user.id })).toBe(1);
   });
 
@@ -272,15 +269,12 @@ describe('affiliate account', () => {
   });
 
   it('a PENDING affiliate cannot attribute anybody', async () => {
-    const account = await registerAndLogin();
-    const registered = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Not yet approved' });
+    const applicant = await applyAsAffiliate({ displayName: 'Not yet approved' });
 
     const customer = await registerAndLogin();
     const res = await authed(customer.token)
       .post(`${AFFILIATE}/attribute`)
-      .send({ code: registered.body.data.affiliate.referralCode });
+      .send({ code: applicant.code });
 
     expect(res.status).toBe(400);
     expect(await Referral.countDocuments({})).toBe(0);
@@ -1013,11 +1007,7 @@ describe('dashboard and isolation', () => {
 
 describe('administration', () => {
   it('an admin can activate, configure and suspend', async () => {
-    const account = await registerAndLogin();
-    const registered = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Under review' });
-    const affiliateId = registered.body.data.affiliate.id;
+    const { affiliateId } = await applyAsAffiliate({ displayName: 'Under review' });
     const token = await adminToken();
 
     const activated = await authed(token)
@@ -1301,29 +1291,7 @@ describe('A2 - the affiliate housekeeping job', () => {
 
 /** Applied, not yet reviewed — where every real affiliate starts. */
 async function pendingAffiliate() {
-  const account = await registerAndLogin();
-
-  const registered = await authed(account.token)
-    .post(`${AFFILIATE}/register`)
-    .send({ displayName: 'Applicant Promotions' });
-
-  if (registered.status !== 201) {
-    throw new Error(
-      `pending affiliate fixture failed: ${registered.status} ${JSON.stringify(registered.body)}`,
-    );
-  }
-
-  // The role arrived on the existing account; re-login so the token carries it.
-  const login = await api()
-    .post('/api/v1/auth/login')
-    .send({ email: account.email, password: account.password });
-
-  return {
-    ...account,
-    token: login.body.data.accessToken,
-    affiliateId: registered.body.data.affiliate.id,
-    code: registered.body.data.affiliate.referralCode,
-  };
+  return applyAsAffiliate({ displayName: 'Applicant Promotions' });
 }
 
 const review = (token, affiliateId, body) =>
@@ -1431,7 +1399,7 @@ describe('transitions the state machine does not allow are refused', () => {
     const affiliate = await pendingAffiliate();
     const token = await adminToken();
 
-    await review(token, affiliate.affiliateId, { decision: 'REJECT' });
+    await review(token, affiliate.affiliateId, { decision: 'REJECT', reason: 'Not a fit' });
     const res = await review(token, affiliate.affiliateId, { decision: 'ACTIVATE' });
 
     expect(res.status).toBe(400);
@@ -1491,7 +1459,10 @@ describe('only an administrator may review or configure an affiliate', () => {
     const affiliate = await pendingAffiliate();
     const other = await activeAffiliate();
 
-    const res = await review(other.token, affiliate.affiliateId, { decision: 'REJECT' });
+    const res = await review(other.token, affiliate.affiliateId, {
+      decision: 'REJECT',
+      reason: 'Competitor',
+    });
 
     expect(res.status).toBe(403);
     expect(await statusOf(affiliate.affiliateId)).toBe(AFFILIATE_STATUS.PENDING);
@@ -1572,13 +1543,14 @@ describe('the referral link an affiliate is told to publish', () => {
     expect(referralCode).toBe(affiliate.code);
   });
 
-  it('is issued from the moment of application, not from approval', async () => {
+  it('is given only to an APPROVED affiliate: an applicant has no link to share', async () => {
     const affiliate = await pendingAffiliate();
 
     const res = await authed(affiliate.token).get(`${AFFILIATE}/me`);
 
-    expect(res.body.data.affiliate.referralUrl).not.toBeNull();
-    expect(res.body.data.affiliate.referralUrl.endsWith(`/r/${affiliate.code}`)).toBe(true);
+    expect(res.status, 'an applicant can read the state of their application').toBe(200);
+    expect(res.body.data.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
+    expect(res.body.data.affiliate.referralUrl).toBeNull();
   });
 
   /**
@@ -1679,19 +1651,15 @@ describe('the AFFILIATE role cannot be claimed at signup', () => {
     expect(await AffiliateProfile.findOne({ user: user._id })).toBeNull();
   });
 
-  it('the legitimate way in still works, and still lands on PENDING', async () => {
-    const account = await registerAndLogin();
+  it('the legitimate way in still works, and still lands on PENDING without the role', async () => {
+    const account = await applyAsAffiliate({ displayName: 'Joined The Normal Way' });
 
-    const res = await authed(account.token)
-      .post(`${AFFILIATE}/register`)
-      .send({ displayName: 'Joined The Normal Way' });
+    expect(account.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
 
-    expect(res.status).toBe(201);
-    expect(res.body.data.affiliate.status).toBe(AFFILIATE_STATUS.PENDING);
-
-    // The profile and the role arrive together, in one transaction.
     const user = await User.findOne({ email: account.email });
-    expect(user.roles).toContain(ROLES.AFFILIATE);
+    expect(user.roles, 'the role comes with approval, not with the application').not.toContain(
+      ROLES.AFFILIATE,
+    );
 
     const profile = await AffiliateProfile.findOne({ user: user._id });
     expect(profile.status).toBe(AFFILIATE_STATUS.PENDING);

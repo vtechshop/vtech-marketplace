@@ -2,6 +2,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendPaginated } from '../../../utils/ApiResponse.js';
 import paymentService from '../../../services/payment.service.js';
 import orderService from '../../../services/order.service.js';
+import { assertCanPayOrder } from '../../../services/businessBuyerAccess.service.js';
 
 /**
  * Customer payment HTTP layer.
@@ -29,6 +30,11 @@ export const initiatePayment = asyncHandler(async (req, res) => {
 
   // Ownership check and the source of the amount, in one call.
   const order = await orderService.getForCustomer(orderId, req.auth.userId);
+
+  // Phase 3: a wholesale order is paid by an approved business buyer, or for
+  // an order exempted by migration 031. Retail orders are not affected, and
+  // nothing in the payment service or the gateway configuration changes.
+  await assertCanPayOrder(order, req.auth.userId);
 
   const result = await paymentService.initiate({ order, method, idempotencyKey, req });
 

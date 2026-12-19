@@ -278,3 +278,91 @@ describe('mongo operator injection is neutralised', () => {
     if (res.status === 201) expect(typeof res.body.data.address.city).toBe('string');
   });
 });
+
+/* ------------------------------------------------------------------------ *
+ * Phone, country and state, as the website and the app enforce them
+ * ------------------------------------------------------------------------ */
+describe('phone number, country and state', () => {
+  const errorOn = (res, field) => res.body.errors?.find((e) => e.field === field)?.message;
+
+  it('accepts a 10-digit phone, and stores the 10 digits', async () => {
+    const { token } = await registerAndLogin();
+    const res = await authed(token).post(BASE).send(addressInput({ recipientPhone: '9876543210' }));
+    expect(res.status).toBe(201);
+    expect(res.body.data.address.recipientPhone).toBe('9876543210');
+  });
+
+  it('rejects 9 digits, 11 or more digits, letters and symbols', async () => {
+    const { token } = await registerAndLogin();
+    for (const recipientPhone of ['987654321', '98765432101', '987654321012345', '98765abcde', '98765-4321!', '']) {
+      const res = await authed(token).post(BASE).send(addressInput({ recipientPhone }));
+      expect(res.status, recipientPhone).toBe(422);
+      expect(errorOn(res, 'body.recipientPhone'), recipientPhone).toBeTruthy();
+    }
+    const short = await authed(token).post(BASE).send(addressInput({ recipientPhone: '987654321' }));
+    expect(errorOn(short, 'body.recipientPhone')).toBe('Phone number must be exactly 10 digits');
+  });
+
+  it('takes a state only from the country’s list, saved by its official name', async () => {
+    const { token } = await registerAndLogin();
+    const ok = await authed(token).post(BASE).send(addressInput({ state: 'tamil  nadu', country: 'india' }));
+    expect(ok.status).toBe(201);
+    expect(ok.body.data.address.state).toBe('Tamil Nadu');
+    expect(ok.body.data.address.country).toBe('India');
+
+    const ut = await authed(token).post(BASE).send(addressInput({ state: 'Puducherry' }));
+    expect(ut.status).toBe(201);
+
+    const made = await authed(token).post(BASE).send(addressInput({ state: 'Atlantis' }));
+    expect(made.status).toBe(422);
+    expect(errorOn(made, 'body.state')).toBe('Choose a state in India from the list');
+  });
+
+  it('rejects a country that is not offered, and requires one', async () => {
+    const { token } = await registerAndLogin();
+    const other = await authed(token).post(BASE).send(addressInput({ country: 'Narnia' }));
+    expect(other.status).toBe(422);
+    expect(errorOn(other, 'body.country')).toBe('Choose a country from the list');
+
+    const blank = await authed(token).post(BASE).send(addressInput({ country: '' }));
+    expect(blank.status).toBe(422);
+    expect(errorOn(blank, 'body.country')).toBe('Country is required');
+  });
+
+  it('names every empty required field, and leaves label, line 2 and landmark optional', async () => {
+    const { token } = await registerAndLogin();
+    const res = await authed(token).post(BASE).send({
+      recipientName: '', recipientPhone: '', line1: '', city: '', state: '', pincode: '',
+    });
+    expect(res.status).toBe(422);
+    for (const field of ['recipientName', 'recipientPhone', 'line1', 'city', 'state', 'pincode']) {
+      expect(errorOn(res, `body.${field}`), field).toBeTruthy();
+    }
+
+    const minimal = await authed(token).post(BASE).send({
+      ...addressInput(), label: '', line2: '', landmark: '',
+    });
+    expect(minimal.status).toBe(201);
+  });
+
+  it('checks an edited state against the saved country, and a new country needs a state', async () => {
+    const { token } = await registerAndLogin();
+    const created = await authed(token).post(BASE).send(addressInput());
+    const id = created.body.data.address.id;
+
+    const bad = await authed(token).patch(`${BASE}/${id}`).send({ state: 'Atlantis' });
+    expect(bad.status).toBe(422);
+    expect(errorOn(bad, 'body.state')).toBe('Choose a state in India from the list');
+
+    const good = await authed(token).patch(`${BASE}/${id}`).send({ state: 'kerala' });
+    expect(good.status).toBe(200);
+    expect(good.body.data.address.state).toBe('Kerala');
+
+    const countryOnly = await authed(token).patch(`${BASE}/${id}`).send({ country: 'India' });
+    expect(countryOnly.status).toBe(422);
+    expect(errorOn(countryOnly, 'body.state')).toBe('Choose a state in India');
+
+    const badPhone = await authed(token).patch(`${BASE}/${id}`).send({ recipientPhone: '12345' });
+    expect(badPhone.status).toBe(422);
+  });
+});

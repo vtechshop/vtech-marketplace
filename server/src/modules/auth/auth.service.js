@@ -17,6 +17,12 @@ import {
 import { recordAudit } from '../../services/auditLog.service.js';
 import notificationDeviceService from '../../services/notificationDevice.service.js';
 import { sendPasswordResetEmail } from './resetEmail.js';
+import { withTransaction } from '../../utils/withTransaction.js';
+import { DOMAIN_EVENTS, emit } from '../../domain/events.js';
+import platformSettingsService from '../../services/platformSettings.service.js';
+import affiliateService from '../../services/affiliate.service.js';
+import businessBuyerApplicationService from '../../services/businessBuyerApplication.service.js';
+import { ROLES } from '../../constants/roles.js';
 
 /**
  * Auth business logic.
@@ -95,7 +101,23 @@ async function createSession(user, { userAgent, ipAddress } = {}) {
   return { accessToken: issueAccessToken(user, sessionId), refreshToken: token };
 }
 
-export async function register({ firstName, lastName, email, password, phone, role }, context = {}) {
+/**
+ * Whether the Create Account page should offer an affiliate application right
+ * now. Public: the page asks before showing the option as available.
+ */
+export async function registrationOptions() {
+  const b2b = await platformSettingsService.b2bVerificationConfig({ fresh: true });
+  return {
+    affiliateRegistrationOpen: await platformSettingsService.affiliateRegistrationOpen({ fresh: true }),
+    // Phase 3. True: "Business buyer" opens an application, approved by an administrator.
+    b2bVerificationRequired: b2b.enforced,
+  };
+}
+
+export async function register(
+  { firstName, lastName, email, password, phone, role, affiliateApplication, businessApplication },
+  context = {},
+) {
   const existing = await User.findOne({ email }).lean();
   if (existing) {
     throw ApiError.conflict('An account with this email already exists', {
@@ -103,19 +125,89 @@ export async function register({ firstName, lastName, email, password, phone, ro
     });
   }
 
-  const user = await User.create({
+  /**
+   * An affiliate application is accepted only while a Super Admin has the
+   * programme open. Checked before anything is written, so a refusal leaves
+   * no account behind.
+   */
+  if (affiliateApplication && !(await platformSettingsService.affiliateRegistrationOpen({ fresh: true }))) {
+    throw ApiError.forbidden('Affiliate registration is currently unavailable.', {
+      errors: [{ field: 'role', message: 'Affiliate registration is currently unavailable' }],
+    });
+  }
+
+  /**
+   * Phase 3 — "Business buyer". While verification is enforced the account
+   * opens as a CUSTOMER with a DRAFT application; the role comes with an
+   * administrator's approval. An older app that sends only `role: B2B_BUYER`
+   * gets the same (an empty draft, LEGACY_SIGNUP). While NOT enforced the
+   * legacy behaviour stands: the role is granted at once, and any details
+   * given are kept in a draft for later.
+   */
+  const wantsBusiness = role === ROLES.B2B_BUYER;
+  const enforced = wantsBusiness
+    ? (await platformSettingsService.b2bVerificationConfig({ fresh: true })).enforced
+    : false;
+
+  const fields = {
     firstName,
     lastName,
     email,
     password,
     phone: phone ?? null,
-    roles: [role],
+    roles: [wantsBusiness && enforced ? ROLES.CUSTOMER : role],
+  };
+
+  let user;
+  let application = null;
+  let businessDraft = null;
+
+  if (wantsBusiness && (enforced || businessApplication)) {
+    // The account and its application exist together, or not at all.
+    await withTransaction(
+      async (session) => {
+        [user] = await User.create([fields], { session });
+        businessDraft = await businessBuyerApplicationService.startApplication(
+          user._id,
+          businessApplication ?? {},
+          { source: businessApplication ? 'SIGNUP' : 'LEGACY_SIGNUP', session },
+        );
+      },
+      { label: 'auth.register.businessBuyer' },
+    );
+  } else if (affiliateApplication) {
+    // The account and its application exist together, or not at all.
+    await withTransaction(
+      async (session) => {
+        [user] = await User.create([fields], { session });
+        application = await affiliateService.createApplication(user._id, affiliateApplication, { session });
+      },
+      { label: 'auth.register.affiliate' },
+    );
+  } else {
+    user = await User.create(fields);
+  }
+
+  logger.info('User registered', {
+    userId: user._id.toString(),
+    roles: user.roles,
+    affiliateApplication: Boolean(application),
   });
 
-  logger.info('User registered', { userId: user._id.toString(), roles: user.roles });
+  if (application) {
+    await recordAudit({
+      actor: user._id,
+      action: AUDIT_ACTIONS.AFFILIATE_REGISTERED,
+      resourceType: 'AffiliateProfile',
+      resourceId: application._id,
+      message: `Affiliate application from ${application.displayName}`,
+    }).catch(() => {});
+    // After the commit: the applicant is told it arrived, admins that it waits.
+    await emit(DOMAIN_EVENTS.AFFILIATE_APPLIED, { affiliateId: application._id });
+  }
 
   const tokens = await createSession(user, context);
-  return { user, ...tokens };
+  return { user, affiliate: application, businessApplication: businessDraft, ...tokens };
 }
 
 export async function login({ email, password }, context = {}) {

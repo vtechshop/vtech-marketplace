@@ -8,6 +8,7 @@ import { ROLES, ROLE_VALUES } from '../constants/roles.js';
 import { PERMISSIONS, resolvePermissions } from '../constants/permissions.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import businessBuyerAccess from './businessBuyerAccess.service.js';
 import { revokeRefreshSessions } from '../modules/auth/auth.service.js';
 
 /**
@@ -281,6 +282,22 @@ export async function setRoles(userId, roles, { actorId, req } = {}) {
   }
 
   const next = [...new Set(roles)];
+
+  // Phase 3: while business buyer verification is enforced — and, for an
+  // account migration 031 moved to verification, already before that — the
+  // role follows an APPROVED application. An administrator cannot hand it out
+  // around the review (nor around the documents it checks).
+  if (
+    next.includes(ROLES.B2B_BUYER) &&
+    !user.roles.includes(ROLES.B2B_BUYER) &&
+    ((await businessBuyerAccess.isEnforced()) ||
+      (await businessBuyerAccess.wasMovedToVerification(user._id))) &&
+    !(await businessBuyerAccess.hasApprovedApplication(user._id))
+  ) {
+    throw ApiError.conflict(
+      'Business buyer access comes with an approved application. Review it under Business buyers.',
+    );
+  }
   const losingAdmin = user.roles.includes(ROLES.ADMIN) && !next.includes(ROLES.ADMIN);
 
   if (losingAdmin && (await otherActiveAdmins(user._id)) === 0) {

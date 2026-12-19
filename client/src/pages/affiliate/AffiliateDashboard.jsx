@@ -12,11 +12,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
-import {
-  useAffiliateProfile,
-  useAffiliateDashboard,
-  useRegisterAffiliate,
-} from '@/features/affiliate/useAffiliate';
+import { useAffiliateProfile, useAffiliateDashboard } from '@/features/affiliate/useAffiliate';
 import {
   affiliateLabel,
   affiliateTone,
@@ -30,11 +26,17 @@ import {
 /**
  * The affiliate's home.
  *
- * ONE PAGE, THREE STATES
- * ----------------------
- * Not registered, awaiting approval, and active. `GET /me` answers for all
- * three in one call — it returns `isRegistered: false` rather than a 404 — so
- * the page never has to treat an error as a state.
+ * ONE PAGE, EVERY STATE
+ * ---------------------
+ * No application, awaiting approval, approved, suspended, rejected and closed.
+ * `GET /me` answers for all of them in one call — `isRegistered: false` rather
+ * than a 404 — so the page never has to treat an error as a state.
+ *
+ * NOBODY JOINS FROM HERE. The one place to apply is the Create Account page,
+ * so an account without an application is told it has none, and nothing more.
+ *
+ * Only an APPROVED affiliate holds the role, the link and the earnings. A
+ * SUSPENDED one keeps read-only access to what they earned and were paid.
  *
  * WHAT THE EARNINGS BREAKDOWN IS FOR
  * ----------------------------------
@@ -49,11 +51,14 @@ export function AffiliateDashboard() {
   const profileQuery = useAffiliateProfile();
   const { hasPermission } = useAuth();
   const isRegistered = profileQuery.data?.isRegistered ?? false;
-  const isActive = profileQuery.data?.affiliate?.status === 'ACTIVE';
+  const status = profileQuery.data?.affiliate?.status;
+  const isActive = status === 'ACTIVE';
+  // The two standings that hold the role, and so can read earnings.
+  const hasEarnings = status === 'ACTIVE' || status === 'SUSPENDED';
 
   // Only fetch the dashboard for someone who can actually read it. Firing it
-  // for every visitor would mean a 403 on every page load.
-  const dashboardQuery = useAffiliateDashboard({ enabled: isRegistered });
+  // for an applicant would be a 403 on every visit.
+  const dashboardQuery = useAffiliateDashboard({ enabled: isRegistered && hasEarnings });
 
   if (profileQuery.isPending) return <PageLoader label="Loading…" />;
 
@@ -70,7 +75,7 @@ export function AffiliateDashboard() {
     );
   }
 
-  if (!isRegistered) return <JoinProgramme />;
+  if (!isRegistered) return <NoAffiliateAccount />;
 
   const profile = profileQuery.data.affiliate;
 
@@ -114,114 +119,69 @@ export function AffiliateDashboard() {
       {profile.status === 'PENDING' && (
         <Alert tone="warning" title="Your application is being reviewed">
           <p>
-            Your referral link starts working once you are approved. Nothing is tracked until then.
+            We will email you when it has been reviewed. Your referral link and earnings appear here
+            once you are approved.
           </p>
+        </Alert>
+      )}
+
+      {profile.status === 'REJECTED' && (
+        <Alert tone="danger" title="Your application was not approved">
+          <p>{profile.rejectionReason ?? 'Contact support for details.'}</p>
+        </Alert>
+      )}
+
+      {profile.status === 'CLOSED' && (
+        <Alert tone="info" title="This affiliate account is closed">
+          <p>No new referrals or commissions are recorded. Contact support with any questions.</p>
         </Alert>
       )}
 
       {profile.status === 'SUSPENDED' && (
         <Alert tone="danger" title="Your account is suspended">
           <p>
-            {profile.suspensionReason ?? 'Contact support for details.'} New referrals are not being
-            tracked. Commissions already earned are unaffected.
+            {profile.suspensionReason ?? 'Contact support for details.'} New referrals and
+            commissions are not being recorded, and changes are paused. Your earnings and payout
+            history remain available to view.
           </p>
         </Alert>
       )}
 
-      <ReferralCard profile={profile} isActive={isActive} />
+      {isActive && <ReferralCard profile={profile} />}
 
-      {dashboardQuery.isPending && <PageLoader label="Loading your earnings…" />}
+      {hasEarnings && dashboardQuery.isPending && <PageLoader label="Loading your earnings…" />}
 
-      {dashboardQuery.isError && (
+      {hasEarnings && dashboardQuery.isError && (
         <Alert tone="danger" title="Could not load your earnings">
           <p>{dashboardQuery.error.message}</p>
         </Alert>
       )}
 
-      {dashboardQuery.data && <Earnings data={dashboardQuery.data} />}
+      {hasEarnings && dashboardQuery.data && <Earnings data={dashboardQuery.data} />}
     </Container>
   );
 }
 
 /* -------------------------------------------------------------------------- *
- * Not registered
+ * No application
  * -------------------------------------------------------------------------- */
 
-function JoinProgramme() {
-  const register = useRegisterAffiliate();
-  const [form, setForm] = useState({ displayName: '', website: '', promotionMethod: '' });
-  const [fieldErrors, setFieldErrors] = useState({});
-
-  const submit = async (event) => {
-    event.preventDefault();
-    setFieldErrors({});
-
-    try {
-      await register.mutateAsync({
-        displayName: form.displayName.trim(),
-        ...(form.website.trim() && { website: form.website.trim() }),
-        ...(form.promotionMethod.trim() && { promotionMethod: form.promotionMethod.trim() }),
-      });
-    } catch (error) {
-      setFieldErrors(error.fieldErrors ?? {});
-    }
-  };
-
+/**
+ * Deliberately not a form, and not an invitation: applying is done on the
+ * Create Account page only.
+ */
+function NoAffiliateAccount() {
   return (
-    <Container size="narrow" className="flex flex-col gap-6 py-8">
-      <header>
-        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Join the affiliate programme</h1>
-        <p className="mt-1 text-sm text-muted">
-          Promote listings with your own referral link and earn a commission on orders that come
-          through it. You keep the account you already have — this adds a capability to it.
-        </p>
-      </header>
-
-      {register.isError && <Alert tone="danger">{register.error.message}</Alert>}
-
-      <Card>
-        <Card.Body>
-          <form onSubmit={submit} className="flex flex-col gap-4">
-            <Input
-              label="Display name"
-              value={form.displayName}
-              onChange={(event) => setForm({ ...form, displayName: event.target.value })}
-              error={fieldErrors.displayName}
-              hint="How you appear in reports. Not shown to customers."
-              required
-            />
-            <Input
-              label="Website or channel"
-              value={form.website}
-              onChange={(event) => setForm({ ...form, website: event.target.value })}
-              error={fieldErrors.website}
-              placeholder="https://"
-              hint="Optional."
-            />
-            <Input
-              label="How will you promote?"
-              value={form.promotionMethod}
-              onChange={(event) => setForm({ ...form, promotionMethod: event.target.value })}
-              error={fieldErrors.promotionMethod}
-              hint="Optional. Helps the review go faster."
-            />
-
-            <div className="flex justify-end">
-              <Button
-                type="submit"
-                isLoading={register.isPending}
-                disabled={!form.displayName.trim() || register.isPending}
-              >
-                Apply
-              </Button>
-            </div>
-          </form>
-        </Card.Body>
-      </Card>
-
-      <p className="text-xs text-muted">
-        Applications are reviewed by our team. You cannot earn from your own orders.
-      </p>
+    <Container size="narrow" className="py-10">
+      <EmptyState
+        title="No affiliate account"
+        description="This account has no affiliate application."
+        action={
+          <Link to="/">
+            <Button variant="secondary">Back to shopping</Button>
+          </Link>
+        }
+      />
     </Container>
   );
 }
@@ -230,7 +190,8 @@ function JoinProgramme() {
  * Referral link
  * -------------------------------------------------------------------------- */
 
-function ReferralCard({ profile, isActive }) {
+/** Shown to an ACTIVE affiliate only; nobody else has a link to share. */
+function ReferralCard({ profile }) {
   const [copied, setCopied] = useState(false);
   const shareable = profile.referralUrl ?? profile.referralCode;
 
@@ -249,11 +210,7 @@ function ReferralCard({ profile, isActive }) {
     <Card>
       <Card.Header
         title="Your referral link"
-        description={
-          isActive
-            ? 'Anyone who follows this and signs in is attributed to you.'
-            : 'This starts working once your account is approved.'
-        }
+        description="Anyone who follows this and signs in is attributed to you."
       />
       <Card.Body className="flex flex-col gap-3">
         <div className="flex flex-wrap items-end gap-2">

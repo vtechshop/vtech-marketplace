@@ -1,5 +1,7 @@
 import { z } from 'zod';
+import { optionalFields } from '../shared/fields.validation.js';
 import { ROLE_VALUES } from '../../constants/roles.js';
+import { BUYER_DOCUMENT_TYPE_VALUES } from '../../constants/b2bVerification.js';
 import {
   CHANNEL_VALUES,
   DISPUTE_OUTCOME_VALUES,
@@ -251,7 +253,7 @@ export const listAuditSchema = z.object({
 export const updateSettingsSchema = z
   .object({
     platformName: z.string().trim().min(1).max(120).optional(),
-    supportEmail: z.string().trim().email().max(200).nullable().optional(),
+    supportEmail: optionalFields.email('Support email'),
     maintenance: z
       .object({
         enabled: z.boolean().optional(),
@@ -313,6 +315,30 @@ export const updateSettingsSchema = z
      * when it turns on, never taken from a request.
      */
     aiAutoApprove: z.object({ enabled: z.boolean() }).strict().optional(),
+    /**
+     * Phase 3 — business buyer verification. Null numbers mean "not decided":
+     * no cooldown, no cap, never auto-delete. PAN and GST certificate stay
+     * required whatever the list says (the service adds them back), and Aadhaar
+     * can never be made required.
+     */
+    b2bVerification: z
+      .object({
+        enforced: z.boolean().optional(),
+        requiredDocumentTypes: z
+          .array(z.enum(BUYER_DOCUMENT_TYPE_VALUES.filter((type) => type !== 'MASKED_AADHAAR')))
+          .max(10)
+          .optional(),
+        optionalDocumentTypes: z
+          .array(z.enum(BUYER_DOCUMENT_TYPE_VALUES.filter((type) => type !== 'MASKED_AADHAAR')))
+          .max(10)
+          .optional(),
+        acceptMaskedAadhaar: z.boolean().optional(),
+        reapplyCooldownDays: z.number().int().min(0).max(3650).nullable().optional(),
+        maxApplicationsPerAccount: z.number().int().min(1).max(100).nullable().optional(),
+        documentRetentionDays: z.number().int().min(30).max(36500).nullable().optional(),
+      })
+      .strict()
+      .optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one setting to change',

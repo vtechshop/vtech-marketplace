@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { httpUrl } from '../shared/url.validation.js';
+import { fields, optionalFields } from '../shared/fields.validation.js';
+import { LIMITS } from '../shared/fieldRules.js';
 import { pageParam } from '../shared/pagination.validation.js';
 import {
   AFFILIATE_STATUS_VALUES,
@@ -54,9 +55,13 @@ export const referralCodeParamSchema = z.object({ code: referralCode });
  * Affiliate account
  * -------------------------------------------------------------------------- */
 
+/** The public name an affiliate promotes under, held to the business-name rule. */
+const displayName = () => fields.businessName('Display name', LIMITS.displayName);
+
 export const registerAffiliateSchema = z.object({
-  displayName: z.string().trim().min(2).max(120),
-  website: httpUrl(300).optional(),
+  displayName: displayName(),
+  // http(s) only, with a real host name: the shared rule in fieldRules.js.
+  website: optionalFields.website(),
   promotionMethod: z.string().trim().max(1000).optional(),
 });
 
@@ -69,8 +74,8 @@ export const registerAffiliateSchema = z.object({
  */
 export const updateAffiliateSchema = z
   .object({
-    displayName: z.string().trim().min(2).max(120).optional(),
-    website: httpUrl(300).nullable().optional(),
+    displayName: displayName().optional(),
+    website: optionalFields.website(),
     promotionMethod: z.string().trim().max(1000).nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
@@ -128,10 +133,16 @@ export const listAffiliatesSchema = z.object({
  * Administrative
  * -------------------------------------------------------------------------- */
 
-export const reviewAffiliateSchema = z.object({
-  decision: z.enum(['ACTIVATE', 'REJECT', 'SUSPEND', 'CLOSE']),
-  reason: z.string().trim().max(500).optional(),
-});
+export const reviewAffiliateSchema = z
+  .object({
+    decision: z.enum(['ACTIVATE', 'REJECT', 'SUSPEND', 'CLOSE']),
+    reason: z.string().trim().max(500).optional(),
+  })
+  // The applicant is told why. A rejection without a reason is not sent.
+  .refine((body) => body.decision !== 'REJECT' || Boolean(body.reason), {
+    message: 'Give a reason for the rejection. The applicant is told it.',
+    path: ['reason'],
+  });
 
 /**
  * Commission configuration. Administrative only.

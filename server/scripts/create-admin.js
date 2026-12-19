@@ -13,6 +13,7 @@ import readline from 'node:readline/promises';
 import { connectDatabase, disconnectDatabase } from '../src/config/database.js';
 import User from '../src/models/User.js';
 import { ROLES } from '../src/constants/roles.js';
+import { checkNewPassword } from '../src/modules/shared/fieldRules.js';
 
 function parseArgs(argv) {
   const args = {};
@@ -36,11 +37,13 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
 
   const email = (args.email ?? (await prompt('Admin email: '))).toLowerCase().trim();
-  const password = args.password ?? (await prompt('Admin password (min 8 chars): ', { silent: true }));
+  const password = args.password ?? (await prompt('Admin password (8-64 chars, upper, lower, digit): ', { silent: true }));
   const fullName = args.name ?? (await prompt('Full name: '));
 
-  if (!email || !password || password.length < 8) {
-    console.error('An email and a password of at least 8 characters are required.');
+  // The same password rule as registration (shared/fieldRules.js).
+  const passwordProblem = password ? checkNewPassword(password).error : 'Password is required';
+  if (!email || passwordProblem) {
+    console.error(email ? passwordProblem : 'An email is required.');
     process.exit(1);
   }
 

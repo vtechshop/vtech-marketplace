@@ -26,6 +26,8 @@ export interface AffiliateProfile {
   clickCount: number;
   stats: AffiliateStats;
   suspensionReason: string | null;
+  /** The reason given, when an application was not approved. */
+  rejectionReason?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -157,7 +159,7 @@ export interface AffiliatePayout {
   createdAt: string;
 }
 
-/** `registerAffiliateSchema`. Three fields; the rate and the code are the server's. */
+/** `affiliateApplication` on `POST /auth/register` (`registerAffiliateSchema`). The rate and the code are the server's. */
 export interface RegisterAffiliateInput {
   displayName: string;
   website?: string;

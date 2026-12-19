@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { formatMoney } from '@/lib/money';
+import { useAffiliateProfile } from '@/features/affiliate/useAffiliate';
 import {
   useAffiliateBalance,
   useAffiliatePayouts,
@@ -167,6 +168,9 @@ export function AffiliatePayouts() {
   const balanceQuery = useAffiliateBalance();
   const payouts = useAffiliatePayouts({ page: 1, limit: 10 });
   const requestPayout = useRequestAffiliatePayout();
+  // A suspended affiliate reads this page; only an ACTIVE one may change it.
+  const profileQuery = useAffiliateProfile();
+  const canChange = profileQuery.data?.affiliate?.status === 'ACTIVE';
 
   if (balanceQuery.isPending) {
     return (
@@ -197,7 +201,7 @@ export function AffiliatePayouts() {
   }
 
   const { balance, destination } = balanceQuery.data;
-  const canRequest = balance.available > 0 && destination?.isPayable;
+  const canRequest = canChange && balance.available > 0 && destination?.isPayable;
 
   const openPayout = () => {
     setIdempotencyKey(newIdempotencyKey('affiliate'));
@@ -211,6 +215,14 @@ export function AffiliatePayouts() {
 
   return (
     <Container className="flex flex-col gap-6">
+      {profileQuery.data?.affiliate && !canChange && (
+        <Alert tone="warning" title="View only">
+          <p>
+            Your affiliate account is not active, so payouts cannot be requested and bank details
+            cannot be changed. Your earnings and payout history remain available to view.
+          </p>
+        </Alert>
+      )}
       <header>
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Payouts</h1>
         <p className="mt-1 text-sm text-muted">
@@ -280,7 +292,12 @@ export function AffiliatePayouts() {
                 <Badge tone={DESTINATION_TONES[destination.status] ?? 'neutral'}>
                   {destinationLabel(destination.status)}
                 </Badge>
-                <Button variant="secondary" size="sm" onClick={() => setShowDestination(true)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!canChange}
+                  onClick={() => setShowDestination(true)}
+                >
                   Change
                 </Button>
               </div>
@@ -288,7 +305,12 @@ export function AffiliatePayouts() {
           ) : (
             <Alert tone="warning" title="Add your bank details">
               <p>We need somewhere to send your commission before you can request a payout.</p>
-              <Button size="sm" className="mt-2" onClick={() => setShowDestination(true)}>
+              <Button
+                size="sm"
+                className="mt-2"
+                disabled={!canChange}
+                onClick={() => setShowDestination(true)}
+              >
                 Add bank details
               </Button>
             </Alert>

@@ -69,11 +69,13 @@ name: Affiliate 11 - the activated and the rejected applicant see the decision
     childOf:
       id: "affiliate-status"
 - assertNotVisible: "Join the affiliate programme"
-- scrollUntilVisible:
-    element:
-      id: "share-referral"
-    direction: DOWN
-    timeout: 30000
-- assertVisible: 'This starts working once your account is approved\.'
-- assertNotVisible: 'Anyone who follows this and signs in is attributed to you\.'
+# Told why (the reason flow 10 typed), and given no link and no earnings.
+- assertVisible:
+    id: "affiliate-rejected"
+- assertVisible: "Your application was not approved"
+- assertVisible: ${'Maestro rejection ' + RUN_ID}
+- assertNotVisible:
+    id: "share-referral"
+- assertNotVisible:
+    id: "affiliate-all-commissions"
 - takeScreenshot: affiliate-11-a-not-approved

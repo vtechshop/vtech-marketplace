@@ -16,8 +16,8 @@ import { useAuth } from '@/features/auth/useAuth';
  * `GET /me` ANSWERS FOR NON-AFFILIATES TOO
  * ----------------------------------------
  * It returns `{ affiliate: null, isRegistered: false }` rather than a 404, so
- * the page can choose between "join the programme" and "your dashboard" from
- * one call. Treating a 404 as a state is how a loading spinner ends up
+ * the page can choose between "no affiliate account" and the application's
+ * status (pending, approved, suspended, rejected, closed) from one call. Treating a 404 as a state is how a loading spinner ends up
  * flickering into an error nobody meant.
  */
 
@@ -122,15 +122,18 @@ function useAffiliateMutation(mutationFn, { afterSuccess } = {}) {
 }
 
 /**
- * Joining grants AFFILIATE on the server — and with it the commission and payout
- * permissions the programme's own pages are gated on — so the signed-in user in
- * AuthProvider is stale the moment this succeeds. Same reasoning, and the same
- * deliberately-caught re-read, as `useRegisterSeller`.
+ * Whether the affiliate programme is open to new applications, as a Super Admin
+ * set it. Public (the Create Account page is signed out), and always read
+ * fresh: a cached "open" would let somebody fill in a form the server refuses.
+ *
+ * There is no "join" hook: the one way to apply is `POST /auth/register` with
+ * an `affiliateApplication`, sent by the Create Account page.
  */
-export function useRegisterAffiliate() {
-  const { refreshUser } = useAuth();
-  return useAffiliateMutation((payload) => api.post(ENDPOINTS.affiliate.register, payload), {
-    afterSuccess: () => refreshUser().catch(() => null),
+export function useRegistrationOptions() {
+  return useQuery({
+    queryKey: ['auth', 'registration-options'],
+    queryFn: () => api.get(ENDPOINTS.auth.registrationOptions),
+    staleTime: 0,
   });
 }
 

@@ -20,6 +20,8 @@
 export const ENDPOINTS = {
   auth: {
     register: '/auth/register',
+    /** Public: whether "Affiliate" can be chosen on Create Account right now. */
+    registrationOptions: '/auth/registration-options',
     login: '/auth/login',
     refresh: '/auth/refresh',
     logout: '/auth/logout',
@@ -138,6 +140,12 @@ export const ENDPOINTS = {
       device: (deviceKey: string) => `/customer/notifications/devices/${deviceKey}`,
     },
     b2b: {
+      /** Phase 3 — the caller's own business buyer application. */
+      application: '/customer/b2b/application',
+      applicationDocuments: '/customer/b2b/application/documents',
+      applicationDocument: (id: string) => `/customer/b2b/application/documents/${id}`,
+      applicationDocumentLink: (id: string) => `/customer/b2b/application/documents/${id}/link`,
+      submitApplication: '/customer/b2b/application/submit',
       /** The Wholesale Home's banners — signed in, like the catalogue (the website's list too). */
       banners: '/customer/b2b/banners',
       /** The wholesale catalogue — what a wholesale banner may link. */
@@ -221,7 +229,6 @@ export const ENDPOINTS = {
   },
 
   affiliate: {
-    register: '/affiliate/register',
     me: '/affiliate/me',
     attribute: '/affiliate/attribute',
     referrals: '/affiliate/referrals',

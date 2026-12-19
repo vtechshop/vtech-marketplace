@@ -291,7 +291,7 @@ describe('the verification checklist follows the uploaded GST and PAN documents'
     contactPerson: 'Priya Raman',
     businessEmail: 'priya@verified.test',
     businessPhone: '9876543210',
-    gstNumber: '33ABCDE1234F1Z5',
+    gstNumber: '33ABCDE1234F1Z7', // check character valid for this PAN
     panNumber: 'ABCDE1234F',
   };
 

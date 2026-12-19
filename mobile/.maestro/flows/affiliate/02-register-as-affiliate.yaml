@@ -10,7 +10,10 @@
 #   - it is an APPLICATION, not a grant: status "Awaiting approval", the
 #     review notice, a code that does not work yet — choosing the type on a
 #     form makes nobody an active affiliate
-#   - Profile now lists the Affiliate workspace and no longer offers to join
+#   - Profile lists the APPLICATION (with its status), not the affiliate
+#     workspace: the workspace comes with approval
+#
+#   Needs flow 00 (the programme open).
 #
 # PRECONDITIONS
 #   None. Opens its own throwaway account:
@@ -29,7 +32,7 @@ name: Affiliate 02 - register with the Affiliate account type
     env:
       REG_ROUTE: /register
       FIRST: Maestro
-      LAST: ${'AffB ' + RUN_ID}
+      LAST: Applicant
       REG_EMAIL: ${output.email}
       AFF_DISPLAY: ${output.display}
 
@@ -41,19 +44,11 @@ name: Affiliate 02 - register with the Affiliate account type
       ROUTE: /affiliate
 - extendedWaitUntil:
     visible:
-      id: "referral-code"
+      id: "affiliate-status"
     timeout: 60000
 - assertNotVisible: "Join the affiliate programme"
-- scrollUntilVisible:
-    element:
-      id: "affiliate-status"
-    direction: UP
-    timeout: 30000
 - assertVisible: ${output.display}
-- assertVisible:
-    id: "referral-code"
-    text: "[A-HJKMNP-Z2-9]{8}"
-# Until an administrator decides (flow 10), it is pending.
+# Until an administrator decides (flow 10), it is pending, with no link yet.
 - runFlow:
     when:
       visible:
@@ -64,10 +59,12 @@ name: Affiliate 02 - register with the Affiliate account type
           childOf:
             id: "affiliate-status"
       - assertVisible: "Your application is being reviewed"
-      - assertVisible: 'This starts working once your account is approved\.'
+      - assertNotVisible:
+          id: "referral-code"
 - takeScreenshot: affiliate-02-registered-as-applicant
 
-# Profile: the workspace is listed, the invitation to join is gone.
+# Profile: the application is listed (an applicant has no workspace yet). After
+# a re-run where flow 10 approved it, the workspace is listed instead.
 - runFlow:
     file: ../common/open.yaml
     env:
@@ -79,12 +76,17 @@ name: Affiliate 02 - register with the Affiliate account type
 - assertVisible: ${output.email}
 - scrollUntilVisible:
     element:
-      id: "profile-workspace-AFFILIATE"
+      id: "profile-affiliate-application|profile-workspace-AFFILIATE"
     direction: DOWN
     timeout: 60000
-- assertVisible:
-    id: "profile-workspace-AFFILIATE"
-    text: "Affiliate workspace"
+- runFlow:
+    when:
+      visible:
+        id: "profile-affiliate-application"
+    commands:
+      - assertVisible:
+          id: "profile-affiliate-application"
+          text: ".*Awaiting approval.*"
 - scrollUntilVisible:
     element:
       id: "sign-out"

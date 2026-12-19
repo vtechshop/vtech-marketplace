@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { authed, api, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import {
   CHANNELS,
   PRODUCT_STATUS,
@@ -125,7 +125,7 @@ async function deliveredOrder({ quantity = 100, stock = 5000 } = {}) {
 
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
 
   const quotation = await authed(supplier.token)
     .post(`${VENDOR}/rfqs/${rfq.body.data.rfq.id}/quotations`)

@@ -1,12 +1,8 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { useAuth } from '../../src/auth/AuthProvider';
-import {
-  useAffiliateDashboard,
-  useAffiliateProfile,
-  useRegisterAffiliate,
-} from '../../src/features/affiliate/useAffiliate';
+import { useAffiliateDashboard, useAffiliateProfile } from '../../src/features/affiliate/useAffiliate';
 import {
   AFFILIATE_PERMISSIONS,
   affiliateLabel,
@@ -30,13 +26,11 @@ import {
   Card,
   Divider,
   ErrorState,
-  Input,
   Loading,
   PageHeader,
   Row,
   colors,
   spacing,
-  KeyboardScreen,
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 
@@ -45,11 +39,15 @@ import { ApiError } from '../../src/api/client';
  *  THE AFFILIATE'S HOME — `pages/affiliate/AffiliateDashboard.jsx`
  * ==========================================================================
  *
- * ONE SCREEN, THREE STATES
- * ------------------------
- * Not registered, awaiting approval, and active. `GET /affiliate/me` answers
- * for all three in one call — `isRegistered: false` rather than a 404 — so the
- * screen never has to treat an error as a state.
+ * ONE SCREEN, EVERY STATE
+ * -----------------------
+ * No application, awaiting approval, approved, suspended, rejected and closed.
+ * `GET /affiliate/me` answers for all of them in one call — `isRegistered:
+ * false` rather than a 404 — so the screen never treats an error as a state.
+ *
+ * NOBODY JOINS FROM HERE. The one place to apply is the Create Account screen.
+ * Only an APPROVED affiliate has the role, the link and the earnings; a
+ * SUSPENDED one keeps read-only access to what they earned and were paid.
  *
  * WHAT THE EARNINGS BREAKDOWN IS FOR
  * ----------------------------------
@@ -66,10 +64,13 @@ import { ApiError } from '../../src/api/client';
 export default function AffiliateHome() {
   const profile = useAffiliateProfile();
   const isRegistered = profile.data?.isRegistered ?? false;
+  const status = profile.data?.affiliate?.status;
+  // The two standings that hold the role, and so can read earnings.
+  const hasEarnings = status === 'ACTIVE' || status === 'SUSPENDED';
 
-  // Only for an account that has joined: the route needs an affiliate
-  // permission, so asking for everybody would be a refusal on every visit.
-  const dashboard = useAffiliateDashboard(isRegistered);
+  // Only for an approved (or suspended) affiliate: the route needs the role, so
+  // asking for an applicant would be a refusal on every visit.
+  const dashboard = useAffiliateDashboard(isRegistered && hasEarnings);
 
   if (profile.isPending) return <Loading />;
 
@@ -86,7 +87,7 @@ export default function AffiliateHome() {
     );
   }
 
-  if (!isRegistered || !profile.data.affiliate) return <JoinProgramme />;
+  if (!isRegistered || !profile.data.affiliate) return <NoAffiliateAccount />;
 
   return (
     <Dashboard
@@ -105,93 +106,20 @@ export default function AffiliateHome() {
  * Not registered
  * -------------------------------------------------------------------------- */
 
-function JoinProgramme() {
-  const register = useRegisterAffiliate();
-  const [form, setForm] = useState({ displayName: '', website: '', promotionMethod: '' });
-
-  const error = register.error as ApiError | null;
-  const serverField = (field: string) =>
-    error?.fieldErrors?.find((entry) => entry.field.replace('body.', '') === field)?.message;
-
-  const submit = () => {
-    const website = form.website.trim();
-    const promotionMethod = form.promotionMethod.trim();
-    // Exactly the three fields the server reads. An optional one left empty is
-    // not sent; the rate, the code and the status are never the applicant's.
-    register.mutate({
-      displayName: form.displayName.trim(),
-      ...(website ? { website } : {}),
-      ...(promotionMethod ? { promotionMethod } : {}),
-    });
-  };
-
+/** Deliberately not a form: applying is done on the Create Account screen only. */
+function NoAffiliateAccount() {
+  const router = useRouter();
   return (
-    <KeyboardScreen
-      style={{ flex: 1, backgroundColor: colors.background }}
-    >
-      <Stack.Screen options={{ title: 'Affiliate programme' }} />
-      <ScrollView
-        contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg, paddingBottom: spacing.xxxl }}
-        keyboardShouldPersistTaps="handled"
-      >
-        <PageHeader
-          title="Join the affiliate programme"
-          description="Promote listings with your own referral link and earn a commission on orders that come through it. You keep the account you already have — this adds a capability to it."
-        />
-
-        {error ? (
-          <Alert tone="danger" testID="affiliate-join-error">
-            {error.message}
-          </Alert>
-        ) : null}
-
-        <Card>
-          <Input
-            label="Display name"
-            value={form.displayName}
-            onChangeText={(displayName) => setForm((previous) => ({ ...previous, displayName }))}
-            maxLength={120}
-            hint="How you appear in reports. Not shown to customers."
-            error={serverField('displayName')}
-            testID="affiliate-display-name"
-          />
-          <Input
-            label="Website or channel"
-            value={form.website}
-            onChangeText={(website) => setForm((previous) => ({ ...previous, website }))}
-            placeholder="https://"
-            keyboardType="url"
-            autoCapitalize="none"
-            autoCorrect={false}
-            maxLength={300}
-            hint="Optional."
-            error={serverField('website')}
-            testID="affiliate-website"
-          />
-          <Input
-            label="How will you promote?"
-            value={form.promotionMethod}
-            onChangeText={(promotionMethod) => setForm((previous) => ({ ...previous, promotionMethod }))}
-            multiline
-            maxLength={1000}
-            hint="Optional. Helps the review go faster."
-            error={serverField('promotionMethod')}
-            testID="affiliate-promotion-method"
-          />
-          <Button
-            title="Apply"
-            onPress={submit}
-            loading={register.isPending}
-            disabled={!form.displayName.trim()}
-            testID="affiliate-apply"
-          />
-        </Card>
-
-        <AppText variant="caption" color={colors.muted}>
-          Applications are reviewed by our team. You cannot earn from your own orders.
-        </AppText>
-      </ScrollView>
-    </KeyboardScreen>
+    <View style={{ flex: 1, backgroundColor: colors.background, padding: spacing.lg, gap: spacing.lg }}>
+      <Stack.Screen options={{ title: 'Affiliate' }} />
+      <PageHeader title="No affiliate account" description="This account has no affiliate application." />
+      <Button
+        title="Back to shopping"
+        variant="secondary"
+        onPress={() => router.replace('/(tabs)' as never)}
+        testID="affiliate-none-back"
+      />
+    </View>
   );
 }
 
@@ -212,6 +140,7 @@ function Dashboard({
 }) {
   const router = useRouter();
   const { user } = useAuth();
+  const hasEarnings = profile.status === 'ACTIVE' || profile.status === 'SUSPENDED';
 
   /**
    * Which ways out to offer. The website guards these pages on the permission
@@ -221,7 +150,8 @@ function Dashboard({
    */
   // A session restored without its permission list is not a refusal: offer the
   // way in and let the server answer.
-  const may = (permission: string) => user?.permissions?.includes(permission) ?? true;
+  const may = (permission: string) =>
+    hasEarnings && (user?.permissions?.includes(permission) ?? true);
   const dashboardError = dashboard.error as ApiError | null;
 
   return (
@@ -272,27 +202,39 @@ function Dashboard({
 
       {profile.status === 'PENDING' ? (
         <Alert tone="warning" title="Your application is being reviewed" testID="affiliate-pending">
-          Your referral link starts working once you are approved. Nothing is tracked until then.
+          We will email you when it has been reviewed. Your referral link and earnings appear here once you are approved.
+        </Alert>
+      ) : null}
+
+      {profile.status === 'REJECTED' ? (
+        <Alert tone="danger" title="Your application was not approved" testID="affiliate-rejected">
+          {profile.rejectionReason ?? 'Contact support for details.'}
+        </Alert>
+      ) : null}
+
+      {profile.status === 'CLOSED' ? (
+        <Alert tone="info" title="This affiliate account is closed" testID="affiliate-closed">
+          No new referrals or commissions are recorded. Contact support with any questions.
         </Alert>
       ) : null}
 
       {profile.status === 'SUSPENDED' ? (
         <Alert tone="danger" title="Your account is suspended" testID="affiliate-suspended">
-          {`${profile.suspensionReason ?? 'Contact support for details.'} New referrals are not being tracked. Commissions already earned are unaffected.`}
+          {`${profile.suspensionReason ?? 'Contact support for details.'} New referrals and commissions are not being recorded, and changes are paused. Your earnings and payout history remain available to view.`}
         </Alert>
       ) : null}
 
-      <ReferralCard profile={profile} />
+      {profile.status === 'ACTIVE' ? <ReferralCard profile={profile} /> : null}
 
-      {dashboard.isPending ? <Loading label="Loading your earnings…" /> : null}
+      {hasEarnings && dashboard.isPending ? <Loading label="Loading your earnings…" /> : null}
 
-      {dashboardError ? (
+      {hasEarnings && dashboardError ? (
         <Alert tone="danger" title="Could not load your earnings" testID="affiliate-earnings-error">
           {`${dashboardError.message}${dashboardError.isRetryable ? ' Pull down to try again.' : ''}`}
         </Alert>
       ) : null}
 
-      {dashboard.data ? (
+      {hasEarnings && dashboard.data ? (
         <Earnings data={dashboard.data} canOpenCommissions={may(AFFILIATE_PERMISSIONS.commissionRead)} />
       ) : null}
     </ScrollView>
@@ -303,8 +245,8 @@ function Dashboard({
  * Referral link
  * -------------------------------------------------------------------------- */
 
+/** Shown to an ACTIVE affiliate only; nobody else has a link to share. */
 function ReferralCard({ profile }: { profile: AffiliateProfile }) {
-  const isActive = profile.status === 'ACTIVE';
   // Copy and Share, shared with the affiliate's Profile (`features/affiliate/useReferralShare.ts`).
   const { copied, copy, share } = useReferralShare(profile);
 
@@ -314,9 +256,7 @@ function ReferralCard({ profile }: { profile: AffiliateProfile }) {
         Your referral link
       </AppText>
       <AppText variant="small" color={colors.muted}>
-        {isActive
-          ? 'Anyone who follows this and signs in is attributed to you.'
-          : 'This starts working once your account is approved.'}
+        Anyone who follows this and signs in is attributed to you.
       </AppText>
       <Divider />
 

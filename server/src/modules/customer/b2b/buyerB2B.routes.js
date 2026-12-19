@@ -1,11 +1,22 @@
 import { Router } from 'express';
 import { authenticate } from '../../../middleware/authenticate.js';
 import { authorize } from '../../../middleware/authorize.js';
+import {
+  requireB2bHistory,
+  requireB2bConversationHistory,
+} from '../../../middleware/b2bHistoryAccess.js';
 import { validate } from '../../../middleware/validate.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
-import { searchLimiter } from '../../../middleware/rateLimiter.js';
+import { searchLimiter, buyerApplicationLimiter } from '../../../middleware/rateLimiter.js';
+import { uploadDocument, verifyDocumentContent } from '../../../middleware/upload.js';
 import { rejectContactDetails, BUYER_NEGOTIATION_FIELDS } from '../../b2b/contactDetailsGuard.js';
 import * as controller from './buyerB2B.controller.js';
+import * as application from './buyerApplication.controller.js';
+import {
+  applicationDetailsSchema,
+  uploadBuyerDocumentSchema,
+  buyerDocumentIdSchema,
+} from './buyerApplication.validation.js';
 import * as orders from './buyerOrders.controller.js';
 import * as catalog from './buyerCatalog.controller.js';
 import * as banners from '../../banners/banners.controller.js';
@@ -51,9 +62,14 @@ import {
  *
  * PERMISSIONS, NOT ROLE NAMES
  * ---------------------------
- * `B2B_QUOTE_REQUEST` guards the RFQ and quotation routes; `CHAT_READ` and
- * `CHAT_SEND` guard the conversation routes. Both belong to the B2B_BUYER
- * bundle. Nothing checks `roles.includes('B2B_BUYER')` — an account can hold
+ * `B2B_QUOTE_REQUEST` guards starting and negotiating RFQs and quotations;
+ * `CHAT_SEND` guards writing in conversations. Reading your own history (and
+ * withdrawing, declining, acting on orders you have) is `B2B_HISTORY_READ_OWN`
+ * since Phase 3, held by CUSTOMER too — see constants/permissions.js — and,
+ * for an account that cannot request quotes, only with a business buyer
+ * application on file (middleware/b2bHistoryAccess.js). Whether the caller is
+ * an APPROVED business buyer is checked in the services. All of these belong
+ * to the B2B_BUYER bundle. Nothing checks `roles.includes('B2B_BUYER')` — an account can hold
  * several roles, and the audience of a request is decided by the URL it chose,
  * not by what its owner also happens to be.
  *
@@ -76,6 +92,65 @@ router.use(authenticate);
  * signup grants. See services/businessBuyer.service.js.
  */
 router.post('/register', controller.registerBuyer);
+
+/* --- Business buyer application (Phase 3) ---------------------------------- */
+
+/**
+ * The caller's OWN application. PROFILE_UPDATE — held by every account — and
+ * nothing more, for the same reason as `/register`: this is how the
+ * wholesale permissions are applied for, so it cannot require them. The
+ * service reads the caller from `req.auth` and never an id from the body.
+ *
+ * Documents go to PRIVATE storage through the document filter (PDF or image,
+ * size-capped) and the content check (a PDF must really be a PDF).
+ */
+router
+  .route('/application')
+  .get(authorize(PERMISSIONS.PROFILE_READ), application.getApplication)
+  .post(
+    authorize(PERMISSIONS.PROFILE_UPDATE),
+    buyerApplicationLimiter,
+    validate({ body: applicationDetailsSchema }),
+    application.startApplication,
+  )
+  .put(
+    authorize(PERMISSIONS.PROFILE_UPDATE),
+    buyerApplicationLimiter,
+    validate({ body: applicationDetailsSchema }),
+    application.updateApplication,
+  );
+
+router.post(
+  '/application/documents',
+  authorize(PERMISSIONS.PROFILE_UPDATE),
+  buyerApplicationLimiter,
+  uploadDocument.single('file'),
+  verifyDocumentContent,
+  validate({ body: uploadBuyerDocumentSchema }),
+  application.uploadDocument,
+);
+
+router.get(
+  '/application/documents/:documentId/link',
+  authorize(PERMISSIONS.PROFILE_READ),
+  validate({ params: buyerDocumentIdSchema }),
+  application.getDocumentLink,
+);
+
+router.delete(
+  '/application/documents/:documentId',
+  authorize(PERMISSIONS.PROFILE_UPDATE),
+  buyerApplicationLimiter,
+  validate({ params: buyerDocumentIdSchema }),
+  application.deleteDocument,
+);
+
+router.post(
+  '/application/submit',
+  authorize(PERMISSIONS.PROFILE_UPDATE),
+  buyerApplicationLimiter,
+  application.submitApplication,
+);
 
 /* --- Wholesale catalogue --------------------------------------------------- */
 
@@ -130,7 +205,8 @@ router.get('/banners', authorize(PERMISSIONS.B2B_CATALOG_READ), banners.listLive
 router
   .route('/rfqs')
   .get(
-    authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+    authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+    requireB2bHistory,
     validate({ query: listRfqSchema }),
     controller.listRfqs,
   )
@@ -142,11 +218,17 @@ router
   );
 
 // Static segment before `/:rfqId`.
-router.get('/rfqs/summary', authorize(PERMISSIONS.B2B_QUOTE_REQUEST), controller.rfqSummary);
+router.get(
+  '/rfqs/summary',
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
+  controller.rfqSummary,
+);
 
 router.get(
   '/rfqs/:rfqId',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ params: rfqIdSchema }),
   controller.getRfq,
 );
@@ -160,7 +242,9 @@ router.post(
 
 router.post(
   '/rfqs/:rfqId/withdraw',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  // Withdrawing your own request starts nothing new: allowed to every owner.
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ params: rfqIdSchema, body: withdrawRfqSchema }),
   controller.withdrawRfq,
 );
@@ -184,7 +268,8 @@ router.post(
  */
 router.get(
   '/quotations',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ query: listBuyerQuotationSchema }),
   controller.listQuotations,
 );
@@ -192,14 +277,16 @@ router.get(
 // Static segment first — see the ordering note above.
 router.get(
   '/quotations/compare/:rfqId',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ params: rfqIdSchema }),
   controller.compareQuotations,
 );
 
 router.get(
   '/quotations/:quotationId',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ params: quotationIdSchema }),
   controller.getQuotation,
 );
@@ -214,7 +301,9 @@ router.post(
 
 router.post(
   '/quotations/:quotationId/reject',
-  authorize(PERMISSIONS.B2B_QUOTE_REQUEST),
+  // Declining an offer commits nothing: allowed to every owner.
+  authorize(PERMISSIONS.B2B_HISTORY_READ_OWN),
+  requireB2bHistory,
   validate({ params: quotationIdSchema, body: rejectQuotationSchema }),
   rejectContactDetails(BUYER_NEGOTIATION_FIELDS.rejectQuotation),
   controller.rejectQuotation,
@@ -238,7 +327,7 @@ router.post(
 router
   .route('/conversations')
   .get(
-    authorize(PERMISSIONS.CHAT_READ),
+    requireB2bConversationHistory,
     validate({ query: listConversationsSchema }),
     controller.listConversations,
   )
@@ -250,7 +339,7 @@ router
 
 router.get(
   '/conversations/:conversationId',
-  authorize(PERMISSIONS.CHAT_READ),
+  requireB2bConversationHistory,
   validate({ params: conversationIdSchema }),
   controller.getConversation,
 );
@@ -258,7 +347,7 @@ router.get(
 router
   .route('/conversations/:conversationId/messages')
   .get(
-    authorize(PERMISSIONS.CHAT_READ),
+    requireB2bConversationHistory,
     validate({ params: conversationIdSchema, query: listMessagesSchema }),
     controller.listMessages,
   )
@@ -270,7 +359,7 @@ router
 
 router.post(
   '/conversations/:conversationId/read',
-  authorize(PERMISSIONS.CHAT_READ),
+  requireB2bConversationHistory,
   validate({ params: conversationIdSchema }),
   controller.markConversationRead,
 );
@@ -283,7 +372,7 @@ router.post(
  */
 router.get(
   '/conversations/:conversationId/messages/:messageId/attachments/:attachmentId',
-  authorize(PERMISSIONS.CHAT_READ),
+  requireB2bConversationHistory,
   validate({ params: attachmentSchema }),
   controller.signAttachment,
 );
@@ -297,8 +386,11 @@ router.get(
  * shopper tracking a parcel are different jobs with different affordances.
  *
  * ORDER_READ_OWN guards reading; acting on an order additionally needs
- * B2B_ORDER_PLACE, because a buyer who may look at spend is not necessarily one
- * who may cancel it.
+ * B2B_HISTORY_READ_OWN (Phase 3) — "act on wholesale orders you already have".
+ * It was B2B_ORDER_PLACE; that would have locked a buyer whose access is under
+ * review (migration 031) or withdrawn out of cancelling, confirming delivery,
+ * asking for a refund or disputing an order they already paid for. Placing
+ * NEW orders still needs B2B_ORDER_PLACE and an approved application.
  */
 router.get(
   '/orders',
@@ -323,21 +415,24 @@ router.get(
 
 router.post(
   '/orders/:orderId/cancel',
-  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  requireB2bHistory,
   validate({ params: orderIdSchema, body: cancelSchema }),
   orders.cancelOrder,
 );
 
 router.post(
   '/orders/:orderId/confirm-delivery',
-  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  requireB2bHistory,
   validate({ params: orderIdSchema, body: confirmDeliverySchema }),
   orders.confirmDelivery,
 );
 
 router.post(
   '/orders/:orderId/refund-request',
-  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  requireB2bHistory,
   validate({ params: orderIdSchema, body: requestRefundSchema }),
   orders.requestRefund,
 );
@@ -352,7 +447,8 @@ router
     orders.listDisputes,
   )
   .post(
-    authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+    authorize(PERMISSIONS.ORDER_READ_OWN),
+    requireB2bHistory,
     validate({ body: openDisputeSchema }),
     orders.openDispute,
   );
@@ -366,14 +462,16 @@ router.get(
 
 router.post(
   '/disputes/:disputeId/responses',
-  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  requireB2bHistory,
   validate({ params: disputeIdSchema, body: respondToDisputeSchema }),
   orders.respondToDispute,
 );
 
 router.post(
   '/disputes/:disputeId/withdraw',
-  authorize(PERMISSIONS.ORDER_READ_OWN, PERMISSIONS.B2B_ORDER_PLACE),
+  authorize(PERMISSIONS.ORDER_READ_OWN),
+  requireB2bHistory,
   validate({ params: disputeIdSchema, body: withdrawDisputeSchema }),
   orders.withdrawDispute,
 );

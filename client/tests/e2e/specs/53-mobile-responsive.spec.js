@@ -158,7 +158,7 @@ async function placeWholesaleOrder(request) {
 
   const raised = await request.post(`${API}/customer/b2b/rfqs`, {
     ...bearer(buyerToken),
-    data: { lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity: 100, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
   });
   expect(raised.status(), await raised.text()).toBe(201);
   const { rfq } = (await raised.json()).data;
@@ -193,7 +193,7 @@ async function wholesaleHelmet(request, { buyerToken, vendorToken }) {
 async function quotedRequest(request, { buyerToken, vendorToken }, helmet) {
   const raised = await request.post(`${API}/customer/b2b/rfqs`, {
     ...bearer(buyerToken),
-    data: { lines: [{ productId: helmet.id, quantity: 150, targetUnitPrice: 50000 }], requirements: 'ISI marked, palletised.' },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: helmet.id, quantity: 150, targetUnitPrice: 50000 }], requirements: 'ISI marked, palletised.' },
   });
   expect(raised.status(), await raised.text()).toBe(201);
   const { rfq } = (await raised.json()).data;

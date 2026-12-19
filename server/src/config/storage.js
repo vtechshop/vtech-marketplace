@@ -73,6 +73,8 @@ export const FOLDERS = Object.freeze({
   STOREFRONT_BANNERS: 'storefront/banners',
   /** A seller's invoice signature. Private: it is read only to draw an invoice. */
   SELLER_SIGNATURES: 'sellers/signatures',
+  /** Phase 3. A business buyer's PAN, GST certificate and other proofs. Always private. */
+  BUYER_VERIFICATION: 'buyers/verification',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */
@@ -80,6 +82,7 @@ const ALWAYS_PRIVATE = new Set([
   FOLDERS.SELLER_DOCUMENTS,
   FOLDERS.SELLER_SIGNATURES,
   FOLDERS.VERIFICATION,
+  FOLDERS.BUYER_VERIFICATION,
   FOLDERS.CONTRACTS,
   FOLDERS.QUOTES,
   FOLDERS.PURCHASE_ORDERS,

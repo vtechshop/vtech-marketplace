@@ -35,6 +35,7 @@ export function adminOverview(summary: AdminSummary, reach: Reach) {
     { key: 'products', label: 'Products', short: 'Products', count: actionRequired.products, to: reach('/admin/products'), description: 'Submitted and awaiting approval' },
     { key: 'disputes', label: 'Disputes', short: 'Disputes', count: actionRequired.disputes, to: reach('/admin/disputes'), description: 'Open cases with no decision yet' },
     { key: 'campaigns', label: 'Sponsored campaigns', short: 'Campaigns', count: actionRequired.campaigns, to: reach('/admin/ads'), description: 'Submitted for moderation' },
+    { key: 'businessBuyers', label: 'Business buyer applications', short: 'Buyers', count: actionRequired.businessBuyers ?? 0, to: reach('/admin/business-buyers'), description: 'PAN and GST documents to verify' },
     { key: 'affiliates', label: 'Affiliate applications', short: 'Affiliates', count: actionRequired.affiliates, to: reach('/admin/affiliates'), description: 'Awaiting a decision' },
     { key: 'payouts', label: 'Payouts', short: 'Payouts', count: actionRequired.payouts ?? 0, to: reach('/admin/reconciliation'), description: 'Outcome unknown — money is held' },
   ];

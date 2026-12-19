@@ -4,6 +4,7 @@ import { withTransaction } from '../../../utils/withTransaction.js';
 import { assertOwnedBy } from '../../../middleware/resourceOwnership.js';
 import { recordAudit } from '../../../services/auditLog.service.js';
 import { AUDIT_ACTIONS } from '../../../models/AuditLog.js';
+import { DEFAULT_COUNTRY, checkRegion } from '../../shared/fieldRules.js';
 
 /**
  * Address book business logic.
@@ -112,6 +113,18 @@ export async function updateAddress(addressId, userId, patch, { req } = {}) {
 
   const promoting = patch.isDefault === true && !existing.isDefault;
   const { isDefault: _ignored, ...fields } = patch;
+
+  // Only the state changed: it must be a state of the country already saved.
+  // (State and country together are checked by the schema.)
+  if (fields.state !== undefined && fields.country === undefined) {
+    const { value, error } = checkRegion(fields.state, existing.country || DEFAULT_COUNTRY);
+    if (error) {
+      throw ApiError.validation('Request validation failed', [
+        { field: 'body.state', message: error, code: 'custom' },
+      ]);
+    }
+    fields.state = value;
+  }
 
   const updated = await withTransaction(async (session) => {
     if (promoting) {

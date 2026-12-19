@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import mongoose from 'mongoose';
 import { v2 as cloudinarySdk } from 'cloudinary';
+import { rfqDelivery } from '../helpers/factories.js';
 
 /**
  * ==========================================================================
@@ -120,7 +121,7 @@ async function conversation() {
 
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity: 100, targetUnitPrice: toMinor('90.00') }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100, targetUnitPrice: toMinor('90.00') }] });
   if (rfq.status !== 201) throw new Error(`rfq fixture failed: ${rfq.status} ${JSON.stringify(rfq.body)}`);
 
   const thread = await Conversation.findOne({ rfq: rfq.body.data.rfq.id });

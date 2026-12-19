@@ -107,7 +107,7 @@ name: Customer 42 - orders list and order detail
     id: "order-total"
     text: "[^0-9]*418\\.95"
 - scrollUntilVisible:
-    element: "\\+91 98400 11111"
+    element: "(\\+91 98400 11111|9840011111)"
     direction: DOWN
     timeout: 30000
 - assertVisible: "Delivery address"

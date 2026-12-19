@@ -5,6 +5,7 @@ import { useRfqSummary, useRfqs, useSubmitRfq, useWithdrawRfq } from '../../src/
 import { B2B_PERMISSIONS, VIEW_OPTIONS, hasPermission, isView } from '../../src/features/b2b/display';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { BecomeBusinessBuyer } from '../../src/components/b2b/BecomeBusinessBuyer';
+import { useMyBuyerApplication } from '../../src/features/b2b/useBusinessBuyerApplication';
 import { RfqRowCard } from '../../src/components/b2b/RfqRowCard';
 import {
   Alert,
@@ -43,13 +44,23 @@ export default function B2BRfqs() {
   const router = useRouter();
   const { user } = useAuth();
   const canTransact = hasPermission(user, B2B_PERMISSIONS.quoteRequest);
+  /**
+   * Phase 3. An account with a business buyer application — under review,
+   * moved to verification, or withdrawn — keeps its own requests, read-only
+   * (the website's Procurement does the same). The server answers those reads
+   * and refuses anything new.
+   */
+  const mine = useMyBuyerApplication({
+    enabled: !canTransact && hasPermission(user, B2B_PERMISSIONS.historyRead),
+  });
+  const canRead = canTransact || Boolean(mine.data?.application);
 
   // The wholesale home's counters arrive with their filter already chosen.
   const params = useLocalSearchParams<{ view?: string }>();
   const [view, setView] = useState(isView(params.view) ? (params.view as string) : 'all');
 
-  const rfqs = useRfqs({ view }, canTransact);
-  const summary = useRfqSummary(canTransact);
+  const rfqs = useRfqs({ view }, canRead);
+  const summary = useRfqSummary(canRead);
   const submit = useSubmitRfq();
   const withdraw = useWithdrawRfq();
   const [withdrawing, setWithdrawing] = useState<string | null>(null);
@@ -59,7 +70,7 @@ export default function B2BRfqs() {
    * endpoint behind `b2b:quote:request`. A browse-only account is told so, and
    * given the way to get it, rather than shown a refused request.
    */
-  if (!canTransact) {
+  if (!canRead) {
     return (
       <ScrollView contentContainerStyle={{ padding: spacing.lg, gap: spacing.lg }}>
         <Alert tone="info" title="You need a business buyer account">
@@ -89,15 +100,19 @@ export default function B2BRfqs() {
         supplier. An accepted quotation becomes a B2B order.
       </AppText>
 
+      {!canTransact ? <BecomeBusinessBuyer /> : null}
+
       <Row gap={spacing.sm}>
-        <View style={{ flex: 1 }}>
-          <Button
-            title="New request"
-            size="sm"
-            onPress={() => router.push('/b2b/rfq/new' as never)}
-            testID="rfqs-new"
-          />
-        </View>
+        {canTransact ? (
+          <View style={{ flex: 1 }}>
+            <Button
+              title="New request"
+              size="sm"
+              onPress={() => router.push('/b2b/rfq/new' as never)}
+              testID="rfqs-new"
+            />
+          </View>
+        ) : null}
         <View style={{ flex: 1 }}>
           <Button
             title="Compare"

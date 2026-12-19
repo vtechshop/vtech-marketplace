@@ -61,6 +61,13 @@ export interface SignUpInput {
   email: string;
   password: string;
   role?: string;
+  /**
+   * "Affiliate" on Create Account: a PENDING application made together with the
+   * account, which holds no affiliate role until an administrator approves it.
+   */
+  affiliateApplication?: { displayName: string; website?: string; promotionMethod?: string };
+  /** Phase 3. "Business buyer" while verification is required: opens a DRAFT application. */
+  businessApplication?: { legalName: string; gstin: string; pan: string };
 }
 
 interface SessionResponse {

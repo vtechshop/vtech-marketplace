@@ -36,7 +36,7 @@ async function helmet(request, buyerToken) {
 async function raise(request, buyerToken, product, quantity = 100) {
   const response = await request.post(`${API}/customer/b2b/rfqs`, {
     ...bearer(buyerToken),
-    data: { lines: [{ productId: product.id, quantity, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
+    data: { delivery: { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001' }, lines: [{ productId: product.id, quantity, targetUnitPrice: 50000 }], requirements: 'ISI marked.' },
   });
   expect(response.status()).toBe(201);
   return (await response.json()).data.rfq;
@@ -250,7 +250,7 @@ test.describe('the supplier rejects a request before quoting', () => {
 
   test('the supplier rejects it', async ({ page, signIn, request }) => {
     const buyerToken = await tokenFor(request, 'b2bBuyer');
-    rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 40);
+    rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 60);
 
     await signIn('vendor');
     await page.setViewportSize({ width: 1280, height: 900 });
@@ -278,7 +278,7 @@ test.describe('the supplier rejects a request before quoting', () => {
 test.describe('access', () => {
   test('another supplier cannot open the request', async ({ page, signIn, request }) => {
     const buyerToken = await tokenFor(request, 'b2bBuyer');
-    const rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 30);
+    const rfq = await raise(request, buyerToken, await helmet(request, buyerToken), 70);
 
     await signIn('vendorB');
     await page.setViewportSize({ width: 1280, height: 900 });

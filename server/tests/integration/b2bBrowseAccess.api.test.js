@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct } from '../helpers/factories.js';
+import { makeSeller, makeProduct, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { PERMISSIONS, resolvePermissions } from '../../src/constants/permissions.js';
@@ -169,6 +169,7 @@ describe('browsing grants no power to transact', () => {
       const res = await authed(account.token)
         .post(RFQS)
         .send({
+          delivery: rfqDelivery(),
           items: [{ product: b2bOnly._id.toString(), quantity: 10 }],
         });
 

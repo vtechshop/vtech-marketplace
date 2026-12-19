@@ -309,7 +309,7 @@ export default function WholesaleProductDetail() {
               {quantity == null
                 ? 'Enter a whole number of units.'
                 : belowMoq
-                  ? `Below the supplier’s ${b2b?.moq}-${unitLabel(b2b)} minimum. You can still ask, but an order needs at least ${b2b?.moq}.`
+                  ? `Below the supplier’s ${b2b?.moq}-${unitLabel(b2b)} minimum. A quotation request needs at least ${b2b?.moq}.`
                   : 'An indication at the published price. The price you pay is agreed on the quotation.'}
             </AppText>
           </View>

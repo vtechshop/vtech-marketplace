@@ -239,7 +239,12 @@ test('rfq: the picker keeps every Select in line, the form has room, and a sent 
 
   // A real request, sent through the form, renders its detail page.
   await page.getByRole('button', { name: /^select /i }).first().click();
-  await page.getByLabel(/^quantity/i).fill('25');
+  // Above any seeded listing's minimum order (the largest is 100).
+  await page.getByLabel(/^quantity/i).fill('120');
+  // Delivery city, state (from the list) and PIN code are required.
+  await page.getByLabel(/^delivery city/i).fill('Chennai');
+  await page.getByLabel(/^state/i).selectOption('Tamil Nadu');
+  await page.getByLabel(/^pin code/i).fill('600001');
   const [created] = await Promise.all([
     page.waitForResponse((r) => new URL(r.url()).pathname === `${API}/customer/b2b/rfqs` && r.request().method() === 'POST'),
     page.getByRole('button', { name: /send request/i }).click(),

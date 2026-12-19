@@ -61,6 +61,11 @@ name: Seller 01 - register as a vendor, lands on pending onboarding
     env:
       FIELD: register-password
       VALUE: ${PASSWORD}
+- runFlow:
+    file: parts/type.yaml
+    env:
+      FIELD: register-confirmPassword
+      VALUE: ${PASSWORD}
 
 # Account type: Vendor. The business fields appear only then.
 - assertNotVisible:

@@ -16,6 +16,7 @@ import { useAdminSettings, useUpdateSettings } from '../../src/features/admin/co
 import type { PlatformSettings } from '../../src/features/admin/core/types';
 import { PERMISSIONS, useCan } from '../../src/features/admin/permissions';
 import { formatMoney } from '../../src/lib/money';
+import { LIMITS, checkEmail } from '../../src/lib/fieldRules';
 import {
   Alert,
   AppText,
@@ -100,6 +101,7 @@ function SettingsForm({
   const cod = useUpdateSettings();
   const maintenance = useUpdateSettings();
   const aiAuto = useUpdateSettings();
+  const buyers = useUpdateSettings();
 
   // AI auto-approval delegates a product decision, so changing it needs both
   // permissions — the server checks the same, this only mirrors it.
@@ -109,7 +111,8 @@ function SettingsForm({
   // The receipt at the top of the page is for the LAST save. The moment
   // another one is sent it is withdrawn, so a refusal is never shown under a
   // "Settings saved" that belongs to an earlier change.
-  const saving = general.isPending || limits.isPending || cod.isPending || maintenance.isPending || aiAuto.isPending;
+  const saving =
+    general.isPending || limits.isPending || cod.isPending || maintenance.isPending || aiAuto.isPending || buyers.isPending;
   useEffect(() => {
     if (saving) onAttempt();
   }, [saving, onAttempt]);
@@ -127,8 +130,17 @@ function SettingsForm({
   const dirty =
     platformName !== (settings.platformName ?? '') || supportEmail !== (settings.supportEmail ?? '');
 
+  // The server's email rule (src/lib/fieldRules.js), checked only once it is edited.
+  const supportEmailChanged = supportEmail !== (settings.supportEmail ?? '');
+  const supportEmailProblem = supportEmailChanged
+    ? checkEmail(supportEmail, { label: 'Support email', required: false }).error
+    : null;
+
   const saveGeneral = () =>
-    general.mutate({ platformName, supportEmail: supportEmail.trim() || null });
+    general.mutate({
+      platformName,
+      ...(supportEmailChanged ? { supportEmail: checkEmail(supportEmail, { required: false }).value as string | null } : {}),
+    });
 
   const toggleMaintenance = () =>
     maintenance.mutate(
@@ -180,12 +192,12 @@ function SettingsForm({
             value={supportEmail}
             onChangeText={setSupportEmail}
             editable={canEdit}
-            maxLength={200}
+            maxLength={LIMITS.email.max}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
             hint="Shown to customers who need to reach a human."
-            error={fieldError(general.error, 'supportEmail')}
+            error={supportEmailProblem ?? fieldError(general.error, 'supportEmail')}
             testID="admin-settings-support-email"
           />
         </View>
@@ -200,7 +212,7 @@ function SettingsForm({
           <Button
             title="Save"
             loading={general.isPending}
-            disabled={!dirty}
+            disabled={!dirty || Boolean(supportEmailProblem)}
             onPress={saveGeneral}
             testID="admin-settings-general-save"
           />
@@ -223,8 +235,8 @@ function SettingsForm({
         />
         <Checkbox
           label="Affiliate registration open"
-          description="When closed, new affiliate applications are not accepted."
-          checked={settings.limits?.affiliateRegistrationOpen ?? true}
+          description="When open, “Affiliate” can be chosen on the Create Account screen. When closed, it shows that registration is currently unavailable. Existing affiliates are not affected."
+          checked={settings.limits?.affiliateRegistrationOpen ?? false}
           disabled={!canEdit || limits.isPending}
           onChange={(next) => limits.mutate({ limits: { affiliateRegistrationOpen: next } })}
           testID="admin-settings-affiliate-registration"
@@ -283,6 +295,9 @@ function SettingsForm({
           />
         ) : null}
       </Card>
+
+      {/* Phase 3. Business buyer verification — the website's card. Off until the owner switches it on. */}
+      <BuyerVerificationCard settings={settings} canEdit={canEdit} update={buyers} />
 
       {/*
         Product AI auto-approval — the website's card. The server decides, by
@@ -520,5 +535,114 @@ export default function AdminSettingsScreen() {
         <Settings />
       </AdminGate>
     </>
+  );
+}
+
+/* ========================================================================== *
+ * Phase 3 — business buyer verification (website: AdminSettings.jsx)
+ * ========================================================================== */
+
+const BUYER_NUMBERS = [
+  { key: 'reapplyCooldownDays', label: 'Days before a rejected applicant may apply again', hint: 'Empty: no waiting period.', min: 0, max: 3650 },
+  { key: 'maxApplicationsPerAccount', label: 'Most applications one account may make', hint: 'Empty: no limit.', min: 1, max: 100 },
+  {
+    key: 'documentRetentionDays',
+    label: 'Days to keep documents of rejected or revoked applications',
+    hint: 'Empty: kept until a period is decided. Files are removed only by the retention job, run by a person.',
+    min: 30,
+    max: 36500,
+  },
+] as const;
+
+type BuyerNumberKey = (typeof BUYER_NUMBERS)[number]['key'];
+
+function BuyerVerificationCard({
+  settings,
+  canEdit,
+  update,
+}: {
+  settings: PlatformSettings;
+  canEdit: boolean;
+  update: ReturnType<typeof useUpdateSettings>;
+}) {
+  const block = settings.b2bVerification;
+  const [values, setValues] = useState<Record<BuyerNumberKey, string>>(() => ({
+    reapplyCooldownDays: block?.reapplyCooldownDays == null ? '' : String(block.reapplyCooldownDays),
+    maxApplicationsPerAccount: block?.maxApplicationsPerAccount == null ? '' : String(block.maxApplicationsPerAccount),
+    documentRetentionDays: block?.documentRetentionDays == null ? '' : String(block.documentRetentionDays),
+  }));
+
+  const parsed = Object.fromEntries(
+    BUYER_NUMBERS.map(({ key, min, max }) => {
+      const typed = values[key].trim();
+      if (typed === '') return [key, { value: null, error: null }];
+      const number = Number(typed);
+      const ok = Number.isInteger(number) && number >= min && number <= max;
+      return [key, { value: ok ? number : null, error: ok ? null : `A whole number from ${min} to ${max}` }];
+    }),
+  ) as Record<BuyerNumberKey, { value: number | null; error: string | null }>;
+  const invalid = BUYER_NUMBERS.some(({ key }) => parsed[key].error);
+  const dirty = BUYER_NUMBERS.some(({ key }) => parsed[key].value !== (block?.[key] ?? null));
+
+  return (
+    <Card style={{ gap: spacing.sm }} testID="admin-settings-business-buyers">
+      <CardHeading
+        title="Business buyer verification"
+        description="When on, wholesale buying needs an administrator-approved application with PAN card and GST certificate."
+      />
+      <Alert tone="warning" title="Before turning this on">
+        Run migration 031 and review the notice to existing business buyers first. While off, business buyers work
+        exactly as before.
+      </Alert>
+      <Checkbox
+        label="Verification required"
+        description="New business buyers apply with documents; existing ones are reviewed. Retail shopping is not affected."
+        checked={block?.enforced ?? false}
+        disabled={!canEdit || update.isPending}
+        onChange={(next) => update.mutate({ b2bVerification: { enforced: next } })}
+        testID="admin-settings-b2b-verification"
+      />
+      <Checkbox
+        label="Accept masked Aadhaar"
+        description="Optional extra proof, only as a masked copy (last 4 digits). Never required."
+        checked={block?.acceptMaskedAadhaar ?? false}
+        disabled={!canEdit || update.isPending}
+        onChange={(next) => update.mutate({ b2bVerification: { acceptMaskedAadhaar: next } })}
+        testID="admin-settings-b2b-aadhaar"
+      />
+      <AppText variant="caption" color={colors.muted}>
+        Required documents: PAN card and GST registration certificate (always).
+      </AppText>
+      {BUYER_NUMBERS.map((field) => (
+        <Input
+          key={field.key}
+          label={field.label}
+          value={values[field.key]}
+          onChangeText={(text) => setValues((prev) => ({ ...prev, [field.key]: text }))}
+          editable={canEdit}
+          keyboardType="number-pad"
+          error={parsed[field.key].error ?? undefined}
+          hint={field.hint}
+        />
+      ))}
+      {update.isError ? <Alert tone="danger">{errorMessage(update.error)}</Alert> : null}
+      {canEdit ? (
+        <Button
+          title="Save"
+          loading={update.isPending}
+          disabled={!dirty || invalid}
+          onPress={() =>
+            update.mutate({
+              b2bVerification: {
+                reapplyCooldownDays: parsed.reapplyCooldownDays.value,
+                maxApplicationsPerAccount: parsed.maxApplicationsPerAccount.value,
+                documentRetentionDays: parsed.documentRetentionDays.value,
+              },
+            })
+          }
+          testID="admin-settings-b2b-save"
+        />
+      ) : null}
+    </Card>
   );
 }

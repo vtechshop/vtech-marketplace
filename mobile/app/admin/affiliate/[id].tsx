@@ -387,9 +387,12 @@ function Affiliate({ affiliateId }: { affiliateId: string }) {
             onChangeText={setReason}
             maxLength={500}
             error={reasonError}
-            hint="Recorded on the account and in the audit trail. Expected for a rejection or suspension."
+            hint="Recorded on the account and in the audit trail. Required to reject: the applicant is emailed it."
             testID="affiliate-reason"
           />
+          <AppText variant="caption" color={colors.muted}>
+            Activate grants the affiliate role. Suspend keeps their earnings and payout history visible to them, read-only. Reject and Close remove the role. No record is ever deleted.
+          </AppText>
 
           <Button
             title="Activate"
@@ -401,7 +404,8 @@ function Affiliate({ affiliateId }: { affiliateId: string }) {
           <Button
             title="Reject"
             variant="danger"
-            disabled={review.isPending}
+            // The applicant is told why; the server refuses a rejection without one.
+            disabled={review.isPending || !reason.trim()}
             onPress={() => setConfirming('REJECT')}
             testID="affiliate-reject"
           />

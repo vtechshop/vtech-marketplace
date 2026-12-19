@@ -223,6 +223,14 @@ export function addressInput(overrides = {}) {
   };
 }
 
+/**
+ * Where an RFQ's goods go — required on every new request (city, a state from
+ * the list, a 6-digit PIN code). Overrides win.
+ */
+export function rfqDelivery(overrides = {}) {
+  return { city: 'Chennai', state: 'Tamil Nadu', pincode: '600001', ...overrides };
+}
+
 export async function makeAddress({ user, ...overrides } = {}) {
   const { default: Address } = await import('../../src/models/Address.js');
   const owner = user ?? (await makeUser());

@@ -65,13 +65,13 @@ const SUMMARY = {
     payouts: { SELLER: { failed: 1 }, AFFILIATE: { failed: 0 } },
     reconciliationExceptions: 0,
   },
-  actionRequired: { sellers: 2, products: 3, disputes: 1, campaigns: 0, affiliates: 0, payouts: 0 },
+  actionRequired: { sellers: 2, products: 3, disputes: 1, campaigns: 0, businessBuyers: 0, affiliates: 0, payouts: 0 },
 };
 
 const CLEAR = {
   ...SUMMARY,
   commerce: { ...SUMMARY.commerce, refundRequested: 0 },
-  actionRequired: { sellers: 0, products: 0, disputes: 0, campaigns: 0, affiliates: 0, payouts: 0 },
+  actionRequired: { sellers: 0, products: 0, disputes: 0, campaigns: 0, businessBuyers: 0, affiliates: 0, payouts: 0 },
 };
 
 let server: { requests: string[]; summary: unknown; fail: boolean; hang: boolean };
@@ -168,14 +168,14 @@ describe('the overview band', () => {
 });
 
 describe('needs attention', () => {
-  it('lays the six queues out in order; a waiting queue the account may open is a link to it', async () => {
+  it('lays the seven queues out in order; a waiting queue the account may open is a link to it', async () => {
     await loaded();
 
-    expect(order(/^admin-queue-[a-z]+$/)).toEqual([
+    expect(order(/^admin-queue-[a-zA-Z]+$/)).toEqual([
       'admin-queue-sellers', 'admin-queue-products', 'admin-queue-disputes',
-      'admin-queue-campaigns', 'admin-queue-affiliates', 'admin-queue-payouts',
+      'admin-queue-campaigns', 'admin-queue-businessBuyers', 'admin-queue-affiliates', 'admin-queue-payouts',
     ]);
-    expect(text('admin-attention-status')).toBe('3 of 6 queues waiting');
+    expect(text('admin-attention-status')).toBe('3 of 7 queues waiting');
     expect(text('admin-queue-sellers-count')).toBe('2');
     expect(screen.getByTestId('admin-queue-sellers').props.accessibilityLabel).toBe(
       'Seller applications: 2, waiting. Awaiting verification review',
@@ -201,17 +201,17 @@ describe('needs attention', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it('with every queue at zero, says nothing needs them — six zero chips, no grid', async () => {
+  it('with every queue at zero, says nothing needs them — seven zero chips, no grid', async () => {
     server.summary = CLEAR;
     await loaded();
 
     expect(text('admin-headline')).toBe('All queues clear');
     expect(text('admin-counted-at')).toMatch(/^Nothing waiting · counted live/);
     expect(screen.getByText('Nothing needs you right now')).toBeTruthy();
-    expect(screen.getByText('All six queues are at zero.')).toBeTruthy();
-    expect(order(/^admin-queue-[a-z]+$/)).toHaveLength(6);
+    expect(screen.getByText('All 7 queues are at zero.')).toBeTruthy();
+    expect(order(/^admin-queue-[a-zA-Z]+$/)).toHaveLength(7);
     expect(screen.queryByTestId('admin-queue-sellers-count')).toBeNull();
-    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(6);
+    expect(screen.getAllByText('0').length).toBeGreaterThanOrEqual(7);
   });
 });
 

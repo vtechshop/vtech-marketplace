@@ -4,10 +4,11 @@
 #
 # PROVES  · Reached from the hub ("Addresses"); a new account sees "No addresses yet".
 #         · The full form: label, type (a sheet of choices), recipient, phone,
-#           two address lines, landmark, city, state, PIN, country (India filled in).
-#         · VALIDATION as typed: a bad phone -> "Enter a valid contact number";
-#           a PIN that starts with 0 -> "Enter a valid 6-digit PIN code"; Save
-#           unavailable until both are right.
+#           two address lines, landmark, country (a list, India chosen), city,
+#           state (a list of India's states and union territories), PIN.
+#         · VALIDATION on Save: a short phone -> "Phone number must be exactly 10 digits";
+#           a PIN that starts with 0 -> "Enter a valid 6-digit PIN code"; nothing
+#           is saved, and each message goes as soon as its field is right.
 #         · Saved: the card shows every field, and the FIRST address is the
 #           Default without being asked.
 #         · A second address is added (not default) and "Make default" moves
@@ -73,8 +74,6 @@ name: Customer 48 - addresses - add, validation, make default
     env:
       FIELD: address-phone
       VALUE: "12345"
-- assertVisible: "Enter a valid contact number"
-- takeScreenshot: customer-48-02-phone-error
 - runFlow:
     file: parts-b/type.yaml
     env:
@@ -90,13 +89,21 @@ name: Customer 48 - addresses - add, validation, make default
     env:
       FIELD: address-landmark
       VALUE: Clock Tower
+- scrollUntilVisible:
+    element:
+      id: "address-country"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "address-country"
+    text: "Country: India"
 - runFlow:
     file: parts-b/type.yaml
     env:
       FIELD: address-city
       VALUE: Chennai
 - runFlow:
-    file: parts-b/type.yaml
+    file: parts-b/choose.yaml
     env:
       FIELD: address-state
       VALUE: Tamil Nadu
@@ -105,28 +112,26 @@ name: Customer 48 - addresses - add, validation, make default
     env:
       FIELD: address-pincode
       VALUE: "012345"
-- assertVisible: "Enter a valid 6-digit PIN code"
-- scrollUntilVisible:
-    element:
-      id: "address-country"
-    direction: DOWN
-    timeout: 30000
-- assertVisible:
-    id: "address-country"
-    text: "India"
 - scrollUntilVisible:
     element:
       id: "save-address"
     direction: DOWN
     timeout: 30000
 - assertVisible:
-    id: "save-address"
-    text: "Save address"
-    enabled: false
-- assertVisible:
     id: "address-default"
     text: "Make this my default address"
-- takeScreenshot: customer-48-03-pin-error-save-unavailable
+- tapOn:
+    id: "save-address"
+# Not saved: the form goes back up to the first problem, and names each one.
+- extendedWaitUntil:
+    visible: "Phone number must be exactly 10 digits"
+    timeout: 15000
+- takeScreenshot: customer-48-02-phone-error
+- scrollUntilVisible:
+    element: "Enter a valid 6-digit PIN code"
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: customer-48-03-pin-error
 
 # ----------------------------------------------------------------- put right
 - runFlow:
@@ -139,8 +144,8 @@ name: Customer 48 - addresses - add, validation, make default
     file: parts-b/retype-up.yaml
     env:
       FIELD: address-phone
-      VALUE: "+91 98400 22222"
-- assertNotVisible: "Enter a valid contact number"
+      VALUE: "9840022222"
+- assertNotVisible: "Phone number must be exactly 10 digits"
 - scrollUntilVisible:
     element:
       id: "save-address"
@@ -148,6 +153,7 @@ name: Customer 48 - addresses - add, validation, make default
     timeout: 30000
 - assertVisible:
     id: "save-address"
+    text: "Save address"
     enabled: true
 - tapOn:
     id: "save-address"
@@ -169,7 +175,7 @@ name: Customer 48 - addresses - add, validation, make default
 - assertVisible: "Near Clock Tower"
 - assertVisible: "Chennai, Tamil Nadu 600001"
 - assertVisible: "India"
-- assertVisible: "Phone \\+91 98400 22222"
+- assertVisible: "Phone 9840022222"
 - assertNotVisible:
     id: "address-default-[0-9a-f]{24}"
 - takeScreenshot: customer-48-04-first-address-default
@@ -234,7 +240,7 @@ name: Customer 48 - addresses - add, validation, make default
       FIELD: address-city
       VALUE: Chennai
 - runFlow:
-    file: parts-b/type.yaml
+    file: parts-b/choose.yaml
     env:
       FIELD: address-state
       VALUE: Tamil Nadu

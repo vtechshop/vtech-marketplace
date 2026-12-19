@@ -148,6 +148,15 @@ export const DOMAIN_EVENTS = Object.freeze({
   DISPUTE_RESOLVED: 'dispute.resolved',
 
   // --- Affiliate ------------------------------------------------------------
+  /** An application arrived from the Create Account page. */
+  AFFILIATE_APPLIED: 'affiliate.applied',
+
+  // --- Business buyer verification (Phase 3) -------------------------------
+  BUYER_APPLICATION_SUBMITTED: 'buyer.application_submitted',
+  BUYER_APPROVED: 'buyer.approved',
+  BUYER_CHANGES_REQUESTED: 'buyer.changes_requested',
+  BUYER_REJECTED: 'buyer.rejected',
+  BUYER_REVOKED: 'buyer.revoked',
   AFFILIATE_APPROVED: 'affiliate.approved',
   AFFILIATE_REJECTED: 'affiliate.rejected',
   AFFILIATE_SUSPENDED: 'affiliate.suspended',

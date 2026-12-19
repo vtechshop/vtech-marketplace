@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { authed, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import {
   CHANNELS,
   PRODUCT_STATUS,
@@ -177,6 +177,7 @@ describe('RFQ creation', () => {
     const res = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
       .send({
+        delivery: rfqDelivery(),
         lines: [{ productId: product.id, quantity: 50 }],
         seller: impostor.seller._id.toString(),
         sellerId: impostor.seller._id.toString(),
@@ -201,14 +202,19 @@ describe('RFQ creation', () => {
     const res = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
       .send({
+        delivery: rfqDelivery(),
         lines: [
           { productId: productA.id, quantity: 50 },
           { productId: productB.id, quantity: 50 },
         ],
       });
 
-    expect(res.status).toBe(400);
+    // 422 with the other supplier's item named, so the form shows it there.
+    expect(res.status).toBe(422);
     expect(res.body.message).toMatch(/one supplier/i);
+    expect(res.body.errors).toEqual([
+      expect.objectContaining({ field: 'body.lines.1.productId', message: expect.stringMatching(/different supplier/) }),
+    ]);
     expect(await RFQ.countDocuments({})).toBe(0);
   });
 
@@ -219,22 +225,33 @@ describe('RFQ creation', () => {
 
     const res = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 50 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 50 }] });
 
-    expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/not accepting/i);
+    expect(res.status).toBe(422);
+    expect(res.body.errors[0]).toMatchObject({ field: 'body.lines.0.productId' });
+    expect(res.body.errors[0].message).toMatch(/not accepting/i);
   });
 
-  it('ALLOWS a quantity below MOQ — that is what negotiation is for', async () => {
+  /**
+   * REVERSED DELIBERATELY. A request below the listing's minimum order used to
+   * be accepted ("an opening position"); it is now refused at the request, the
+   * same rule order conversion holds, so a buyer is never led into a
+   * negotiation that cannot become an order.
+   */
+  it('REFUSES a quantity below MOQ, under that item (422)', async () => {
     const supplier = await approvedSellerAccount();
     const buyer = await b2bBuyer();
     const product = await wholesaleProduct(supplier.seller, { b2b: { moq: 500 } });
 
     const res = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 10 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 10 }] });
 
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(422);
+    expect(res.body.errors).toEqual([
+      expect.objectContaining({ field: 'body.lines.0.quantity', message: 'Minimum order is 500 pieces' }),
+    ]);
+    expect(await RFQ.countDocuments({})).toBe(0);
   });
 
   it('can be saved as a draft the supplier never sees', async () => {
@@ -244,7 +261,7 @@ describe('RFQ creation', () => {
 
     const created = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 50 }], submit: false });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 50 }], submit: false });
 
     expect(created.body.data.rfq.status).toBe(RFQ_STATUS.DRAFT);
 
@@ -259,7 +276,7 @@ describe('RFQ creation', () => {
 
     const res = await authed(shopper.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 50 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 50 }] });
 
     expect(res.status).toBe(403);
   });
@@ -891,7 +908,7 @@ describe('inventory integration', () => {
       // eslint-disable-next-line no-await-in-loop
       const rfq = await authed(buyer.token)
         .post(`${BUYER}/rfqs`)
-        .send({ lines: [{ productId: product.id, quantity: 100 }] });
+        .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
       // eslint-disable-next-line no-await-in-loop
       const quotation = await authed(supplier.token)
         .post(`${VENDOR}/rfqs/${rfq.body.data.rfq.id}/quotations`)
@@ -927,14 +944,15 @@ describe('inventory integration', () => {
     );
   });
 
-  it('enforces MOQ at conversion even when the RFQ allowed less', async () => {
+  it('enforces MOQ at conversion even when the quotation quotes less', async () => {
     const supplier = await approvedSellerAccount();
     const buyer = await b2bBuyer();
     const product = await wholesaleProduct(supplier.seller, { b2b: { moq: 500 } });
 
+    // The request meets the minimum; the supplier's quotation does not.
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 10 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 500 }] });
 
     const quotation = await authed(supplier.token)
       .post(`${VENDOR}/rfqs/${rfq.body.data.rfq.id}/quotations`)

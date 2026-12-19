@@ -18,6 +18,7 @@ import { CHANNELS, ORDER_STATUS, PAYMENT_STATUS } from '../constants/status.js';
 import { ORDER_EVENTS, emit } from '../domain/orderEvents.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
 
 /**
  * ==========================================================================
@@ -480,6 +481,9 @@ export async function createFromQuotation(
   if (!session) {
     throw ApiError.internal('createFromQuotation must run inside the caller transaction');
   }
+  // Phase 3: checked again here, because this is the only door a wholesale
+  // order comes through. A no-op while verification is not enforced.
+  await assertApprovedBuyer(buyerId);
   if (!quotation || !version) {
     throw ApiError.internal('createFromQuotation requires a quotation and its accepted version');
   }

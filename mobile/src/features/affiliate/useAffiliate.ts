@@ -7,10 +7,8 @@ import type {
   AffiliateDashboard,
   AffiliateMe,
   AffiliatePayout,
-  AffiliateProfile,
   PayoutDestination,
   PayoutDestinationInput,
-  RegisterAffiliateInput,
 } from './types';
 
 /**
@@ -28,8 +26,10 @@ import type {
  * is. There is no multiplication in this file, which is what keeps this screen
  * from disagreeing with what an affiliate is actually paid.
  *
- * WHAT THE APP SENDS IS SMALL ON PURPOSE. Joining sends a name and two optional
- * lines. A payout request sends an idempotency key and nothing else: no amount,
+ * NOBODY JOINS FROM HERE. The one place to apply is the Create Account screen
+ * (`POST /auth/register` with an `affiliateApplication`).
+ *
+ * WHAT THE APP SENDS IS SMALL ON PURPOSE. A payout request sends an idempotency key and nothing else: no amount,
  * no destination, no choice of commissions. The server works out the rest from
  * the signed-in account, so there is no field through which a request could
  * name somebody else's money.
@@ -41,7 +41,6 @@ import type {
 
 /** `/api/v1/affiliate/*` — `server/src/modules/affiliate/affiliate.routes.js`. */
 const PATHS = {
-  register: '/affiliate/register',
   me: '/affiliate/me',
   dashboard: '/affiliate/dashboard',
   attribute: '/affiliate/attribute',
@@ -68,8 +67,8 @@ export const affiliateKeys = {
  * The caller's affiliate profile, or `null` when they have not joined.
  *
  * `GET /me` answers for a non-affiliate too, with `isRegistered: false` rather
- * than a 404, so a screen chooses between "join the programme" and "your
- * dashboard" from one call and never has to treat an error as a state.
+ * than a 404, so a screen chooses between "no affiliate account" and the
+ * application's status from one call and never has to treat an error as a state.
  */
 /**
  * `enabled` lets a screen other than the affiliate one (the Profile) ask only
@@ -185,25 +184,22 @@ export function useAffiliatePayouts() {
  * -------------------------------------------------------------------------- */
 
 /**
- * Apply to join.
+ * Whether the affiliate programme is open to new applications, as a Super Admin
+ * set it — `GET /auth/registration-options`, public (the Create Account screen
+ * is signed out) and always read fresh.
  *
- * Joining grants the AFFILIATE role on the server, and with it the permissions
- * the commission and payout routes check — so the signed-in user held by the
- * app is out of date the moment this succeeds, and is read again. A failure to
- * re-read is not a failure to join, so it is not allowed to look like one.
+ * There is no "join" hook: the one way to apply is `POST /auth/register` with
+ * an `affiliateApplication`, sent by the Create Account screen.
  */
-export function useRegisterAffiliate() {
-  const queryClient = useQueryClient();
-  const { refreshProfile } = useAuth();
-
-  return useMutation({
-    retry: 0,
-    mutationFn: (input: RegisterAffiliateInput) =>
-      api.post<{ affiliate: AffiliateProfile }>(PATHS.register, input),
-    onSuccess: async () => {
-      await refreshProfile().catch(() => null);
-      await queryClient.invalidateQueries({ queryKey: affiliateKeys.all });
-    },
+export function useRegistrationOptions() {
+  return useQuery({
+    queryKey: ['auth', 'registration-options'] as const,
+    queryFn: ({ signal }) =>
+      api.get<{ affiliateRegistrationOpen: boolean; b2bVerificationRequired?: boolean }>(
+        '/auth/registration-options',
+        { signal },
+      ),
+    staleTime: 0,
   });
 }
 

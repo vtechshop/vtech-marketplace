@@ -372,7 +372,7 @@ function queueLabel(queue: Queue): string {
   return `${queue.label}: ${queue.count}, ${waiting ? 'waiting' : 'clear'}. ${queue.description}${locked}`;
 }
 
-/** The six review queues: a 2×3 grid while anything waits, one calm line when nothing does. */
+/** The review queues (seven, with business buyers): a two-column grid while anything waits, one calm line when nothing does. */
 function AttentionGrid({ queues, waiting, go }: { queues: Queue[]; waiting: Queue[]; go: Go }) {
   const clear = waiting.length === 0;
 
@@ -380,7 +380,7 @@ function AttentionGrid({ queues, waiting, go }: { queues: Queue[]; waiting: Queu
     <View style={{ gap: spacing.sm }} testID="admin-attention">
       <SectionHeading
         title="Needs attention"
-        hint={clear ? 'All six clear' : `${waiting.length} of ${queues.length} queues waiting`}
+        hint={clear ? 'All clear' : `${waiting.length} of ${queues.length} queues waiting`}
         hintTestID="admin-attention-status"
       />
 
@@ -395,7 +395,7 @@ function AttentionGrid({ queues, waiting, go }: { queues: Queue[]; waiting: Queu
             <View style={{ flex: 1 }}>
               <AppText variant="bodyStrong">Nothing needs you right now</AppText>
               <AppText variant="caption" color={colors.muted}>
-                All six queues are at zero.
+                {`All ${queues.length} queues are at zero.`}
               </AppText>
             </View>
           </Row>

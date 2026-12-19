@@ -10,6 +10,7 @@ import { createStateMachine } from '../utils/stateMachine.js';
 import { CHANNELS, QUOTE_STATUS, RFQ_STATUS } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
+import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
 
 /**
  * ==========================================================================
@@ -180,10 +181,19 @@ function assertActionable(rfq) {
  * listing the seller has not opened to RFQs would otherwise sit in their inbox
  * as an obligation they never took on.
  *
- * MOQ is deliberately NOT enforced here. An RFQ is where a buyer asks for terms,
- * including terms below the published minimum; enforcing MOQ at this point would
- * make the entire negotiation feature unreachable for exactly the buyers it
- * exists for. It is enforced at ORDER conversion, on the agreed quantity.
+ * EVERY ITEM IS CHECKED, AND ALL PROBLEMS ARE TOLD AT ONCE (422)
+ * ----------------------------------------------------------------
+ * Each line is answered with a field error under its own name
+ * (`body.lines.<i>.productId` / `.quantity`), the shape the validation
+ * middleware uses, so the website and the app show it under that item:
+ *
+ *   - the product must be an eligible wholesale listing: visible in the B2B
+ *     channel and open to quote requests. A missing, hidden or suspended
+ *     supplier's listing reads exactly like one that does not exist;
+ *   - the quantity must meet the listing's minimum order (and its maximum,
+ *     when it publishes one) — the same rule order conversion holds;
+ *   - every item must come from ONE supplier: the supplier of the first item.
+ *     An RFQ goes to one supplier; a product from another needs its own request.
  *
  * @param {string} buyerId
  * @param {object} input
@@ -192,24 +202,55 @@ function assertActionable(rfq) {
 export async function create(buyerId, input, { req } = {}) {
   const { lines = [], requirements, notes, delivery = {}, expiresAt, submit = true } = input;
 
+  // Phase 3: only an approved business buyer starts a request (no-op while not enforced).
+  await assertApprovedBuyer(buyerId);
+
   if (!Array.isArray(lines) || lines.length === 0) {
-    throw ApiError.badRequest('An RFQ needs at least one product line');
+    throw ApiError.validation('An RFQ needs at least one product', [
+      { field: 'body.lines', message: 'Choose at least one product', code: 'custom' },
+    ]);
   }
 
   const resolved = [];
-  const sellers = new Set();
+  const problems = [];
+  const lineSellers = [];
+  const problem = (index, field, message) =>
+    problems.push({ field: `body.lines.${index}.${field}`, message, code: 'custom' });
 
-  for (const line of lines) {
+  for (const [index, line] of lines.entries()) {
     // Through the contract, so B2B visibility and channel configuration are
-    // re-checked rather than assumed. Throws 404 for anything not visible.
-    // eslint-disable-next-line no-await-in-loop
-    const product = await productService.getForBuyer(line.productId, { channel: CHANNELS.B2B });
-
-    if (!productService.isRfqEnabled(product)) {
-      throw ApiError.badRequest(`${product.name} is not accepting quotation requests.`);
+    // re-checked rather than assumed. A listing the buyer may not see throws
+    // 404, which here becomes this item's own error.
+    let product;
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      product = await productService.getForBuyer(line.productId, { channel: CHANNELS.B2B });
+    } catch (error) {
+      if (error?.statusCode !== 404) throw error;
+      problem(index, 'productId', 'This product is not available for wholesale quotation requests');
+      lineSellers.push(null);
+      continue;
     }
 
-    sellers.add(product.seller.toString());
+    lineSellers.push(product.seller.toString());
+
+    if (!productService.isRfqEnabled(product)) {
+      problem(index, 'productId', `${product.name} is not accepting quotation requests.`);
+      continue;
+    }
+
+    const moq = product.b2b?.moq ?? null;
+    const max = product.b2b?.maxOrderQuantity ?? null;
+    // "piece" / "pieces", from the listing's own unit — as the forms word it.
+    const unit = (count) => {
+      const word = product.b2b?.moqUnit || 'unit';
+      return count === 1 || word.endsWith('s') ? word : `${word}s`;
+    };
+    if (moq != null && line.quantity < moq) {
+      problem(index, 'quantity', `Minimum order is ${moq} ${unit(moq)}`);
+    } else if (max != null && line.quantity > max) {
+      problem(index, 'quantity', `Maximum order is ${max} ${unit(max)}`);
+    }
 
     resolved.push({
       product: product.id,
@@ -223,16 +264,34 @@ export async function create(buyerId, input, { req } = {}) {
       name: product.name,
       sku: product.sku,
       image: product.media?.find((asset) => asset.kind === 'IMAGE')?.url ?? null,
-      moqAtRequest: product.b2b?.moq ?? null,
+      moqAtRequest: moq,
       moqUnit: product.b2b?.moqUnit ?? null,
       notes: line.notes ?? null,
     });
   }
 
+  // One supplier: the first item's. Every item from another is named.
+  const supplierOfRequest = lineSellers.find(Boolean) ?? null;
+  const sellers = new Set(lineSellers.filter(Boolean));
   if (sellers.size > 1) {
-    throw ApiError.badRequest(
-      'An RFQ goes to one supplier. Send a separate request for each supplier — ' +
-        'they negotiate independently and must not see each other.',
+    lineSellers.forEach((sellerOfLine, index) => {
+      if (sellerOfLine && sellerOfLine !== supplierOfRequest) {
+        problem(
+          index,
+          'productId',
+          'This product is from a different supplier. An RFQ goes to one supplier — send a separate request for it.',
+        );
+      }
+    });
+  }
+
+  if (problems.length > 0) {
+    throw ApiError.validation(
+      sellers.size > 1
+        ? 'An RFQ goes to one supplier. Send a separate request for each supplier — ' +
+            'they negotiate independently and must not see each other.'
+        : 'Some items in this request need attention',
+      problems,
     );
   }
 
@@ -314,6 +373,8 @@ export async function submit(rfqId, buyerId, { req } = {}) {
     throw ApiError.conflict(`An RFQ that is ${rfq.status} cannot be submitted.`);
   }
 
+  await assertApprovedBuyer(buyerId);
+
   rfqStateMachine.assertTransition(RFQ_STATUS.DRAFT, RFQ_STATUS.NEW);
   const now = new Date();
   const sent = await RFQ.findOneAndUpdate(
@@ -379,6 +440,7 @@ export async function withdraw(rfqId, buyerId, { reason, req } = {}) {
 export async function answerClarification(rfqId, buyerId, { clarificationId, answer, req } = {}) {
   const rfq = await getForBuyer(rfqId, buyerId);
   assertActionable(rfq);
+  await assertApprovedBuyer(buyerId);
 
   const entry = rfq.clarifications.id(clarificationId);
   if (!entry) throw ApiError.notFound('Clarification not found');

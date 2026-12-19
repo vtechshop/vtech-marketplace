@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { authed, api, registerAndLogin } from '../helpers/api.js';
-import { makeSeller, makeProduct, b2bConfig, addressInput } from '../helpers/factories.js';
+import { makeSeller, makeProduct, b2bConfig, addressInput, rfqDelivery } from '../helpers/factories.js';
 import { CHANNELS, PRODUCT_STATUS, PAYMENT_TXN_STATUS, PAYMENT_STATUS } from '../../src/constants/status.js';
 import { ROLES } from '../../src/constants/roles.js';
 import { toMinor } from '../../src/utils/money.js';
@@ -99,7 +99,7 @@ async function settledOrder({ quantity = 100, unitPrice = toMinor('92.00') } = {
 
   const rfq = await authed(buyer.token)
     .post(`${BUYER}/rfqs`)
-    .send({ lines: [{ productId: product.id, quantity }] });
+    .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity }] });
 
   const quotation = await authed(supplier.token)
     .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
@@ -433,7 +433,7 @@ describe('a refund callback that is not trustworthy', () => {
 
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 100 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 100 }] });
     const quotation = await authed(supplier.token)
       .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
       .send({
@@ -489,7 +489,7 @@ describe('nothing else changes', () => {
 
     const rfq = await authed(buyer.token)
       .post(`${BUYER}/rfqs`)
-      .send({ lines: [{ productId: product.id, quantity: 50 }] });
+      .send({ delivery: rfqDelivery(), lines: [{ productId: product.id, quantity: 50 }] });
     const quotation = await authed(supplier.token)
       .post(`${VENDOR_B2B}/rfqs/${rfq.body.data.rfq.id}/quotations`)
       .send({

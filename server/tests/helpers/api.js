@@ -1,6 +1,8 @@
 import request from 'supertest';
 import app from '../../src/app.js';
 import { SELF_ASSIGNABLE_ROLES, ROLES } from '../../src/constants/roles.js';
+import PlatformSetting, { SETTINGS_KEY } from '../../src/models/PlatformSetting.js';
+import platformSettingsService from '../../src/services/platformSettings.service.js';
 
 /**
  * HTTP-level test helpers.
@@ -15,6 +17,82 @@ import { SELF_ASSIGNABLE_ROLES, ROLES } from '../../src/constants/roles.js';
  */
 
 export const api = () => request(app);
+
+/**
+ * Open or close the affiliate programme, as the Super Admin switch does.
+ *
+ * Written straight to the settings document (and the cache dropped) so a test
+ * about affiliates does not need an administrator account just to set the
+ * scene. The switch itself is tested through the admin API.
+ */
+export async function setAffiliateProgrammeOpen(open) {
+  await PlatformSetting.current();
+  await PlatformSetting.updateOne(
+    { key: SETTINGS_KEY },
+    { $set: { 'affiliateProgramme.open': open } },
+  );
+  platformSettingsService.invalidate();
+}
+
+/**
+ * Phase 3. Set business buyer verification settings (e.g. `{ enforced: true }`),
+ * as the Super Admin switch does, straight to the settings document. OFF is
+ * the default, so every test that does not call this sees legacy behaviour.
+ */
+export async function setB2bVerification(patch = {}) {
+  await PlatformSetting.current();
+  const $set = {};
+  for (const [key, value] of Object.entries(patch)) $set[`b2bVerification.${key}`] = value;
+  await PlatformSetting.updateOne({ key: SETTINGS_KEY }, { $set });
+  platformSettingsService.invalidate();
+}
+
+/**
+ * Create an account the one way an affiliate application is made: "Affiliate"
+ * on the Create Account page. Opens the programme first.
+ *
+ * Returns the signed-in applicant and their PENDING application. The account
+ * holds no affiliate role until an administrator approves it.
+ */
+export async function applyAsAffiliate({
+  displayName,
+  password = 'TestPass123',
+  website,
+  promotionMethod,
+} = {}) {
+  await setAffiliateProgrammeOpen(true);
+  const email = uniqueEmail();
+
+  const response = await api()
+    .post('/api/v1/auth/register')
+    .send({
+      firstName: 'Api',
+      lastName: 'Tester',
+      email,
+      password,
+      affiliateApplication: {
+        displayName: displayName ?? `Api Tester Affiliate ${email.split('@')[0]}`,
+        ...(website !== undefined && { website }),
+        ...(promotionMethod !== undefined && { promotionMethod }),
+      },
+    });
+
+  if (response.status !== 201) {
+    throw new Error(
+      `applyAsAffiliate failed: ${response.status} ${JSON.stringify(response.body)}`,
+    );
+  }
+
+  return {
+    token: response.body.data.accessToken,
+    user: response.body.data.user,
+    email,
+    password,
+    affiliate: response.body.data.affiliate,
+    affiliateId: response.body.data.affiliate.id,
+    code: response.body.data.affiliate.referralCode,
+  };
+}
 
 let seq = 0;
 const uniqueEmail = () => {
@@ -77,44 +155,18 @@ export async function registerAndLogin({ role = 'CUSTOMER', password = 'TestPass
   }
 
   /**
-   * AFFILIATE, BY THE SAME ROAD.
+   * AFFILIATE: a role nobody can claim, and nobody gets by applying.
    *
-   * The role is granted by `POST /affiliate/register`, in the transaction that
-   * creates the AffiliateProfile. So a test affiliate registers, joins the
-   * programme, and signs in again — and the profile it leaves behind is
-   * PENDING, which is where a real applicant genuinely starts. A test that
-   * needs an ACTIVE one has an administrator activate it, because that is the
-   * only way an affiliate becomes active in the product.
+   * An affiliate applies on the Create Account page, which opens a PENDING
+   * application on a customer account and grants NO affiliate role; the role
+   * comes with an administrator's approval. A test asking for an affiliate
+   * therefore gets exactly what a real applicant has: a fresh account (made by
+   * `applyAsAffiliate`, not the account registered above) and a PENDING
+   * application. A test that needs an ACTIVE one has an administrator activate
+   * it, the only way an affiliate becomes active in the product.
    */
   if (role === ROLES.AFFILIATE) {
-    const joined = await api()
-      .post('/api/v1/affiliate/register')
-      .set('Authorization', `Bearer ${response.body.data.accessToken}`)
-      .send({ displayName: `Api Tester Affiliate ${email.split('@')[0]}` });
-
-    if (joined.status !== 201) {
-      throw new Error(
-        `registerAndLogin could not join the affiliate programme: ${joined.status} ${JSON.stringify(joined.body)}`,
-      );
-    }
-
-    // The token in hand predates the grant, exactly as in the seller case.
-    const affiliateSignIn = await api().post('/api/v1/auth/login').send({ email, password });
-
-    if (affiliateSignIn.status !== 200) {
-      throw new Error(
-        `registerAndLogin could not sign the new affiliate back in: ${affiliateSignIn.status} ${JSON.stringify(affiliateSignIn.body)}`,
-      );
-    }
-
-    return {
-      token: affiliateSignIn.body.data.accessToken,
-      user: affiliateSignIn.body.data.user,
-      email,
-      password,
-      // PENDING, as `/affiliate/register` leaves it.
-      affiliate: joined.body.data.affiliate,
-    };
+    return applyAsAffiliate({ password });
   }
 
   if (role !== ROLES.VENDOR) {

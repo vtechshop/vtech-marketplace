@@ -23,6 +23,7 @@ import {
   useDeleteProductMedia,
 } from '@/features/vendor/useVendorProducts';
 import { useInventory, useAdjustStock } from '@/features/vendor/useInventory';
+import { LIMITS, checkProductDescription, checkProductName } from '@/lib/fieldRules';
 
 /**
  * Create and edit one product.
@@ -244,12 +245,21 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
 
   const submit = async (event) => {
     event.preventDefault();
+    if (createProduct.isPending) return;
     setFormError(null);
     setFieldErrors({});
 
+    // The server's own rules (lib/fieldRules.js), checked before sending.
+    const name = checkProductName(form.name);
+    const description = checkProductDescription(form.description);
+    if (name.error || description.error) {
+      setFieldErrors({ name: name.error ?? undefined, description: description.error ?? undefined });
+      return;
+    }
+
     try {
       const product = await createProduct.mutateAsync({
-        name: form.name,
+        name: name.value,
         sku: form.sku,
         brand: form.brand || undefined,
         category: form.category,
@@ -285,12 +295,12 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
             {formError && <Alert tone="danger">{formError}</Alert>}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="Product name" name="name" value={form.name} onChange={change} error={fieldErrors.name} required />
-              <Input label="SKU" name="sku" value={form.sku} onChange={change} error={fieldErrors.sku} hint="Unique within your catalogue" required />
+              <Input label="Product name" name="name" value={form.name} onChange={change} error={fieldErrors.name} maxLength={LIMITS.productName.max} required />
+              <Input label="SKU" name="sku" value={form.sku} onChange={change} error={fieldErrors.sku} hint="Unique within your catalogue" maxLength={60} required />
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Input label="Brand" name="brand" value={form.brand} onChange={change} error={fieldErrors.brand} />
+              <Input label="Brand" name="brand" value={form.brand} onChange={change} error={fieldErrors.brand} maxLength={120} />
               <Select
                 label="Category"
                 name="category"
@@ -314,10 +324,14 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
               <textarea
                 name="description"
                 rows={4}
+                maxLength={LIMITS.productDescription.max}
                 value={form.description}
                 onChange={change}
                 className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
               />
+              {fieldErrors.description && (
+                <span role="alert" className="text-xs font-normal text-danger">{fieldErrors.description}</span>
+              )}
             </label>
 
             <fieldset className="grid gap-4 sm:grid-cols-3">
@@ -506,6 +520,8 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
     warrantyCoverage: product.warranty?.coverage ?? '',
   });
   const [saved, setSaved] = useState(false);
+  // A rule the details break, found before sending (lib/fieldRules.js).
+  const [nameProblem, setNameProblem] = useState(null);
   const [addingCategory, setAddingCategory] = useState(false);
 
   /** The details as the API takes them. No months, no warranty: it is removed, not guessed. */
@@ -546,16 +562,28 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
+            if (update.isPending) return;
+            // The server's own rules (lib/fieldRules.js), checked before sending.
+            const problem =
+              checkProductName(form.name).error ??
+              checkProductDescription(form.shortDescription, {
+                label: 'Short description',
+                max: LIMITS.productShortDescription.max,
+              }).error ??
+              checkProductDescription(form.description).error;
+            setNameProblem(problem);
+            if (problem) return;
             await update.mutateAsync({ productId: product.id, patch: toPatch(form) });
             setSaved(true);
           }}
         >
+          {nameProblem && <Alert tone="danger">{nameProblem}</Alert>}
           {update.isError && <Alert tone="danger">{update.error.message}</Alert>}
           {saved && <Alert tone="success">Saved.</Alert>}
 
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Name" name="name" value={form.name} onChange={change} disabled={!editable} />
-            <Input label="Brand" name="brand" value={form.brand} onChange={change} disabled={!editable} />
+            <Input label="Name" name="name" value={form.name} onChange={change} disabled={!editable} maxLength={LIMITS.productName.max} />
+            <Input label="Brand" name="brand" value={form.brand} onChange={change} disabled={!editable} maxLength={120} />
           </div>
 
           <Select
@@ -575,13 +603,14 @@ function CommonPanel({ product, categories, categoryQuery, editable }) {
             categories={categories}
           />
 
-          <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} />
+          <Input label="Short description" name="shortDescription" value={form.shortDescription} onChange={change} disabled={!editable} maxLength={LIMITS.productShortDescription.max} />
 
           <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
             Description
             <textarea
               name="description"
               rows={5}
+              maxLength={LIMITS.productDescription.max}
               value={form.description}
               onChange={change}
               disabled={!editable}
