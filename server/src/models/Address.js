@@ -82,6 +82,23 @@ const addressSchema = new Schema(
     },
 
     /**
+     * Where the customer was when they pressed "Use current location" on the
+     * form, if they did and kept it. Optional and never required: a typed
+     * address has none. Stored only through the ordinary save, never on its
+     * own. Not copied onto orders (order.service snapshots named fields).
+     */
+    location: {
+      type: new Schema(
+        {
+          latitude: { type: Number, required: true, min: -90, max: 90 },
+          longitude: { type: Number, required: true, min: -180, max: 180 },
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+
+    /**
      * Exactly one default per user is an invariant the service enforces inside
      * a transaction. A partial unique index cannot express it on its own,
      * because "zero defaults" is also legal (a user with no addresses).
@@ -141,6 +158,9 @@ addressSchema.methods.toPublicJSON = function toPublicJSON() {
     country: this.country,
     pincode: this.pincode,
     isDefault: this.isDefault,
+    location: this.location
+      ? { latitude: this.location.latitude, longitude: this.location.longitude }
+      : null,
     singleLine: this.toSingleLine(),
     createdAt: this.createdAt,
     updatedAt: this.updatedAt,

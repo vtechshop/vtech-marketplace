@@ -4,12 +4,14 @@ import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireOwnership } from '../../../middleware/resourceOwnership.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
+import { reverseGeocodeLimiter } from '../../../middleware/rateLimiter.js';
 import Address from '../../../models/Address.js';
 import * as addressController from './address.controller.js';
 import {
   createAddressSchema,
   updateAddressSchema,
   addressIdSchema,
+  reverseGeocodeQuerySchema,
 } from './address.validation.js';
 
 /**
@@ -39,6 +41,18 @@ router
     validate({ body: createAddressSchema }),
     addressController.createAddress,
   );
+
+/**
+ * "Use current location": a draft address for the given coordinates. Declared
+ * before '/:addressId' so the path is never read as an address id.
+ */
+router.get(
+  '/reverse-geocode',
+  authorize(PERMISSIONS.ADDRESS_MANAGE),
+  reverseGeocodeLimiter,
+  validate({ query: reverseGeocodeQuerySchema }),
+  addressController.reverseGeocodeLocation,
+);
 
 router
   .route('/:addressId')

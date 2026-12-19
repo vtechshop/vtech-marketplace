@@ -1,6 +1,7 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated } from '../../../utils/ApiResponse.js';
 import * as addressService from './address.service.js';
+import { reverseGeocode } from '../../../services/geocoding/reverseGeocode.service.js';
 
 /**
  * HTTP layer for the address book.
@@ -80,5 +81,25 @@ export const deleteAddress = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: 'Address deleted',
     data: result,
+  });
+});
+
+/**
+ * A DRAFT address for the coordinates the browser gave — never saved here.
+ * Always 200: an unresolved lookup is an answer (`resolved: false` and why),
+ * and the form falls back to manual entry with the coordinates kept.
+ */
+export const reverseGeocodeLocation = asyncHandler(async (req, res) => {
+  const { lat: latitude, lng: longitude } = req.validated.query;
+  const result = await reverseGeocode({ latitude, longitude });
+
+  return sendSuccess(res, {
+    message: result.resolved ? 'Address found for this location' : 'No address found for this location',
+    data: {
+      resolved: result.resolved,
+      reason: result.resolved ? null : result.reason,
+      address: result.resolved ? result.address : null,
+      location: { latitude, longitude },
+    },
   });
 });

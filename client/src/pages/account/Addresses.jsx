@@ -35,6 +35,16 @@ export function Addresses() {
   const removeAddress = useDeleteAddress();
 
   const [editing, setEditing] = useState(null); // null | 'new' | address
+  /**
+   * True when the new-address form was opened by "Use current location": the
+   * form then asks the browser for the position at once — still in answer to
+   * the customer's own click. "Add address" opens the same form without it.
+   */
+  const [locateOnOpen, setLocateOnOpen] = useState(false);
+  const openNew = (withLocation) => {
+    setLocateOnOpen(withLocation);
+    setEditing('new');
+  };
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [actionError, setActionError] = useState(null);
 
@@ -81,9 +91,19 @@ export function Addresses() {
             Where your orders are sent. The default is preselected at checkout.
           </p>
         </div>
-        <Button onClick={() => setEditing('new')} disabled={isFull}>
-          Add address
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="secondary"
+            onClick={() => openNew(true)}
+            disabled={isFull}
+            data-testid="use-current-location"
+          >
+            Use current location
+          </Button>
+          <Button onClick={() => openNew(false)} disabled={isFull}>
+            Add address
+          </Button>
+        </div>
       </section>
 
       {isFull && (
@@ -111,7 +131,7 @@ export function Addresses() {
         <EmptyState
           title="No addresses saved yet"
           description="Add a delivery address so checkout can be a single step."
-          action={<Button onClick={() => setEditing('new')}>Add your first address</Button>}
+          action={<Button onClick={() => openNew(false)}>Add your first address</Button>}
         />
       )}
 
@@ -178,6 +198,8 @@ export function Addresses() {
             onSubmit={handleSubmit}
             onCancel={() => setEditing(null)}
             isSubmitting={createAddress.isPending || updateAddress.isPending}
+            allowLocation
+            locateOnOpen={editing === 'new' && locateOnOpen}
           />
         )}
       </Modal>

@@ -125,6 +125,19 @@ export const searchLimiter = rateLimit({
 });
 
 /**
+ * "Use current location" address lookups. Per signed-in customer: a person
+ * presses the button a handful of times; a loop pressing it is trying to use
+ * the server as a free geocoding proxy (and would breach the provider's
+ * one-request-a-second rule for everyone).
+ */
+export const reverseGeocodeLimiter = rateLimit({
+  ...baseOptions,
+  windowMs: 10 * 60 * 1000,
+  limit: 30,
+  keyGenerator: (req) => (req.auth?.userId ? `user:${req.auth.userId}` : ipKeyGenerator(req.ip)),
+});
+
+/**
  * Sponsored ad event reports (Phase I).
  *
  * Higher than the webhook limiter because a browsing session legitimately

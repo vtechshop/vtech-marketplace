@@ -369,6 +369,17 @@ const envSchema = z.object({
   // It never approves, rejects or publishes anything. `off` (the default)
   // queues nothing; `mock` is deterministic, makes no network request, and is
   // for development and tests; `gemini` is the real reviewer.
+  // Reverse geocoding for "Use current location" on the address form: turns a
+  // customer's coordinates into an address they then check and save. 'off'
+  // (the default) never calls anyone — the form still keeps the coordinates
+  // and asks the customer to type the address. 'nominatim' calls the
+  // OpenStreetMap Nominatim API (or REVERSE_GEOCODING_URL, for a self-hosted
+  // or commercial Nominatim-compatible service). No key is needed or stored.
+  REVERSE_GEOCODING_PROVIDER: z.enum(['off', 'nominatim']).default('off'),
+  REVERSE_GEOCODING_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.string().url().optional(),
+  ),
   AI_REVIEW_PROVIDER: z.enum(['off', 'mock', 'gemini']).default('off'),
   // Server-side only. Never referenced by the web or mobile app, and never
   // logged: the redaction list matches `api_key` in a key's name.

@@ -162,6 +162,8 @@ export const ENDPOINTS = Object.freeze({
       create: '/customer/addresses',
       byId: (addressId) => `/customer/addresses/${addressId}`,
       setDefault: (addressId) => `/customer/addresses/${addressId}/default`,
+      // A draft address for "Use current location" — saves nothing.
+      reverseGeocode: '/customer/addresses/reverse-geocode',
     },
   },
 
