@@ -37,6 +37,7 @@ import { assertLocalHttpUrl, assertLocalMongoUri, NotLocalTargetError } from '..
 import { Actor, apiIsUp, evidence, DEFAULT_BASE } from './audit/apiClient.js';
 import { writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { gstinCheckCharacter } from '../src/modules/shared/fieldRules.js';
 
 /* -------------------------------------------------------------------------- */
 /* Guards                                                                     */
@@ -431,7 +432,8 @@ function demoVerificationDetails(vendor) {
     contactPerson: 'Operations desk',
     businessEmail: `${label.toLowerCase()}.business@example.com`,
     businessPhone: '+91 98400 00000',
-    gstNumber: `33${panNumber}1Z5`,
+    // The 15th character is a checksum the GSTIN rule verifies (shared/fieldRules.js).
+    gstNumber: `33${panNumber}1Z${gstinCheckCharacter(`33${panNumber}1Z`)}`,
     panNumber,
   };
 }

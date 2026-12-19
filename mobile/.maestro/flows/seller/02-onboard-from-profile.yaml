@@ -232,7 +232,7 @@ name: Seller 02 - a customer applies to sell from Profile, with validation
     file: parts/retype.yaml
     env:
       FIELD: seller-gstin
-      VALUE: 33ABCDE1234F1Z5
+      VALUE: 33ABCDE1234F1Z7
 - scrollUntilVisible:
     element:
       id: "seller-register-submit"
