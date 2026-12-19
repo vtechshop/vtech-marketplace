@@ -16,7 +16,7 @@ import {
   checkCity,
   checkEmail,
   checkGstin,
-  checkIndianPhone,
+  checkIndianMobile,
   checkPersonName,
   checkPincode,
   checkState,
@@ -169,7 +169,8 @@ function RegisterForm() {
     const { errors, values } = validateForm({
       businessName: checkBusinessName(form.businessName),
       contactPerson: checkPersonName(form.contactPerson, { label: 'Contact person', ...optional }),
-      businessPhone: checkIndianPhone(form.businessPhone, { label: 'Business phone', ...optional }),
+      // A mobile, like the server (the seller checklist counts only a 10-digit mobile).
+      businessPhone: checkIndianMobile(form.businessPhone, { label: 'Business phone', ...optional }),
       businessEmail: checkEmail(form.businessEmail, { label: 'Business email', ...optional }),
       gstNumber: checkGstin(form.gstNumber, optional),
       'address.line1': checkAddressLine(form.line1, { label: 'Address', ...optional }),
@@ -272,7 +273,7 @@ function RegisterForm() {
             keyboardType="phone-pad"
             textContentType="telephoneNumber"
             maxLength={LIMITS.phone.max}
-            hint="Mobile number, or landline with STD code"
+            hint="10 digits, e.g. 9876543210"
             error={fieldErrors.businessPhone || undefined}
             testID="seller-business-phone"
           />

@@ -170,6 +170,8 @@ export const ENDPOINTS = Object.freeze({
       create: '/customer/addresses',
       byId: (addressId) => `/customer/addresses/${addressId}`,
       setDefault: (addressId) => `/customer/addresses/${addressId}/default`,
+      // A draft address for "Use current location" — saves nothing.
+      reverseGeocode: '/customer/addresses/reverse-geocode',
     },
   },
 
@@ -276,6 +278,10 @@ export const ENDPOINTS = Object.freeze({
         `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/ship`,
       trackingEvents: (orderId, shipmentId) =>
         `/vendor/b2b/orders/${orderId}/shipments/${shipmentId}/events`,
+      // The seller's own delivery partner — one per seller, every order.
+      deliveryPartner: '/vendor/b2b/delivery-partner',
+      deliveryPartnerTest: '/vendor/b2b/delivery-partner/test',
+      bookShipment: (id) => `/vendor/b2b/orders/${id}/shipments/book`,
       disputes: '/vendor/b2b/disputes',
       disputeById: (id) => `/vendor/b2b/disputes/${id}`,
       disputeResponses: (id) => `/vendor/b2b/disputes/${id}/responses`,

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Input, Select } from '@/components/ui/Input';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
@@ -13,6 +13,7 @@ import {
   checkText,
 } from '@/lib/fieldRules';
 import { validateForm } from '@/lib/validateForm';
+import { useCurrentLocation } from './useCurrentLocation';
 
 /**
  * Create / edit form for one address.
@@ -73,8 +74,23 @@ function changedFields(current, original) {
   );
 }
 
-export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
+/** The fields a located address may fill. Name, phone, label and type are the customer's. */
+const LOCATED_FIELDS = ['line1', 'line2', 'city', 'state', 'pincode', 'country'];
+
+const formatCoordinate = (value) => value.toFixed(5);
+
+/**
+ * `allowLocation` adds "Use current location" to a NEW address (never to an
+ * edit). `locateOnOpen` starts it straight away — used when the customer
+ * pressed "Use current location" on the page, so the permission request still
+ * follows their own click.
+ */
+export function AddressForm({ address, onSubmit, onCancel, isSubmitting, allowLocation = false, locateOnOpen = false }) {
   const isEdit = Boolean(address);
+  const offersLocation = allowLocation && !isEdit;
+  const geo = useCurrentLocation();
+  /** Coordinates the customer kept; sent only with their own "Save address". */
+  const [location, setLocation] = useState(null);
 
   const [form, setForm] = useState(() =>
     address
@@ -96,6 +112,35 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
   const [fieldErrors, setFieldErrors] = useState({});
   const [formError, setFormError] = useState(null);
 
+  const fillFromCurrentLocation = async () => {
+    const result = await geo.locate();
+    if (!result) return; // a newer press took over
+    if (result.status === 'resolved' || result.status === 'partial') setLocation(result.location);
+    if (result.status === 'resolved') {
+      // Overwrite only the address fields, and only with what was found.
+      const found = Object.fromEntries(
+        LOCATED_FIELDS.filter((key) => result.address[key]).map((key) => [key, result.address[key]]),
+      );
+      setForm((current) => ({ ...current, ...found }));
+      setFieldErrors((current) => ({ ...current, ...Object.fromEntries(Object.keys(found).map((key) => [key, undefined])) }));
+    }
+  };
+
+  const forgetLocation = () => {
+    setLocation(null);
+    geo.reset();
+  };
+
+  // "Use current location" pressed on the page: start once, on open.
+  const startedOnOpen = useRef(false);
+  useEffect(() => {
+    if (!offersLocation || !locateOnOpen || startedOnOpen.current) return;
+    startedOnOpen.current = true;
+    fillFromCurrentLocation();
+    // Runs once on open by design; fillFromCurrentLocation is safe to call once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleChange = (event) => {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
@@ -108,7 +153,9 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
     setFormError(null);
     setFieldErrors({});
 
-    const payload = { ...(isEdit ? changedFields(form, address) : form) };
+    // The location (from "Use current location") is sent as given; the checks
+    // below run on the typed fields only.
+    const payload = isEdit ? { ...changedFields(form, address) } : { ...form, ...(location && { location }) };
 
     if (isEdit && Object.keys(payload).length === 0) {
       setFormError('Nothing has changed yet.');
@@ -140,6 +187,10 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
       {formError && <Alert tone="danger">{formError}</Alert>}
+
+      {offersLocation && (
+        <LocationPanel geo={geo} location={location} onLocate={fillFromCurrentLocation} onForget={forgetLocation} />
+      )}
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Input
@@ -271,6 +322,61 @@ export function AddressForm({ address, onSubmit, onCancel, isSubmitting }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+/**
+ * The "Use current location" button and what came of it. Every state leaves
+ * the fields below editable; none of them blocks saving a typed address.
+ */
+function LocationPanel({ geo, location, onLocate, onForget }) {
+  const coordinates = location
+    ? `${formatCoordinate(location.latitude)}, ${formatCoordinate(location.longitude)}`
+    : null;
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="location-panel" data-status={geo.status}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={onLocate}
+          isLoading={geo.isBusy}
+          disabled={geo.isBusy}
+          data-testid="form-use-current-location"
+        >
+          {geo.status === 'idle' ? 'Use current location' : 'Use current location again'}
+        </Button>
+        <span className="text-xs text-muted">Optional — you can always type the address yourself.</span>
+      </div>
+
+      <div aria-live="polite" data-testid="location-status">
+        {geo.status === 'locating' && (
+          <p className="text-sm text-muted">Finding your location… your browser may ask for permission.</p>
+        )}
+        {geo.status === 'resolving' && <p className="text-sm text-muted">Looking up the address for your location…</p>}
+        {geo.status === 'resolved' && (
+          <Alert tone="success" title="Address filled in from your location">
+            <p>Please check every field — especially the house or flat number — and edit anything that is not right before saving.</p>
+          </Alert>
+        )}
+        {geo.status === 'partial' && (
+          <Alert tone="warning" title="We found your location, but not the full address">
+            <p>Please type the address below. Your location ({coordinates}) will be saved with it.</p>
+          </Alert>
+        )}
+        {geo.status === 'error' && <Alert tone="warning">{geo.error}</Alert>}
+      </div>
+
+      {location && (
+        <p className="text-xs text-muted" data-testid="location-coordinates">
+          Location attached: {coordinates}{' '}
+          <button type="button" className="font-medium text-brand-700 underline" onClick={onForget}>
+            Don&apos;t save my location
+          </button>
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -4,6 +4,11 @@ import { SELLER_TYPES } from '../../models/SellerProfile.js';
 import { DOCUMENT_TYPES } from '../../models/SellerDocument.js';
 import { CHANNEL_VALUES, PRODUCT_STATUS_VALUES, SELLER_STATUS_VALUES } from '../../constants/status.js';
 import { fields, optionalFields } from '../shared/fields.validation.js';
+import {
+  INDIAN_MOBILE_MESSAGE,
+  INDIAN_MOBILE_PATTERN,
+  normaliseIndianMobile,
+} from '../../utils/phone.js';
 
 /**
  * Vendor request validation.
@@ -48,6 +53,27 @@ const addressSchema = z.object({
 const gstNumber = optionalFields.gstin();
 const panNumber = optionalFields.pan();
 
+/**
+ * An optional field that, when actually given, has a FORMAT to meet. Blank
+ * means "not given" — a form sends an empty string for a field left empty.
+ */
+const optionalFormatted = (schema) =>
+  z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? null : value),
+    schema.nullable().optional(),
+  );
+
+/**
+ * Phone: an Indian mobile, exactly 10 digits (`utils/phone.js`). Optional at
+ * registration like GST and PAN; mandatory at submission, where the checklist
+ * counts it only when it meets this same rule. Stored as the bare 10 digits.
+ */
+const businessPhone = optionalFormatted(
+  trimmed(20)
+    .transform(normaliseIndianMobile)
+    .pipe(z.string().regex(INDIAN_MOBILE_PATTERN, INDIAN_MOBILE_MESSAGE)),
+);
+
 export const registerSellerSchema = z.object({
   businessName: fields.businessName(),
   sellerType: z.enum(SELLER_TYPES),
@@ -55,7 +81,9 @@ export const registerSellerSchema = z.object({
   about: optional(5000),
   contactPerson: optionalFields.personName('Contact person'),
   businessEmail: optionalFields.email('Business email'),
-  businessPhone: optionalFields.phone('Business phone'),
+  // A mobile, stored as the bare 10 digits — the submission checklist counts it
+  // only by this same rule (utils/phone.js).
+  businessPhone,
   gstNumber,
   panNumber,
   businessRegistrationNumber: optional(60),

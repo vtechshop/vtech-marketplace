@@ -31,3 +31,14 @@ export function setDefaultAddress(addressId) {
 export function deleteAddress(addressId) {
   return api.delete(ENDPOINTS.customer.addresses.byId(addressId));
 }
+
+/**
+ * A DRAFT address for the coordinates the browser gave, for the customer to
+ * check and edit. Saves nothing. Always answers: `{ resolved, reason, address,
+ * location }` — an unresolved lookup is not an error.
+ */
+export function reverseGeocode({ latitude, longitude }) {
+  return api.get(ENDPOINTS.customer.addresses.reverseGeocode, {
+    params: { lat: latitude, lng: longitude },
+  });
+}

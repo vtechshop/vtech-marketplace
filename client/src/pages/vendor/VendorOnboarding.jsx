@@ -32,7 +32,7 @@ import {
   checkEmail,
   checkGstin,
   checkGstinMatchesPan,
-  checkIndianPhone,
+  checkIndianMobile,
   checkPan,
   checkPersonName,
   checkPincode,
@@ -50,6 +50,7 @@ import {
   useUpdateSellerProfile,
   useDocumentLink,
 } from '@/features/vendor/useVendor';
+import { PHONE_LENGTH, toPhoneDigits } from '@/features/vendor/phone';
 
 /**
  * Vendor onboarding — registration through to verification.
@@ -146,7 +147,9 @@ function RegisterForm() {
   const [formError, setFormError] = useState(null);
 
   const handleChange = (event) => {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    // The phone field holds digits only, at most 10.
+    const value = name === 'businessPhone' ? toPhoneDigits(event.target.value) : event.target.value;
     setForm((current) => ({ ...current, [name]: value }));
     setFieldErrors((current) => ({ ...current, [name]: undefined, [`address.${name}`]: undefined }));
   };
@@ -167,7 +170,7 @@ function RegisterForm() {
     const { errors, values } = validateForm({
       businessName: checkBusinessName(form.businessName),
       contactPerson: checkPersonName(form.contactPerson, { label: 'Contact person', ...optional }),
-      businessPhone: checkIndianPhone(form.businessPhone, { label: 'Business phone', ...optional }),
+      businessPhone: checkIndianMobile(form.businessPhone, { label: 'Business phone', ...optional }),
       businessEmail: checkEmail(form.businessEmail, { label: 'Business email', ...optional }),
       gstNumber: checkGstin(form.gstNumber, optional),
       'address.line1': checkAddressLine(form.line1, { label: 'Address', ...optional }),
@@ -250,11 +253,13 @@ function RegisterForm() {
                 label="Business phone"
                 name="businessPhone"
                 type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="10-digit mobile number"
                 value={form.businessPhone}
                 onChange={handleChange}
                 error={fieldErrors.businessPhone}
-                maxLength={LIMITS.phone.max}
-                hint="Mobile number, or landline with STD code"
+                hint={`${PHONE_LENGTH} digits, e.g. 9876543210`}
               />
             </div>
 
@@ -373,6 +378,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
 
   const [documentType, setDocumentType] = useState('GST_CERTIFICATE');
   const [file, setFile] = useState(null);
+  // Bumped after a successful upload to remount (and so clear) the file input.
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [fileProblem, setFileProblem] = useState(null);
   // The Seller Terms are accepted with each submission; the server records the version.
   const [acceptedTerms, setAcceptedTerms] = useState(false);
@@ -412,6 +419,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
    * the API refuses.
    */
   const missing = checklist.filter((item) => !item.satisfied);
+  const missingDocuments = missing.filter((item) => item.kind === 'DOCUMENT');
+  const missingDetails = missing.filter((item) => item.kind !== 'DOCUMENT');
   /**
    * A suspended account is readable but not editable — the server refuses every
    * onboarding write while the suspension stands, and it is lifted by an
@@ -608,14 +617,37 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
           </ul>
         )}
 
+        <RequiredDocumentStatus checklist={checklist} documents={documents} />
+
         {canEdit && (
           <form
             className="flex flex-wrap items-end gap-3 rounded-xl border border-dashed border-border-strong bg-surface-muted p-3.5"
+            data-testid="document-upload-form"
             onSubmit={(event) => {
               event.preventDefault();
-              if (file) uploadDocument.mutate({ file, type: documentType });
-              setFile(null);
-              event.currentTarget.reset();
+              if (!file) return;
+              /**
+               * NO `form.reset()` HERE. It used to run straight after sending,
+               * and a form reset puts a CONTROLLED select back to its initial
+               * option on screen while React state keeps the previous choice:
+               * after uploading a PAN card the list showed "GST certificate",
+               * the next file went up as PAN_CARD again, and GST stayed
+               * missing however often it was "uploaded". The file input is
+               * cleared by remounting it instead, and only once the server has
+               * accepted the file — a failed upload keeps it chosen for a retry.
+               */
+              uploadDocument.mutate(
+                { file, type: documentType },
+                {
+                  onSuccess: () => {
+                    setFile(null);
+                    setFileInputKey((key) => key + 1);
+                    // Move on to the next required document still missing, if any.
+                    const next = missingDocuments.find((item) => item.documentType !== documentType);
+                    if (next?.documentType) setDocumentType(next.documentType);
+                  },
+                },
+              );
             }}
           >
             <Select
@@ -624,6 +656,7 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
               onChange={(event) => setDocumentType(event.target.value)}
               options={DOCUMENT_TYPES}
               containerClassName="w-full sm:w-56"
+              data-testid="document-type"
             />
             <label className="flex min-w-0 max-w-full flex-col gap-1.5 text-sm font-medium text-ink">
               File
@@ -631,13 +664,19 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
                   document filter). `image/*` also offered SVG, HEIC and TIFF,
                   which the server refuses. */}
               <input
+                key={fileInputKey}
                 type="file"
                 accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/avif,image/gif"
                 onChange={chooseFile}
                 className="max-w-full text-sm text-muted file:mr-3 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-border-strong file:bg-surface file:px-4 file:py-1.5 file:text-sm file:font-semibold file:text-ink hover:file:bg-surface-muted"
               />
             </label>
-            <Button type="submit" variant="secondary" disabled={!file || busy}>
+            <Button
+              type="submit"
+              variant="secondary"
+              disabled={!file || busy}
+              isLoading={uploadDocument.isPending}
+            >
               Upload
             </Button>
             {fileProblem && (
@@ -652,11 +691,26 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
           <div className="flex flex-col gap-2 border-t border-border-subtle pt-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <p className="text-sm font-semibold text-ink">Submit for verification</p>
-              <p className="text-xs text-muted">
-                {missing.length > 0
-                  ? `Still needed: ${missing.map((item) => item.label).join(', ')}.`
-                  : 'Our team reviews your documents and business details.'}
-              </p>
+              {missing.length > 0 ? (
+                <div className="text-xs text-danger" role="status" data-testid="seller-missing-requirements">
+                  <p className="font-medium">You can submit once everything below is complete.</p>
+                  {missingDocuments.length > 0 && (
+                    <p>Upload: {missingDocuments.map((item) => item.label).join(', ')}.</p>
+                  )}
+                  {missingDetails.length > 0 && (
+                    <p>
+                      Fill in: {missingDetails.map((item) => item.label).join(', ')}
+                      {missingDetails.some((item) => item.key === 'businessPhone') &&
+                        ' (phone must be a 10-digit mobile number)'}
+                      .
+                    </p>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  Our team reviews your documents and business details.
+                </p>
+              )}
               <Checkbox
                 containerClassName="mt-3"
                 checked={acceptedTerms}
@@ -718,6 +772,19 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
     </Panel>
   );
 
+  /**
+   * Selling channels, then verification documents, then review history: one
+   * full-width column at every screen size, never side by side, so the
+   * document list and its upload form get the whole width.
+   */
+  const onboardingPanels = (
+    <div className="flex min-w-0 flex-col gap-6" data-testid="seller-onboarding-panels">
+      {channelsPanel}
+      {verificationPanel}
+      {historyPanel}
+    </div>
+  );
+
   return (
     <Container className="flex flex-col gap-6">
       <SellerHeader seller={seller} access={access} />
@@ -740,26 +807,14 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
             </div>
           </div>
 
-          <div className="grid items-start gap-6 lg:grid-cols-2">
-            <div className="flex min-w-0 flex-col gap-6">
-              {channelsPanel}
-              {historyPanel}
-            </div>
-            {verificationPanel}
-          </div>
+          {onboardingPanels}
         </>
       ) : (
         /*
           Not approved yet: the onboarding task IS the page, so it leads,
           and nothing that would need an approved account is fetched.
         */
-        <div className="grid items-start gap-6 lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-6">
-            {channelsPanel}
-            {historyPanel}
-          </div>
-          {verificationPanel}
-        </div>
+        onboardingPanels
       )}
     </Container>
   );
@@ -808,6 +863,64 @@ const STATUS_PILL_DOT = {
  * detail to type or a file to attach, because the two are fixed in different
  * places on this page.
  */
+/**
+ * The mandatory documents, beside the upload form: each one says whether a
+ * file is on record for it and which file. Both halves come from the SERVER —
+ * `satisfied` from the evaluated checklist (the rule the submit endpoint
+ * applies), the file from the seller's stored, non-deleted documents — so a
+ * document shows as uploaded only once the server has it, and still does after
+ * a reload.
+ */
+function RequiredDocumentStatus({ checklist, documents }) {
+  const required = checklist.filter((item) => item.kind === 'DOCUMENT');
+  if (required.length === 0) return null;
+
+  return (
+    <ul className="grid gap-2 sm:grid-cols-2" data-testid="required-documents">
+      {required.map((item) => {
+        // Newest first from the API; a rejected file does not count, as on the server.
+        const onFile = documents.find(
+          (document) => document.type === item.documentType && document.status !== 'REJECTED',
+        );
+        return (
+          <li
+            key={item.key}
+            data-testid={`required-document-${item.documentType}`}
+            data-uploaded={item.satisfied ? 'true' : 'false'}
+            className={cn(
+              'flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-sm',
+              item.satisfied ? 'border-success/25 bg-success/[0.05]' : 'border-border-subtle bg-surface',
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                'mt-0.5 grid size-5 shrink-0 place-items-center rounded-full text-xs font-bold',
+                item.satisfied ? 'bg-success text-white' : 'bg-surface-sunken text-muted',
+              )}
+            >
+              {item.satisfied ? '✓' : '•'}
+            </span>
+            <span className="min-w-0">
+              <span className="block font-medium text-ink">{item.label}</span>
+              {item.satisfied ? (
+                <span className="block text-xs text-success">
+                  Uploaded
+                  {onFile?.originalFilename && (
+                    <span className="ml-1 wrap-anywhere text-muted">· {onFile.originalFilename}</span>
+                  )}
+                </span>
+              ) : (
+                <span className="block text-xs text-muted">Not uploaded yet</span>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function RequirementChecklist({ items }) {
   if (items.length === 0) return null;
 
@@ -828,7 +941,12 @@ function RequirementChecklist({ items }) {
 
       <ul className="grid gap-x-4 gap-y-1.5 px-3.5 py-3 sm:grid-cols-2">
         {items.map((item) => (
-          <li key={item.key} className="flex items-start gap-2 text-sm">
+          <li
+            key={item.key}
+            className="flex items-start gap-2 text-sm"
+            data-testid={`requirement-${item.key}`}
+            data-satisfied={item.satisfied ? 'true' : 'false'}
+          >
             <span
               aria-hidden="true"
               className={`mt-0.5 grid size-4 shrink-0 place-items-center rounded-full text-[0.625rem] font-bold ${
@@ -859,9 +977,11 @@ function RequirementChecklist({ items }) {
  *
  * Name, email, phone, GST number and PAN number, through the PATCH endpoint
  * that already existed for exactly these fields (`useUpdateSellerProfile` ->
- * `PATCH /vendor/profile`). No new write path, and nothing here validates
- * FORMAT: `vendor.validation.js` owns the GSTIN and PAN patterns, and a second
- * copy on this side would be a rule that could disagree with the first.
+ * `PATCH /vendor/profile`). No new write path. `vendor.validation.js` owns the
+ * GSTIN and PAN patterns. The phone is the one exception checked here as well
+ * (`features/vendor/phone.js`, mirroring `server/src/utils/phone.js`): the field
+ * accepts digits only and says "10 digits" before anything is sent, while the
+ * server still applies the same rule on save and at submission.
  *
  * Until this existed, these fields could only be set during registration and
  * there was no screen to change them afterwards — a seller who skipped the
@@ -883,7 +1003,8 @@ function RequiredDetailsForm({ seller, checklist }) {
   const [form, setForm] = useState({
     contactPerson: seller.contactPerson ?? '',
     businessEmail: seller.businessEmail ?? '',
-    businessPhone: seller.businessPhone ?? '',
+    // A number saved before the 10-digit rule (e.g. "+91 98765 43210") shows as its digits.
+    businessPhone: toPhoneDigits(seller.businessPhone),
     gstNumber: seller.gstNumber ?? '',
     panNumber: seller.panNumber ?? '',
   });
@@ -892,7 +1013,9 @@ function RequiredDetailsForm({ seller, checklist }) {
   const [clientErrors, setClientErrors] = useState({});
 
   const change = (event) => {
-    const { name, value } = event.target;
+    const { name } = event.target;
+    // The phone field holds digits only, at most 10.
+    const value = name === 'businessPhone' ? toPhoneDigits(event.target.value) : event.target.value;
     setForm((current) => ({ ...current, [name]: value }));
     setClientErrors((current) => ({ ...current, [name]: undefined }));
     setSaved(false);
@@ -910,7 +1033,7 @@ function RequiredDetailsForm({ seller, checklist }) {
     const { errors, values } = validateForm({
       contactPerson: checkPersonName(form.contactPerson, { label: 'Full name', ...optional }),
       businessEmail: checkEmail(form.businessEmail, optional),
-      businessPhone: checkIndianPhone(form.businessPhone, optional),
+      businessPhone: checkIndianMobile(form.businessPhone, { label: 'Phone number', ...optional }),
       gstNumber: checkGstin(form.gstNumber, optional),
       panNumber: checkPan(form.panNumber, optional),
     });
@@ -981,12 +1104,15 @@ function RequiredDetailsForm({ seller, checklist }) {
         <Input
           label="Phone number"
           name="businessPhone"
-          inputMode="tel"
+          type="tel"
+          inputMode="numeric"
+          autoComplete="tel-national"
+          placeholder="10-digit mobile number"
           value={form.businessPhone}
           onChange={change}
           error={fieldErrors.businessPhone}
           required
-          maxLength={LIMITS.phone.max}
+          hint={`${PHONE_LENGTH} digits, e.g. 9876543210`}
         />
         <Input
           label="GST number"

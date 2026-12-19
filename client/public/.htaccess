@@ -1,0 +1,12 @@
+# Single-page app fallback for Apache-style hosting (Hostinger).
+# Real files and folders (assets, images) are served as they are; every other
+# path (/vendor, /cart, /orders/...) gets index.html so React Router can
+# render it. Without this, refreshing or opening a deep link returns 404.
+<IfModule mod_rewrite.c>
+  RewriteEngine On
+  RewriteBase /
+  RewriteRule ^index\.html$ - [L]
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule . /index.html [L]
+</IfModule>

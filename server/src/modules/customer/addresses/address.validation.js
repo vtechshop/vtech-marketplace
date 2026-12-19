@@ -32,6 +32,14 @@ const optionalText = (max) =>
  */
 
 /**
+ * Coordinates from the browser's "Use current location". Optional, and `null`
+ * removes them. Plain numbers in range — nothing else is accepted.
+ */
+const latitude = z.number().finite().min(-90).max(90);
+const longitude = z.number().finite().min(-180).max(180);
+const location = z.object({ latitude, longitude }).strict().nullable();
+
+/**
  * Every field a customer can set — declared WITHOUT defaults.
  *
  * Defaults are applied only by the create schema. This split is not stylistic:
@@ -53,6 +61,7 @@ const addressFields = {
   country: trimmed(100).min(1, 'Country is required'),
   pincode: fields.pincode(),
   isDefault: z.boolean(),
+  location,
 };
 
 /** Create applies the defaults a new address needs. */
@@ -61,6 +70,7 @@ export const createAddressSchema = z.object({
   type: addressFields.type.default('HOME'),
   country: addressFields.country.default('India'),
   isDefault: addressFields.isDefault.default(false),
+  location: addressFields.location.optional(),
 });
 
 /**
@@ -76,4 +86,10 @@ export const updateAddressSchema = z
 
 export const addressIdSchema = z.object({
   addressId: z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid address id'),
+});
+
+/** `?lat=&lng=` for the reverse-geocoding lookup. */
+export const reverseGeocodeQuerySchema = z.object({
+  lat: z.coerce.number().pipe(latitude),
+  lng: z.coerce.number().pipe(longitude),
 });
