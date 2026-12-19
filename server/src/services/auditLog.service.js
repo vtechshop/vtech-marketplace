@@ -246,7 +246,7 @@ export function getResourceHistory(
   { limit = 50 } = {},
 ) {
   return AuditLog.find({ resourceType, resourceId })
-    .sort({ createdAt: -1 })
+    .sort({ createdAt: -1, _id: -1 })
     .limit(limit)
     .lean();
 }
@@ -294,7 +294,7 @@ export async function search({
 
   const [items, total] = await Promise.all([
     AuditLog.find(filter)
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
       .populate("actor", "firstName lastName email")
@@ -357,11 +357,14 @@ export function toAdminAuditJSON(entry) {
   };
 }
 
-/** Read a seller's activity, newest first. */
+/**
+ * Read a seller's activity, newest first. Ties on createdAt (two entries in the
+ * same millisecond) are broken by _id, which increases in creation order.
+ */
 export function getSellerHistory(sellerId, { limit = 50, action } = {}) {
   const filter = { seller: sellerId };
   if (action) filter.action = action;
-  return AuditLog.find(filter).sort({ createdAt: -1 }).limit(limit).lean();
+  return AuditLog.find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit).lean();
 }
 
 export const auditLogService = Object.freeze({
