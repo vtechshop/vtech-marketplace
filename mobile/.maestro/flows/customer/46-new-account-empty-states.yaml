@@ -32,6 +32,8 @@ name: Customer 46 - new account and its empty states
     direction: DOWN
     timeout: 30000
 - assertVisible:
+    id: "profile-help-return-replacement-policy"
+- assertVisible:
     id: "profile-help-contact"
 - assertNotVisible:
     id: "sign-out"

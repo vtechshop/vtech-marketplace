@@ -2,14 +2,36 @@ import mongoose from 'mongoose';
 import User from '../models/User.js';
 import SellerProfile from '../models/SellerProfile.js';
 import AffiliateProfile from '../models/AffiliateProfile.js';
+import Order from '../models/Order.js';
+import Commission from '../models/Commission.js';
+import Payout from '../models/Payout.js';
+import SettlementLedgerEntry from '../models/SettlementLedgerEntry.js';
+import ReplacementRequest from '../models/ReplacementRequest.js';
 import ApiError from '../utils/ApiError.js';
 import escapeRegex from '../utils/escapeRegex.js';
-import { ROLES, ROLE_VALUES } from '../constants/roles.js';
+import {
+  ROLES,
+  ROLE_VALUES,
+  ACCOUNT_TYPE_MESSAGES,
+  accountTypeOf,
+  hasRoleConflict,
+} from '../constants/roles.js';
+import {
+  AFFILIATE_STATUS,
+  COMMISSION_STATUS,
+  LEDGER_STATE,
+  ORDER_STATUS,
+  PAYEE_TYPE,
+  PAYOUT_STATUS,
+  SELLER_STATUS,
+} from '../constants/status.js';
 import { PERMISSIONS, resolvePermissions } from '../constants/permissions.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import businessBuyerAccess from './businessBuyerAccess.service.js';
 import { revokeRefreshSessions } from '../modules/auth/auth.service.js';
+import affiliateService from './affiliate.service.js';
+import sellerService from './seller.service.js';
 
 /**
  * ==========================================================================
@@ -67,6 +89,8 @@ export function toAdminUserJSON(user, { profiles } = {}) {
     email: user.email,
     phone: user.phone ?? null,
     roles: [...user.roles],
+    accountType: accountTypeOf(user.roles),
+    roleConflict: hasRoleConflict(user.roles),
     permissions: resolvePermissions(user.roles),
     status: user.status,
     emailVerified: Boolean(user.emailVerifiedAt),
@@ -96,11 +120,19 @@ export function toAdminUserJSON(user, { profiles } = {}) {
  * caller send `.*` and scan the collection, or send a catastrophically
  * backtracking pattern — both are denial of service through a search box.
  */
-export async function list({ page = 1, limit = 20, search, role, status } = {}) {
+export async function list({ page = 1, limit = 20, search, role, status, roleConflict } = {}) {
   const filter = {};
 
   if (status) filter.status = status;
   if (role && ROLE_VALUES.includes(role)) filter.roles = role;
+
+  // Legacy accounts holding both VENDOR and AFFILIATE — the queue an
+  // administrator works through with `resolveAccountType`.
+  if (roleConflict === true) {
+    const required = [ROLES.VENDOR, ROLES.AFFILIATE];
+    if (filter.roles && !required.includes(filter.roles)) required.push(filter.roles);
+    filter.roles = { $all: required };
+  }
 
   if (search && String(search).trim()) {
     const escaped = escapeRegex(String(search).trim());
@@ -283,6 +315,21 @@ export async function setRoles(userId, roles, { actorId, req } = {}) {
 
   const next = [...new Set(roles)];
 
+  // One account type (docs/RBAC.md): VENDOR and AFFILIATE never together. An
+  // account that already holds both is resolved with its own action, which
+  // closes or suspends the profile behind the role it drops.
+  if (hasRoleConflict(next)) {
+    throw ApiError.validation(
+      'An account cannot be both Vendor and Affiliate. To fix an account that already holds both, use "Resolve account type" and choose which one it keeps.',
+      [
+        {
+          field: 'body.roles',
+          message: 'VENDOR and AFFILIATE cannot be held together',
+        },
+      ],
+    );
+  }
+
   // Phase 3: while business buyer verification is enforced — and, for an
   // account migration 031 moved to verification, already before that — the
   // role follows an APPROVED application. An administrator cannot hand it out
@@ -333,6 +380,232 @@ export async function setRoles(userId, roles, { actorId, req } = {}) {
   return fresh;
 }
 
+/* ========================================================================== *
+ * One account type — resolving a legacy VENDOR + AFFILIATE account
+ * ========================================================================== */
+
+/**
+ * Order statuses in which a seller still owes the buyer something. Delivered,
+ * cancelled, returned or refunded orders need nothing more from the shop; a
+ * refund request or a dispute after delivery does, so those stay open.
+ */
+const SELLER_DONE_ORDER_STATUSES = Object.freeze([
+  ORDER_STATUS.DELIVERED,
+  ORDER_STATUS.BUYER_CONFIRMED,
+  ORDER_STATUS.COMPLETED,
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.RETURNED,
+  ORDER_STATUS.REFUNDED,
+]);
+
+/** A payout that has been asked for and has not reached an end. */
+const PAYOUT_IN_FLIGHT = Object.freeze([
+  PAYOUT_STATUS.REQUESTED,
+  PAYOUT_STATUS.PROCESSING,
+  PAYOUT_STATUS.UNKNOWN,
+]);
+
+/** Earned (or being earned) affiliate commission not yet paid. */
+const COMMISSION_UNPAID = Object.freeze([
+  COMMISSION_STATUS.PENDING,
+  COMMISSION_STATUS.APPROVED,
+  COMMISSION_STATUS.PAYABLE,
+]);
+
+const AFFILIATE_OPEN = Object.freeze([
+  AFFILIATE_STATUS.PENDING,
+  AFFILIATE_STATUS.ACTIVE,
+  AFFILIATE_STATUS.SUSPENDED,
+]);
+
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`;
+
+/**
+ * Keep VENDOR: refuse while the affiliate side holds money not yet paid.
+ *
+ * A CLOSED affiliate can never be paid out — `payout.service` `assertPayable`
+ * requires ACTIVE, and CLOSED is terminal — so closing an account with unpaid
+ * commission would strand it. This does not change that rule; it waits for the
+ * money to be paid first. Nothing is reversed, voided or recalculated here.
+ */
+async function assertAffiliateMoneySettled(affiliateId) {
+  const [commissions, payouts] = await Promise.all([
+    Commission.countDocuments({ affiliate: affiliateId, status: { $in: COMMISSION_UNPAID } }),
+    Payout.countDocuments({
+      payeeType: PAYEE_TYPE.AFFILIATE,
+      affiliate: affiliateId,
+      status: { $in: PAYOUT_IN_FLIGHT },
+    }),
+  ]);
+  if (commissions === 0 && payouts === 0) return;
+
+  const owed = [
+    commissions && `${plural(commissions, 'commission')} not yet paid out`,
+    payouts && `${plural(payouts, 'payout')} still in progress`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  throw ApiError.conflict(
+    `This affiliate account has ${owed}. Closing it would stop that money being paid, so pay it out first, then resolve the account.`,
+  );
+}
+
+/**
+ * Keep AFFILIATE: refuse while the shop still owes buyers an order or an
+ * active replacement request, or holds earnings not yet paid out.
+ *
+ * Suspending a seller pauses its payouts (`assertPayable`, unless the
+ * `suspendedSellerPayoutsAllowed` policy is on) and the account would also
+ * lose the VENDOR role it collects them with. So the balance is paid out
+ * first; the ledger itself is never touched here.
+ */
+async function assertShopCanClose(sellerId) {
+  const open = { sellers: sellerId, status: { $nin: SELLER_DONE_ORDER_STATUSES } };
+  const [retail, wholesale, replacements] = await Promise.all([
+    Order.countDocuments({ ...open, channel: { $ne: 'B2B' } }),
+    Order.countDocuments({ ...open, channel: 'B2B' }),
+    // A delivered order can still owe the buyer a replacement.
+    ReplacementRequest.countDocuments({
+      seller: sellerId,
+      status: { $in: ReplacementRequest.ACTIVE },
+    }),
+  ]);
+  if (retail + wholesale + replacements > 0) {
+    const parts = [
+      retail && plural(retail, 'open retail order'),
+      wholesale && plural(wholesale, 'open wholesale order'),
+      replacements && plural(replacements, 'active replacement request'),
+    ].filter(Boolean);
+    const list =
+      parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts[0];
+    throw ApiError.conflict(
+      `This seller has ${list}. They must be finished first (orders delivered or cancelled, replacement requests completed or rejected) before the seller account can be suspended.`,
+    );
+  }
+
+  const [unpaid, payouts] = await Promise.all([
+    SettlementLedgerEntry.countDocuments({
+      seller: sellerId,
+      payeeType: PAYEE_TYPE.SELLER,
+      state: { $ne: LEDGER_STATE.PAID },
+    }),
+    Payout.countDocuments({
+      payeeType: PAYEE_TYPE.SELLER,
+      seller: sellerId,
+      status: { $in: PAYOUT_IN_FLIGHT },
+    }),
+  ]);
+  if (unpaid === 0 && payouts === 0) return;
+
+  const owed = [
+    unpaid && `${unpaid} ${unpaid === 1 ? 'earning entry' : 'earning entries'} not yet paid out`,
+    payouts && `${plural(payouts, 'payout')} still in progress`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  throw ApiError.conflict(
+    `This seller has ${owed}. Suspending the shop would pause those payouts, so pay them out first, then resolve the account.`,
+  );
+}
+
+/**
+ * Resolve a legacy account that holds both VENDOR and AFFILIATE by choosing
+ * the ONE account type it keeps (docs/RBAC.md "One account type").
+ *
+ *   keep VENDOR     the affiliate profile is CLOSED through the affiliate
+ *                   state machine (`affiliateService.close`), then AFFILIATE
+ *                   is pulled. Refused while commission is unpaid.
+ *   keep AFFILIATE  an APPROVED shop is SUSPENDED through the seller state
+ *                   machine (`sellerService.setSuspension`), then VENDOR is
+ *                   pulled. Refused while the shop has open orders, active
+ *                   replacement requests or unpaid earnings. A shop not yet approved, already suspended or
+ *                   rejected is left in that status: it is not on sale, and
+ *                   `seller.service` refuses to approve or reinstate it while
+ *                   the account holds AFFILIATE.
+ *
+ * Nothing is deleted: profiles, orders, commissions, ledger entries and
+ * payouts all stay. Like `setRoles`, `tokenVersion` is bumped and refresh
+ * sessions are revoked so the change applies on the next request.
+ *
+ * Not one transaction: the two profile services each run their own, and
+ * `setRoles` uses none either. Profile first, role second, so a failure part
+ * way leaves the profile closed or suspended (both reversible or harmless to
+ * repeat: closing a CLOSED profile and suspending a SUSPENDED one are no-ops)
+ * and never a role without the profile change behind it. `authenticate`
+ * re-reads roles on every request, so the role change applies at once even
+ * before the token bump.
+ */
+export async function resolveAccountType(userId, { keep, reason, actorId, req } = {}) {
+  const { user } = await getById(userId);
+
+  assertNotSelf(user._id, actorId, 'change the account type of');
+
+  if (keep !== ROLES.VENDOR && keep !== ROLES.AFFILIATE) {
+    throw ApiError.validation('Choose the account type to keep', [
+      { field: 'body.keep', message: 'Must be VENDOR or AFFILIATE' },
+    ]);
+  }
+
+  if (!hasRoleConflict(user.roles)) {
+    throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.NO_CONFLICT);
+  }
+
+  const note = `Account type resolved: keep ${keep}. ${reason}`;
+  const drop = keep === ROLES.VENDOR ? ROLES.AFFILIATE : ROLES.VENDOR;
+
+  if (keep === ROLES.VENDOR) {
+    const affiliate = await AffiliateProfile.findOne({ user: user._id }).select('_id status');
+    if (affiliate) {
+      await assertAffiliateMoneySettled(affiliate._id);
+      if (AFFILIATE_OPEN.includes(affiliate.status)) {
+        await affiliateService.close(affiliate._id, { actorId, reason: note, req });
+      }
+    }
+  } else {
+    const seller = await SellerProfile.findOne({ user: user._id }).select('_id status');
+    if (seller) {
+      await assertShopCanClose(seller._id);
+      if (seller.status === SELLER_STATUS.APPROVED) {
+        await sellerService.setSuspension(seller._id, true, {
+          reason: note,
+          adminUserId: actorId,
+          req,
+        });
+      }
+    }
+  }
+
+  const before = { roles: [...user.roles] };
+
+  // `affiliateService.close` has usually pulled AFFILIATE already; the pull
+  // here makes sure of it either way, and the bump ends the old tokens. Only
+  // while the account still holds the type being kept: if another
+  // administrator resolved it the other way meanwhile, their change stands.
+  const claim = await User.updateOne(
+    { _id: user._id, roles: keep },
+    { $pull: { roles: drop }, $inc: { tokenVersion: 1 } },
+  );
+
+  const fresh = await User.findById(user._id);
+
+  if (claim.matchedCount === 0) return fresh;
+
+  await revokeRefreshSessions(user._id);
+
+  await recordAudit({
+    req,
+    actor: actorId,
+    action: AUDIT_ACTIONS.USER_ROLES_CHANGED,
+    resourceType: 'User',
+    resourceId: fresh._id,
+    message: `Account type resolved: kept ${keep}, removed ${drop}. Reason: ${reason}`,
+    before,
+    after: { roles: [...fresh.roles], keep, reason },
+  }).catch(() => {});
+
+  return fresh;
+}
+
 /**
  * Force every session for an account to end.
  *
@@ -374,6 +647,7 @@ export const adminUsersService = Object.freeze({
   suspend,
   reactivate,
   setRoles,
+  resolveAccountType,
   revokeSessions,
   ADMIN_ROLE: ROLES.ADMIN,
   ROLE_PERMISSION: PERMISSIONS.ROLE_MANAGE,

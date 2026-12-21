@@ -126,6 +126,23 @@ test.describe('the Terms & Conditions page', () => {
     );
   });
 
+  test('lets a retail order be cancelled until paid — unless a payment is still being verified — and names the order policies', async ({ page }) => {
+    await page.goto('/terms');
+    await settled(page);
+    const section = main(page).locator('article section#cancellation-returns-refunds');
+
+    await expect(section).toContainText(
+      'You can cancel a retail order yourself until it has been paid for, unless an online payment for it is still being verified.',
+    );
+    await expect(section.getByRole('link', { name: 'Cancellation Policy' })).toHaveAttribute('href', '/cancellation-policy');
+    await expect(section.getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(
+      'href',
+      '/return-replacement-policy',
+    );
+    await expect(section.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    await expect(main(page)).not.toContainText('Refund & Cancellation');
+  });
+
   test('makes no promise the platform does not keep', async ({ page }) => {
     await page.goto('/terms');
     await settled(page);

@@ -16,7 +16,6 @@ import {
   Row,
   SummaryRow,
   humanise,
-  roleLabel,
   colors,
   spacing,
   KeyboardScreen,
@@ -24,6 +23,7 @@ import {
 import { ApiError } from '../../src/api/client';
 import { LIMITS, checkFirstName, checkIndianMobile, checkLastName } from '../../src/lib/fieldRules';
 import { validateForm } from '../../src/lib/validateForm';
+import { accountTypeLabel } from '../../src/lib/accountType';
 
 /**
  * ==========================================================================
@@ -177,12 +177,10 @@ export default function ProfileDetailsScreen() {
           />
           <SummaryRow label="Email" value={user.email} />
           <AppText variant="small" color={colors.muted} style={{ marginTop: spacing.xs }}>
-            Roles
+            Account type
           </AppText>
           <Row gap={spacing.xs} style={{ flexWrap: 'wrap' }}>
-            {(user.roles ?? []).map((role) => (
-              <Badge key={role} label={roleLabel(role)} tone="brand" />
-            ))}
+            <Badge label={accountTypeLabel(user)} tone="brand" testID="account-type" />
           </Row>
         </Card>
       </ScrollView>

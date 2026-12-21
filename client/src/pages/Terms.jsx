@@ -291,8 +291,10 @@ const SECTIONS = [
       <>
         <P>
           <Term>Cancelling a retail order.</Term> You can cancel a retail order yourself until it
-          has been paid for. Once payment is confirmed, the order is with the seller and can no
-          longer be cancelled from your account.
+          has been paid for, unless an online payment for it is still being verified. Once payment
+          is confirmed, the order is with the seller and can no longer be cancelled from your
+          account. The <Link to="/cancellation-policy">Cancellation Policy</Link> sets out when an
+          order can be cancelled, and by whom.
         </P>
         <P>
           <Term>Cancellation by the seller.</Term> A seller may cancel a retail or wholesale order
@@ -316,9 +318,11 @@ const SECTIONS = [
           raise a dispute on it, as described under &ldquo;B2B Purchases&rdquo;.
         </P>
         <P>
-          <Term>Returns and replacements.</Term> Whether a product can be returned or replaced,
+          <Term>Returns and replacements.</Term> Whether a product can be returned for a refund,
           and for how long after delivery, is set by its seller and shown on the product page.
-          Some products are not returnable.
+          Some products are not returnable. How to ask for a replacement of a retail product that
+          arrived damaged, defective, incorrect or incomplete is set out in the{' '}
+          <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
         </P>
         <P>
           <Term>Refunds.</Term> Refunds are sent by the platform through the payment provider.
@@ -326,7 +330,7 @@ const SECTIONS = [
           automatically; any other refund is started once the platform approves it. The amount is
           sent back to the method used to pay, and is complete when the provider confirms it. When
           a refund is started, and how long it usually takes to reach you, are set out in the{' '}
-          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>. For an order paid in
+          <Link to="/refund-policy">Refund Policy</Link>. For an order paid in
           cash, the refund is returned by whoever collected the cash.
         </P>
         <P>These Terms do not limit any right you have under applicable consumer law.</P>

@@ -219,6 +219,10 @@ export function VendorDashboard() {
           <Link to="/vendor/b2b/orders?channel=B2C">
             <Button variant="secondary">Retail orders</Button>
           </Link>
+          {/* Customers' 7-day replacement requests on delivered retail orders. */}
+          <Link to="/vendor/replacements">
+            <Button variant="secondary">Replacements</Button>
+          </Link>
         </HubCard>
 
         <HubCard

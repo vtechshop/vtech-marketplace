@@ -1,0 +1,197 @@
+# ==========================================================================
+#  CUSTOMER 58 — ask for a replacement of a delivered retail item (7 days)
+# ==========================================================================
+#
+# !! BLOCKED UNTIL ITS PRECONDITION EXISTS - RUN IT AFTER seller/40.
+#
+# PRECONDITION
+#   seller/40 has left ${CUSTOMER2_EMAIL} a DELIVERED retail (cash on delivery)
+#   order from vendor A ("ProDrill 12V Compact Drill"), delivered moments ago —
+#   so well inside the 7-day window, which the SERVER counts in India time
+#   from the recorded delivery (docs/REPLACEMENTS_API.md section 3).
+#
+# PROVES
+#   - The delivered order offers "Request replacement" on its line, with
+#     "Replacement available until <date>" — the server's windowEndsAt.
+#   - The form refuses to send with no reason and no description
+#     ("Choose a reason", "Description is required").
+#   - Where photo storage is off (production today) the form says
+#     "Photo upload is not available yet. You can still send your request
+#     without photos." and the request is still sent.
+#   - "Send request" sends it: "Replacement request sent. The seller will
+#     review it." The request opens as "Requested", with its history.
+#   - The order line now shows the request's status instead of the button,
+#     and Profile > "Replacement requests" lists it.
+#   - Run again, the line has a request already: no button, the status shown
+#     (one request per order line, ever).
+#
+# LEAVES BEHIND  one REQUESTED replacement request on that order line, for
+#   seller/60 to work through. Signed in as ${CUSTOMER2_EMAIL}.
+appId: host.exp.exponent
+name: Customer 58 - Request a replacement (needs a delivered retail order)
+---
+- evalScript: ${output.replacementText = 'The drill stops after a few seconds and smells of burning. Run ' + RUN_ID}
+
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+- tapOn: ".*, Orders"
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "order-.*"
+      text: "View order .*, delivered, .*"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "order-.*"
+    text: "View order .*, delivered, .*"
+- extendedWaitUntil:
+    visible:
+      id: "order-status"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "request-replacement-.*|replacement-line-status-.*"
+    direction: DOWN
+    timeout: 60000
+
+# ----------------------------------------------------------------- first run: ask for it
+- runFlow:
+    when:
+      visible:
+        id: "request-replacement-.*"
+    commands:
+      - assertVisible:
+          id: "replacement-window-.*"
+          text: "Replacement available until [0-9]{1,2} [A-Z][a-z]{2} [0-9]{4}"
+      - takeScreenshot: customer-58-01-request-offered
+      - tapOn:
+          id: "request-replacement-.*"
+      - extendedWaitUntil:
+          visible:
+            id: "replacement-submit"
+          timeout: 60000
+      - assertVisible: "Item"
+      - assertVisible: "Return & Replacement Policy"
+
+      # Nothing chosen, nothing written: refused here, nothing sent.
+      - scrollUntilVisible:
+          element:
+            id: "replacement-submit"
+          direction: DOWN
+          timeout: 30000
+      - tapOn:
+          id: "replacement-submit"
+      - scrollUntilVisible:
+          element: "Choose a reason"
+          direction: UP
+          timeout: 30000
+      - assertVisible: "Description is required"
+      - takeScreenshot: customer-58-02-form-validation
+
+      - tapOn:
+          id: "replacement-reason"
+      - tapOn:
+          id: "replacement-reason-option-DEFECTIVE"
+      - assertVisible: "Defective or not working"
+      - tapOn:
+          id: "replacement-description"
+      - inputText: ${output.replacementText}
+      - hideKeyboard
+
+      # Photos: offered only when the server says storage is on.
+      - scrollUntilVisible:
+          element:
+            id: "replacement-photos-field"
+          direction: DOWN
+          timeout: 30000
+      - runFlow:
+          when:
+            visible:
+              id: "replacement-photos-unavailable"
+          commands:
+            - assertVisible: "Photo upload is not available yet\\. You can still send your request without photos\\."
+            - takeScreenshot: customer-58-03-photos-unavailable
+
+      - scrollUntilVisible:
+          element:
+            id: "replacement-submit"
+          direction: DOWN
+          timeout: 30000
+      - assertVisible: "Send request"
+      - tapOn:
+          id: "replacement-submit"
+          retryTapIfNoChange: false
+      - extendedWaitUntil:
+          visible: "Replacement request sent\\. The seller will review it\\."
+          timeout: 45000
+      - takeScreenshot: customer-58-04-sent
+      - tapOn:
+          id: "replacement-success-open"
+      - extendedWaitUntil:
+          visible:
+            id: "replacement-status"
+          timeout: 60000
+      - assertVisible:
+          id: "replacement-status"
+          text: "Requested"
+      - assertVisible: "RPL-.*"
+      - scrollUntilVisible:
+          element:
+            id: "replacement-history"
+          direction: DOWN
+          timeout: 30000
+      - takeScreenshot: customer-58-05-request-detail
+      - back
+
+# ----------------------------------------------------------------- either run: one request per line
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${CUSTOMER2_EMAIL}
+- tapOn: ".*, Orders"
+- extendedWaitUntil:
+    visible:
+      id: "orders-total"
+    timeout: 60000
+- scrollUntilVisible:
+    element:
+      id: "order-.*"
+      text: "View order .*, delivered, .*"
+    direction: DOWN
+    timeout: 90000
+- tapOn:
+    id: "order-.*"
+    text: "View order .*, delivered, .*"
+- scrollUntilVisible:
+    element:
+      id: "replacement-line-status-.*"
+    direction: DOWN
+    timeout: 60000
+- takeScreenshot: customer-58-06-line-has-request
+
+# ----------------------------------------------------------------- Profile > Replacement requests
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-replacements"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Replacement requests"
+- tapOn:
+    id: "profile-replacements"
+- extendedWaitUntil:
+    visible: "My replacement requests"
+    timeout: 60000
+- assertVisible:
+    id: "replacement-row-.*"
+    index: 0
+- takeScreenshot: customer-58-07-my-requests

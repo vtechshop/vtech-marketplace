@@ -18,6 +18,8 @@ export const ADMIN_ENDPOINTS = {
   suspendUser: (id: string) => `/admin/users/${id}/suspend`,
   reactivateUser: (id: string) => `/admin/users/${id}/reactivate`,
   userRoles: (id: string) => `/admin/users/${id}/roles`,
+  // One account type: which of Vendor / Affiliate a conflicting account keeps.
+  userAccountType: (id: string) => `/admin/users/${id}/account-type`,
 
   verificationQueue: '/admin/sellers/verifications',
   /** Read-only. PAN masked; the signature only as a short-lived preview. */
@@ -59,6 +61,11 @@ export const ADMIN_ENDPOINTS = {
   disputeById: (id: string) => `/admin/disputes/${id}`,
   reviewDispute: (id: string) => `/admin/disputes/${id}/review`,
   resolveDispute: (id: string) => `/admin/disputes/${id}/resolve`,
+
+  // Retail replacement requests: ORDER_READ_ANY to read, DISPUTE_MANAGE to change.
+  replacements: '/admin/replacements',
+  replacementById: (id: string) => `/admin/replacements/${id}`,
+  replacementStatus: (id: string) => `/admin/replacements/${id}/status`,
 
   audit: '/admin/audit',
   settings: '/admin/settings',

@@ -2,7 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
-import { ROLE_LABELS, PERMISSIONS, ROLES } from '@/constants/roles';
+import { PERMISSIONS, ROLES } from '@/constants/roles';
+import { accountTypeLabel } from '@/lib/accountType';
 import { useAffiliateProfile } from '@/features/affiliate/useAffiliate';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { MessagesMenu } from '@/features/b2b/MessagesMenu';
@@ -665,15 +666,14 @@ export function Navbar() {
                 <p className="max-w-[11rem] truncate text-sm leading-5 font-semibold text-ink">
                   {user.fullName}
                 </p>
+                {/* One account type, never a list of roles (`lib/accountType.js`). */}
                 <div className="flex gap-1">
-                  {user.roles.map((role) => (
-                    <span
-                      key={role}
-                      className="inline-flex items-center rounded-full bg-brand-50 px-1.5 text-[0.6875rem] leading-4 font-semibold text-brand-800"
-                    >
-                      {ROLE_LABELS[role] ?? role}
-                    </span>
-                  ))}
+                  <span
+                    data-testid="account-type"
+                    className="inline-flex items-center rounded-full bg-brand-50 px-1.5 text-[0.6875rem] leading-4 font-semibold text-brand-800"
+                  >
+                    {accountTypeLabel(user)}
+                  </span>
                 </div>
               </div>
             </div>

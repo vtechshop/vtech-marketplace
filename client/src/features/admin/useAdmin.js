@@ -121,6 +121,20 @@ export const useReactivateUser = () =>
 export const useSetUserRoles = () =>
   useAdminMutation(({ userId, roles }) => api.patch(ENDPOINTS.admin.userRoles(userId), { roles }));
 
+/**
+ * Settle a legacy account that holds both VENDOR and AFFILIATE.
+ *
+ * `keep: 'VENDOR'` closes the affiliate profile and removes the Affiliate role;
+ * `keep: 'AFFILIATE'` suspends the seller profile and removes the Vendor role.
+ * Earnings and records are kept — nothing is deleted. The server answers 409
+ * when the account is not conflicting, or (keeping Affiliate) while the seller
+ * still has open orders; its message is what the page shows.
+ */
+export const useResolveAccountType = () =>
+  useAdminMutation(({ userId, keep, reason }) =>
+    api.post(ENDPOINTS.admin.userAccountType(userId), { keep, reason }),
+  );
+
 export const useRevokeSessions = () =>
   useAdminMutation(({ userId, reason }) =>
     api.post(ENDPOINTS.admin.revokeSessions(userId), { reason }),

@@ -41,7 +41,7 @@ export const CONTACT_SECTIONS: LegalSection[] = [
     id: 'returns-refunds',
     title: "Returns, Refunds & Cancellations",
     blocks: [
-    { p: [`Whether an order can be cancelled, returned or refunded follows the `, { link: `Refund & Cancellation Policy`, to: '/refund-policy' }, `, together with the return and replacement terms shown on each product’s page and the stage the order has reached.`] },
+    { p: [`Whether an order can be cancelled follows the `, { link: `Cancellation Policy`, to: '/cancellation-policy' }, `; returns and replacements follow the `, { link: `Return & Replacement Policy`, to: '/return-replacement-policy' }, `; and refunds follow the `, { link: `Refund Policy`, to: '/refund-policy' }, ` — together with the return terms shown on each product’s page and the stage the order has reached.`] },
     { p: [`An order that can still be cancelled shows a Cancel button on its page. For a retail order that can no longer be cancelled, or to ask about returning a product, ${hasContactDetails
             ? 'use the support contact above with your order number.'
             : 'a support contact is needed; it will be shown at the top of this page once it has been published.'}`] },
@@ -90,7 +90,9 @@ export const CONTACT_SECTIONS: LegalSection[] = [
     { list: [
       [{ link: `Terms & Conditions`, to: '/terms' }],
       [{ link: `Privacy Policy`, to: '/privacy' }],
-      [{ link: `Refund & Cancellation Policy`, to: '/refund-policy' }],
+      [{ link: `Return & Replacement Policy`, to: '/return-replacement-policy' }],
+      [{ link: `Refund Policy`, to: '/refund-policy' }],
+      [{ link: `Cancellation Policy`, to: '/cancellation-policy' }],
       [{ link: `Shipping & Delivery Policy`, to: '/shipping-policy' }],
       [{ link: `Seller Terms`, to: '/seller-terms' }],
       [{ link: `Delete your account`, to: '/account-deletion' }],

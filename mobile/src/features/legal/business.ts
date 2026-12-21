@@ -22,10 +22,12 @@ export const BUSINESS = Object.freeze({
   gstin: '33AARFV8415B1Z4',
   governingLaw:
     'These Terms are governed by the laws of India. Any dispute arising from them is subject to the exclusive jurisdiction of the courts in Coimbatore, Tamil Nadu, India.',
-  termsLastUpdated: '5 December 2026',
+  termsLastUpdated: '19 December 2026',
   privacyLastUpdated: '10 December 2026',
-  refundPolicyLastUpdated: '5 December 2026',
-  shippingPolicyLastUpdated: '5 December 2026',
+  refundPolicyLastUpdated: '19 December 2026',
+  returnReplacementPolicyLastUpdated: '19 December 2026',
+  cancellationPolicyLastUpdated: '19 December 2026',
+  shippingPolicyLastUpdated: '19 December 2026',
   sellerTermsLastUpdated: '5 December 2026',
 });
 
@@ -40,4 +42,9 @@ export const SELLER_TERMS = Object.freeze({
 export const REFUND_TIMELINE = Object.freeze({
   initiatedWithinBusinessDays: 2,
   bankCreditBusinessDays: '5–7',
+});
+
+/** How long after delivery a replacement can be requested for a retail order (19 December 2026). */
+export const REPLACEMENT_WINDOW = Object.freeze({
+  requestCalendarDays: 7,
 });

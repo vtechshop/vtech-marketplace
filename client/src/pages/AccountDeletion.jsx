@@ -114,7 +114,7 @@ const SECTIONS = [
       <List>
         <li>
           Orders that are already confirmed are not cancelled by a deletion request; see the{' '}
-          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link> for what can be
+          <Link to="/cancellation-policy">Cancellation Policy</Link> for what can be
           cancelled.
         </li>
         <li>

@@ -294,6 +294,7 @@ All under `/api/v1/admin`, all behind `authenticate` + `ADMIN_PANEL_ACCESS`.
 | POST | `/users/:userId/suspend` | `USER_MANAGE` |
 | POST | `/users/:userId/reactivate` | `USER_MANAGE` |
 | PATCH | `/users/:userId/roles` | `ROLE_MANAGE` |
+| POST | `/users/:userId/account-type` | `ROLE_MANAGE` — resolve a legacy Vendor + Affiliate account (docs/RBAC.md "One account type") |
 | POST | `/users/:userId/revoke-sessions` | `USER_MANAGE` |
 | GET | `/sellers` | `SELLER_READ_ANY` |
 | GET · POST | `/sellers/verifications…` | `SELLER_APPROVE` |

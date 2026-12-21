@@ -24,7 +24,15 @@ const SECTIONS = [
 
 /** The footer: help first, then the legal documents (`components/layout/Footer.jsx`). */
 const FOOTER_LINKS = {
-  Help: [`About ${BUSINESS.brandName}`, 'Contact Us', 'Shipping & Delivery', 'Refund & Cancellation', 'Delete your account'],
+  Help: [
+    `About ${BUSINESS.brandName}`,
+    'Contact Us',
+    'Shipping & Delivery',
+    'Return & Replacement',
+    'Refund Policy',
+    'Cancellation Policy',
+    'Delete your account',
+  ],
   Legal: ['Terms & Conditions', 'Privacy Policy', 'Seller Terms'],
 };
 const WIDTHS = [390, 768, 1024, 1280];
@@ -127,7 +135,9 @@ test.describe('the Contact Us page', () => {
   for (const [name, path, heading] of [
     ['Terms & Conditions', '/terms', 'Terms & Conditions'],
     ['Privacy Policy', '/privacy', 'Privacy Policy'],
-    ['Refund & Cancellation Policy', '/refund-policy', 'Refund & Cancellation Policy'],
+    ['Return & Replacement Policy', '/return-replacement-policy', 'Return & Replacement Policy'],
+    ['Refund Policy', '/refund-policy', 'Refund Policy'],
+    ['Cancellation Policy', '/cancellation-policy', 'Cancellation Policy'],
     ['Shipping & Delivery Policy', '/shipping-policy', 'Shipping & Delivery Policy'],
     ['Seller Terms', '/seller-terms', 'Seller Terms'],
     ['Delete your account', '/account-deletion', 'Delete your account'],
@@ -154,13 +164,18 @@ test.describe('the Contact Us page', () => {
     });
   }
 
-  test('points returns to the refund policy and privacy requests to the privacy policy', async ({ page }) => {
+  test('points cancellations, returns and refunds to their own policies, and privacy requests to the privacy policy', async ({ page }) => {
     await page.goto('/contact');
     await settled(page);
 
-    await expect(
-      section(page, 'returns-refunds').getByRole('link', { name: 'Refund & Cancellation Policy' }),
-    ).toHaveAttribute('href', '/refund-policy');
+    const orderPolicies = section(page, 'returns-refunds');
+    await expect(orderPolicies.getByRole('link', { name: 'Cancellation Policy' })).toHaveAttribute('href', '/cancellation-policy');
+    await expect(orderPolicies.getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(
+      'href',
+      '/return-replacement-policy',
+    );
+    await expect(orderPolicies.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    await expect(orderPolicies).not.toContainText('Refund & Cancellation');
     await expect(
       section(page, 'privacy-requests').getByRole('link', { name: 'Privacy Policy' }),
     ).toHaveAttribute('href', '/privacy');

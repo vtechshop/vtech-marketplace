@@ -25,6 +25,7 @@ import adsRoutes from './ads/vendorAds.routes.js';
 import auctionRoutes from './spaces/vendorAuctions.routes.js';
 import bookingRoutes from './spaces/vendorBookings.routes.js';
 import settlementRoutes from './settlements/vendorSettlements.routes.js';
+import { vendorRouter as replacementRoutes } from '../replacements/replacements.routes.js';
 import {
   registerSellerSchema,
   updateSellerSchema,
@@ -197,6 +198,10 @@ router.use('/inventory', inventoryRoutes);
 // Phase F. The supplier half of B2B procurement: RFQ inbox, quotations,
 // negotiation and the buyer conversation. Same core services the buyer uses.
 router.use('/b2b', b2bRoutes);
+
+// Retail replacement requests (7-day window) for this seller's own order lines.
+// Approved sellers with RETURN_MANAGE; see docs/REPLACEMENTS_API.md.
+router.use('/replacements', replacementRoutes);
 
 // Phase I. Sponsored placement for products the seller already lists. There is
 // no sponsor role: a campaign belongs to this SellerProfile and is managed by

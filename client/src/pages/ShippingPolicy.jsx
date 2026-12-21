@@ -172,9 +172,11 @@ const SECTIONS = [
     body: (
       <List>
         <li>
-          <Term>Retail orders</Term> — contact support with your order number. Whether a product
-          can be returned or replaced is set by its seller and shown on the product page; see the{' '}
-          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>.
+          <Term>Retail orders</Term> — contact support with your order number. To ask for a
+          replacement of a product that arrived damaged, defective, incorrect or incomplete, see
+          the <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
+          Whether a product can be returned for a refund is set by its seller and shown on the
+          product page; see the <Link to="/refund-policy">Refund Policy</Link>.
         </li>
         <li>
           <Term>Wholesale orders</Term> — from the time an order is shipped, you can open a dispute

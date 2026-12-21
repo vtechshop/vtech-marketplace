@@ -3,6 +3,7 @@ import SettlementLedgerEntry from '../models/SettlementLedgerEntry.js';
 import SellerBalance from '../models/SellerBalance.js';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
+import ReplacementRequest from '../models/ReplacementRequest.js';
 import logger from '../config/logger.js';
 import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
@@ -1064,9 +1065,47 @@ async function reversalSettledBeforeRelease(orderId) {
   }
 }
 
+/**
+ * RETAIL REPLACEMENT REQUESTS HOLD THE MONEY.
+ *
+ * While a replacement request is ACTIVE (anything but REJECTED or COMPLETED),
+ * the responsible seller's HELD entries for that order stay HELD, whatever
+ * their release date. Once the request ends they release normally on the next
+ * sweep, provided their own hold date has passed. Nothing is written to the
+ * ledger for this and no payment record is touched — the release is simply
+ * not performed.
+ *
+ * The pairs are excluded in the QUERY (so a held order cannot occupy a bounded
+ * batch run after run and starve everything behind it) and re-checked per
+ * order just before each claim (so a request raised while the sweep is
+ * running is still honoured). A failed lookup throws: money is not released on
+ * the strength of a check that did not run.
+ */
+async function replacementHoldPairs(sellerId) {
+  const filter = { status: { $in: ReplacementRequest.ACTIVE } };
+  if (sellerId) filter.seller = sellerId;
+  return ReplacementRequest.find(filter).select('order seller').lean();
+}
+
+async function heldByReplacement(orderId, sellerId) {
+  if (!orderId || !sellerId) return false;
+  return Boolean(
+    await ReplacementRequest.exists({
+      order: orderId,
+      seller: sellerId,
+      status: { $in: ReplacementRequest.ACTIVE },
+    }),
+  );
+}
+
 export async function releaseDueEntries({ limit = 500, sellerId = null, now = new Date() } = {}) {
   const filter = { state: LEDGER_STATE.HELD, releaseAt: { $lte: now } };
   if (sellerId) filter.seller = sellerId;
+
+  const holds = await replacementHoldPairs(sellerId);
+  if (holds.length > 0) {
+    filter.$nor = holds.map((hold) => ({ order: hold.order, seller: hold.seller }));
+  }
 
   /**
    * OLDEST HOLD FIRST, and in the same order every run. Unsorted, which entries
@@ -1082,6 +1121,8 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
   let withheld = 0;
   /** One answer per order in this run, however many of its entries are due. */
   const settledOrders = new Map();
+  /** One replacement-hold answer per order and seller in this run. */
+  const replacementHeld = new Map();
   /**
    * Aggregated per seller, so a seller whose fifty entries all release at once
    * gets ONE "your earnings are available" rather than fifty. Notification
@@ -1098,6 +1139,17 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
         settledOrders.set(key, await reversalSettledBeforeRelease(entry.order));
       }
       if (!settledOrders.get(key)) {
+        withheld += 1;
+        continue;
+      }
+
+      // An active replacement request on this order keeps this seller's money held.
+      const holdKey = `${key}:${String(entry.seller)}`;
+      if (!replacementHeld.has(holdKey)) {
+        // eslint-disable-next-line no-await-in-loop
+        replacementHeld.set(holdKey, await heldByReplacement(entry.order, entry.seller));
+      }
+      if (replacementHeld.get(holdKey)) {
         withheld += 1;
         continue;
       }

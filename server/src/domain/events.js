@@ -147,6 +147,12 @@ export const DOMAIN_EVENTS = Object.freeze({
   DISPUTE_RESPONDED: 'dispute.responded',
   DISPUTE_RESOLVED: 'dispute.resolved',
 
+  // --- Retail replacement requests -----------------------------------------
+  /** A customer asked for a replacement of a delivered retail order line. */
+  REPLACEMENT_REQUESTED: 'replacement.requested',
+  /** A seller or an administrator moved a replacement request to a new status. */
+  REPLACEMENT_STATUS_CHANGED: 'replacement.status_changed',
+
   // --- Affiliate ------------------------------------------------------------
   /** An application arrived from the Create Account page. */
   AFFILIATE_APPLIED: 'affiliate.applied',

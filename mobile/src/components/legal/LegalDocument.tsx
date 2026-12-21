@@ -11,8 +11,8 @@ import { AppText, Button, Card, colors, radius, spacing, typography } from '../.
  *  A LEGAL OR HELP PAGE, DRAWN NATIVELY
  * ==========================================================================
  *
- * The website's Terms, Privacy Policy, Refund & Cancellation Policy and
- * Contact pages share one layout: a heading, a contents list, and a card of
+ * The website's Terms, Privacy Policy, order policies and Contact pages
+ * share one layout: a heading, a contents list, and a card of
  * numbered sections. This is that layout in native text — headings, paragraphs
  * and bulleted lists that scroll, can be selected, and respect the reader's
  * text size — with the words supplied as data (`features/legal/content`).
@@ -29,7 +29,9 @@ const ROUTES: Record<string, string> = {
   '/': '/(tabs)',
   '/terms': '/legal/terms',
   '/privacy': '/legal/privacy',
+  '/return-replacement-policy': '/legal/return-replacement-policy',
   '/refund-policy': '/legal/refund-policy',
+  '/cancellation-policy': '/legal/cancellation-policy',
   '/shipping-policy': '/legal/shipping-policy',
   '/seller-terms': '/legal/seller-terms',
   '/about': '/legal/about',

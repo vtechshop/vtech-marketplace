@@ -395,6 +395,37 @@ export const NOTIFICATION_TYPES = Object.freeze({
     link: (data) => `/vendor/b2b/orders/${data.orderId}`,
   },
 
+  /* --- Retail replacement requests -------------------------------------- *
+   *
+   * A request number, the product, a reason CODE or a status, and a link.
+   * Never the customer's description, the photos, or a party's note — those
+   * stay behind sign-in on the request itself, the same rule disputes follow.
+   */
+  /** To the seller who owes the line: a customer asked for a replacement. */
+  SELLER_REPLACEMENT_REQUESTED: {
+    category: C.ORDER,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['requestNumber', 'orderNumber', 'productName', 'reason'],
+    link: (data) => `/vendor/replacements/${data.replacementId}`,
+  },
+  /** To the seller, when an ADMINISTRATOR changed the status of their request. */
+  SELLER_REPLACEMENT_UPDATED: {
+    category: C.ORDER,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['requestNumber', 'orderNumber', 'productName', 'status'],
+    link: (data) => `/vendor/replacements/${data.replacementId}`,
+  },
+  /** To the customer, on every status change made by the seller or an administrator. */
+  REPLACEMENT_STATUS_CHANGED: {
+    category: C.ORDER,
+    audience: R.CUSTOMER,
+    channels: [IN_APP, EMAIL],
+    variables: ['requestNumber', 'orderNumber', 'productName', 'status'],
+    link: (data) => `/orders/${data.orderId}`,
+  },
+
   /* --- B2B procurement -------------------------------------------------- *
    *
    * Every one of these links to the REQUEST — `/b2b/rfqs/:id` for the buyer,
@@ -846,6 +877,13 @@ export const NOTIFICATION_TYPES = Object.freeze({
     channels: [IN_APP],
     variables: ['disputeNumber', 'reason'],
     link: () => '/admin/disputes',
+  },
+  ADMIN_REPLACEMENT_REQUESTED: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['requestNumber', 'orderNumber', 'reason'],
+    link: (data) => `/admin/replacements/${data.replacementId}`,
   },
   ADMIN_BUYER_AWAITING_REVIEW: {
     category: C.ADMIN_OPS,

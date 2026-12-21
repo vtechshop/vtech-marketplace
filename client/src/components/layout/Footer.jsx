@@ -25,7 +25,9 @@ const HELP_LINKS = [
   { to: '/about', label: `About ${env.APP_NAME}` },
   { to: '/contact', label: 'Contact Us' },
   { to: '/shipping-policy', label: 'Shipping & Delivery' },
-  { to: '/refund-policy', label: 'Refund & Cancellation' },
+  { to: '/return-replacement-policy', label: 'Return & Replacement' },
+  { to: '/refund-policy', label: 'Refund Policy' },
+  { to: '/cancellation-policy', label: 'Cancellation Policy' },
   { to: '/account-deletion', label: 'Delete your account' },
 ];
 

@@ -48,6 +48,10 @@ export interface SessionUser {
   email: string;
   phone?: string | null;
   roles: string[];
+  /** The ONE account type to show (`lib/accountType.ts`). Absent on a cached user or an older server. */
+  accountType?: string;
+  /** Holds both VENDOR and AFFILIATE — an administrator settles it. */
+  roleConflict?: boolean;
   /** What the account may do, as the server works it out from its roles. */
   permissions?: string[];
   status: string;

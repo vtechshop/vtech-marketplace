@@ -98,10 +98,22 @@ const HELP_LINKS: { key: string; label: string; description: string; href: strin
   { key: 'terms', label: 'Terms', description: 'The terms of using the marketplace', href: '/legal/terms' },
   { key: 'privacy', label: 'Privacy', description: 'What we collect, and what we do with it', href: '/legal/privacy' },
   {
+    key: 'return-replacement-policy',
+    label: 'Return & replacement',
+    description: 'Replacements for damaged or wrong items, and returns',
+    href: '/legal/return-replacement-policy',
+  },
+  {
     key: 'refund-policy',
     label: 'Refund policy',
-    description: 'Cancellations, returns and refunds',
+    description: 'When and how money is refunded',
     href: '/legal/refund-policy',
+  },
+  {
+    key: 'cancellation-policy',
+    label: 'Cancellation policy',
+    description: 'When an order can be cancelled',
+    href: '/legal/cancellation-policy',
   },
   {
     key: 'shipping-policy',
@@ -792,6 +804,20 @@ export default function ProfileScreen() {
     </View>
   );
 
+  /** Retail replacement requests, beside the orders they were made on. */
+  const replacements = canReadOrders ? (
+    <ListGroup>
+      <ListRow
+        label="Replacement requests"
+        description="Items you asked to have replaced"
+        icon="refresh"
+        onPress={() => router.push('/account/replacements' as never)}
+        testID="profile-replacements"
+        last
+      />
+    </ListGroup>
+  ) : null;
+
   const modes = (
     <View style={styles.pair}>
       <ModeTile title="Shop retail" hint="Everyday purchases" onPress={() => open('/(tabs)')} testID="profile-mode-retail" />
@@ -859,6 +885,7 @@ export default function ProfileScreen() {
         {shopper ? (
           <>
             {canReadOrders ? <RecentOrders onOpen={open} /> : null}
+            {replacements}
             <CartPanel canWholesale={canWholesale} onOpen={open} />
             <SavedPanel query={wishlist} items={savedItems} onOpen={open} />
             {modes}
@@ -872,6 +899,7 @@ export default function ProfileScreen() {
               testID="profile-your-orders"
             />
             {shortcuts}
+            {replacements}
             {modes}
           </View>
         )}

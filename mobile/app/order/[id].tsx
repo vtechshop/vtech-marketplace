@@ -12,6 +12,10 @@ import { useOrderInvoices } from '../../src/features/invoices/useInvoices';
 import { ENDPOINTS } from '../../src/api/endpoints';
 import { Button, ConfirmDialog, ErrorState, Loading, colors, spacing } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
+import {
+  OrderLineReplacement,
+  OrderReplacementNote,
+} from '../../src/components/replacements/ReplacementParts';
 
 /**
  * ==========================================================================
@@ -28,9 +32,13 @@ import { ApiError } from '../../src/api/client';
  * drifting apart the next time a transition is added.
  *
  * WHAT A SHOPPER CAN DO HERE IS WHAT THE WEBSITE OFFERS: pay for it, cancel it
- * while nobody has acted on it, and confirm it arrived. There is no return or
- * refund request for a retail order on the website and no route for one on the
- * server — a retail refund is raised with support — so none is drawn here.
+ * while nobody has acted on it, confirm it arrived, and — within 7 days of
+ * delivery — ask the seller to replace a line. There is no return or refund
+ * request for a retail order; a retail refund is raised with support.
+ *
+ * REPLACEMENT IS THE SERVER'S `replacement` BLOCK, line by line: the button is
+ * drawn where `canRequest` is true, a request already made shows its status,
+ * and the deadline is the server's `windowEndsAt`, never a date worked out here.
  *
  * CANCELLING ASKS FIRST. It cannot be taken back, and a tap lands a few
  * millimetres off more easily than a click does.
@@ -94,6 +102,7 @@ export default function OrderScreen() {
   if (!detail) return <ErrorState title="Order not found" />;
 
   const { order: item, canCancel, canConfirmDelivery, paymentRecovery } = detail;
+  const replacement = detail.replacement ?? null;
 
   if (item.channel === 'B2B') return <Redirect href={`/b2b/order/${item.id}`} />;
 
@@ -111,6 +120,25 @@ export default function OrderScreen() {
         onConfirmDelivery={() => confirmDelivery.mutate(item.id)}
         onPayNow={() => router.push({ pathname: '/checkout/payment', params: { orderId: item.id } })}
         onOpenProduct={(productId) => router.push(`/product/${productId}`)}
+        lineFooter={
+          replacement
+            ? (line) => (
+                <OrderLineReplacement
+                  entry={replacement.items.find((entry) => entry.itemId === line.id)}
+                  windowEndsAt={replacement.windowEndsAt}
+                  onRequest={(itemId) =>
+                    router.push({ pathname: '/account/replacement/new', params: { orderId: item.id, itemId } } as never)
+                  }
+                  onOpen={(requestId) => router.push(`/account/replacement/${requestId}` as never)}
+                />
+              )
+            : undefined
+        }
+        itemsNote={
+          replacement && !replacement.eligibleNow ? (
+            <OrderReplacementNote reason={replacement.notAllowedReason} />
+          ) : null
+        }
         cancelling={cancel.isPending}
         confirming={confirmDelivery.isPending}
         errorMessage={actionError?.message}

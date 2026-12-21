@@ -35,6 +35,13 @@ export const ADMIN_SECTIONS = [
   { to: '/admin/banners', label: 'Banners', group: 'marketplace', permission: PERMISSIONS.CONTENT_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
+  // Retail 7-day replacement requests: read on ORDER_READ_ANY, override on DISPUTE_MANAGE.
+  {
+    to: '/admin/replacements',
+    label: 'Replacements',
+    group: 'marketplace',
+    permission: PERMISSIONS.ORDER_READ_ANY,
+  },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },
   { to: '/admin/disputes', label: 'Disputes', group: 'commerce', permission: PERMISSIONS.DISPUTE_MANAGE },
   { to: '/admin/ads', label: 'Ads', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },
@@ -113,6 +120,7 @@ export const ADMIN_ICON_PATHS = {
   '/admin/payments': 'M3 6h18v12H3zM3 10h18M7 15h4',
   '/admin/inventory': 'M3 9h18M3 15h18M8 4v16M16 4v16',
   '/admin/orders': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
+  '/admin/replacements': 'M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4',
   '/admin/b2b': 'M4 20V9l8-5 8 5v11M9 20v-6h6v6M4 20h16',
   '/admin/disputes': 'M12 3 3 20h18zM12 10v4M12 17h.01',
   '/admin/ads': 'M4 10v4h3l6 4V6L7 10zM17 9a4 4 0 0 1 0 6',

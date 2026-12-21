@@ -66,6 +66,9 @@ const WEB_TO_APP: [RegExp, string][] = [
   [new RegExp(`^/vendor/b2b/disputes/${ID}$`), '/vendor/dispute/$1'],
   [/^\/vendor\/b2b\/disputes$/, '/vendor/disputes'],
   [new RegExp(`^/vendor/ad-auctions/${ID}$`), '/vendor/ad-auction/$1'],
+  // Retail replacement requests (docs/REPLACEMENTS_API.md section 8).
+  [new RegExp(`^/vendor/replacements/${ID}$`), '/vendor/replacement/$1'],
+  [/^\/vendor\/replacements$/, '/vendor/replacements'],
   [/^\/vendor\/ad-auctions$/, '/vendor/ad-auctions'],
   [/^\/vendor\/ad-bookings$/, '/vendor/ad-bookings'],
 
@@ -82,8 +85,9 @@ const WEB_TO_APP: [RegExp, string][] = [
 
   // The administrator's console: the same section names as the website's.
   [/^\/admin(\/dashboard)?$/, '/admin'],
+  [new RegExp(`^/admin/replacements/${ID}$`), '/admin/replacement/$1'],
   [
-    /^\/admin\/(sellers|products|categories|payments|ads|sponsored-spaces|ad-auctions|ad-content|users|affiliates|orders|inventory|b2b|disputes|audit|settings|settlements|payouts|reconciliation|notification-delivery|notification-templates)$/,
+    /^\/admin\/(sellers|products|categories|payments|ads|sponsored-spaces|ad-auctions|ad-content|users|affiliates|orders|inventory|b2b|disputes|replacements|audit|settings|settlements|payouts|reconciliation|notification-delivery|notification-templates)$/,
     '/admin/$1',
   ],
 ];
@@ -93,7 +97,9 @@ const APP_ROUTES: RegExp[] = [
   new RegExp(`^/order/${ID}$`),
   new RegExp(`^/product/${ID}$`),
   new RegExp(`^/b2b/(order|rfq|quotation|dispute|product)/${ID}$`),
-  new RegExp(`^/vendor/(order|rfq|dispute|product|campaign|ad-auction)/${ID}$`),
+  new RegExp(`^/vendor/(order|rfq|dispute|product|campaign|ad-auction|replacement)/${ID}$`),
+  new RegExp(`^/admin/replacement/${ID}$`),
+  new RegExp(`^/account/replacement/${ID}$`),
   new RegExp(`^/affiliate/commission/${ID}$`),
   /^\/notifications$/,
 ];

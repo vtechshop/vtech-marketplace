@@ -28,6 +28,65 @@ an account type would mean every vendor running an ad needed a second login.
 schema. The only way to create one is `npm run create-admin`, which needs shell access to
 the environment.
 
+## One account type
+
+`roles` stays an array, but every account has exactly **one account type** — the label
+every client shows. It is the role highest in this order that the account holds
+(`ACCOUNT_TYPE_PRECEDENCE`, `accountTypeOf()` in `server/src/constants/roles.js`):
+
+`ADMIN` > `VENDOR` > `AFFILIATE` > `B2B_BUYER` > `CUSTOMER`
+
+**Shopping is not an account type.** Customer shopping is a capability of every account
+and does not depend on a `CUSTOMER` role entry: `VENDOR` holds `order:read:own` and
+`payment:initiate` (it already had `payment:read:own`), and `AFFILIATE` holds all three.
+They read and pay for their *own* orders only. No B2B buyer permission comes with them —
+buying wholesale still needs `B2B_BUYER` and its approved application.
+
+**`VENDOR` and `AFFILIATE` are never held together** (`hasRoleConflict()`). The server
+refuses every road to that pair:
+
+| Path | Refusal |
+|---|---|
+| `POST /vendor/register` by an account holding `AFFILIATE`, or with an affiliate profile `PENDING`/`ACTIVE`/`SUSPENDED` (`REJECTED`/`CLOSED` do not block) | 409 "This is an affiliate account. An affiliate account can't also register as a seller." — checked before anything is written; the `$addToSet VENDOR` filter also carries `roles: { $ne: AFFILIATE }` and a no-match aborts the transaction, so no `SellerProfile` is left behind |
+| Affiliate approval / reinstatement (`POST /admin/affiliates/:id/review` `ACTIVATE`) on an account holding `VENDOR` or owning an `APPROVED` shop | 409 "This is a seller account. A seller account can't also become an affiliate." — `syncRole`'s `$addToSet AFFILIATE` filter carries `roles: { $ne: VENDOR }`; activation treats a no-match as the same 409 and rolls back |
+| Seller verification approval, and seller reinstatement, when the owner holds `AFFILIATE` | 409 (affiliate message) |
+| `PATCH /admin/users/:userId/roles` with both | 422, `errors[0].field = body.roles`, pointing at "Resolve account type" |
+
+Suspending, rejecting and closing an affiliate still work on a legacy account that holds
+both (the `$ne` filter only stops the role being *added*).
+
+### Clients
+
+`toPublicJSON()` (register, login, refresh, `/auth/me`, `/users/me`) and the admin user DTO
+carry `accountType` (string) and `roleConflict` (boolean) beside `roles`.
+`GET /admin/users?roleConflict=true` lists only accounts holding both.
+
+### Resolving a legacy account
+
+`POST /admin/users/:userId/account-type` — `ROLE_MANAGE`, not on your own account (400).
+Body `{ keep: "VENDOR" | "AFFILIATE", reason: string (trimmed, 5–500) }`. Responds 200 with
+`{ user }` in the same shape as the roles endpoint.
+
+| Status | When |
+|---|---|
+| 404 | no such user |
+| 409 "This account does not hold both Vendor and Affiliate" | nothing to resolve |
+| 409 | keep `VENDOR` while the affiliate has commission `PENDING`/`APPROVED`/`PAYABLE` or a payout in flight |
+| 409 | keep `AFFILIATE` while the shop has open orders (retail or wholesale, not yet delivered/cancelled/returned/refunded) or active replacement requests — the message gives the counts |
+| 409 | keep `AFFILIATE` while the shop has settlement entries not yet `PAID` or a payout in flight |
+| 422 | bad body |
+
+- **keep VENDOR**: the affiliate profile is `CLOSED` through `affiliateService.close`, then
+  `AFFILIATE` is pulled.
+- **keep AFFILIATE**: an `APPROVED` shop is `SUSPENDED` through `sellerService.setSuspension`
+  (other statuses are left as they are; none of them is on sale), then `VENDOR` is pulled.
+
+Why the money refusals: a `CLOSED` affiliate can never be paid out (`assertPayable` requires
+`ACTIVE`), and a `SUSPENDED` seller's payouts are paused — and the account would lose the role
+it collects them with. Rather than change payout rules, the action waits until the money is
+paid. Nothing is deleted or reversed; `tokenVersion` is bumped, refresh sessions are revoked,
+and `USER_ROLES_CHANGED` is audited with before/after roles plus `keep` and `reason`.
+
 ## Permissions
 
 Routes are guarded by **permission**, never by a role name:

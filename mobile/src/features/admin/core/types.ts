@@ -105,6 +105,10 @@ export interface AdminUser {
   email: string;
   phone: string | null;
   roles: string[];
+  /** The ONE account type to show (`lib/accountType.ts`); derived from `roles` when absent. */
+  accountType?: string;
+  /** Holds both VENDOR and AFFILIATE: "Needs review". */
+  roleConflict?: boolean;
   status: string;
   emailVerified: boolean;
   lastLoginAt: string | null;

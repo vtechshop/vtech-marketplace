@@ -6,6 +6,7 @@ import SellerVerification, {
   statusForDecision,
 } from '../models/SellerVerification.js';
 import SellerDocument, { DOCUMENT_STATUS } from '../models/SellerDocument.js';
+import AffiliateProfile from '../models/AffiliateProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { isIndianMobile } from '../utils/phone.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
@@ -14,8 +15,13 @@ import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
-import { ROLES } from '../constants/roles.js';
-import { SELLER_STATUS, CHANNELS, CHANNEL_VALUES } from '../constants/status.js';
+import { ROLES, ACCOUNT_TYPE_MESSAGES } from '../constants/roles.js';
+import {
+  SELLER_STATUS,
+  CHANNELS,
+  CHANNEL_VALUES,
+  AFFILIATE_STATUS,
+} from '../constants/status.js';
 import { SELLER_TERMS_VERSION } from '../constants/sellerTerms.js';
 import { checkGstinMatchesPan } from '../modules/shared/fieldRules.js';
 
@@ -76,6 +82,48 @@ const SUBMITTABLE = [
  * ========================================================================== */
 
 /**
+ * Affiliate standings that make an account an affiliate account for the one
+ * account type rule (docs/RBAC.md). An application still being decided counts:
+ * approving it would otherwise produce VENDOR + AFFILIATE. REJECTED and CLOSED
+ * do not — that account is no longer an affiliate.
+ */
+const AFFILIATE_BLOCKING_STATUSES = Object.freeze([
+  AFFILIATE_STATUS.PENDING,
+  AFFILIATE_STATUS.ACTIVE,
+  AFFILIATE_STATUS.SUSPENDED,
+]);
+
+/**
+ * Refuse, with 409, when the owner of a seller profile holds AFFILIATE.
+ *
+ * Guards the two administrative acts that put a shop live — approving a
+ * verification and reinstating a suspension. Neither grants VENDOR, but either
+ * would leave an affiliate account running a shop it cannot manage. The role
+ * alone decides here: a legacy seller with an affiliate APPLICATION still
+ * pending is not an affiliate yet, and approving their shop must keep working.
+ */
+async function assertOwnerNotAffiliate(userId) {
+  const owner = await User.findById(userId).select('roles');
+  if (owner?.roles?.includes(ROLES.AFFILIATE)) {
+    throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.AFFILIATE_CANNOT_SELL);
+  }
+}
+
+/**
+ * Refuse, with 409, when the account is an affiliate account: it holds the
+ * AFFILIATE role, or an affiliate profile that is PENDING, ACTIVE or SUSPENDED.
+ */
+export async function assertNotAffiliateAccount(userId) {
+  const [user, affiliate] = await Promise.all([
+    User.findById(userId).select('roles'),
+    AffiliateProfile.exists({ user: userId, status: { $in: AFFILIATE_BLOCKING_STATUSES } }),
+  ]);
+  if (user?.roles?.includes(ROLES.AFFILIATE) || affiliate) {
+    throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.AFFILIATE_CANNOT_SELL);
+  }
+}
+
+/**
  * Register the signed-in user as a seller.
  *
  * The VENDOR role is added rather than replacing what the user already has —
@@ -93,6 +141,10 @@ export async function registerSeller(userId, input, { req } = {}) {
     throw ApiError.conflict('This account is already registered as a seller');
   }
 
+  // One account type: an affiliate account cannot also sell. Checked before
+  // anything is written, so a refusal leaves no SellerProfile behind.
+  await assertNotAffiliateAccount(userId);
+
   const seller = await withTransaction(async (session) => {
     const [created] = await SellerProfile.create(
       [
@@ -107,11 +159,21 @@ export async function registerSeller(userId, input, { req } = {}) {
       { session },
     );
 
-    await User.updateOne(
-      { _id: userId },
+    /**
+     * Race-safe half of the rule. The check above reads; this write only
+     * matches an account that does not hold AFFILIATE at the moment it runs,
+     * so an approval landing between the two cannot produce VENDOR +
+     * AFFILIATE. No match aborts the transaction, which takes the profile
+     * created above with it.
+     */
+    const granted = await User.updateOne(
+      { _id: userId, roles: { $ne: ROLES.AFFILIATE } },
       { $addToSet: { roles: ROLES.VENDOR } },
       { session },
     );
+    if (granted.matchedCount === 0) {
+      throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.AFFILIATE_CANNOT_SELL);
+    }
 
     return created;
   }, { label: 'registerSeller' });
@@ -550,6 +612,11 @@ export async function reviewVerification(
 
   const nextStatus = statusForDecision(decision);
 
+  if (nextStatus === SELLER_STATUS.APPROVED) {
+    const owner = await SellerProfile.findById(preflight.seller).select('user');
+    if (owner) await assertOwnerNotAffiliate(owner.user);
+  }
+
   /**
    * Loaded inside the transaction, through the session — see the note on
    * `submitVerification`.
@@ -657,6 +724,10 @@ export async function setSuspension(sellerId, suspended, { reason, adminUserId, 
   const previousStatus = seller.status;
 
   sellerStateMachine.assertTransition(seller.status, nextStatus);
+
+  // Reinstating puts a shop back on sale; not on an account that is now an
+  // affiliate account (`POST /admin/users/:userId/account-type`, keep AFFILIATE).
+  if (!suspended) await assertOwnerNotAffiliate(seller.user);
 
   seller.status = nextStatus;
   seller.statusReason = reason ?? null;
@@ -826,6 +897,7 @@ export async function findPublicSellers({ page = 1, limit = 20, channel, search 
 export const sellerService = Object.freeze({
   sellerStateMachine,
   registerSeller,
+  assertNotAffiliateAccount,
   getByUser,
   requireByUser,
   updateProfile,

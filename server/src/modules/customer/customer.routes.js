@@ -6,6 +6,7 @@ import orderRoutes from './orders/orders.routes.js';
 import paymentRoutes from './payments/payments.routes.js';
 import b2bRoutes from './b2b/buyerB2B.routes.js';
 import reviewRoutes from '../reviews/customerReviews.routes.js';
+import { customerRouter as replacementRoutes } from '../replacements/replacements.routes.js';
 import { createNotificationRouter } from '../shared/notification.controller.js';
 import { RECIPIENT_TYPE } from '../../constants/notifications.js';
 
@@ -43,5 +44,8 @@ router.use('/payments', paymentRoutes);
 router.use('/b2b', b2bRoutes);
 // Writing product reviews — reading them is public, under /catalog.
 router.use('/reviews', reviewRoutes);
+// Retail replacement requests: photo upload, the customer's list and one request.
+// Creating one is order-scoped: POST /orders/:orderId/replacements.
+router.use('/replacements', replacementRoutes);
 
 export default router;

@@ -90,6 +90,14 @@ export const ENDPOINTS = Object.freeze({
       // One invoice per seller, issued once the order has shipped; the link opens its PDF.
       invoices: (orderId) => `/customer/orders/${orderId}/invoices`,
       invoiceLink: (orderId, invoiceId) => `/customer/orders/${orderId}/invoices/${invoiceId}/link`,
+      // Retail 7-day replacement requests on one order (docs/REPLACEMENTS_API.md).
+      replacements: (orderId) => `/customer/orders/${orderId}/replacements`,
+    },
+    // The customer's own replacement requests, across orders; photos go up first.
+    replacements: {
+      base: '/customer/replacements',
+      byId: (id) => `/customer/replacements/${id}`,
+      evidence: '/customer/replacements/evidence',
     },
 
     // Phase E. The order-scoped initiate above and `payments.base` below reach
@@ -330,6 +338,11 @@ export const ENDPOINTS = Object.freeze({
     inventoryByProduct: (id) => `/vendor/inventory/${id}`,
     inventoryAdjust: (id) => `/vendor/inventory/${id}/adjust`,
     inventorySettings: (id) => `/vendor/inventory/${id}/settings`,
+
+    // Retail replacement requests for this seller's own order lines.
+    replacements: '/vendor/replacements',
+    replacementById: (id) => `/vendor/replacements/${id}`,
+    replacementStatus: (id) => `/vendor/replacements/${id}/status`,
   },
 
   admin: {
@@ -366,6 +379,8 @@ export const ENDPOINTS = Object.freeze({
     suspendUser: (id) => `/admin/users/${id}/suspend`,
     reactivateUser: (id) => `/admin/users/${id}/reactivate`,
     userRoles: (id) => `/admin/users/${id}/roles`,
+    // One account type: which of Vendor / Affiliate a conflicting account keeps.
+    userAccountType: (id) => `/admin/users/${id}/account-type`,
     revokeSessions: (id) => `/admin/users/${id}/revoke-sessions`,
 
     inventory: '/admin/inventory',
@@ -389,6 +404,11 @@ export const ENDPOINTS = Object.freeze({
     disputeById: (id) => `/admin/disputes/${id}`,
     reviewDispute: (id) => `/admin/disputes/${id}/review`,
     resolveDispute: (id) => `/admin/disputes/${id}/resolve`,
+
+    // Retail replacement requests: ORDER_READ_ANY to read, DISPUTE_MANAGE to change.
+    replacements: '/admin/replacements',
+    replacementById: (id) => `/admin/replacements/${id}`,
+    replacementStatus: (id) => `/admin/replacements/${id}/status`,
 
     // Phase 3 — business buyer verification.
     businessBuyers: '/admin/business-buyers',

@@ -7,6 +7,8 @@ import Payment from '../models/Payment.js';
 import Commission from '../models/Commission.js';
 import Payout from '../models/Payout.js';
 import Dispute from '../models/Dispute.js';
+import ReplacementRequest from '../models/ReplacementRequest.js';
+import { reasonLabel, statusLabel } from './replacement.service.js';
 import SpaceAuction from '../models/SpaceAuction.js';
 import SpaceBid from '../models/SpaceBid.js';
 import SpaceBooking from '../models/SpaceBooking.js';
@@ -1074,6 +1076,89 @@ export function registerNotificationSubscribers() {
           data,
         });
       }
+    }),
+
+    /* ==================================================================== *
+     * Retail replacement requests
+     *
+     * The request number, the product, a reason or status label, and a link.
+     * Never the description, the photos or a party's note (same rule as
+     * disputes): those stay behind sign-in on the request.
+     * ==================================================================== */
+
+    on(DOMAIN_EVENTS.REPLACEMENT_REQUESTED, async ({ replacementId }) => {
+      const request = await ReplacementRequest.findById(replacementId).catch(() => null);
+      if (!request) return;
+
+      const data = {
+        requestNumber: request.requestNumber,
+        orderNumber: request.orderNumber,
+        productName: request.product?.name ?? '',
+        reason: reasonLabel(request.reason),
+        replacementId: request._id.toString(),
+        orderId: request.order.toString(),
+      };
+
+      const seller = await sellerUser(request.seller);
+      if (seller?.user) {
+        await notify({
+          type: 'SELLER_REPLACEMENT_REQUESTED',
+          recipientId: seller.user,
+          recipientType: RECIPIENT_TYPE.VENDOR,
+          scope: 'replacement',
+          scopeId: request._id,
+          sourceEvent: DOMAIN_EVENTS.REPLACEMENT_REQUESTED,
+          data,
+        });
+      }
+
+      await notifyAdmins({
+        type: 'ADMIN_REPLACEMENT_REQUESTED',
+        scope: 'replacement',
+        scopeId: request._id,
+        sourceEvent: DOMAIN_EVENTS.REPLACEMENT_REQUESTED,
+        data,
+      });
+    }),
+
+    on(DOMAIN_EVENTS.REPLACEMENT_STATUS_CHANGED, async ({ replacementId, status, byType, sequence }) => {
+      const request = await ReplacementRequest.findById(replacementId).catch(() => null);
+      if (!request) return;
+
+      const data = {
+        requestNumber: request.requestNumber,
+        orderNumber: request.orderNumber,
+        productName: request.product?.name ?? '',
+        status: statusLabel(status ?? request.status),
+        replacementId: request._id.toString(),
+        orderId: request.order.toString(),
+      };
+      // The history position, so every change notifies once and a replay does not.
+      const scopeId = `${request._id}:${sequence ?? request.statusHistory?.length ?? 0}`;
+
+      await notify({
+        type: 'REPLACEMENT_STATUS_CHANGED',
+        recipientId: request.buyer,
+        recipientType: RECIPIENT_TYPE.CUSTOMER,
+        scope: 'replacement',
+        scopeId,
+        sourceEvent: DOMAIN_EVENTS.REPLACEMENT_STATUS_CHANGED,
+        data,
+      });
+
+      // The seller made the change themselves; they hear about an administrator's.
+      if (byType !== 'ADMIN') return;
+      const seller = await sellerUser(request.seller);
+      if (!seller?.user) return;
+      await notify({
+        type: 'SELLER_REPLACEMENT_UPDATED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'replacement',
+        scopeId,
+        sourceEvent: DOMAIN_EVENTS.REPLACEMENT_STATUS_CHANGED,
+        data,
+      });
     }),
 
     /* ==================================================================== *

@@ -185,7 +185,36 @@ name: Customer 45 - profile hub rows navigate
 - tapOn:
     id: "profile-help-refund-policy"
 - extendedWaitUntil:
-    visible: "Refund & Cancellation Policy"
+    visible: "Refund Policy"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-return-replacement-policy"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-return-replacement-policy"
+- extendedWaitUntil:
+    visible: "Return & Replacement Policy"
+    timeout: 60000
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /profile
+- scrollUntilVisible:
+    element:
+      id: "profile-help-cancellation-policy"
+    direction: DOWN
+    timeout: 60000
+- tapOn:
+    id: "profile-help-cancellation-policy"
+- extendedWaitUntil:
+    visible:
+      id: "legal-cancellation-policy"
     timeout: 60000
 - runFlow:
     file: ../common/open.yaml

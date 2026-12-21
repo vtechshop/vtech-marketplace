@@ -8,8 +8,9 @@ import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
 import { Badge } from '@/components/ui/Badge';
 import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { ROLE_LABELS } from '@/constants/roles';
+import { accountTypeLabel } from '@/lib/accountType';
 import { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 import { LIMITS, checkFirstName, checkIndianMobile, checkLastName } from '@/lib/fieldRules';
@@ -20,11 +21,11 @@ import { validateForm } from '@/lib/validateForm';
  *
  * Uses the existing `/users/me` endpoints rather than adding a customer-only
  * duplicate — one account, one identity (§1). Roles and permissions are shown
- * read-only: they are granted server-side and a customer cannot edit them here
+ * read-only (as the one account type): they are granted server-side and a customer cannot edit them here
  * or anywhere else.
  *
  * LAYOUT. A header that says whose account this is and where it stands — the
- * avatar initial, the status, the roles, whether the email is verified — then
+ * avatar initial, the status, the account type, whether the email is verified — then
  * the form beside an account summary and the shortcuts. Everything shown is
  * the signed-in user's own record; there is no photo to upload and none is
  * pretended. The form, its validation and the save call are unchanged.
@@ -32,7 +33,7 @@ import { validateForm } from '@/lib/validateForm';
 export function Profile() {
   useDocumentTitle('Your profile');
 
-  const { user, setUser, roles } = useAuth();
+  const { user, setUser, hasPermission } = useAuth();
   const queryClient = useQueryClient();
 
   const [form, setForm] = useState({
@@ -106,6 +107,8 @@ export function Profile() {
 
   const active = user?.status === 'ACTIVE';
   const verified = Boolean(user?.emailVerified);
+  // One account type, never a list of roles: shopping is every account's, not a badge.
+  const accountType = accountTypeLabel(user);
   // The same initial the header shows for this account — nothing uploaded, nothing invented.
   const initial = (user?.fullName ?? user?.firstName ?? user?.email ?? '?').trim().charAt(0).toUpperCase();
 
@@ -132,11 +135,11 @@ export function Profile() {
                 {statusLabel(user?.status)}
               </Badge>
             </li>
-            {roles.map((role) => (
-              <li key={role}>
-                <Badge tone="brand">{ROLE_LABELS[role] ?? role}</Badge>
-              </li>
-            ))}
+            <li>
+              <Badge tone="brand" data-testid="account-type">
+                {accountType}
+              </Badge>
+            </li>
             <li>
               <Badge tone={verified ? 'success' : 'warning'}>
                 {verified ? 'Email verified' : 'Email not verified'}
@@ -222,14 +225,10 @@ export function Profile() {
               <SummaryRow label="Status">
                 <Badge tone={active ? 'success' : 'warning'}>{statusLabel(user?.status)}</Badge>
               </SummaryRow>
-              <SummaryRow label="Roles">
-                <span className="flex flex-wrap justify-end gap-1.5">
-                  {roles.map((role) => (
-                    <Badge key={role} tone="brand">
-                      {ROLE_LABELS[role] ?? role}
-                    </Badge>
-                  ))}
-                </span>
+              <SummaryRow label="Account type">
+                <Badge tone="brand" data-testid="account-type-summary">
+                  {accountType}
+                </Badge>
               </SummaryRow>
               <SummaryRow label="Email verified">
                 <span className={verified ? 'font-semibold text-success' : 'font-semibold text-warning'}>
@@ -246,7 +245,7 @@ export function Profile() {
             <Card.Header title="Shortcuts" />
             <nav aria-label="Account shortcuts">
               <ul className="flex flex-col p-2">
-                {SHORTCUTS.map((shortcut) => (
+                {SHORTCUTS.filter((shortcut) => !shortcut.permission || hasPermission(shortcut.permission)).map((shortcut) => (
                   <li key={shortcut.to}>
                     <Link
                       to={shortcut.to}
@@ -295,6 +294,13 @@ export function Profile() {
 
 /** The destinations this page has always linked to, and the way to change a password. */
 const SHORTCUTS = [
+  {
+    // Retail 7-day replacement requests. Same gate as the orders they come from.
+    to: '/account/replacements',
+    label: 'Replacement requests',
+    permission: PERMISSIONS.ORDER_READ_OWN,
+    icon: <path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4" />,
+  },
   {
     to: '/account/security',
     label: 'Password and security',

@@ -14,6 +14,11 @@ import {
 } from './orders.validation.js';
 import { initiateForOrderSchema } from '../payments/payments.validation.js';
 import { confirmDeliverySchema } from '../../b2b/fulfillment.validation.js';
+import * as replacements from '../../replacements/replacements.controller.js';
+import {
+  createReplacementSchema,
+  orderIdParamsSchema as replacementOrderParamsSchema,
+} from '../../replacements/replacements.validation.js';
 
 /**
  * /api/v1/customer/orders
@@ -64,6 +69,20 @@ router.post(
   validate({ params: orderIdSchema, body: cancelOrderSchema }),
   ordersController.cancelOrder,
 );
+
+/**
+ * Retail replacement requests on this order (7-day window). The order is looked
+ * up as the caller's own, so another customer's order is a 404. Eligibility,
+ * the window and the seller are decided by the server — see
+ * services/replacement.service.js and docs/REPLACEMENTS_API.md.
+ */
+router
+  .route('/:orderId/replacements')
+  .get(validate({ params: replacementOrderParamsSchema }), replacements.listForOrder)
+  .post(
+    validate({ params: replacementOrderParamsSchema, body: createReplacementSchema }),
+    replacements.createForOrder,
+  );
 
 /**
  * PHASE O — the retail buyer confirms delivery.

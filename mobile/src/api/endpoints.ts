@@ -115,6 +115,15 @@ export const ENDPOINTS = {
       /** A five-minute link to one invoice's PDF, minted after the ownership check. */
       invoiceLink: (orderId: string, invoiceId: string) =>
         `/customer/orders/${orderId}/invoices/${invoiceId}/link`,
+      /** Ask for a replacement of one delivered retail line (docs/REPLACEMENTS_API.md). */
+      replacements: (orderId: string) => `/customer/orders/${orderId}/replacements`,
+    },
+    /** The 7-day retail replacement requests this customer has made. */
+    replacements: {
+      base: '/customer/replacements',
+      byId: (id: string) => `/customer/replacements/${id}`,
+      /** Multipart, field `photos`. 503 MEDIA_STORAGE_UNAVAILABLE when storage is off. */
+      evidence: '/customer/replacements/evidence',
     },
     payments: {
       base: '/customer/payments',
@@ -220,6 +229,10 @@ export const ENDPOINTS = {
     payouts: '/vendor/payouts',
     campaigns: '/vendor/ads/campaigns',
     campaignById: (id: string) => `/vendor/ads/campaigns/${id}`,
+    /** Retail replacement requests on this seller's own lines (`return:manage`). */
+    replacements: '/vendor/replacements',
+    replacementById: (id: string) => `/vendor/replacements/${id}`,
+    replacementStatus: (id: string) => `/vendor/replacements/${id}/status`,
     notifications: {
       base: '/vendor/notifications',
       unreadCount: '/vendor/notifications/unread-count',

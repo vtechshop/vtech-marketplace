@@ -12,11 +12,13 @@ import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useAuth } from '@/features/auth/useAuth';
 import { ROLES, PERMISSIONS } from '@/constants/roles';
+import { ACCOUNT_TYPE_LABELS, ROLE_CONFLICT_LABEL, accountTypeLabel, hasRoleConflict } from '@/lib/accountType';
 import {
   useAdminUsers,
   useSuspendUser,
   useReactivateUser,
   useSetUserRoles,
+  useResolveAccountType,
 } from '@/features/admin/useAdmin';
 
 /**
@@ -36,6 +38,13 @@ import {
  * Suspension ends the person's sessions immediately and a role change takes
  * effect on their next request. Neither is undoable without them noticing, so
  * each goes through a confirmation naming the account and requiring a reason.
+ *
+ * ONE ACCOUNT TYPE
+ * ----------------
+ * Each row shows the account's ONE type (`lib/accountType.js`). Vendor and
+ * Affiliate cannot be on the same account: the role editor will not tick both,
+ * and an older account that already holds both is flagged "Needs review" with a
+ * Resolve action that asks which it keeps. The server enforces all of it.
  */
 
 const STATUS_FILTERS = [
@@ -51,6 +60,13 @@ const ROLE_FILTERS = [
 ];
 
 const ASSIGNABLE_ROLES = Object.values(ROLES);
+
+/** Vendor and Affiliate exclude each other. */
+const EXCLUSIVE_WITH = Object.freeze({ [ROLES.VENDOR]: ROLES.AFFILIATE, [ROLES.AFFILIATE]: ROLES.VENDOR });
+const EXCLUSIVE_HINT = "Vendor and Affiliate can't be on the same account";
+
+const REASON_MIN = 5;
+const REASON_MAX = 500;
 
 function statusTone(status) {
   if (status === 'ACTIVE') return 'success';
@@ -68,8 +84,23 @@ function RoleEditor({ user, open, onClose }) {
       current.includes(role) ? current.filter((item) => item !== role) : [...current, role],
     );
 
+  const bothExclusive = roles.includes(ROLES.VENDOR) && roles.includes(ROLES.AFFILIATE);
+  // The other of Vendor / Affiliate cannot be ticked while one is. An older
+  // account that already has both keeps both boxes usable, so one can be unticked.
+  const blockedBy = (role) => {
+    const other = EXCLUSIVE_WITH[role];
+    return other && !roles.includes(role) && roles.includes(other) ? other : null;
+  };
+  const serverError = setUserRoles.isError
+    ? (setUserRoles.error.fieldErrors?.roles ?? setUserRoles.error.message)
+    : null;
+
   const submit = async () => {
-    await setUserRoles.mutateAsync({ userId: user.id, roles });
+    try {
+      await setUserRoles.mutateAsync({ userId: user.id, roles });
+    } catch {
+      return; // Shown below, in the server's words (a 422 names `roles`).
+    }
     onClose();
   };
 
@@ -86,7 +117,7 @@ function RoleEditor({ user, open, onClose }) {
           <Button
             onClick={submit}
             isLoading={setUserRoles.isPending}
-            disabled={roles.length === 0}
+            disabled={roles.length === 0 || bothExclusive}
           >
             Save roles
           </Button>
@@ -103,10 +134,18 @@ function RoleEditor({ user, open, onClose }) {
           <Checkbox
             key={role}
             label={role.replace(/_/g, ' ')}
+            description={blockedBy(role) ? EXCLUSIVE_HINT : undefined}
             checked={roles.includes(role)}
+            disabled={Boolean(blockedBy(role))}
             onChange={() => toggle(role)}
           />
         ))}
+
+        {bothExclusive && (
+          <Alert tone="warning" title={EXCLUSIVE_HINT}>
+            Untick one of them, or close this and use Resolve on the account to choose which it keeps.
+          </Alert>
+        )}
 
         {roles.length === 0 && (
           <Alert tone="warning">Every account keeps at least one role.</Alert>
@@ -119,7 +158,108 @@ function RoleEditor({ user, open, onClose }) {
           </Alert>
         )}
 
-        {setUserRoles.isError && <Alert tone="danger">{setUserRoles.error.message}</Alert>}
+        {serverError && <Alert tone="danger">{serverError}</Alert>}
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Settle an older account that holds both Vendor and Affiliate: which one it
+ * keeps, and why. The server does the work and keeps every record; this asks.
+ */
+function ResolveAccountType({ user, onClose, onResolved }) {
+  const [keep, setKeep] = useState('');
+  const [reason, setReason] = useState('');
+  const resolve = useResolveAccountType();
+
+  const trimmed = reason.trim();
+  const reasonError =
+    trimmed.length > 0 && trimmed.length < REASON_MIN
+      ? `Give a reason of at least ${REASON_MIN} characters.`
+      : (resolve.error?.fieldErrors?.reason ?? undefined);
+  const valid = Boolean(keep) && trimmed.length >= REASON_MIN && trimmed.length <= REASON_MAX;
+  const serverError = resolve.isError && !resolve.error.fieldErrors?.reason ? resolve.error.message : null;
+
+  const submit = async () => {
+    if (!valid) return;
+    try {
+      await resolve.mutateAsync({ userId: user.id, keep, reason: trimmed });
+    } catch {
+      return; // Shown below, in the server's words.
+    }
+    onResolved(`Resolved: ${user.fullName} is kept as ${ACCOUNT_TYPE_LABELS[keep]}.`);
+    onClose();
+  };
+
+  const choices = [
+    { value: ROLES.VENDOR, label: 'Keep as Vendor', detail: 'The affiliate profile is closed and the Affiliate role removed.' },
+    { value: ROLES.AFFILIATE, label: 'Keep as Affiliate', detail: 'The seller profile is suspended and the Vendor role removed.' },
+  ];
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Resolve account type for ${user.fullName}`}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={submit} isLoading={resolve.isPending} disabled={!valid}>
+            Confirm
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3" data-testid="admin-user-resolve">
+        <p className="text-sm text-muted">
+          {user.email} holds both Vendor and Affiliate, and an account can only be one of them.
+          Choose which it keeps. Keeping Vendor closes the affiliate profile and removes the
+          Affiliate role; keeping Affiliate suspends the seller profile and removes the Vendor
+          role. Earnings and records are kept — nothing is deleted.
+        </p>
+
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-semibold text-ink">Keep this account as</legend>
+          {choices.map((choice) => (
+            <label
+              key={choice.value}
+              className="flex cursor-pointer items-start gap-3 rounded-xl border border-border-subtle p-3 has-[:checked]:border-brand-600 has-[:checked]:bg-brand-50"
+            >
+              <input
+                type="radio"
+                name="keep-account-type"
+                value={choice.value}
+                checked={keep === choice.value}
+                onChange={() => setKeep(choice.value)}
+                className="mt-0.5 size-4 accent-brand-600"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-ink">{choice.label}</span>
+                <span className="block text-xs text-muted">{choice.detail}</span>
+              </span>
+            </label>
+          ))}
+        </fieldset>
+
+        <Input
+          label="Reason"
+          required
+          placeholder="Why does this account keep this type?"
+          value={reason}
+          maxLength={REASON_MAX}
+          hint={`${REASON_MIN}–${REASON_MAX} characters. Kept in the audit log.`}
+          error={reasonError}
+          onChange={(event) => setReason(event.target.value)}
+        />
+
+        {serverError && (
+          <Alert tone="danger" data-testid="admin-user-resolve-error">
+            {serverError}
+          </Alert>
+        )}
       </div>
     </Modal>
   );
@@ -132,11 +272,14 @@ export function AdminUsers() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [role, setRole] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
   const [page, setPage] = useState(1);
 
   const [suspending, setSuspending] = useState(null);
   const [reason, setReason] = useState('');
   const [editingRoles, setEditingRoles] = useState(null);
+  const [resolving, setResolving] = useState(null);
+  const [resolved, setResolved] = useState('');
 
   const params = {
     page,
@@ -144,6 +287,7 @@ export function AdminUsers() {
     ...(search.trim() && { search: search.trim() }),
     ...(status && { status }),
     ...(role && { role }),
+    ...(needsReview && { roleConflict: true }),
   };
 
   const { data, isPending, isError, error, refetch } = useAdminUsers(params);
@@ -199,6 +343,31 @@ export function AdminUsers() {
         />
       </div>
 
+      <div className="flex flex-wrap items-center gap-2">
+        {/* Older accounts holding both Vendor and Affiliate, for an administrator to settle. */}
+        <Button
+          variant={needsReview ? 'primary' : 'secondary'}
+          size="sm"
+          aria-pressed={needsReview}
+          data-testid="admin-users-needs-review"
+          onClick={() => {
+            setNeedsReview((current) => !current);
+            setPage(1);
+          }}
+        >
+          Needs review
+        </Button>
+        {needsReview && (
+          <span className="text-xs text-muted">Showing only accounts that hold both Vendor and Affiliate.</span>
+        )}
+      </div>
+
+      {resolved && (
+        <Alert tone="success" data-testid="admin-users-resolved">
+          {resolved}
+        </Alert>
+      )}
+
       {isPending && (
         <SkeletonRows rows={5} label="Loading users…" />
       )}
@@ -218,14 +387,23 @@ export function AdminUsers() {
 
       {data?.items.map((user) => {
         const isSelf = user.id === currentUser?.id;
+        const conflict = hasRoleConflict(user);
 
         return (
-          <Card key={user.id}>
+          <Card key={user.id} data-testid={`admin-user-${user.id}`}>
             <Card.Body className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-medium text-ink">{user.fullName}</span>
                   <Badge tone={statusTone(user.status)}>{user.status.replace(/_/g, ' ')}</Badge>
+                  <Badge tone="brand" data-testid="account-type">
+                    {accountTypeLabel(user)}
+                  </Badge>
+                  {conflict && (
+                    <Badge tone="warning" data-testid="role-conflict">
+                      {ROLE_CONFLICT_LABEL}
+                    </Badge>
+                  )}
                   {isSelf && <Badge tone="brand">you</Badge>}
                 </div>
                 {/*
@@ -240,6 +418,7 @@ export function AdminUsers() {
                   can give: truncating it would hide which account a row is.
                 */}
                 <p className="mt-1 break-words text-xs text-muted">{user.email}</p>
+                {/* The raw roles stay here for the role editor's sake; the badge above is the account type. */}
                 <p className="text-xs text-muted">
                   {user.roles.join(', ')} · joined{' '}
                   {new Date(user.createdAt).toLocaleDateString()}
@@ -249,6 +428,12 @@ export function AdminUsers() {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {canManageRoles && conflict && (
+                  <Button size="sm" onClick={() => setResolving(user)}>
+                    Resolve
+                  </Button>
+                )}
+
                 {canManageRoles && !isSelf && (
                   <Button variant="secondary" size="sm" onClick={() => setEditingRoles(user)}>
                     Roles
@@ -341,6 +526,10 @@ export function AdminUsers() {
 
       {editingRoles && (
         <RoleEditor user={editingRoles} open onClose={() => setEditingRoles(null)} />
+      )}
+
+      {resolving && (
+        <ResolveAccountType user={resolving} onClose={() => setResolving(null)} onResolved={setResolved} />
       )}
     </Container>
   );

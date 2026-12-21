@@ -55,6 +55,7 @@ const DETAIL_OF: Record<string, string> = {
   dispute: '/admin/disputes',
   payout: '/admin/payouts',
   product: '/admin/products',
+  replacement: '/admin/replacements',
   seller: '/admin/sellers',
 };
 

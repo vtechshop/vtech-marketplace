@@ -75,6 +75,12 @@ export const FOLDERS = Object.freeze({
   SELLER_SIGNATURES: 'sellers/signatures',
   /** Phase 3. A business buyer's PAN, GST certificate and other proofs. Always private. */
   BUYER_VERIFICATION: 'buyers/verification',
+  /**
+   * Retail replacement request photos. Always private. Each customer uploads
+   * into their own sub-folder, `orders/replacements/<userId>`, so a request can
+   * only ever cite photos its own author uploaded (see replacement.service.js).
+   */
+  REPLACEMENT_EVIDENCE: 'orders/replacements',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */
@@ -88,7 +94,27 @@ const ALWAYS_PRIVATE = new Set([
   FOLDERS.PURCHASE_ORDERS,
   FOLDERS.CHAT_ATTACHMENTS,
   FOLDERS.DISPUTE_EVIDENCE,
+  FOLDERS.REPLACEMENT_EVIDENCE,
 ]);
+
+/**
+ * A folder is private when it IS an always-private folder or sits anywhere
+ * beneath one (`orders/replacements/<userId>`). A per-user sub-folder must not
+ * fall back to public delivery just because its exact path is not in the set.
+ */
+function isAlwaysPrivate(folder) {
+  if (ALWAYS_PRIVATE.has(folder)) return true;
+  if (typeof folder !== 'string') return false;
+  for (const root of ALWAYS_PRIVATE) {
+    if (folder.startsWith(`${root}/`)) return true;
+  }
+  return false;
+}
+
+/** Whether media storage is configured on this deployment (Cloudinary credentials set). */
+export function isStorageConfigured() {
+  return isCloudinaryConfigured();
+}
 
 function assertConfigured() {
   if (!isCloudinaryConfigured()) {
@@ -101,7 +127,7 @@ function assertConfigured() {
 
 /** A folder's visibility is decided here, not by the caller. */
 export function resolveVisibility(folder, requested) {
-  if (ALWAYS_PRIVATE.has(folder)) return VISIBILITY.PRIVATE;
+  if (isAlwaysPrivate(folder)) return VISIBILITY.PRIVATE;
   return requested === VISIBILITY.PRIVATE ? VISIBILITY.PRIVATE : VISIBILITY.PUBLIC;
 }
 

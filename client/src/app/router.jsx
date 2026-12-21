@@ -36,6 +36,8 @@ const NotFound = lazy(() => import('@/pages/NotFound'));
 const Terms = lazy(() => import('@/pages/Terms'));
 const Privacy = lazy(() => import('@/pages/Privacy'));
 const RefundPolicy = lazy(() => import('@/pages/RefundPolicy'));
+const ReturnReplacementPolicy = lazy(() => import('@/pages/ReturnReplacementPolicy'));
+const CancellationPolicy = lazy(() => import('@/pages/CancellationPolicy'));
 const Contact = lazy(() => import('@/pages/Contact'));
 const ShippingPolicy = lazy(() => import('@/pages/ShippingPolicy'));
 const SellerTerms = lazy(() => import('@/pages/SellerTerms'));
@@ -79,6 +81,19 @@ const Profile = lazy(() => import('@/pages/account/Profile'));
 const Addresses = lazy(() => import('@/pages/account/Addresses'));
 const Security = lazy(() => import('@/pages/account/Security'));
 const BusinessBuyer = lazy(() => import('@/pages/account/BusinessBuyer'));
+// Retail 7-day replacement requests (docs/REPLACEMENTS_API.md), three audiences.
+const CustomerReplacements = lazy(() => import('@/pages/account/Replacements'));
+const CustomerReplacementDetail = lazy(() =>
+  import('@/pages/account/Replacements').then((m) => ({ default: m.CustomerReplacementDetail })),
+);
+const VendorReplacements = lazy(() => import('@/pages/vendor/VendorReplacements'));
+const VendorReplacementDetail = lazy(() =>
+  import('@/pages/vendor/VendorReplacements').then((m) => ({ default: m.VendorReplacementDetail })),
+);
+const AdminReplacements = lazy(() => import('@/pages/admin/AdminReplacements'));
+const AdminReplacementDetail = lazy(() =>
+  import('@/pages/admin/AdminReplacements').then((m) => ({ default: m.AdminReplacementDetail })),
+);
 
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
@@ -168,6 +183,8 @@ export const router = createBrowserRouter([
       { path: 'terms', element: withSuspense(Terms) },
       { path: 'privacy', element: withSuspense(Privacy) },
       { path: 'refund-policy', element: withSuspense(RefundPolicy) },
+      { path: 'return-replacement-policy', element: withSuspense(ReturnReplacementPolicy) },
+      { path: 'cancellation-policy', element: withSuspense(CancellationPolicy) },
       { path: 'contact', element: withSuspense(Contact) },
       { path: 'shipping-policy', element: withSuspense(ShippingPolicy) },
       { path: 'seller-terms', element: withSuspense(SellerTerms) },
@@ -216,6 +233,13 @@ export const router = createBrowserRouter([
               { path: 'orders', element: withSuspense(Orders) },
               { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
               { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+              // The customer's replacement requests: the same ORDER_READ_OWN the
+              // /customer/replacements API requires. Made from the order's page.
+              { path: 'account/replacements', element: withSuspense(CustomerReplacements) },
+              {
+                path: 'account/replacements/:replacementId',
+                element: withSuspense(CustomerReplacementDetail),
+              },
             ],
           },
           { path: 'wishlist', element: withSuspense(Wishlist) },
@@ -359,6 +383,28 @@ export const router = createBrowserRouter([
                 // Permission says the token MAY; SellerRoute says the account IS.
                 element: <SellerRoute />,
                 children: [{ path: 'vendor/inventory', element: withSuspense(VendorInventory) }],
+              },
+            ],
+          },
+
+          /**
+           * Retail replacement requests, seller side. RETURN_MANAGE is what the
+           * /vendor/replacements API checks (behind an approved seller), and a
+           * notification links straight to /vendor/replacements/<id>.
+           */
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.RETURN_MANAGE]} />,
+            children: [
+              {
+                // Permission says the token MAY; SellerRoute says the account IS.
+                element: <SellerRoute />,
+                children: [
+                  { path: 'vendor/replacements', element: withSuspense(VendorReplacements) },
+                  {
+                    path: 'vendor/replacements/:replacementId',
+                    element: withSuspense(VendorReplacementDetail),
+                  },
+                ],
               },
             ],
           },
@@ -589,6 +635,19 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_ANY]} />,
             children: [{ path: 'admin/orders', element: withSuspense(AdminOrders) }],
+          },
+          {
+            // Reading needs ORDER_READ_ANY, as on the server. The status
+            // override on the detail page also needs DISPUTE_MANAGE, checked on
+            // the page and by POST /admin/replacements/:id/status.
+            element: <RoleRoute permissions={[PERMISSIONS.ORDER_READ_ANY]} />,
+            children: [
+              { path: 'admin/replacements', element: withSuspense(AdminReplacements) },
+              {
+                path: 'admin/replacements/:replacementId',
+                element: withSuspense(AdminReplacementDetail),
+              },
+            ],
           },
           {
             element: <RoleRoute permissions={[PERMISSIONS.INVENTORY_MANAGE]} />,

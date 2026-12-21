@@ -144,7 +144,7 @@ const SECTIONS = [
       <P>
         The return window, the conditions for a return and whether a replacement is available are
         set by you for each product and shown to buyers; you must honour them. Refunds to buyers
-        follow the <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>. A refund on
+        follow the <Link to="/refund-policy">Refund Policy</Link>. A refund on
         your order reduces what you earn from it.
       </P>
     ),

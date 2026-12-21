@@ -156,7 +156,7 @@ describe('the overview band', () => {
   it('says who is signed in, how many queues wait, health, failed payouts and when it was counted — from one request', async () => {
     await loaded();
 
-    expect(text('admin-operator')).toBe('Ava Admin · Administrator');
+    expect(text('admin-operator')).toBe('Ava Admin · Admin');
     expect(text('admin-headline')).toBe('3 queues need you');
     expect(text('admin-counted-at')).toMatch(/^6 items waiting · counted live \d/);
     expect(screen.getByTestId('admin-health-chip').props.accessibilityLabel).toBe('Health: 3 of 4 checks clear');
@@ -349,7 +349,7 @@ describe('console navigation', () => {
     ]);
     expect(order(/^admin-nav-/)).toEqual([
       'admin-nav-users', 'admin-nav-sellers', 'admin-nav-products', 'admin-nav-categories', 'admin-nav-banners', 'admin-nav-inventory',
-      'admin-nav-orders',
+      'admin-nav-orders', 'admin-nav-replacements',
     ]);
     expect(text('admin-hub-commerce-summary')).toBe('B2B, Disputes, Ads, Ad spaces, Auctions, Ad creative, Affiliates');
 
@@ -364,7 +364,7 @@ describe('console navigation', () => {
     await loaded();
 
     expect(order(/^admin-hub-[a-z]+$/)).toEqual(['admin-hub-marketplace']);
-    expect(order(/^admin-nav-/)).toEqual(['admin-nav-products', 'admin-nav-orders']);
+    expect(order(/^admin-nav-/)).toEqual(['admin-nav-products', 'admin-nav-orders', 'admin-nav-replacements']);
     expect(screen.queryByTestId('admin-nav-users')).toBeNull();
   });
 

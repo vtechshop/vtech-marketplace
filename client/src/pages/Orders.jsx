@@ -128,15 +128,21 @@ export function Orders() {
 
 function PageHeader({ total }) {
   return (
-    <header>
-      <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
-        Your orders
-      </h1>
-      {total != null ? (
-        <p className="mt-1.5 text-sm text-muted tabular-nums">{plural(total, 'order', 'orders')}</p>
-      ) : (
-        <Skeleton className="mt-2.5 h-4 w-20" />
-      )}
+    <header className="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+          Your orders
+        </h1>
+        {total != null ? (
+          <p className="mt-1.5 text-sm text-muted tabular-nums">{plural(total, 'order', 'orders')}</p>
+        ) : (
+          <Skeleton className="mt-2.5 h-4 w-20" />
+        )}
+      </div>
+      {/* Retail 7-day replacement requests, made from a delivered order's page. */}
+      <Link to="/account/replacements" className="text-sm font-semibold">
+        Replacement requests
+      </Link>
     </header>
   );
 }

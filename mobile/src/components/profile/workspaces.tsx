@@ -335,6 +335,7 @@ export function SellerWorkspace({
     access.catalog ? { key: 'products', label: 'Products', icon: 'tag' as IconName, onPress: () => open('/vendor/products') } : null,
     access.inventory ? { key: 'inventory', label: 'Inventory', icon: 'inventory' as IconName, onPress: () => open('/vendor/inventory') } : null,
     access.orders ? { key: 'orders', label: 'Orders', icon: 'orders' as IconName, onPress: () => open('/vendor/orders') } : null,
+    access.replacements ? { key: 'replacements', label: 'Replacements', icon: 'refresh' as IconName, onPress: () => open('/vendor/replacements') } : null,
     access.quotations ? { key: 'rfqs', label: 'Quotation requests', icon: 'quote' as IconName, onPress: () => open('/vendor/rfqs') } : null,
     access.quotations ? { key: 'disputes', label: 'Disputes', icon: 'dispute' as IconName, onPress: () => open('/vendor/disputes') } : null,
     access.ads ? { key: 'ads', label: 'Advertising', icon: 'ads' as IconName, onPress: () => open('/vendor/campaigns') } : null,

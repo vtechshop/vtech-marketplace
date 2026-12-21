@@ -10,10 +10,10 @@
 #   - WARNING 2: ticking ADMIN on an account that is not one shows "This grants
 #     full platform access" and what an administrator can reach
 #   - saving CUSTOMER + B2B_BUYER + ADMIN updates the row's role list
-#   - THE EFFECT, after that account signs in again: its Profile shows the
-#     Business buyer and Administrator badges and the Wholesale and
-#     Administration workspace rows, and Administration opens the platform
-#     console naming it as the operator
+#   - THE EFFECT, after that account signs in again: its Profile shows ONE
+#     account type, "Admin" (the highest of its roles — never a badge per
+#     role), and the Wholesale and Administration workspace rows, and
+#     Administration opens the platform console naming it as the operator
 #
 # THE ACCOUNT is the throwaway maestro.${RUN_ID}.adm@example.test. Granting
 # ADMIN to it is deliberate (it is the only grant with the danger warning) and
@@ -118,9 +118,17 @@ name: Admin - grant roles to the throwaway account, Profile shows them
     file: ../common/sign-in.yaml
     env:
       EMAIL: ${output.tEmail}
-- assertVisible: "Customer"
-- assertVisible: "Business buyer"
-- assertVisible: "Administrator"
+- assertVisible:
+    id: "profile-account-type"
+    text: "Admin"
+- assertNotVisible:
+    text: "Customer"
+    childOf:
+      id: "profile-account"
+- assertNotVisible:
+    text: "Business buyer"
+    childOf:
+      id: "profile-account"
 - takeScreenshot: admin-07-profile-new-badges
 - scrollUntilVisible:
     element:
@@ -143,7 +151,7 @@ name: Admin - grant roles to the throwaway account, Profile shows them
     timeout: 45000
 - assertVisible:
     id: "admin-operator"
-    text: "Maestro Drill . Administrator"
+    text: "Maestro Drill . Admin"
 - assertNotVisible:
     id: "admin-forbidden"
 - takeScreenshot: admin-07-granted-account-in-console

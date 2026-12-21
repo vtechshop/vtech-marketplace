@@ -151,6 +151,20 @@ export const useSetUserRoles = () =>
     api.patch<{ user: AdminUser }>(ADMIN_ENDPOINTS.userRoles(userId), { roles }),
   );
 
+/**
+ * Settle an older account that holds both VENDOR and AFFILIATE.
+ *
+ * `keep: 'VENDOR'` closes the affiliate profile and removes the Affiliate role;
+ * `keep: 'AFFILIATE'` suspends the seller profile and removes the Vendor role.
+ * Earnings and records are kept — nothing is deleted. 409 when the account is
+ * not conflicting, or (keeping Affiliate) while the seller has open orders.
+ */
+export const useResolveAccountType = () =>
+  useAdminMutation(
+    ({ userId, keep, reason }: { userId: string; keep: 'VENDOR' | 'AFFILIATE'; reason: string }) =>
+      api.post<{ user: AdminUser }>(ADMIN_ENDPOINTS.userAccountType(userId), { keep, reason }),
+  );
+
 /* -------------------------------------------------------------------------- *
  * Seller verification
  * -------------------------------------------------------------------------- */

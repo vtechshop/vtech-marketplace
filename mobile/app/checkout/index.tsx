@@ -30,6 +30,7 @@ import {
 } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 import { CHECKOUT_STEP, CheckoutSteps } from '../../src/components/customer/CheckoutSteps';
+import { CheckoutPolicyNotice } from '../../src/components/customer/CheckoutPolicyNotice';
 import { chooseShippingAddress } from '../../src/features/catalog/storefront';
 import {
   MULTI_SELLER_CART,
@@ -421,6 +422,7 @@ export default function CheckoutScreen() {
         </Card>
 
         <View style={{ gap: spacing.sm }}>
+          <CheckoutPolicyNotice />
           <Button
             title="Place order"
             onPress={onPlace}

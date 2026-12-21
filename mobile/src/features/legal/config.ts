@@ -50,9 +50,13 @@ export const legal = Object.freeze({
   termsLastUpdated: supplied(process.env.EXPO_PUBLIC_TERMS_LAST_UPDATED) ?? BUSINESS.termsLastUpdated,
   /** When the Privacy Policy last changed. Its own date: the pages change separately. */
   privacyLastUpdated: supplied(process.env.EXPO_PUBLIC_PRIVACY_LAST_UPDATED) ?? BUSINESS.privacyLastUpdated,
-  /** When the Refund & Cancellation Policy last changed. */
+  /** When the Refund Policy last changed. */
   refundPolicyLastUpdated:
     supplied(process.env.EXPO_PUBLIC_REFUND_POLICY_LAST_UPDATED) ?? BUSINESS.refundPolicyLastUpdated,
+  /** When the Return & Replacement Policy last changed. */
+  returnReplacementPolicyLastUpdated: BUSINESS.returnReplacementPolicyLastUpdated,
+  /** When the Cancellation Policy last changed. */
+  cancellationPolicyLastUpdated: BUSINESS.cancellationPolicyLastUpdated,
   /** When the Shipping & Delivery Policy last changed. */
   shippingPolicyLastUpdated: BUSINESS.shippingPolicyLastUpdated,
   /** When the Seller Terms last changed. */

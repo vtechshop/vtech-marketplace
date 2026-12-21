@@ -1,32 +1,37 @@
 import { Link } from 'react-router-dom';
-import { Container } from '@/components/layout/Container';
-import { Card } from '@/components/ui/Card';
-import { PageHeader } from '@/components/ui/PageHeader';
-import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import env from '@/config/env';
 import { legal, hasContactDetails } from '@/config/legal';
 import { REFUND_TIMELINE } from '@/config/business';
 import { OperatorContact } from '@/components/legal/OperatorContact';
+import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayout';
+import { RelatedPolicies } from '@/components/legal/RelatedPolicies';
 
 /**
  * ==========================================================================
- *  REFUND & CANCELLATION POLICY
+ *  REFUND POLICY
  * ==========================================================================
  *
  * A public page: anybody may read it before they buy.
  *
+ * Until 19 December 2026 this was the "Refund & Cancellation Policy". Its
+ * cancellation sections are now the Cancellation Policy (`/cancellation-policy`)
+ * and its returns and replacements the Return & Replacement Policy
+ * (`/return-replacement-policy`); the URL stays, so existing links keep working.
+ *
  * EVERY RULE HERE IS ONE THE SERVER ENFORCES, described in plain words:
  *
- *   who may cancel, and until when   order.service `CUSTOMER_CANCELLABLE`,
- *                                    fulfillment.service `BUYER_CANCELLABLE`
- *                                    and `SELLER_CANCELLABLE`
  *   what a cancellation refunds      fulfillment.service `cancelB2BOrder`
  *   pending / completed / failed     payment.service `refund` and
  *                                    `recordGatewayRefund`
+ *   a payment the order no longer    payment.service `settleSurplusCapture`
+ *   needs (paid twice)               refunds a second attempt's capture in
+ *                                    full; a second capture on the SAME
+ *                                    attempt is recorded (`EXTRA_CAPTURE`)
+ *                                    and raised for an operator to refund
+ *                                    from the gateway
  *   cash on delivery                 cashOnDelivery.service, and
  *                                    payment.service `recordCashRefundDue` /
  *                                    `confirmCashRefund`
- *   returns and replacements         the seller's own `b2c` terms on a product
  *   disputes                         dispute.service
  *
  * If one of those changes, this page changes with it.
@@ -36,25 +41,12 @@ import { OperatorContact } from '@/components/legal/OperatorContact';
  * business days, and banks usually credit it in 5–7. The bank's part is
  * described as usual, not promised: the platform does not control it.
  *
- * WHAT THE CODE DOES NOT DO IS NOT PROMISED. There is no
- * platform-wide return window, no cancellation fee and no in-app return
- * request for a retail order, so the page states none. The order states are
- * named as the buyer sees them, because "before it is packed" is the rule and
- * "before dispatch" is not.
+ * WHAT THE CODE DOES NOT DO IS NOT PROMISED: no platform-wide return window,
+ * no fee, no deduction, and no refund started by a replacement request.
  *
  * This is a working draft. It is not legal advice and has not been reviewed by
  * a lawyer.
  */
-
-const P = ({ children }) => <p className="text-[0.9375rem] leading-relaxed text-ink-soft">{children}</p>;
-
-const List = ({ children }) => (
-  <ul className="flex list-disc flex-col gap-2 pl-5 text-[0.9375rem] leading-relaxed text-ink-soft marker:text-muted">
-    {children}
-  </ul>
-);
-
-const Term = ({ children }) => <strong className="font-semibold text-ink">{children}</strong>;
 
 /** The sections, in the order they are read. `id` is the anchor; it never changes once published. */
 const SECTIONS = [
@@ -64,170 +56,22 @@ const SECTIONS = [
     body: (
       <>
         <P>
-          This policy explains when an order placed on {env.APP_NAME} can be cancelled, when
-          money is refunded, and how returns and replacements work. It applies to retail orders
-          and to wholesale (B2B) orders, which follow different rules where stated.
+          This policy explains when money is refunded for an order placed on {env.APP_NAME}, and
+          how refunds are sent. It applies to retail orders and to wholesale (B2B) orders, which
+          follow different rules where stated.
         </P>
         <P>
-          {env.APP_NAME} is a marketplace: products are sold by independent sellers. Whether a
-          product can be returned or replaced is set by its seller. Refunds are sent by the
-          platform through the payment provider. This policy should be read together with the{' '}
-          <Link to="/terms">Terms &amp; Conditions</Link>.
+          {env.APP_NAME} is a marketplace: products are sold by independent sellers. Refunds are
+          sent by the platform through the payment provider. This policy should be read together
+          with the <Link to="/terms">Terms &amp; Conditions</Link>, the{' '}
+          <Link to="/cancellation-policy">Cancellation Policy</Link> and the{' '}
+          <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
         </P>
         <P>
           Fees paid by sellers for advertising on the platform are a separate matter between the
           seller and the platform, and are not covered by this policy.
         </P>
       </>
-    ),
-  },
-  {
-    id: 'cancellation',
-    title: 'Cancellation Policy',
-    body: (
-      <>
-        <P>
-          Whether an order can be cancelled depends on how far it has progressed. An order moves
-          through these stages: awaiting payment, confirmed, processing, packed, ready to ship,
-          shipped, in transit and delivered. The stage an order is at is shown on its page in
-          your account.
-        </P>
-        <P>
-          When an order can be cancelled, a <Term>Cancel</Term> button is shown on the order. When
-          the button is not shown, the order can no longer be cancelled by you. The platform does
-          not charge a cancellation fee.
-        </P>
-        <P>
-          Cancelling an order returns its items to the seller&rsquo;s stock. A cancelled order
-          cannot be reopened; you would need to place a new one.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'customer-cancellation',
-    title: 'Customer Order Cancellation',
-    body: (
-      <>
-        <P>
-          You can cancel a retail order yourself, from the order&rsquo;s page, while it is{' '}
-          <Term>awaiting payment</Term>, unless an online payment for it is still being verified.
-          If no payment was taken, there is nothing to refund.
-        </P>
-        <P>
-          While a payment is being verified, the order cannot be cancelled or paid for again. If
-          money has been debited, please do not pay again while we verify the transaction. We tell
-          you on the order&rsquo;s page once a payment is confirmed as received, confirmed as
-          failed, or refunded.
-        </P>
-        <P>
-          Once a retail order is confirmed — because your online payment was verified, or because
-          you chose cash on delivery — it is with the seller and can no longer be cancelled from
-          your account. The seller may still cancel it, as described under &ldquo;Seller-Initiated
-          Cancellation&rdquo;.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'b2b-cancellation',
-    title: 'B2B Order Cancellation',
-    body: (
-      <>
-        <P>
-          A business buyer can cancel a wholesale order from the order&rsquo;s page while it is{' '}
-          <Term>awaiting payment</Term>, <Term>confirmed</Term> or <Term>processing</Term> — that
-          is, until the seller has packed it.
-        </P>
-        <P>
-          If the order has already been paid for, cancelling it starts a refund of the full amount
-          paid. Once a wholesale order is packed it can no longer be cancelled; see &ldquo;B2B
-          Refunds and Disputes&rdquo; for what is available after that.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'seller-cancellation',
-    title: 'Seller-Initiated Cancellation',
-    body: (
-      <>
-        <P>
-          A seller can cancel an order — retail or wholesale — while it is{' '}
-          <Term>confirmed</Term> or <Term>processing</Term>, before it is packed. A seller cannot
-          cancel an order after that.
-        </P>
-        <List>
-          <li>
-            If you paid online, a refund of the full amount paid is started when the seller
-            cancels.
-          </li>
-          <li>
-            If you chose cash on delivery and no cash has been collected, the payment is simply
-            closed. Nothing is owed by you or to you.
-          </li>
-        </List>
-        <P>
-          An order containing items from more than one seller cannot be cancelled by any one of
-          those sellers; it is handled by the platform.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'cancellation-not-available',
-    title: 'When Cancellation Is Not Available',
-    body: (
-      <>
-        <P>An order cannot be cancelled from your account when:</P>
-        <List>
-          <li>it is a retail order that has been confirmed;</li>
-          <li>it is a wholesale order that has been packed, shipped or delivered;</li>
-          <li>it has already been cancelled or refunded.</li>
-        </List>
-        <P>
-          When a cancellation is refused, the order is left exactly as it was and you are told the
-          stage it has reached. What you can do instead depends on the order: see
-          &ldquo;Returns&rdquo;, &ldquo;B2B Refunds and Disputes&rdquo; and &ldquo;How to Request
-          a Refund / Return / Cancellation&rdquo;.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'returns',
-    title: 'Returns',
-    body: (
-      <>
-        <P>
-          There is no single return period for the whole platform. Whether a product can be
-          returned, and for how many days after delivery, is set by its seller and shown on the
-          product page under delivery and returns — either as a return window in days or as
-          &ldquo;Not returnable&rdquo;. Some products are not returnable.
-        </P>
-        <P>
-          A seller may also set conditions for a return. Please check the product page before
-          you order; the terms that matter are the ones shown there.
-        </P>
-        <P>
-          Your account does not currently include a button for requesting a return on a retail
-          order. A return is requested as described under &ldquo;How to Request a Refund / Return
-          / Cancellation&rdquo;.
-        </P>
-      </>
-    ),
-  },
-  {
-    id: 'replacements',
-    title: 'Replacements',
-    body: (
-      <P>
-        Whether a replacement is offered for a product is also set by its seller, and is shown on
-        the product page as &ldquo;Available&rdquo; or &ldquo;Not available&rdquo;. The platform
-        does not guarantee a replacement for any product, and your account does not currently
-        include a button for requesting one; see &ldquo;How to Request a Refund / Return /
-        Cancellation&rdquo;.
-      </P>
     ),
   },
   {
@@ -248,6 +92,10 @@ const SECTIONS = [
           A refund can never be more than the amount paid for the order, less anything already
           refunded on it. Not every order is refundable: an order that was never paid for, or a
           product whose seller does not accept returns, may not qualify.
+        </P>
+        <P>
+          A replacement request does not start a refund. If an approved replacement cannot be sent,
+          any refund is decided under this policy.
         </P>
       </>
     ),
@@ -304,15 +152,36 @@ const SECTIONS = [
     ),
   },
   {
+    id: 'failed-duplicate-payments',
+    title: 'Failed and Duplicate Payments',
+    body: (
+      <List>
+        <li>
+          If an online payment fails, is cancelled by you, or is not completed before it expires,
+          no order is confirmed and the stock held for it is released. The order stays awaiting
+          payment, so you can try again or cancel it.
+        </li>
+        <li>
+          While a payment is being verified, the order cannot be paid for again. If money has been
+          debited, please do not pay again while we verify the transaction.
+        </li>
+        <li>
+          Money is recorded as received only when the payment provider confirms it. We tell you on
+          the order&rsquo;s page once a payment is confirmed as received, confirmed as failed, or
+          refunded.
+        </li>
+        <li>If an order is accidentally paid twice, the second payment is refunded under this policy.</li>
+      </List>
+    ),
+  },
+  {
     id: 'payment-methods',
     title: 'Payment Methods and COD',
     body: (
       <>
         <P>
           <Term>Online payment.</Term> The methods offered for an order are the ones shown at
-          checkout. If an online payment fails, is cancelled by you, or is not completed before it
-          expires, no order is confirmed and the stock held for it is released. The order stays
-          awaiting payment, so you can try again or cancel it.
+          checkout.
         </P>
         <P>
           <Term>Cash on delivery.</Term> Cash on delivery is not always available. It is offered
@@ -396,34 +265,38 @@ const SECTIONS = [
     ),
   },
   {
-    id: 'seller-terms',
-    title: 'Seller-Specific Return and Refund Terms',
+    id: 'responsibilities',
+    title: 'Responsibilities',
     body: (
-      <>
-        <P>
-          Each seller sets, for each product they sell at retail: whether it can be returned, the
-          number of days after delivery in which a return is accepted, any conditions for a
-          return, and whether a replacement is available. These terms are shown on the product
-          page and can differ from one product to another, and from one seller to another.
-        </P>
-        <P>
-          A product page may also show a warranty. A warranty is stated by the seller and is
-          provided by the seller or the manufacturer as shown there; where none is shown, none is
-          offered through the platform. For a wholesale order, the terms that apply are the ones
-          agreed in the accepted quotation.
-        </P>
-      </>
+      <List>
+        <li>
+          <Term>Sellers</Term> set, for each product they sell at retail, whether it can be
+          returned, the number of days after delivery in which a return is accepted, and any
+          conditions for a return. These terms are shown on the product page and can differ from
+          one product to another, and from one seller to another. For a wholesale order, the terms
+          that apply are the ones agreed in the accepted quotation.
+        </li>
+        <li>
+          <Term>The platform</Term> sends refunds through the payment provider, and decides
+          disputes.
+        </li>
+        <li>
+          <Term>You</Term> request a refund through your account, where the option is shown, or
+          through support.
+        </li>
+      </List>
     ),
   },
   {
     id: 'how-to-request',
-    title: 'How to Request a Refund / Return / Cancellation',
+    title: 'How to Request a Refund',
     body: (
       <>
         <List>
           <li>
             <Term>To cancel an order</Term> — open the order from your account and choose Cancel,
-            while that option is shown.
+            while that option is shown; see the{' '}
+            <Link to="/cancellation-policy">Cancellation Policy</Link>.
           </li>
           <li>
             <Term>To request a refund on a delivered wholesale order</Term> — open the order and
@@ -432,6 +305,14 @@ const SECTIONS = [
           <li>
             <Term>To raise a problem with a shipped or delivered wholesale order</Term> — open the
             order and choose &ldquo;Open a dispute&rdquo;.
+          </li>
+          <li>
+            <Term>
+              To ask for a replacement of a retail product that arrived damaged, defective,
+              incorrect or incomplete
+            </Term>{' '}
+            — open the order and choose &ldquo;Request replacement&rdquo;; see the{' '}
+            <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
           </li>
           <li>
             <Term>To return a retail product, or to ask about a retail order that can no longer be
@@ -449,12 +330,17 @@ const SECTIONS = [
     ),
   },
   {
+    id: 'related',
+    title: 'Related Policies',
+    body: <RelatedPolicies current="/refund-policy" />,
+  },
+  {
     id: 'changes',
     title: 'Changes to This Policy',
     body: (
       <P>
-        We may update this policy, for example when the platform changes how cancellations or
-        refunds work. The current version is always the one published on this page
+        We may update this policy, for example when the platform changes how refunds work. The
+        current version is always the one published on this page
         {legal.refundPolicyLastUpdated ? ', and the date at the top shows when it last changed' : ''}.
         This policy does not limit any right you have under applicable consumer law.
       </P>
@@ -465,7 +351,7 @@ const SECTIONS = [
     title: 'Contact / Support',
     body: hasContactDetails ? (
       <>
-        <P>Questions about a cancellation, a return or a refund can be sent to:</P>
+        <P>Questions about a refund or a payment can be sent to:</P>
         <OperatorContact />
       </>
     ) : (
@@ -478,72 +364,15 @@ const SECTIONS = [
 ];
 
 export function RefundPolicy() {
-  useDocumentTitle('Refund & Cancellation Policy');
-
   return (
-    <Container>
-      <div className="mx-auto flex max-w-3xl flex-col gap-6">
-        <PageHeader
-          eyebrow="Legal"
-          title="Refund & Cancellation Policy"
-          description={`When an order on ${env.APP_NAME} can be cancelled, returned or refunded.`}
-        />
-
-        {legal.refundPolicyLastUpdated && (
-          <p className="text-sm text-muted">
-            Last updated:{' '}
-            <time className="font-semibold text-ink-soft">{legal.refundPolicyLastUpdated}</time>
-          </p>
-        )}
-
-        <Card>
-          <nav aria-labelledby="refund-policy-contents" className="px-5 py-5 sm:px-6">
-            <h2
-              id="refund-policy-contents"
-              className="text-sm font-semibold uppercase tracking-[0.08em] text-muted"
-            >
-              On this page
-            </h2>
-            <ol className="mt-3 grid list-decimal gap-x-8 gap-y-1.5 pl-5 text-sm marker:text-muted sm:grid-cols-2">
-              {SECTIONS.map((section) => (
-                <li key={section.id} className="min-w-0 pl-1">
-                  <a href={`#${section.id}`} className="break-words font-medium">
-                    {section.title}
-                  </a>
-                </li>
-              ))}
-            </ol>
-          </nav>
-        </Card>
-
-        <Card>
-          <article className="flex flex-col divide-y divide-border-subtle">
-            {SECTIONS.map((section, index) => (
-              <section
-                key={section.id}
-                id={section.id}
-                aria-labelledby={`${section.id}-heading`}
-                // Clears the sticky header when reached from the contents list.
-                className="flex scroll-mt-32 flex-col gap-3 px-5 py-6 sm:px-6"
-              >
-                <h2
-                  id={`${section.id}-heading`}
-                  className="text-lg font-semibold leading-snug tracking-tight text-ink sm:text-xl"
-                >
-                  <span className="mr-2 tabular-nums text-muted">{index + 1}.</span>
-                  {section.title}
-                </h2>
-                {section.body}
-              </section>
-            ))}
-          </article>
-        </Card>
-
-        <p className="text-sm text-muted">
-          <Link to="/">Back to the storefront</Link>
-        </p>
-      </div>
-    </Container>
+    <LegalPageLayout
+      eyebrow="Legal"
+      title="Refund Policy"
+      description={`When money is refunded for an order on ${env.APP_NAME}, and how.`}
+      lastUpdated={legal.refundPolicyLastUpdated}
+      sections={SECTIONS}
+      testId="refund-policy"
+    />
   );
 }
 

@@ -105,6 +105,28 @@ export const audit = Object.freeze({
     summarise: (_req, body) => ({ subjectUser: data(body).dispute?.buyerId, subjectSeller: data(body).dispute?.sellerId }),
   }),
 
+  /** Retail replacement requests: the queue (no contact details, but a customer's case). */
+  replacementsList: auditAccess({
+    scope: S.LIST,
+    resourceType: 'ReplacementRequest',
+    permission: P.ORDER_READ_ANY,
+    categories: [C.DISPUTE_RECORD],
+  }),
+
+  /** One request, with short-lived links to the customer's private photos. */
+  replacementDetail: auditAccess({
+    scope: S.DOCUMENT,
+    resourceType: 'ReplacementRequest',
+    idParam: 'id',
+    permission: P.ORDER_READ_ANY,
+    categories: [C.DISPUTE_RECORD],
+    summarise: (_req, body) => ({
+      subjectUser: data(body).replacement?.buyerId,
+      subjectSeller: data(body).replacement?.sellerId,
+      resultCount: 1,
+    }),
+  }),
+
   affiliateDetail: auditAccess({
     scope: S.RECORD,
     resourceType: 'AffiliateProfile',

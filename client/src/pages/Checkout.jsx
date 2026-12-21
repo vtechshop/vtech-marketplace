@@ -286,6 +286,13 @@ export function Checkout() {
               </div>
             </Card.Body>
             <Card.Footer className="flex flex-col gap-3">
+              <p className="text-xs leading-relaxed text-muted" data-testid="checkout-policy-notice">
+                By placing this order you agree to the{' '}
+                <Link to="/terms">Terms &amp; Conditions</Link>, and confirm you have read the{' '}
+                <Link to="/cancellation-policy">Cancellation Policy</Link>,{' '}
+                <Link to="/refund-policy">Refund Policy</Link> and{' '}
+                <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
+              </p>
               <Button
                 fullWidth
                 size="lg"

@@ -4,17 +4,19 @@ import AffiliateProfile from '../models/AffiliateProfile.js';
 import Referral from '../models/Referral.js';
 import Commission from '../models/Commission.js';
 import User from '../models/User.js';
+import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import env from '../config/env.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import { withTransaction } from '../utils/withTransaction.js';
 import { addMoney } from '../utils/money.js';
-import { ROLES } from '../constants/roles.js';
+import { ROLES, ACCOUNT_TYPE_MESSAGES } from '../constants/roles.js';
 import {
   AFFILIATE_STATUS,
   COMMISSION_STATUS,
   REFERRAL_STATUS,
+  SELLER_STATUS,
 } from '../constants/status.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -206,22 +208,69 @@ function move(profile, next, { by, note } = {}) {
  */
 const ROLE_HOLDING = new Set([AFFILIATE_STATUS.ACTIVE, AFFILIATE_STATUS.SUSPENDED]);
 
-async function syncRole(profile, { session } = {}) {
-  const update = ROLE_HOLDING.has(profile.status)
-    ? { $addToSet: { roles: ROLES.AFFILIATE } }
-    : { $pull: { roles: ROLES.AFFILIATE } };
-  await User.updateOne({ _id: profile.user }, update, { session });
+/**
+ * ONE ACCOUNT TYPE (docs/RBAC.md): the AFFILIATE role is never added to an
+ * account that holds VENDOR. The `$ne` is in the update FILTER, so the rule
+ * holds even against a seller registration racing this write.
+ *
+ * On a legacy account that already holds both, a status change that keeps the
+ * role (ACTIVE -> SUSPENDED) simply matches nothing and leaves the role as it
+ * is, and one that drops it (CLOSED, REJECTED) still pulls it — suspending and
+ * closing keep working there. `strict` turns a refused grant into a 409; only
+ * activation asks for it, because only activation is meant to grant the role.
+ */
+async function syncRole(profile, { session, strict = false } = {}) {
+  if (!ROLE_HOLDING.has(profile.status)) {
+    await User.updateOne(
+      { _id: profile.user },
+      { $pull: { roles: ROLES.AFFILIATE } },
+      { session },
+    );
+    return;
+  }
+
+  const result = await User.updateOne(
+    { _id: profile.user, roles: { $ne: ROLES.VENDOR } },
+    { $addToSet: { roles: ROLES.AFFILIATE } },
+    { session },
+  );
+  if (strict && result.matchedCount === 0) {
+    throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.SELLER_CANNOT_AFFILIATE);
+  }
 }
 
 /** Save a status change and the role that goes with it, together. */
-async function saveWithRole(profile, label) {
+async function saveWithRole(profile, label, { strict = false } = {}) {
   await withTransaction(
     async (session) => {
       await profile.save({ session });
-      await syncRole(profile, { session });
+      await syncRole(profile, { session, strict });
     },
     { label },
   );
+}
+
+/**
+ * Refuse, with 409, when the account is a seller account: it holds VENDOR, or
+ * it owns a live (APPROVED) shop.
+ *
+ * Every seller registration grants VENDOR at once, so the role is what decides
+ * in practice. The profile check covers a live shop whose role was removed by
+ * hand. Other profile statuses without the role are what an administrator
+ * leaves behind on purpose — a seller SUSPENDED by "keep Affiliate"
+ * (`POST /admin/users/:userId/account-type`) or an application nobody pursues
+ * — and blocking on them would make that affiliate impossible to reinstate.
+ * The seller side refuses to approve or reinstate such a shop instead
+ * (seller.service `assertOwnerNotAffiliate`).
+ */
+export async function assertNotSellerAccount(userId) {
+  const [user, liveShop] = await Promise.all([
+    User.findById(userId).select('roles'),
+    SellerProfile.exists({ user: userId, status: SELLER_STATUS.APPROVED }),
+  ]);
+  if (user?.roles?.includes(ROLES.VENDOR) || liveShop) {
+    throw ApiError.conflict(ACCOUNT_TYPE_MESSAGES.SELLER_CANNOT_AFFILIATE);
+  }
 }
 
 /**
@@ -281,11 +330,17 @@ export async function activate(affiliateId, { actorId, note, req } = {}) {
   // reinstatement, and both are this same transition.
   const previousStatus = profile.status;
 
+  // One account type: a seller account cannot become an affiliate. Checked
+  // before the move so the refusal changes nothing; `strict` below closes the
+  // race with a seller registration landing in between.
+  affiliateStateMachine.assertTransition(profile.status, AFFILIATE_STATUS.ACTIVE);
+  await assertNotSellerAccount(profile.user);
+
   move(profile, AFFILIATE_STATUS.ACTIVE, { by: actorId, note: note ?? 'Approved' });
   profile.approvedAt = profile.approvedAt ?? new Date();
   profile.suspendedAt = null;
   profile.suspensionReason = null;
-  await saveWithRole(profile, 'affiliate.activate');
+  await saveWithRole(profile, 'affiliate.activate', { strict: true });
 
   await recordAudit({
     req,
@@ -784,6 +839,7 @@ export async function listForAdmin({ page = 1, limit = 20, status } = {}) {
 
 export const affiliateService = Object.freeze({
   affiliateStateMachine,
+  assertNotSellerAccount,
   createApplication,
   activate,
   suspend,

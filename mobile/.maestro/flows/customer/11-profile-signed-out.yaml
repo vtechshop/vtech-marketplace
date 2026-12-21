@@ -5,9 +5,11 @@
 # PROVES
 #   - Profile says "You are not signed in" and offers Sign in and Create an
 #     account, and each button opens its form.
-#   - "Help and legal" is there without an account, and each of its four rows
-#     (Contact us, Terms, Privacy, Refund policy) opens the right page - reached
-#     here by TAPPING the rows, so the navigation itself is what is tested.
+#   - "Help and legal" is there without an account, and each of its rows
+#     Contact us, Terms, Privacy and the three order policies (Return &
+#     replacement, Refund policy, Cancellation policy) opens the right page -
+#     reached here by TAPPING the rows, so the navigation itself is what is
+#     tested.
 #   - Each page is left again by a way a person has: the phone's back button,
 #     and the arrow in a legal page's own header.
 #
@@ -73,6 +75,9 @@ name: Customer 11 - Profile signed out, help and legal links
     id: "profile-help-privacy"
     text: "Privacy"
 - assertVisible:
+    id: "profile-help-return-replacement-policy"
+    text: "Return & replacement"
+- assertVisible:
     id: "profile-help-refund-policy"
     text: "Refund policy"
 - takeScreenshot: customer-11-help-and-legal
@@ -131,12 +136,49 @@ name: Customer 11 - Profile signed out, help and legal links
     visible:
       id: "legal-refund-policy"
     timeout: 30000
-- assertVisible: "Refund & Cancellation Policy"
+- assertVisible: "Refund Policy"
 - tapOn:
     id: "workspace-back"
 - extendedWaitUntil:
     visible:
       id: "profile-help-refund-policy"
+    timeout: 30000
+
+# Return & replacement
+- tapOn:
+    id: "profile-help-return-replacement-policy"
+- extendedWaitUntil:
+    visible:
+      id: "legal-return-replacement-policy"
+    timeout: 30000
+- assertVisible: "Return & Replacement Policy"
+- back
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-return-replacement-policy"
+    timeout: 30000
+
+# Cancellation policy
+- scrollUntilVisible:
+    element:
+      id: "profile-help-cancellation-policy"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "profile-help-cancellation-policy"
+    text: "Cancellation policy"
+- tapOn:
+    id: "profile-help-cancellation-policy"
+- extendedWaitUntil:
+    visible:
+      id: "legal-cancellation-policy"
+    timeout: 30000
+- assertVisible: "Cancellation Policy"
+- tapOn:
+    id: "workspace-back"
+- extendedWaitUntil:
+    visible:
+      id: "profile-help-cancellation-policy"
     timeout: 30000
 
 # Still nobody signed in, after all of that.

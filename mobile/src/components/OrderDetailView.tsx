@@ -67,6 +67,8 @@ export function OrderDetailView({
   onOpenProduct,
   refreshing,
   onRefresh,
+  lineFooter,
+  itemsNote,
   children,
 }: {
   order: OrderView;
@@ -88,6 +90,10 @@ export function OrderDetailView({
   onRefresh?: () => void;
   /** More for this kind of order, drawn above the actions — a caller's own panels. */
   children?: React.ReactNode;
+  /** Drawn under one line — a retail order's replacement button or request status. */
+  lineFooter?: (line: OrderView['items'][number]) => React.ReactNode;
+  /** Drawn at the foot of the Items card — e.g. why no replacement can be asked for. */
+  itemsNote?: React.ReactNode;
 }) {
   const busy = cancelling || confirming;
 
@@ -259,6 +265,7 @@ export function OrderDetailView({
                       ? ` · ${formatRate(line.taxRateBasisPoints)} tax ${formatMoney(line.taxAmount)}`
                       : ''}
                   </AppText>
+                  {lineFooter ? lineFooter(line) : null}
                 </View>
                 <AppText variant="smallStrong" style={{ fontVariant: ['tabular-nums'] }}>
                   {formatMoney(line.lineTotal)}
@@ -267,6 +274,7 @@ export function OrderDetailView({
             );
           })}
         </View>
+        {itemsNote}
       </Card>
 
       <Card>
