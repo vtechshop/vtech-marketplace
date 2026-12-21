@@ -1,8 +1,9 @@
 # ==========================================================================
-#  CUSTOMER 27 — Terms, Privacy Policy, Refund & Cancellation Policy
+#  CUSTOMER 27 — Terms, Privacy Policy, and the three order policies:
+#  Return & Replacement, Refund, Cancellation
 # ==========================================================================
 #
-# PROVES, for each of the three pages
+# PROVES, for each of the five pages
 #   - It opens (whoever is or is not signed in) with its heading, the "Legal"
 #     label and its one-line description.
 #   - "On this page" lists the sections, numbered, starting with the first.
@@ -10,7 +11,11 @@
 #     was not on screen before the tap and is after it, under its numbered
 #     heading. (Terms: an early section and the last; the others: the last.)
 #   - The page can be left: "Back to the storefront" at its foot (Terms), the
-#     arrow in its header (Privacy), the phone's back button (Refund policy).
+#     arrow in its header (Privacy), the phone's back button (Refund,
+#     Return & Replacement and Cancellation policies).
+#   - Return & Replacement states the 7 calendar days and that a request is
+#     not automatic approval; each order policy lists the other two under
+#     "Related Policies".
 #
 # PRECONDITIONS  none. Does not change who is signed in.
 # LEAVES BEHIND  nothing.
@@ -34,7 +39,7 @@ name: Customer 27 - Legal pages and their contents navigation
     timeout: 60000
 - assertVisible: "Terms & Conditions"
 - assertVisible: "Legal"
-- assertVisible: "The rules for buying, selling and promoting on Marketplace."
+- assertVisible: "The rules for buying, selling and promoting on Khirana Mart."
 - runFlow:
     when:
       visible:
@@ -115,7 +120,7 @@ name: Customer 27 - Legal pages and their contents navigation
       id: "legal-privacy"
     timeout: 60000
 - assertVisible: "Privacy Policy"
-- assertVisible: "What personal information Marketplace handles, and why."
+- assertVisible: "What personal information Khirana Mart handles, and why."
 - scrollUntilVisible:
     element:
       id: "legal-contents-introduction"
@@ -152,7 +157,7 @@ name: Customer 27 - Legal pages and their contents navigation
       id: "legal-privacy"
     timeout: 30000
 
-# ================================================================= Refund & Cancellation Policy
+# ================================================================= Refund Policy
 - runFlow:
     file: ../common/open.yaml
     env:
@@ -161,8 +166,8 @@ name: Customer 27 - Legal pages and their contents navigation
     visible:
       id: "legal-refund-policy"
     timeout: 60000
-- assertVisible: "Refund & Cancellation Policy"
-- assertVisible: "When an order on Marketplace can be cancelled, returned or refunded."
+- assertVisible: "Refund Policy"
+- assertVisible: "When money is refunded for an order on Khirana Mart, and how."
 - scrollUntilVisible:
     element:
       id: "legal-contents-overview"
@@ -180,20 +185,151 @@ name: Customer 27 - Legal pages and their contents navigation
     timeout: 60000
 - assertVisible:
     id: "legal-contents-contact"
-    text: '20\. Contact / Support'
+    text: '15\. Contact / Support'
 - assertNotVisible:
     id: "legal-section-contact"
 - tapOn:
     id: "legal-contents-contact"
 - extendedWaitUntil:
     visible:
-      text: '20\. Contact / Support'
+      text: '15\. Contact / Support'
       childOf:
         id: "legal-section-contact"
     timeout: 20000
 - takeScreenshot: customer-27-refund-jump-last
+- scrollUntilVisible:
+    element:
+      id: "legal-section-related"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "legal-link-return-replacement-policy"
+- assertVisible:
+    id: "legal-link-cancellation-policy"
 - back
 - extendedWaitUntil:
     notVisible:
       id: "legal-refund-policy"
+    timeout: 30000
+
+# ================================================================= Return & Replacement Policy
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/return-replacement-policy
+- extendedWaitUntil:
+    visible:
+      id: "legal-return-replacement-policy"
+    timeout: 60000
+- assertVisible: "Return & Replacement Policy"
+- assertVisible: "How to ask for a replacement of a retail product on Khirana Mart, and how returns work."
+- runFlow:
+    when:
+      visible:
+        id: "legal-last-updated"
+    commands:
+      - assertVisible: "Last updated: .+"
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-overview"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "On this page"
+- assertVisible:
+    id: "legal-contents-overview"
+    text: '1\. Overview'
+- takeScreenshot: customer-27-return-replacement-top
+# The window, and that asking is not approval.
+- tapOn:
+    id: "legal-contents-eligibility"
+- extendedWaitUntil:
+    visible:
+      text: '3\. When You Can Ask for a Replacement'
+      childOf:
+        id: "legal-section-eligibility"
+    timeout: 20000
+- assertVisible: ".*7 calendar days.*"
+- scrollUntilVisible:
+    element:
+      text: '5\. Submitting a Request Is Not Automatic Approval'
+    direction: DOWN
+    timeout: 30000
+- takeScreenshot: customer-27-return-replacement-window
+- scrollUntilVisible:
+    element:
+      id: "legal-section-contact"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    text: '14\. Contact / Support'
+    childOf:
+      id: "legal-section-contact"
+- scrollUntilVisible:
+    element:
+      id: "legal-section-related"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "legal-link-refund-policy"
+- assertVisible:
+    id: "legal-link-cancellation-policy"
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: "legal-return-replacement-policy"
+    timeout: 30000
+
+# ================================================================= Cancellation Policy
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /legal/cancellation-policy
+- extendedWaitUntil:
+    visible:
+      id: "legal-cancellation-policy"
+    timeout: 60000
+- assertVisible: "Cancellation Policy"
+- assertVisible: "When an order on Khirana Mart can be cancelled, and by whom."
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-overview"
+    direction: DOWN
+    timeout: 30000
+- assertVisible: "On this page"
+- assertVisible:
+    id: "legal-contents-overview"
+    text: '1\. Overview'
+- takeScreenshot: customer-27-cancellation-top
+- scrollUntilVisible:
+    element:
+      id: "legal-contents-contact"
+    direction: DOWN
+    timeout: 60000
+- assertVisible:
+    id: "legal-contents-contact"
+    text: '13\. Contact / Support'
+- assertNotVisible:
+    id: "legal-section-contact"
+- tapOn:
+    id: "legal-contents-contact"
+- extendedWaitUntil:
+    visible:
+      text: '13\. Contact / Support'
+      childOf:
+        id: "legal-section-contact"
+    timeout: 20000
+- takeScreenshot: customer-27-cancellation-jump-last
+- scrollUntilVisible:
+    element:
+      id: "legal-section-related"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "legal-link-return-replacement-policy"
+- assertVisible:
+    id: "legal-link-refund-policy"
+- back
+- extendedWaitUntil:
+    notVisible:
+      id: "legal-cancellation-policy"
     timeout: 30000

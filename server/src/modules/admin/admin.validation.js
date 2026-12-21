@@ -74,6 +74,11 @@ export const listUsersSchema = z.object({
   search: searchTerm,
   role: z.enum(ROLE_VALUES).optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED', 'PENDING_VERIFICATION']).optional(),
+  // `true` lists only legacy accounts holding both VENDOR and AFFILIATE.
+  roleConflict: z
+    .union([z.boolean(), z.enum(['true', 'false'])])
+    .transform((value) => value === true || value === 'true')
+    .optional(),
 });
 
 export const suspendUserSchema = z.object({
@@ -94,6 +99,16 @@ export const reactivateUserSchema = z.object({
 export const setRolesSchema = z.object({
   roles: z.array(z.enum(ROLE_VALUES)).min(1).max(ROLE_VALUES.length),
   reason: z.string().trim().max(500).optional(),
+});
+
+/**
+ * Resolve a legacy VENDOR + AFFILIATE account: name the ONE account type it
+ * keeps. The reason is required — it is written to the audit row and to the
+ * status history of the profile that is closed or suspended.
+ */
+export const resolveAccountTypeSchema = z.object({
+  keep: z.enum(['VENDOR', 'AFFILIATE']),
+  reason: z.string().trim().min(5).max(500),
 });
 
 export const revokeSessionsSchema = z.object({

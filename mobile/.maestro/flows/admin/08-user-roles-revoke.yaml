@@ -59,7 +59,9 @@ name: Admin - revoke roles from the throwaway account, console is denied
     file: ../common/sign-in.yaml
     env:
       EMAIL: ${output.tEmail}
-- assertVisible: "Customer"
+- assertVisible:
+    id: "profile-account-type"
+    text: "Customer"
 - assertNotVisible: "Administrator"
 - assertNotVisible: "Business buyer"
 - scrollUntilVisible:

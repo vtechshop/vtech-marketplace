@@ -193,6 +193,46 @@ export const DISPUTE_OUTCOME = Object.freeze({
   WITHDRAWN: 'WITHDRAWN',
 });
 
+/**
+ * Retail (B2C) product replacement requests — the 7-day replacement window.
+ *
+ * A request asks the SELLER for a replacement of one delivered order line. It
+ * moves no money and never changes the order's own status; see
+ * services/replacement.service.js and docs/REPLACEMENTS_API.md.
+ *
+ * REJECTED and COMPLETED are the two ends. Everything else is "active", and
+ * while a request is active the order's seller earnings are not released.
+ */
+export const REPLACEMENT_STATUS = Object.freeze({
+  REQUESTED: 'REQUESTED',
+  UNDER_REVIEW: 'UNDER_REVIEW',
+  APPROVED: 'APPROVED',
+  REJECTED: 'REJECTED',
+  PICKUP_SCHEDULED: 'PICKUP_SCHEDULED',
+  REPLACEMENT_DISPATCHED: 'REPLACEMENT_DISPATCHED',
+  COMPLETED: 'COMPLETED',
+});
+
+/** The states a replacement request is still open in. */
+export const REPLACEMENT_ACTIVE_STATUSES = Object.freeze([
+  REPLACEMENT_STATUS.REQUESTED,
+  REPLACEMENT_STATUS.UNDER_REVIEW,
+  REPLACEMENT_STATUS.APPROVED,
+  REPLACEMENT_STATUS.PICKUP_SCHEDULED,
+  REPLACEMENT_STATUS.REPLACEMENT_DISPATCHED,
+]);
+
+/** Why the customer wants a replacement. A closed set, like dispute reasons. */
+export const REPLACEMENT_REASON = Object.freeze({
+  DAMAGED: 'DAMAGED',
+  /** Defective or not working. */
+  DEFECTIVE: 'DEFECTIVE',
+  WRONG_ITEM: 'WRONG_ITEM',
+  /** Missing parts or accessories. */
+  MISSING_PARTS: 'MISSING_PARTS',
+  OTHER: 'OTHER',
+});
+
 export const PAYMENT_STATUS = Object.freeze({
   PENDING: 'PENDING',
   PROCESSING: 'PROCESSING',
@@ -643,6 +683,8 @@ export const REFUND_STATUS_VALUES = values(REFUND_STATUS);
 export const DISPUTE_STATUS_VALUES = values(DISPUTE_STATUS);
 export const DISPUTE_REASON_VALUES = values(DISPUTE_REASON);
 export const DISPUTE_OUTCOME_VALUES = values(DISPUTE_OUTCOME);
+export const REPLACEMENT_STATUS_VALUES = values(REPLACEMENT_STATUS);
+export const REPLACEMENT_REASON_VALUES = values(REPLACEMENT_REASON);
 export const SHIPMENT_STATUS_VALUES = values(SHIPMENT_STATUS);
 export const CAMPAIGN_STATUS_VALUES = values(CAMPAIGN_STATUS);
 export const CAMPAIGN_TARGET_VALUES = values(CAMPAIGN_TARGET);

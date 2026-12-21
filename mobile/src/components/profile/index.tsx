@@ -1,8 +1,9 @@
 import React from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { SymbolView } from 'expo-symbols';
-import { AppText, Badge, Skeleton, colors, radius, roleLabel, spacing } from '../../ui';
+import { AppText, Badge, Skeleton, colors, radius, spacing } from '../../ui';
 import type { SessionUser } from '../../auth/session';
+import { accountTypeLabel, accountTypeOf } from '../../lib/accountType';
 
 /**
  * ==========================================================================
@@ -308,8 +309,9 @@ export function ListRow({
 /* ------------------------------------------------------------------ who it is */
 
 /**
- * Who is signed in, compactly: the initial, the name, the address, one badge
- * per role and whether the address is verified — and the way to the account's
+ * Who is signed in, compactly: the initial, the name, the address, the ONE
+ * account type (`lib/accountType.ts` — shopping is every account's, not a
+ * badge) and whether the address is verified — and the way to the account's
  * own details. Below it, whatever the screen puts there (a customer's shortcuts).
  */
 export function ProfileIdentity({
@@ -323,7 +325,7 @@ export function ProfileIdentity({
   avatarColor?: string;
   children?: React.ReactNode;
 }) {
-  const roles = user.roles ?? [];
+  const accountType = accountTypeOf(user);
   const name = [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email;
   const initials =
     [user.firstName, user.lastName]
@@ -352,9 +354,7 @@ export function ProfileIdentity({
             {user.email}
           </AppText>
           <View style={styles.badges}>
-            {roles.map((role) => (
-              <Badge key={role} label={roleLabel(role)} tone={role === 'ADMIN' ? 'info' : 'brand'} testID={`profile-role-${role}`} />
-            ))}
+            <Badge label={accountTypeLabel(user)} tone={accountType === 'ADMIN' ? 'info' : 'brand'} testID="profile-account-type" />
             {user.emailVerified === undefined ? null : user.emailVerified ? (
               <Badge label="Email verified" tone="success" />
             ) : (

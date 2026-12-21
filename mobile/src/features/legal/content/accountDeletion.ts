@@ -67,7 +67,7 @@ export const ACCOUNT_DELETION_SECTIONS: LegalSection[] = [
     title: "Before You Ask",
     blocks: [
     { list: [
-      [`Orders that are already confirmed are not cancelled by a deletion request; see the `, { link: `Refund & Cancellation Policy`, to: '/refund-policy' }, ` for what can be cancelled.`],
+      [`Orders that are already confirmed are not cancelled by a deletion request; see the `, { link: `Cancellation Policy`, to: '/cancellation-policy' }, ` for what can be cancelled.`],
       [`If you sell on ${APP_NAME}, open orders, refunds due and amounts owed must be settled first; see the `, { link: `Seller Terms`, to: '/seller-terms' }, `.`],
       [`How your information is handled is set out in the `, { link: `Privacy Policy`, to: '/privacy' }, `.`],
     ] },

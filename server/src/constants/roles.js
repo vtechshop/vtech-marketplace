@@ -72,3 +72,56 @@ export const SELF_ASSIGNABLE_ROLES = Object.freeze([
 export function isValidRole(role) {
   return ROLE_VALUES.includes(role);
 }
+
+/* ========================================================================== *
+ * One account type
+ * ========================================================================== */
+
+/**
+ * ONE ACCOUNT, ONE ACCOUNT TYPE. docs/RBAC.md "One account type".
+ *
+ * `roles` stays an array — a seller still shops, a business buyer still holds
+ * CUSTOMER — but every account has exactly ONE type, the role highest in this
+ * list that it holds. It is what the account is labelled as everywhere a
+ * person reads it (header, profile, admin console).
+ *
+ * The one combination that is refused outright is VENDOR + AFFILIATE: a seller
+ * promoting listings for commission on the same platform is a conflict of
+ * interest, and an account showing "Affiliate | Vendor" is the defect this
+ * rule removes. It is enforced where the roles are granted (seller.service
+ * `registerSeller`, affiliate.service `activate` / `syncRole`, adminUsers
+ * `setRoles`), and legacy accounts that already hold both are resolved by an
+ * administrator (`POST /admin/users/:userId/account-type`).
+ *
+ * Buying is NOT an account type. Every account can shop (see the VENDOR and
+ * AFFILIATE bundles in permissions.js), so CUSTOMER being last here never
+ * takes anything away from a seller or an affiliate.
+ */
+export const ACCOUNT_TYPE_PRECEDENCE = Object.freeze([
+  ROLES.ADMIN,
+  ROLES.VENDOR,
+  ROLES.AFFILIATE,
+  ROLES.B2B_BUYER,
+  ROLES.CUSTOMER,
+]);
+
+/** The single account type of a set of roles. CUSTOMER when none match. */
+export function accountTypeOf(roles = []) {
+  const held = Array.isArray(roles) ? roles : [];
+  return ACCOUNT_TYPE_PRECEDENCE.find((role) => held.includes(role)) ?? ROLES.CUSTOMER;
+}
+
+/** True for the one forbidden combination: VENDOR and AFFILIATE together. */
+export function hasRoleConflict(roles = []) {
+  const held = Array.isArray(roles) ? roles : [];
+  return held.includes(ROLES.VENDOR) && held.includes(ROLES.AFFILIATE);
+}
+
+/** The refusals, worded once so every path that enforces the rule says the same thing. */
+export const ACCOUNT_TYPE_MESSAGES = Object.freeze({
+  AFFILIATE_CANNOT_SELL:
+    "This is an affiliate account. An affiliate account can't also register as a seller.",
+  SELLER_CANNOT_AFFILIATE:
+    "This is a seller account. A seller account can't also become an affiliate.",
+  NO_CONFLICT: 'This account does not hold both Vendor and Affiliate',
+});

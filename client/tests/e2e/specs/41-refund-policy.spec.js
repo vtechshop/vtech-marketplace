@@ -3,7 +3,10 @@ import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legal
 import { REFUND_TIMELINE } from '../../../src/config/business.js';
 
 /**
- * The Refund & Cancellation Policy page.
+ * The Refund Policy page — until 19 December 2026 the "Refund & Cancellation
+ * Policy", at the same URL. Its cancellation sections are now the
+ * Cancellation Policy and its returns and replacements the Return &
+ * Replacement Policy (`78-policy-pages.spec.js`).
  *
  * Read before anybody buys, so it opens with no session from the foot of any
  * page. And it promises nothing the server does not do: no platform-wide
@@ -14,29 +17,34 @@ import { REFUND_TIMELINE } from '../../../src/config/business.js';
 
 const SECTIONS = [
   'Overview',
-  'Cancellation Policy',
-  'Customer Order Cancellation',
-  'B2B Order Cancellation',
-  'Seller-Initiated Cancellation',
-  'When Cancellation Is Not Available',
-  'Returns',
-  'Replacements',
   'Refund Eligibility',
   'Refund Processing',
   'Pending Refunds',
   'Failed Refunds',
+  'Failed and Duplicate Payments',
   'Payment Methods and COD',
   'B2B Refunds and Disputes',
   'Partial / Adjusted Refunds',
   'Non-Refundable / Restricted Cases',
-  'Seller-Specific Return and Refund Terms',
-  'How to Request a Refund / Return / Cancellation',
+  'Responsibilities',
+  'How to Request a Refund',
+  'Related Policies',
   'Changes to This Policy',
   'Contact / Support',
 ];
 
+const HELP_LINKS = [
+  `About ${BUSINESS.brandName}`,
+  'Contact Us',
+  'Shipping & Delivery',
+  'Return & Replacement',
+  'Refund Policy',
+  'Cancellation Policy',
+  'Delete your account',
+];
+
 const WIDTHS = [390, 768, 1024, 1280];
-const TITLE = 'Refund & Cancellation Policy';
+const TITLE = 'Refund Policy';
 
 const main = (page) => page.locator('main');
 const legalLinks = (page) => page.locator('footer').getByRole('navigation', { name: 'Legal' });
@@ -44,7 +52,7 @@ const helpLinks = (page) => page.locator('footer').getByRole('navigation', { nam
 const sideways = (page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
-test.describe('the Refund & Cancellation Policy page', () => {
+test.describe('the Refund Policy page', () => {
   test('opens with no session, and renders cleanly', async ({ page }) => {
     await page.goto('/refund-policy');
     await settled(page);
@@ -52,7 +60,8 @@ test.describe('the Refund & Cancellation Policy page', () => {
     // Not sent to sign in, and not the "not found" page.
     await expect(page).toHaveURL(/\/refund-policy$/);
     await expect(main(page).getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
-    await expect(page).toHaveTitle(/Refund & Cancellation Policy/);
+    await expect(page).toHaveTitle(/Refund Policy/);
+    await expect(main(page)).not.toContainText('Refund & Cancellation');
     await expect(main(page).getByText('Page not found')).toHaveCount(0);
     // No console error, no failed request, no unexpected API error.
     page.expectClean();
@@ -66,7 +75,7 @@ test.describe('the Refund & Cancellation Policy page', () => {
 
     const headings = await main(page).locator('article h2').allTextContents();
     expect(headings.map((text) => text.replace(/^\s*\d+\.\s*/, '').trim())).toEqual(SECTIONS);
-    // Numbered 1 to 20, in order.
+    // Numbered from 1, in order.
     expect(headings.map((text) => Number(text.match(/^\s*(\d+)\./)?.[1]))).toEqual(
       SECTIONS.map((_, index) => index + 1),
     );
@@ -91,16 +100,10 @@ test.describe('the Refund & Cancellation Policy page', () => {
     await page.goto('/');
     await settled(page);
 
-    await expect(helpLinks(page).getByRole('link')).toHaveText([
-      `About ${BUSINESS.brandName}`,
-      'Contact Us',
-      'Shipping & Delivery',
-      'Refund & Cancellation',
-      'Delete your account',
-    ]);
+    await expect(helpLinks(page).getByRole('link')).toHaveText(HELP_LINKS);
     await expect(legalLinks(page).getByRole('link')).toHaveText(['Terms & Conditions', 'Privacy Policy', 'Seller Terms']);
 
-    const link = helpLinks(page).getByRole('link', { name: 'Refund & Cancellation' });
+    const link = helpLinks(page).getByRole('link', { name: 'Refund Policy' });
     await expect(link).toHaveAttribute('href', '/refund-policy');
     await link.click();
 
@@ -123,12 +126,36 @@ test.describe('the Refund & Cancellation Policy page', () => {
     page.expectClean();
   });
 
-  test('links to the Terms from its overview', async ({ page }) => {
+  test('links to the Terms, the Cancellation Policy and the Return & Replacement Policy from its overview', async ({ page }) => {
+    await page.goto('/refund-policy');
+    await settled(page);
+    const overview = main(page).locator('#overview');
+
+    await expect(overview.getByRole('link', { name: 'Cancellation Policy' })).toHaveAttribute('href', '/cancellation-policy');
+    await expect(overview.getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(
+      'href',
+      '/return-replacement-policy',
+    );
+    // The related policies, less this one.
+    await expect(main(page).locator('#related').getByRole('link')).toHaveText([
+      'Terms & Conditions',
+      'Privacy Policy',
+      'Return & Replacement Policy',
+      'Cancellation Policy',
+    ]);
+    await overview.getByRole('link', { name: 'Terms & Conditions' }).click();
+    await expect(page).toHaveURL(/\/terms$/);
+  });
+
+  test('says a replacement request starts no refund, and an order paid twice has the second payment refunded', async ({ page }) => {
     await page.goto('/refund-policy');
     await settled(page);
 
-    await main(page).locator('#overview').getByRole('link', { name: 'Terms & Conditions' }).click();
-    await expect(page).toHaveURL(/\/terms$/);
+    await expect(main(page).locator('#refund-eligibility')).toContainText('A replacement request does not start a refund.');
+    await expect(main(page).locator('#failed-duplicate-payments')).toContainText(
+      'If an order is accidentally paid twice, the second payment is refunded under this policy.',
+    );
+    await expect(main(page).locator('#how-to-request')).toContainText('Request replacement');
   });
 
   test('is open to a signed-in account too, from the same footer link', async ({ page, signIn }) => {
@@ -136,7 +163,7 @@ test.describe('the Refund & Cancellation Policy page', () => {
     await page.goto('/dashboard');
     await settled(page);
 
-    await helpLinks(page).getByRole('link', { name: 'Refund & Cancellation' }).click();
+    await helpLinks(page).getByRole('link', { name: 'Refund Policy' }).click();
 
     await expect(page).toHaveURL(/\/refund-policy$/);
     await expect(main(page).getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
@@ -177,8 +204,8 @@ test.describe('the Refund & Cancellation Policy page', () => {
     expect(text).not.toMatch(/money[- ]back guarantee|100% refund|full refund guaranteed|free returns|no questions asked/);
     expect(text).not.toMatch(/restocking fee|processing fee|deduct/);
     // What it does say, because it is what the server does.
-    expect(text).toContain('there is no single return period for the whole platform');
-    expect(text).toContain('some products are not returnable');
+    expect(text).toContain('a product marked “not returnable” on its page is not accepted for return');
+    expect(text).toContain('a replacement request does not start a refund');
     expect(text).toContain('cash on delivery is not always available');
     expect(text).toContain('only when the payment provider confirms');
     expect(text).toContain('no particular outcome is guaranteed');
@@ -199,7 +226,7 @@ test.describe('the Refund & Cancellation Policy page', () => {
       // Every footer link is on screen, inside its width.
       await page.locator('footer').scrollIntoViewIfNeeded();
       const footerLinks = page.locator('footer nav a');
-      expect(await footerLinks.count()).toBe(8);
+      expect(await footerLinks.count()).toBe(HELP_LINKS.length + 3);
       for (const link of await footerLinks.all()) {
         await expect(link).toBeVisible();
         const linkBox = await link.boundingBox();

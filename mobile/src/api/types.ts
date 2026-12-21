@@ -320,6 +320,37 @@ export interface OrderDetail {
   canConfirmDelivery: boolean;
   /** The server's decision on paying this order again. See `PaymentRecovery`. */
   paymentRecovery?: PaymentRecovery;
+  /**
+   * The 7-day replacement window and, per line, whether a replacement may be
+   * asked for. `null` for a wholesale order; absent from an older server.
+   */
+  replacement?: OrderReplacement | null;
+}
+
+/** Why a replacement cannot be requested — `NOT_ALLOWED_REASONS` on the server. */
+export type ReplacementNotAllowedReason =
+  | 'NOT_RETAIL'
+  | 'NOT_DELIVERED'
+  | 'DISPUTE_OPEN'
+  | 'ORDER_NOT_ELIGIBLE'
+  | 'WINDOW_EXPIRED'
+  | 'ALREADY_REQUESTED';
+
+/** `replacement.service.js` `viewForCustomerOrder`. Every decision is the server's. */
+export interface OrderReplacement {
+  /** Last instant a request is accepted (23:59:59.999 IST on delivery day + 7), or null. */
+  windowEndsAt: string | null;
+  expired: boolean;
+  eligibleNow: boolean;
+  notAllowedReason: ReplacementNotAllowedReason | null;
+  photoUpload: { available: boolean; maxPhotos: number };
+  items: {
+    itemId: string;
+    canRequest: boolean;
+    requestId: string | null;
+    status: string | null;
+    notAllowedReason: ReplacementNotAllowedReason | null;
+  }[];
 }
 
 /**

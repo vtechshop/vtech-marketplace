@@ -35,7 +35,10 @@ name: Admin - console from Profile, dashboard sections and figures
       EMAIL: ${ADMIN_EMAIL}
 
 # ------------------------------------------------ Profile -> the console
-- assertVisible: "Administrator"
+# One account type, never a list of roles.
+- assertVisible:
+    id: "profile-account-type"
+    text: "Admin"
 - scrollUntilVisible:
     element:
       id: "profile-workspace-ADMIN"
@@ -60,7 +63,7 @@ name: Admin - console from Profile, dashboard sections and figures
 - assertVisible: "Admin workspace"
 - assertVisible:
     id: "admin-operator"
-    text: "Ava Admin . Administrator"
+    text: "Ava Admin . Admin"
 # The counts have arrived: the console says when it counted.
 - extendedWaitUntil:
     visible:

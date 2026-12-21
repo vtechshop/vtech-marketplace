@@ -389,6 +389,18 @@ export const ROLE_PERMISSIONS = Object.freeze({
     // Fulfilment
     PERMISSIONS.SHIPMENT_MANAGE,
 
+    /**
+     * Shopping. Customer shopping is a capability of every account; it must
+     * not depend on a CUSTOMER role entry (docs/RBAC.md "One account type").
+     * A seller buys retail like anybody else and reads their OWN orders —
+     * every customer order route is scoped to `user: req.auth.userId`, so this
+     * shows a seller nothing of anybody else's. PAYMENT_READ_OWN is already in
+     * the money block below. No B2B buyer permission is added: buying
+     * wholesale still needs B2B_BUYER and its approved application.
+     */
+    PERMISSIONS.ORDER_READ_OWN,
+    PERMISSIONS.PAYMENT_INITIATE,
+
     // Money - READ ONLY. A seller can never mutate commission, settlement or
     // payout figures (§45, §68.26-32); those are computed server-side.
     PERMISSIONS.PAYMENT_READ_OWN,
@@ -434,6 +446,18 @@ export const ROLE_PERMISSIONS = Object.freeze({
      */
     PERMISSIONS.PAYOUT_READ_OWN,
     PERMISSIONS.PAYOUT_REQUEST_OWN,
+
+    /**
+     * Shopping. Customer shopping is a capability of every account; it must
+     * not depend on a CUSTOMER role entry (docs/RBAC.md "One account type").
+     * These are the buyer's own-order permissions only — scoped to the
+     * caller's own orders and payments — and confer no seller, admin or B2B
+     * buyer capability. Self-referral is still refused by the affiliate and
+     * commission services, independently of these grants.
+     */
+    PERMISSIONS.ORDER_READ_OWN,
+    PERMISSIONS.PAYMENT_INITIATE,
+    PERMISSIONS.PAYMENT_READ_OWN,
   ]),
 
   // ADMIN is resolved dynamically so a newly added permission is never

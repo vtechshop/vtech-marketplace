@@ -711,10 +711,16 @@ test.describe('Razorpay Standard Checkout', () => {
     }
   });
 
-  test('the refund policy no longer promises that nothing was charged', async ({ page }) => {
-    await page.goto('/refund-policy');
+  test('the cancellation and refund policies no longer promise that nothing was charged', async ({ page }) => {
+    // Cancelling while a payment is verified is the Cancellation Policy's rule now.
+    await page.goto('/cancellation-policy');
     await settled(page);
     await expect(page.getByText(/unless an online payment for it is still being verified/i)).toBeVisible();
+    await expect(page.getByText(/do not pay again while we verify the transaction/i)).toBeVisible();
+    await expect(page.getByText(/nothing has been charged at that point/i)).toHaveCount(0);
+
+    await page.goto('/refund-policy');
+    await settled(page);
     await expect(page.getByText(/do not pay again while we verify the transaction/i)).toBeVisible();
     await expect(page.getByText(/nothing has been charged at that point/i)).toHaveCount(0);
   });

@@ -11,6 +11,7 @@ import type { AdminSummary } from '../../src/features/admin/core/types';
 import { adminOverview } from '../../src/features/admin/core/overview';
 import { ADMIN_SECTIONS, PERMISSIONS, can } from '../../src/features/admin/permissions';
 import { formatMoney } from '../../src/lib/money';
+import { accountTypeLabel } from '../../src/lib/accountType';
 import {
   AppText,
   Card,
@@ -19,7 +20,6 @@ import {
   Skeleton,
   colors,
   radius,
-  roleLabel,
   spacing,
 } from '../../src/ui';
 
@@ -1199,8 +1199,8 @@ function Console() {
     return section && can(user, section.permission) ? to : null;
   };
 
-  const roles = user?.roles ?? [];
-  const role = roles.includes('ADMIN') ? roleLabel('ADMIN') : roles[0] ? roleLabel(roles[0]) : null;
+  // The operator's one account type (`lib/accountType.ts`) — "Admin" for an administrator.
+  const role = user ? accountTypeLabel(user) : null;
   const name = user?.fullName ?? [user?.firstName, user?.lastName].filter(Boolean).join(' ');
 
   const summary = dashboard.data;

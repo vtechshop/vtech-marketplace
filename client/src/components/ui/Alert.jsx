@@ -65,9 +65,10 @@ function ToneIcon({ tone }) {
  * `danger` renders with role="alert" so form submission failures are announced
  * to screen readers the moment they appear; the quieter tones do not interrupt.
  */
-export function Alert({ tone = 'info', title, className, children }) {
+export function Alert({ tone = 'info', title, className, children, ...props }) {
   return (
     <div
+      {...props}
       role={tone === 'danger' ? 'alert' : 'status'}
       className={cn('flex gap-3 rounded-xl border px-4 py-3 text-sm', TONES[tone], className)}
     >

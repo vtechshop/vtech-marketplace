@@ -1,0 +1,235 @@
+# ==========================================================================
+#  SELLER 60 — the replacement desk: a customer's request, start to finish
+# ==========================================================================
+#
+# !! RUN AFTER customer/58, which leaves a REQUESTED replacement request on
+#    vendor A's delivered retail order.
+#
+# PROVES
+#   - The seller hub's Retail area offers "Replacements" (return:manage), and
+#     the desk lists the request; the status filter narrows the list.
+#   - The request shows the order, item, quantity, reason, description, the
+#     replacement window and its history.
+#   - Only the moves the server allows are offered, from each status
+#     (allowedTransitions): Requested → Mark under review / Approve / Reject.
+#   - Reject cannot be confirmed without a reason ("Give a reason for
+#     rejecting (at least 5 characters)"), and nothing is sent.
+#   - Under review → Approved → Pickup scheduled (with a note to the customer)
+#     → Replacement dispatched → Completed, each confirmed by
+#     "Status changed to …" and recorded in the history; a completed request
+#     offers no moves at all.
+#
+# LEAVES BEHIND  that request COMPLETED. Signed in as ${VENDOR_EMAIL}.
+appId: host.exp.exponent
+name: Seller 60 - replacement desk (needs customer/58)
+---
+- runFlow:
+    file: ../common/sign-in.yaml
+    env:
+      EMAIL: ${VENDOR_EMAIL}
+- runFlow:
+    file: ../common/open.yaml
+    env:
+      ROUTE: /vendor
+- scrollUntilVisible:
+    element:
+      id: "hub-replacements"
+    direction: DOWN
+    timeout: 90000
+- assertVisible: "Replacements"
+- tapOn:
+    id: "hub-replacements"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-replacements-status"
+    timeout: 60000
+
+# ----------------------------------------------------------------- the list, filtered
+- tapOn:
+    id: "vendor-replacements-status"
+- tapOn:
+    id: "vendor-replacements-status-option-REQUESTED"
+- extendedWaitUntil:
+    visible:
+      id: "vendor-replacement-[0-9a-f]{24}"
+    timeout: 60000
+- takeScreenshot: seller-60-01-desk-requested
+- tapOn:
+    id: "vendor-replacement-[0-9a-f]{24}"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: "replacement-status"
+    timeout: 60000
+- assertVisible:
+    id: "replacement-status"
+    text: "Requested"
+- assertVisible: "RPL-.*"
+- assertVisible: "ORD-.*"
+- assertVisible: "Delivered .* · requests accepted until .*"
+- takeScreenshot: seller-60-02-request
+
+# ----------------------------------------------------------------- only the allowed moves
+- scrollUntilVisible:
+    element:
+      id: "replacement-actions"
+    direction: DOWN
+    timeout: 30000
+- assertVisible:
+    id: "replacement-action-UNDER_REVIEW"
+- assertVisible:
+    id: "replacement-action-APPROVED"
+- assertVisible:
+    id: "replacement-action-REJECTED"
+- assertNotVisible:
+    id: "replacement-action-COMPLETED"
+- assertNotVisible:
+    id: "replacement-action-PICKUP_SCHEDULED"
+
+# Reject needs a reason: refused here, nothing sent.
+- tapOn:
+    id: "replacement-action-REJECTED"
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+- scrollUntilVisible:
+    element: "Give a reason for rejecting \\(at least 5 characters\\)"
+    direction: UP
+    timeout: 30000
+- takeScreenshot: seller-60-03-reject-needs-reason
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-cancel"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-action-cancel"
+
+# ----------------------------------------------------------------- Under review
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-UNDER_REVIEW"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-action-UNDER_REVIEW"
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Status changed to Under review\\."
+    timeout: 45000
+
+# ----------------------------------------------------------------- Approved
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-APPROVED"
+    direction: DOWN
+    timeout: 30000
+- assertNotVisible:
+    id: "replacement-action-UNDER_REVIEW"
+- tapOn:
+    id: "replacement-action-APPROVED"
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Status changed to Approved\\."
+    timeout: 45000
+
+# ----------------------------------------------------------------- Pickup scheduled, with a note
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-PICKUP_SCHEDULED"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-action-PICKUP_SCHEDULED"
+- scrollUntilVisible:
+    element:
+      id: "replacement-note"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-note"
+- inputText: "Please keep the original packaging; our courier will collect it."
+- hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Status changed to Pickup scheduled\\."
+    timeout: 45000
+- scrollUntilVisible:
+    element: "Note: Please keep the original packaging; our courier will collect it\\."
+    direction: UP
+    timeout: 30000
+- takeScreenshot: seller-60-04-pickup-scheduled
+
+# ----------------------------------------------------------------- dispatched, then completed
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-REPLACEMENT_DISPATCHED"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-action-REPLACEMENT_DISPATCHED"
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Status changed to Replacement dispatched\\."
+    timeout: 45000
+- scrollUntilVisible:
+    element:
+      id: "replacement-action-COMPLETED"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-action-COMPLETED"
+- scrollUntilVisible:
+    element:
+      id: "replacement-confirm"
+    direction: DOWN
+    timeout: 30000
+- tapOn:
+    id: "replacement-confirm"
+    retryTapIfNoChange: false
+- extendedWaitUntil:
+    visible: "Status changed to Completed\\."
+    timeout: 45000
+- assertVisible:
+    id: "replacement-no-actions"
+- scrollUntilVisible:
+    element:
+      id: "replacement-status"
+    direction: UP
+    timeout: 30000
+- assertVisible:
+    id: "replacement-status"
+    text: "Completed"
+- takeScreenshot: seller-60-05-completed

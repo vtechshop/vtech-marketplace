@@ -150,10 +150,11 @@ const SECTIONS = [
     body: (
       <>
         <P>
-          Whether an order can be cancelled, returned or refunded follows the{' '}
-          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>, together with the
-          return and replacement terms shown on each product&rsquo;s page and the stage the order
-          has reached.
+          Whether an order can be cancelled follows the{' '}
+          <Link to="/cancellation-policy">Cancellation Policy</Link>; returns and replacements
+          follow the <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>;
+          and refunds follow the <Link to="/refund-policy">Refund Policy</Link> — together with
+          the return terms shown on each product&rsquo;s page and the stage the order has reached.
         </P>
         <P>
           An order that can still be cancelled shows a Cancel button on its page. For a retail
@@ -267,7 +268,13 @@ const SECTIONS = [
             <Link to="/privacy">Privacy Policy</Link>
           </li>
           <li>
-            <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>
+            <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>
+          </li>
+          <li>
+            <Link to="/refund-policy">Refund Policy</Link>
+          </li>
+          <li>
+            <Link to="/cancellation-policy">Cancellation Policy</Link>
           </li>
           <li>
             <Link to="/shipping-policy">Shipping &amp; Delivery Policy</Link>

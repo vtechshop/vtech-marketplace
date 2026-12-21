@@ -41,4 +41,21 @@ export const ERROR_CODES = Object.freeze({
    * pending" rather than a bare "not allowed".
    */
   B2B_VERIFICATION_REQUIRED: 'B2B_VERIFICATION_REQUIRED',
+  /**
+   * Photo/file storage (Cloudinary) is not configured on this deployment. A
+   * 503 the apps can turn into "Photo upload is not available yet" rather
+   * than a generic failure.
+   */
+  MEDIA_STORAGE_UNAVAILABLE: 'MEDIA_STORAGE_UNAVAILABLE',
+  /**
+   * Retail replacement requests (docs/REPLACEMENTS_API.md). The specific
+   * reason is in `errors[0].message` under `field: 'notAllowedReason'`.
+   */
+  REPLACEMENT_NOT_ALLOWED: 'REPLACEMENT_NOT_ALLOWED',
+  /** This order line already has a replacement request — one per line, ever. */
+  REPLACEMENT_ALREADY_REQUESTED: 'REPLACEMENT_ALREADY_REQUESTED',
+  /** The requested status change is not allowed from the request's current status. */
+  REPLACEMENT_TRANSITION_NOT_ALLOWED: 'REPLACEMENT_TRANSITION_NOT_ALLOWED',
+  /** Somebody else changed the request first; reload it and try again. */
+  REPLACEMENT_CHANGED_CONCURRENTLY: 'REPLACEMENT_CHANGED_CONCURRENTLY',
 });

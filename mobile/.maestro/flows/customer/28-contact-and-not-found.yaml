@@ -10,8 +10,9 @@
 #   - Support channels: EITHER the email / phone tiles the business supplied,
 #     OR - when none has been supplied to this build - the plain statement that
 #     none has been published. Never a placeholder.
-#   - The links to the three policies are listed under "Legal Information", and
-#     the one to the Privacy Policy opens it.
+#   - The links to the policies (Terms, Privacy, Return & Replacement, Refund,
+#     Cancellation) are listed under "Legal Information", and the one to the
+#     Privacy Policy opens it.
 #   Not found
 #   - A route with no screen shows "Page not found", says nothing of the link
 #     it was given, and "Go home" leads to the storefront.
@@ -149,11 +150,19 @@ name: Customer 28 - Contact Us and the not-found screen
 # ----------------------------------------------------------------- the policy links
 - scrollUntilVisible:
     element:
-      text: "Refund & Cancellation Policy"
+      text: "Cancellation Policy"
       childOf:
         id: "legal-section-legal"
     direction: DOWN
     timeout: 60000
+- assertVisible:
+    text: "Return & Replacement Policy"
+    childOf:
+      id: "legal-section-legal"
+- assertVisible:
+    text: "Refund Policy"
+    childOf:
+      id: "legal-section-legal"
 - assertVisible:
     text: "Terms & Conditions"
     childOf:

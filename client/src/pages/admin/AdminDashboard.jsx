@@ -10,7 +10,7 @@ import { useAuth } from '@/features/auth/useAuth';
 import { useAdminDashboard } from '@/features/admin/useAdmin';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { ROLE_LABELS } from '@/constants/roles';
+import { accountTypeLabel } from '@/lib/accountType';
 
 /**
  * The platform console home — a command centre, read top to bottom:
@@ -46,7 +46,7 @@ import { ROLE_LABELS } from '@/constants/roles';
  */
 export function AdminDashboard() {
   useDocumentTitle('Platform console');
-  const { user, roles, hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
 
   const { data: summary, isPending, isError, error, refetch, isFetching } = useAdminDashboard();
 
@@ -142,7 +142,6 @@ export function AdminDashboard() {
       <ConsoleHeader
         generatedAt={summary.generatedAt}
         user={user}
-        roles={roles}
         onRefresh={() => refetch()}
         refreshing={isFetching}
       />
@@ -400,10 +399,11 @@ export function AdminDashboard() {
  * Header
  * ========================================================================== */
 
-function ConsoleHeader({ generatedAt, user, roles, onRefresh, refreshing }) {
+function ConsoleHeader({ generatedAt, user, onRefresh, refreshing }) {
   const counted = new Date(generatedAt);
   const initial = (user?.firstName?.[0] ?? user?.email?.[0] ?? '?').toUpperCase();
-  const role = roles?.includes('ADMIN') ? ROLE_LABELS.ADMIN : ROLE_LABELS[roles?.[0]];
+  // The operator's one account type (`lib/accountType.js`) — "Admin" for an administrator.
+  const role = user ? accountTypeLabel(user) : null;
 
   return (
     <header className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">

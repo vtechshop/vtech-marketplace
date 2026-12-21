@@ -69,7 +69,13 @@ const SECTIONS = [
           <Link to="/privacy">Privacy Policy</Link>
         </li>
         <li>
-          <Link to="/refund-policy">Refund &amp; Cancellation Policy</Link>
+          <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>
+        </li>
+        <li>
+          <Link to="/refund-policy">Refund Policy</Link>
+        </li>
+        <li>
+          <Link to="/cancellation-policy">Cancellation Policy</Link>
         </li>
         <li>
           <Link to="/shipping-policy">Shipping &amp; Delivery Policy</Link>

@@ -42,6 +42,7 @@ import { orderInvoiceParamsSchema, pdfQuerySchema } from '../invoices/invoices.v
 import * as adminSettlements from './settlements/adminSettlements.controller.js';
 import * as adminNotifications from './notifications/adminNotifications.controller.js';
 import { audit } from './adminAccessAudit.js';
+import { createAdminRouter as createReplacementsRouter } from '../replacements/replacements.routes.js';
 
 import {
   listSellersSchema,
@@ -104,6 +105,7 @@ import {
   suspendUserSchema,
   reactivateUserSchema,
   setRolesSchema,
+  resolveAccountTypeSchema,
   revokeSessionsSchema,
   listAdminOrdersSchema,
   orderIdSchema,
@@ -240,6 +242,17 @@ users.patch(
   authorize(PERMISSIONS.ROLE_MANAGE),
   validate({ params: userIdSchema, body: setRolesSchema }),
   adminUsers.setUserRoles,
+);
+
+/**
+ * One account type (docs/RBAC.md): resolve a legacy VENDOR + AFFILIATE account
+ * by naming the one it keeps. ROLE_MANAGE, because it changes roles.
+ */
+users.post(
+  '/:userId/account-type',
+  authorize(PERMISSIONS.ROLE_MANAGE),
+  validate({ params: userIdSchema, body: resolveAccountTypeSchema }),
+  adminUsers.resolveAccountType,
 );
 
 users.post(
@@ -647,6 +660,17 @@ disputes.post(
 );
 
 router.use('/disputes', disputes);
+
+/* ========================================================================== *
+ * Retail replacement requests — read with ORDER_READ_ANY, change with
+ * DISPUTE_MANAGE (a note is required on every administrative change).
+ * See docs/REPLACEMENTS_API.md.
+ * ========================================================================== */
+
+router.use(
+  '/replacements',
+  createReplacementsRouter({ auditList: audit.replacementsList, auditDetail: audit.replacementDetail }),
+);
 
 /* ========================================================================== *
  * Affiliates

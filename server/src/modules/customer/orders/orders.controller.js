@@ -9,6 +9,7 @@ import fulfillmentService from '../../../services/fulfillment.service.js';
 import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
 import paymentRecoveryService from '../../../services/paymentRecovery.service.js';
 import { MULTI_SELLER_CART } from '../../../domain/singleSellerOrder.js';
+import replacementService from '../../../services/replacement.service.js';
 
 /**
  * Checkout and order HTTP layer.
@@ -176,6 +177,13 @@ export const getOrder = asyncHandler(async (req, res) => {
        * than none: DELIVERED is what triggers settlement.
        */
       canConfirmDelivery: [ORDER_STATUS.SHIPPED, ORDER_STATUS.IN_TRANSIT].includes(order.status),
+      /**
+       * Retail replacement requests (7-day window), computed on the server:
+       * `{ windowEndsAt, expired, eligibleNow, notAllowedReason, photoUpload,
+       * items: [{ itemId, canRequest, requestId, status, notAllowedReason }] }`.
+       * `null` on a wholesale order. Additive. See docs/REPLACEMENTS_API.md.
+       */
+      replacement: await replacementService.viewForCustomerOrder(order),
     },
   });
 });

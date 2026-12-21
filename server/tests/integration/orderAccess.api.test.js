@@ -15,15 +15,17 @@ import { repairLegacyVendorRoles } from '../../scripts/repair-legacy-vendor-role
  *  "Could not load your orders — You do not have permission"
  * ==========================================================================
  *
- * A signed-in seller opened /orders and got a 403. The server was right: the
- * customer orders router requires ORDER_READ_OWN, which CUSTOMER and B2B_BUYER
- * hold and VENDOR deliberately does not, and that account held roles of
+ * A signed-in seller opened /orders and got a 403. At the time the server was
+ * right by its own rules: the customer orders router requires ORDER_READ_OWN,
+ * which only CUSTOMER and B2B_BUYER held, and that account held roles of
  * exactly ["VENDOR"] — created by the public signup form before VENDOR stopped
  * being claimable there (1898eb3), so it never received CUSTOMER.
  *
- * A seller who arrives the way the product works today — sign up, then Sell —
- * keeps the CUSTOMER role and their order history. These specs pin both halves:
- * what each kind of account may read, and the repair for the legacy shape.
+ * The rule has since changed (docs/RBAC.md "One account type"): customer
+ * shopping is a capability of EVERY account and no longer depends on a
+ * CUSTOMER role entry, so VENDOR and AFFILIATE hold ORDER_READ_OWN themselves.
+ * These specs pin what each kind of account may read — still only its own —
+ * and that the legacy repair script stays harmless.
  */
 
 const ORDERS = '/api/v1/customer/orders';
@@ -91,18 +93,19 @@ describe('who may read the customer order history', () => {
     expect(foreign.status).toBe(404);
   });
 
-  it('refuses an account holding only VENDOR, whether or not it has a seller profile', async () => {
+  // Changed by the one-account-type rule: this used to be a 403. Shopping no
+  // longer depends on a CUSTOMER role entry, so a VENDOR-only account reads
+  // its own (here: no) orders.
+  it('serves an account holding only VENDOR, whether or not it has a seller profile', async () => {
     const legacy = await makeUser({ roles: [ROLES.VENDOR] });
     const token = await signInAs(legacy);
 
     const withoutProfile = await authed(token).get(ORDERS);
-    expect(withoutProfile.status).toBe(403);
-    expect(withoutProfile.body.message).toMatch(/permission/i);
+    expect(withoutProfile.status).toBe(200);
+    expect(withoutProfile.body.data).toEqual([]);
 
-    // A PENDING profile does not change it: the role that is missing is the
-    // buying one, not the seller one.
     await makeSeller({ user: { _id: legacy._id }, status: SELLER_STATUS.PENDING });
-    expect((await authed(token).get(ORDERS)).status).toBe(403);
+    expect((await authed(token).get(ORDERS)).status).toBe(200);
   });
 
   /**
@@ -111,15 +114,19 @@ describe('who may read the customer order history', () => {
    * account rather than replacing it. So this is built the way such an account
    * now arises at all — as legacy data, exactly like the vendor case above.
    *
-   * The invariant is untouched and was never about the road in: promoting does
-   * not confer buying, and a bundle that quietly gained ORDER_READ_OWN should
-   * still fail here.
+   * Changed by the one-account-type rule: this used to be a 403 ("promoting
+   * does not confer buying"). The AFFILIATE bundle now holds the buyer's
+   * own-order permissions on purpose, and still only its OWN orders.
    */
-  it('refuses an account that cannot buy for another reason — an affiliate only', async () => {
+  it('serves an affiliate-only account its own orders', async () => {
     const affiliateOnly = await makeUser({ roles: [ROLES.AFFILIATE] });
     const token = await signInAs(affiliateOnly);
+    const other = await customerWithAnOrder();
 
-    expect((await authed(token).get(ORDERS)).status).toBe(403);
+    const list = await authed(token).get(ORDERS);
+    expect(list.status).toBe(200);
+    expect(list.body.data).toEqual([]);
+    expect((await authed(token).get(`${ORDERS}/${other.orderId}`)).status).toBe(404);
   });
 
   it('leaves an administrator as it was', async () => {
@@ -198,10 +205,12 @@ describe('repairing legacy VENDOR-only accounts', () => {
     const admin = await makeUser({ roles: [ROLES.ADMIN] });
     const adminToken = await signInAs(admin);
 
+    // VENDOR first and no CUSTOMER — the legacy shape — but an administrator
+    // chose it. (Was [VENDOR, AFFILIATE]; setRoles now refuses that pair.)
     const decided = await makeUser({ roles: [ROLES.CUSTOMER] });
     const set = await authed(adminToken)
       .patch(`/api/v1/admin/users/${decided._id}/roles`)
-      .send({ roles: [ROLES.VENDOR, ROLES.AFFILIATE] });
+      .send({ roles: [ROLES.VENDOR] });
     expect(set.status, JSON.stringify(set.body)).toBe(200);
 
     // Revoking sessions is logged under the same audit action, but decides
@@ -216,15 +225,19 @@ describe('repairing legacy VENDOR-only accounts', () => {
 
     expect(result).toMatchObject({ matched: 1, modified: 1 });
     expect(result.accounts.map((account) => String(account._id))).toEqual([String(legacy._id)]);
-    expect((await User.findById(decided._id).lean()).roles).toEqual([ROLES.VENDOR, ROLES.AFFILIATE]);
+    expect((await User.findById(decided._id).lean()).roles).toEqual([ROLES.VENDOR]);
     expect((await User.findById(legacy._id).lean()).roles).toEqual([ROLES.VENDOR, ROLES.CUSTOMER]);
   });
 
-  it('gives the repaired account its order history, and no seller surface it was not already allowed', async () => {
+  // The order history no longer waits for the repair (one-account-type rule:
+  // VENDOR holds ORDER_READ_OWN). What still matters is that the repair grants
+  // no seller surface the account was not already allowed.
+  it('leaves the repaired account its order history, and no seller surface it was not already allowed', async () => {
     const legacy = await makeUser({ roles: [ROLES.VENDOR] });
     await makeSeller({ user: { _id: legacy._id }, status: SELLER_STATUS.PENDING });
     const token = await signInAs(legacy);
-    expect((await authed(token).get(ORDERS)).status).toBe(403);
+    expect((await authed(token).get(ORDERS)).status).toBe(200);
+    expect((await authed(token).get(SELLER_ORDERS)).status).toBe(403);
 
     await repairLegacyVendorRoles({ apply: true });
 

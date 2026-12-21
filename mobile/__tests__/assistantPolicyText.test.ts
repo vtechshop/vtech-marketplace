@@ -3,6 +3,8 @@ import path from 'path';
 import { APP_NAME, legal, whatsappUrl } from '../src/features/legal/config';
 import type { Block, LegalSection, Run } from '../src/features/legal/types';
 import { REFUND_POLICY_SECTIONS } from '../src/features/legal/content/refundPolicy';
+import { CANCELLATION_SECTIONS } from '../src/features/legal/content/cancellationPolicy';
+import { RETURN_REPLACEMENT_SECTIONS } from '../src/features/legal/content/returnReplacementPolicy';
 import { SHIPPING_SECTIONS } from '../src/features/legal/content/shippingPolicy';
 import { TERMS_SECTIONS } from '../src/features/legal/content/terms';
 import { PRIVACY_SECTIONS } from '../src/features/legal/content/privacy';
@@ -25,12 +27,34 @@ import { SELLER_TERMS_SECTIONS } from '../src/features/legal/content/sellerTerms
  * Change a policy and this test fails until the server's copy is regenerated:
  *
  *     UPDATE_ASSISTANT_POLICIES=1 npx jest __tests__/assistantPolicyText
+ *
+ * ONE ENTRY FOR THE ORDER POLICIES. Until 19 December 2026 the Refund Policy
+ * was the "Refund & Cancellation Policy", and the server's `refund` entry is
+ * what the assistant reads for cancellations, refunds, returns and
+ * replacements alike. That entry is still one: the Refund Policy, followed by
+ * the Cancellation Policy and the Return & Replacement Policy, each under its
+ * own `# Title (/page)` line so an answer can name the right page.
  */
 
 const GENERATED = path.resolve(__dirname, '../../server/src/services/assistant/policyText.generated.js');
 
-const POLICIES: Record<string, { title: string; url: string; sections: LegalSection[] }> = {
-  refund: { title: 'Refund & Cancellation Policy', url: '/refund-policy', sections: REFUND_POLICY_SECTIONS },
+interface Page {
+  title: string;
+  url: string;
+  sections: LegalSection[];
+}
+
+/** A policy the assistant reads, and the pages read with it, each printed after it under its own title. */
+const POLICIES: Record<string, Page & { with?: Page[] }> = {
+  refund: {
+    title: 'Refund Policy',
+    url: '/refund-policy',
+    sections: REFUND_POLICY_SECTIONS,
+    with: [
+      { title: 'Cancellation Policy', url: '/cancellation-policy', sections: CANCELLATION_SECTIONS },
+      { title: 'Return & Replacement Policy', url: '/return-replacement-policy', sections: RETURN_REPLACEMENT_SECTIONS },
+    ],
+  },
   shipping: { title: 'Shipping & Delivery Policy', url: '/shipping-policy', sections: SHIPPING_SECTIONS },
   terms: { title: 'Terms & Conditions', url: '/terms', sections: TERMS_SECTIONS },
   privacy: { title: 'Privacy Policy', url: '/privacy', sections: PRIVACY_SECTIONS },
@@ -73,10 +97,18 @@ function policyText(sections: LegalSection[]): string {
     .join('\n\n');
 }
 
+/** The policy's own text, then each page read with it under a `# Title (/page)` line. */
+function entryText(policy: Page & { with?: Page[] }): string {
+  return [
+    policyText(policy.sections),
+    ...(policy.with ?? []).map((page) => `# ${page.title} (${page.url})\n\n${policyText(page.sections)}`),
+  ].join('\n\n');
+}
+
 function generated(): string {
   const entries = Object.entries(POLICIES).map(
     ([key, policy]) =>
-      `  ${key}: Object.freeze({\n    title: ${JSON.stringify(policy.title)},\n    url: ${JSON.stringify(policy.url)},\n    text: ${JSON.stringify(policyText(policy.sections))},\n  }),`,
+      `  ${key}: Object.freeze({\n    title: ${JSON.stringify(policy.title)},\n    url: ${JSON.stringify(policy.url)},\n    text: ${JSON.stringify(entryText(policy))},\n  }),`,
   );
   return [
     '/**',
@@ -108,9 +140,19 @@ describe("the assistant's copy of the policies", () => {
 
   it('includes every published policy, each with its page', () => {
     for (const policy of Object.values(POLICIES)) {
-      expect(policy.sections.length).toBeGreaterThan(0);
-      expect(policy.url.startsWith('/')).toBe(true);
+      for (const page of [policy, ...(policy.with ?? [])]) {
+        expect(page.sections.length).toBeGreaterThan(0);
+        expect(page.url.startsWith('/')).toBe(true);
+      }
     }
+    // The three order policies, each under its own name and page.
+    expect(POLICIES.refund.title).toBe('Refund Policy');
+    expect(POLICIES.refund.with?.map((page) => page.url)).toEqual(['/cancellation-policy', '/return-replacement-policy']);
+    const refund = entryText(POLICIES.refund);
+    expect(refund).toContain('# Cancellation Policy (/cancellation-policy)');
+    expect(refund).toContain('# Return & Replacement Policy (/return-replacement-policy)');
+    expect(refund).toContain('no more than 7 calendar days have passed since the delivery date recorded by the platform');
+    expect(refund).not.toContain('Refund & Cancellation Policy');
     expect(Object.keys(POLICIES)).toEqual([
       'refund',
       'shipping',

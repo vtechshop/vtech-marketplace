@@ -69,6 +69,8 @@ test.describe('the password screen is part of the account', () => {
     await page.goto('/account/profile');
     const shortcuts = page.getByRole('navigation', { name: 'Account shortcuts' });
     await expect(shortcuts.getByRole('link')).toHaveText([
+      // Retail 7-day replacement requests (an account that can read its orders).
+      'Replacement requests',
       'Password and security',
       'Delivery addresses',
       // Phase 3: apply for business buying on this account.
@@ -76,6 +78,7 @@ test.describe('the password screen is part of the account', () => {
       'Saved items',
       'Your cart',
     ]);
+    await expect(shortcuts.getByRole('link', { name: 'Replacement requests' })).toHaveAttribute('href', '/account/replacements');
     await expect(shortcuts.getByRole('link', { name: 'Business buyer' })).toHaveAttribute('href', '/account/business-buyer');
     await expect(shortcuts.getByRole('link', { name: 'Delivery addresses' })).toHaveAttribute('href', '/account/addresses');
     await expect(shortcuts.getByRole('link', { name: 'Saved items' })).toHaveAttribute('href', '/wishlist');

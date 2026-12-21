@@ -15,7 +15,8 @@ import { useUnreadCount } from '@/features/notifications/useNotifications';
 import { groupForScope } from '@/features/notifications/notificationDisplay';
 import { formatMoney } from '@/lib/money';
 import { cn } from '@/lib/cn';
-import { PERMISSIONS, ROLE_LABELS } from '@/constants/roles';
+import { PERMISSIONS } from '@/constants/roles';
+import { accountTypeLabel } from '@/lib/accountType';
 
 /**
  * The customer's account home.
@@ -69,7 +70,7 @@ import { PERMISSIONS, ROLE_LABELS } from '@/constants/roles';
  */
 export function Dashboard() {
   useDocumentTitle('My account');
-  const { user, roles, permissions, hasPermission } = useAuth();
+  const { user, permissions, hasPermission } = useAuth();
 
   /**
    * Order history is a permission, not a given. The customer orders API is
@@ -95,7 +96,7 @@ export function Dashboard() {
 
   return (
     <Container className="flex flex-col gap-6 sm:gap-7">
-      <AccountHeader user={user} roles={roles} />
+      <AccountHeader user={user} />
 
       {/* --- Quick access ------------------------------------------------- */}
       <nav aria-label="Account shortcuts">
@@ -228,7 +229,7 @@ export function Dashboard() {
  * Sections
  * ========================================================================== */
 
-function AccountHeader({ user, roles }) {
+function AccountHeader({ user }) {
   const initial = (user.firstName?.[0] ?? user.email?.[0] ?? '?').toUpperCase();
 
   return (
@@ -261,11 +262,10 @@ function AccountHeader({ user, roles }) {
               rather than pushing the header past a 320px screen. */}
           <p className="text-xs text-muted wrap-anywhere">{user.email}</p>
           <div className="mt-1.5 flex flex-wrap gap-1">
-            {roles.map((role) => (
-              <Badge key={role} tone="brand" className="px-2 py-0 text-[0.6875rem]">
-                {ROLE_LABELS[role] ?? role}
-              </Badge>
-            ))}
+            {/* One account type, never a list of roles (`lib/accountType.js`). */}
+            <Badge tone="brand" className="px-2 py-0 text-[0.6875rem]" data-testid="account-type">
+              {accountTypeLabel(user)}
+            </Badge>
             <Badge
               tone={user.emailVerified ? 'success' : 'warning'}
               className="px-2 py-0 text-[0.6875rem]"

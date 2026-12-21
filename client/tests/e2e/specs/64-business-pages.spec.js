@@ -80,6 +80,19 @@ test.describe('the Shipping & Delivery Policy', () => {
     );
     expect(text.toLowerCase()).not.toMatch(/guaranteed delivery|free shipping on all|within \d+ (business |working )?days/);
   });
+
+  test('sends a damaged, wrong or incomplete retail delivery to the Return & Replacement Policy', async ({ page }) => {
+    await page.goto('/shipping-policy');
+    await settled(page);
+
+    const problems = section(page, 'problems');
+    await expect(problems.getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(
+      'href',
+      '/return-replacement-policy',
+    );
+    await expect(problems.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    await expect(main(page)).not.toContainText('Refund & Cancellation');
+  });
 });
 
 test.describe('the Seller Terms', () => {

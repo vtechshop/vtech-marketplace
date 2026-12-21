@@ -34,7 +34,9 @@ export const ABOUT_SECTIONS: LegalSection[] = [
     { list: [
       [{ link: `Terms & Conditions`, to: '/terms' }],
       [{ link: `Privacy Policy`, to: '/privacy' }],
-      [{ link: `Refund & Cancellation Policy`, to: '/refund-policy' }],
+      [{ link: `Return & Replacement Policy`, to: '/return-replacement-policy' }],
+      [{ link: `Refund Policy`, to: '/refund-policy' }],
+      [{ link: `Cancellation Policy`, to: '/cancellation-policy' }],
       [{ link: `Shipping & Delivery Policy`, to: '/shipping-policy' }],
       [{ link: `Seller Terms`, to: '/seller-terms' }],
       [{ link: `Contact Us`, to: '/contact' }],

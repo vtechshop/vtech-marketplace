@@ -66,7 +66,7 @@ test.describe('Ask AI', () => {
 
     await expect(panel(page).getByTestId('assistant-message-user')).toHaveText('How do refunds work?');
     await expect(panel(page).getByTestId('assistant-message-assistant')).toContainText(
-      'From the Refund & Cancellation Policy',
+      'From the Refund Policy',
     );
     await expect(panel(page)).toContainText(/questions? left today/);
 

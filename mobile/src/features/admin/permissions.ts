@@ -120,6 +120,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/banners', label: 'Banners', group: 'marketplace', permission: PERMISSIONS.CONTENT_MANAGE },
   { to: '/admin/inventory', label: 'Inventory', group: 'marketplace', permission: PERMISSIONS.INVENTORY_MANAGE },
   { to: '/admin/orders', label: 'Orders', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
+  // Retail replacement requests: read on ORDER_READ_ANY; changing one needs DISPUTE_MANAGE too.
+  { to: '/admin/replacements', label: 'Replacements', group: 'marketplace', permission: PERMISSIONS.ORDER_READ_ANY },
   { to: '/admin/b2b', label: 'B2B', group: 'commerce', permission: PERMISSIONS.B2B_READ_ANY },
   { to: '/admin/disputes', label: 'Disputes', group: 'commerce', permission: PERMISSIONS.DISPUTE_MANAGE },
   { to: '/admin/ads', label: 'Ads', group: 'commerce', permission: PERMISSIONS.SPONSORSHIP_MODERATE },

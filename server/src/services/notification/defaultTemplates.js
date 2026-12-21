@@ -154,6 +154,26 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'Order {{orderNumber}} was cancelled. {{reason}}',
   ),
 
+  /* --- Retail replacement requests --------------------------------------
+   *
+   * The request number, the product and a reason or status — never the
+   * customer's description, the photos or a note. Those are on the request.
+   */
+  SELLER_REPLACEMENT_REQUESTED: both(
+    'Replacement requested',
+    'A customer asked for a replacement of {{productName}} on order {{orderNumber}} ({{reason}}). Request {{requestNumber}} is waiting for your review.',
+    'Replacement request {{requestNumber}} on order {{orderNumber}}',
+  ),
+  SELLER_REPLACEMENT_UPDATED: inApp(
+    'Replacement request updated',
+    'An administrator changed replacement request {{requestNumber}} for {{productName}} (order {{orderNumber}}) to: {{status}}.',
+  ),
+  REPLACEMENT_STATUS_CHANGED: both(
+    'Replacement request update',
+    'Your replacement request {{requestNumber}} for {{productName}} (order {{orderNumber}}) is now: {{status}}. Open the order for details.',
+    'Replacement request {{requestNumber}}: {{status}}',
+  ),
+
   /* --- B2B -------------------------------------------------------------- */
   B2B_RFQ_SUBMITTED: both(
     'New RFQ received',
@@ -460,6 +480,10 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ADMIN_DISPUTE_OPENED: inApp(
     'A dispute was opened',
     'Dispute {{disputeNumber}} was raised, citing {{reason}}.',
+  ),
+  ADMIN_REPLACEMENT_REQUESTED: inApp(
+    'A replacement was requested',
+    'Replacement request {{requestNumber}} was raised on order {{orderNumber}}, citing {{reason}}.',
   ),
   ADMIN_CATEGORY_AWAITING_REVIEW: inApp(
     'A category is awaiting approval',

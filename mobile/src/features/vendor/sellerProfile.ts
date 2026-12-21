@@ -240,6 +240,8 @@ export const SELLER_PERMISSIONS = {
   B2B_ORDER_MANAGE: 'b2b:order:manage',
   SETTLEMENT_READ_OWN: 'settlement:read:own',
   SPONSORSHIP_MANAGE: 'sponsorship:manage',
+  /** Retail replacement requests on the seller's own lines. */
+  RETURN_MANAGE: 'return:manage',
 } as const;
 
 export interface SellerAccess {
@@ -249,6 +251,8 @@ export interface SellerAccess {
   quotations: boolean;
   payments: boolean;
   ads: boolean;
+  /** The replacement desk: an approved seller with `return:manage`. */
+  replacements: boolean;
 }
 
 /**
@@ -274,6 +278,7 @@ export function useSellerAccess(seller: SellerProfile | null | undefined): Selle
     quotations: canSell && has(SELLER_PERMISSIONS.B2B_RFQ_READ),
     payments: canSell && has(SELLER_PERMISSIONS.SETTLEMENT_READ_OWN),
     ads: canSell && has(SELLER_PERMISSIONS.SPONSORSHIP_MANAGE),
+    replacements: canSell && has(SELLER_PERMISSIONS.RETURN_MANAGE),
   };
 }
 

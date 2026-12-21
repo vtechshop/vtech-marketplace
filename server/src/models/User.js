@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import env from '../config/env.js';
-import { ROLE_VALUES, DEFAULT_ROLE } from '../constants/roles.js';
+import { ROLE_VALUES, DEFAULT_ROLE, accountTypeOf, hasRoleConflict } from '../constants/roles.js';
 import { resolvePermissions } from '../constants/permissions.js';
 
 /**
@@ -137,6 +137,11 @@ userSchema.methods.toPublicJSON = function toPublicJSON() {
     email: this.email,
     phone: this.phone,
     roles: this.roles,
+    // ONE account type per account (docs/RBAC.md "One account type"): the label
+    // every client shows. `roleConflict` flags a legacy VENDOR + AFFILIATE
+    // account an administrator still has to resolve.
+    accountType: accountTypeOf(this.roles),
+    roleConflict: hasRoleConflict(this.roles),
     permissions: this.permissions,
     avatar: this.avatar?.url ?? null,
     status: this.status,

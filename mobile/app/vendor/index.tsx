@@ -606,9 +606,16 @@ function Hub({ access, go }: { access: SellerAccess; go: Go }) {
     },
     {
       title: 'Retail',
-      description: 'Orders placed from the storefront by shoppers.',
-      show: access.orders,
-      links: [{ label: 'Retail orders', href: '/vendor/orders?channel=B2C', testID: 'hub-retail-orders' }],
+      description: 'Orders placed from the storefront by shoppers, and their replacement requests.',
+      show: access.orders || access.replacements,
+      links: [
+        ...(access.orders
+          ? [{ label: 'Retail orders', href: '/vendor/orders?channel=B2C', testID: 'hub-retail-orders' }]
+          : []),
+        ...(access.replacements
+          ? [{ label: 'Replacements', href: '/vendor/replacements', testID: 'hub-replacements' }]
+          : []),
+      ],
     },
     {
       title: 'Wholesale',

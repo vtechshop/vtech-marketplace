@@ -15,9 +15,10 @@ const TONES = {
 };
 
 /** Small status pill - role labels, order states, verification flags. */
-export function Badge({ tone = 'neutral', className, children }) {
+export function Badge({ tone = 'neutral', className, children, ...props }) {
   return (
     <span
+      {...props}
       className={cn(
         'inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-semibold leading-5',
         TONES[tone],

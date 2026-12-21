@@ -13,9 +13,11 @@ const fs = require('fs') as typeof import('fs');
 const path = require('path') as typeof import('path');
 /* eslint-enable @typescript-eslint/no-require-imports */
 
-import { BUSINESS, REFUND_TIMELINE, SELLER_TERMS } from '../src/features/legal/business';
+import { BUSINESS, REFUND_TIMELINE, REPLACEMENT_WINDOW, SELLER_TERMS } from '../src/features/legal/business';
 import { APP_NAME, OPERATOR_PHRASE, legal, whatsappUrl } from '../src/features/legal/config';
 import { REFUND_POLICY_SECTIONS } from '../src/features/legal/content/refundPolicy';
+import { CANCELLATION_SECTIONS } from '../src/features/legal/content/cancellationPolicy';
+import { RETURN_REPLACEMENT_SECTIONS } from '../src/features/legal/content/returnReplacementPolicy';
 import { SELLER_TERMS_SECTIONS } from '../src/features/legal/content/sellerTerms';
 import { DELETION_MAILTO } from '../src/features/legal/content/accountDeletion';
 import type { LegalSection } from '../src/features/legal/types';
@@ -52,6 +54,19 @@ describe('the published business details', () => {
     expect({ ...app }).toEqual(website);
   });
 
+  it('REPLACEMENT_WINDOW is the website’s, value for value', () => {
+    const website = frozenObject(web, 'REPLACEMENT_WINDOW');
+    expect(Object.keys(website)).toEqual(['requestCalendarDays']);
+    expect({ ...REPLACEMENT_WINDOW }).toEqual(website);
+  });
+
+  it('each order policy has its own last-updated date, the website’s', () => {
+    const website = frozenObject(web, 'BUSINESS');
+    expect(legal.returnReplacementPolicyLastUpdated).toBe(website.returnReplacementPolicyLastUpdated);
+    expect(legal.cancellationPolicyLastUpdated).toBe(website.cancellationPolicyLastUpdated);
+    expect(legal.refundPolicyLastUpdated).toBe(website.refundPolicyLastUpdated);
+  });
+
   it('the Seller Terms version is the one the server records', () => {
     expect(read('server/src/constants/sellerTerms.js')).toContain(`SELLER_TERMS_VERSION = '${SELLER_TERMS.version}'`);
   });
@@ -68,6 +83,21 @@ describe('the policies state the owner’s figures', () => {
   it('Refund policy: initiated within 2 business days, credited in 5–7', () => {
     expect(text(REFUND_POLICY_SECTIONS)).toContain('We initiate a refund within 2 business days');
     expect(text(REFUND_POLICY_SECTIONS)).toContain('usually credit it within 5–7 business days');
+  });
+
+  it('Return & Replacement policy: 7 calendar days from the recorded delivery, never automatic', () => {
+    const page = text(RETURN_REPLACEMENT_SECTIONS);
+    expect(page).toContain('"7 calendar days"');
+    expect(page).toContain('The 7 days are counted from the delivery date the platform records');
+    expect(page).toContain('Submitting a request does not by itself mean a replacement will be sent');
+    expect(page).not.toMatch(/restocking fee|free returns|grievance officer/i);
+  });
+
+  it('Cancellation policy: no fee, and the refund timeline after a cancellation', () => {
+    const page = text(CANCELLATION_SECTIONS);
+    expect(page).toContain('The platform does not charge a cancellation fee.');
+    expect(page).toContain('we initiate it within 2 business days of the cancellation');
+    expect(page).toContain('banks usually credit it within 5–7 business days');
   });
 
   it('Seller Terms: a 10% fee and a 7-day hold', () => {

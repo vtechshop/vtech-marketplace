@@ -144,6 +144,10 @@ export const AUDIT_ACTIONS = Object.freeze({
   REFUND_REQUESTED: 'REFUND_REQUESTED',
   DISPUTE_RESPONDED: 'DISPUTE_RESPONDED',
   DISPUTE_RESOLVED: 'DISPUTE_RESOLVED',
+  // Retail replacement requests. The reason code and statuses only — never the
+  // customer's description or a party's note.
+  REPLACEMENT_REQUESTED: 'REPLACEMENT_REQUESTED',
+  REPLACEMENT_STATUS_CHANGED: 'REPLACEMENT_STATUS_CHANGED',
   PAYOUT_ISSUED: 'PAYOUT_ISSUED',
 
   // Affiliate (Phase H). ORDER_STATUS_CHANGED already covers order moves, so

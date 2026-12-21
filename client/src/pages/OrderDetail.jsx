@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
@@ -18,6 +18,14 @@ import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
 import { useOrderInvoices } from '@/features/orders/useInvoices';
 import { InvoicesCard } from '@/features/orders/InvoicesCard';
 import { ENDPOINTS } from '@/api/endpoints';
+import { RequestReplacementModal } from '@/features/replacements/RequestReplacementModal';
+import {
+  SUCCESS_MESSAGE as REPLACEMENT_SENT,
+  formatIndianDate,
+  notAllowedMessage,
+  replacementStatusLabel,
+  replacementStatusTone,
+} from '@/features/replacements/replacementDisplay';
 
 /**
  * Order detail and tracking.
@@ -38,6 +46,10 @@ export function OrderDetail() {
   const cancelOrder = useCancelOrder();
   const confirmDelivery = useConfirmDelivery();
   const [confirmCancel, setConfirmCancel] = useState(false);
+  // Retail replacement: the line whose request form is open, and the last one sent.
+  const [replacingItemId, setReplacingItemId] = useState(null);
+  const [replacementSent, setReplacementSent] = useState(false);
+  const closeReplacement = useCallback(() => setReplacingItemId(null), []);
   // The invoices are asked for once the order is known to be this page's (retail) kind.
   const invoices = useOrderInvoices(orderId, {
     enabled: Boolean(data?.order) && data.order.channel !== 'B2B',
@@ -66,7 +78,19 @@ export function OrderDetail() {
     );
   }
 
-  const { order, canCancel, canConfirmDelivery, paymentRecovery } = data;
+  const { order, canCancel, canConfirmDelivery, paymentRecovery, replacement } = data;
+  /**
+   * The 7-day replacement block — the server's decision, per line. `null` for a
+   * wholesale order. The page offers a request only where `canRequest` is true
+   * and draws the deadline from the server's `windowEndsAt`.
+   */
+  const replacementFor = (itemId) => replacement?.items?.find((entry) => entry.itemId === itemId) ?? null;
+  // Why no line can be requested, said once for the order (not for a cancelled one).
+  const replacementBlocked =
+    replacement && !replacement.eligibleNow && order.status !== 'CANCELLED'
+      ? notAllowedMessage(replacement.notAllowedReason)
+      : null;
+  const replacingItem = order.items.find((item) => item.id === replacingItemId) ?? null;
   // The server's decision. While true there is nothing to pay again and nothing to cancel.
   const paymentVerifying = isPaymentBeingVerified(paymentRecovery);
 
@@ -138,6 +162,11 @@ export function OrderDetail() {
       {confirmDelivery.isError && (
         <Alert tone="danger">{confirmDelivery.error.message}</Alert>
       )}
+      {replacementSent && (
+        <Alert tone="success">
+          <p data-testid="replacement-sent">{REPLACEMENT_SENT}</p>
+        </Alert>
+      )}
 
       {order.status === 'PAYMENT_PENDING' && paymentVerifying && (
         <Alert tone="warning" title="Your payment is being verified">
@@ -207,6 +236,11 @@ export function OrderDetail() {
           <Card>
             <Card.Header title="Items" description="Prices as charged at the time you ordered." />
             <Card.Body>
+              {replacementBlocked && (
+                <p className="mb-4 text-xs text-muted" data-testid="replacement-not-allowed">
+                  {replacementBlocked}
+                </p>
+              )}
               <ul className="flex flex-col divide-y divide-border-subtle">
                 {order.items.map((item) => (
                   <li key={item.id} className="flex gap-4 py-4 first:pt-0 last:pb-0">
@@ -232,6 +266,14 @@ export function OrderDetail() {
                         {item.taxRateBasisPoints > 0 &&
                           ` · ${formatRate(item.taxRateBasisPoints)} tax ${formatMoney(item.taxAmount)}`}
                       </p>
+                      <LineReplacement
+                        entry={replacementFor(item.id)}
+                        windowEndsAt={replacement?.windowEndsAt}
+                        onRequest={() => {
+                          setReplacementSent(false);
+                          setReplacingItemId(item.id);
+                        }}
+                      />
                     </div>
                     <p className="text-sm font-bold tabular-nums text-ink">
                       {formatMoney(item.lineTotal)}
@@ -327,6 +369,20 @@ export function OrderDetail() {
         </div>
       </div>
 
+      {replacingItem && (
+        <RequestReplacementModal
+          key={replacingItem.id}
+          orderId={order.id}
+          item={replacingItem}
+          replacement={replacement}
+          onClose={closeReplacement}
+          onSent={() => {
+            setReplacingItemId(null);
+            setReplacementSent(true);
+          }}
+        />
+      )}
+
       <ConfirmDialog
         open={confirmCancel}
         onCancel={() => setConfirmCancel(false)}
@@ -345,6 +401,41 @@ export function OrderDetail() {
         isLoading={cancelOrder.isPending}
       />
     </Container>
+  );
+}
+
+/**
+ * One line's replacement state: the button while the server allows a request,
+ * or the existing request's status, linked to it.
+ */
+function LineReplacement({ entry, windowEndsAt, onRequest }) {
+  if (!entry) return null;
+
+  if (entry.requestId) {
+    return (
+      <p className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted" data-testid="replacement-line-status">
+        <span>Replacement</span>
+        <Badge tone={replacementStatusTone(entry.status)}>{replacementStatusLabel(entry.status)}</Badge>
+        <Link to={`/account/replacements/${entry.requestId}`} className="font-semibold">
+          View request
+        </Link>
+      </p>
+    );
+  }
+
+  if (!entry.canRequest) return null;
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+      <Button variant="secondary" size="sm" onClick={onRequest}>
+        Request replacement
+      </Button>
+      {windowEndsAt && (
+        <span className="text-xs text-muted" data-testid="replacement-window">
+          Replacement available until {formatIndianDate(windowEndsAt)}
+        </span>
+      )}
+    </div>
   );
 }
 

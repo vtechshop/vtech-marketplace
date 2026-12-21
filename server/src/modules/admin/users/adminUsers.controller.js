@@ -22,8 +22,8 @@ import adminUsersService from '../../../services/adminUsers.service.js';
 
 /** GET /admin/users */
 export const listUsers = asyncHandler(async (req, res) => {
-  const { page, limit, search, role, status } = req.validated.query;
-  const result = await adminUsersService.list({ page, limit, search, role, status });
+  const { page, limit, search, role, status, roleConflict } = req.validated.query;
+  const result = await adminUsersService.list({ page, limit, search, role, status, roleConflict });
 
   return sendPaginated(res, {
     items: result.items.map((user) => adminUsersService.toAdminUserJSON(user)),
@@ -95,6 +95,28 @@ export const setUserRoles = asyncHandler(async (req, res) => {
 
   return sendSuccess(res, {
     message: 'Roles updated',
+    data: { user: adminUsersService.toAdminUserJSON(user) },
+  });
+});
+
+/**
+ * POST /admin/users/:userId/account-type
+ *
+ * Resolve a legacy account holding both VENDOR and AFFILIATE by naming the one
+ * it keeps. Behind `ROLE_MANAGE`, like the roles endpoint: it changes roles.
+ * Every rule (no conflict, open orders, unpaid money, self-edit) is in the
+ * service.
+ */
+export const resolveAccountType = asyncHandler(async (req, res) => {
+  const user = await adminUsersService.resolveAccountType(req.validated.params.userId, {
+    keep: req.validated.body.keep,
+    reason: req.validated.body.reason,
+    actorId: req.auth.userId,
+    req,
+  });
+
+  return sendSuccess(res, {
+    message: 'Account type resolved',
     data: { user: adminUsersService.toAdminUserJSON(user) },
   });
 });

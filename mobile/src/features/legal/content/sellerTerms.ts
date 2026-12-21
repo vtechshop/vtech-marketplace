@@ -58,7 +58,7 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
     id: 'returns',
     title: "Returns, Replacements and Refunds",
     blocks: [
-    { p: [`The return window, the conditions for a return and whether a replacement is available are set by you for each product and shown to buyers; you must honour them. Refunds to buyers follow the `, { link: `Refund & Cancellation Policy`, to: '/refund-policy' }, `. A refund on your order reduces what you earn from it.`] },
+    { p: [`The return window, the conditions for a return and whether a replacement is available are set by you for each product and shown to buyers; you must honour them. Refunds to buyers follow the `, { link: `Refund Policy`, to: '/refund-policy' }, `. A refund on your order reduces what you earn from it.`] },
     ],
   },
   {
