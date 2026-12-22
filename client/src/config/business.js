@@ -45,7 +45,7 @@ export const BUSINESS = Object.freeze({
   returnReplacementPolicyLastUpdated: '19 December 2026',
   cancellationPolicyLastUpdated: '19 December 2026',
   shippingPolicyLastUpdated: '19 December 2026',
-  sellerTermsLastUpdated: '5 December 2026',
+  sellerTermsLastUpdated: '22 December 2026',
 });
 
 /**
@@ -56,7 +56,7 @@ export const BUSINESS = Object.freeze({
  */
 export const SELLER_TERMS = Object.freeze({
   /** Identifies the wording a seller accepted. Change it whenever the seller terms change. */
-  version: '2026-12-05',
+  version: '2026-12-22',
   commissionPercent: 10,
   holdDays: 7,
 });

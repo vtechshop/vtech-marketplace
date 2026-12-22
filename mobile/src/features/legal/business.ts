@@ -28,12 +28,12 @@ export const BUSINESS = Object.freeze({
   returnReplacementPolicyLastUpdated: '19 December 2026',
   cancellationPolicyLastUpdated: '19 December 2026',
   shippingPolicyLastUpdated: '19 December 2026',
-  sellerTermsLastUpdated: '5 December 2026',
+  sellerTermsLastUpdated: '22 December 2026',
 });
 
 /** The figures the Seller Terms state, and the version a seller accepts. */
 export const SELLER_TERMS = Object.freeze({
-  version: '2026-12-05',
+  version: '2026-12-22',
   commissionPercent: 10,
   holdDays: 7,
 });

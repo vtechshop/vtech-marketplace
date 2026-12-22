@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom';
 import env from '@/config/env';
 import { legal } from '@/config/legal';
-import { SELLER_TERMS } from '@/config/business';
+import { REPLACEMENT_WINDOW, SELLER_TERMS } from '@/config/business';
 import { OperatorContact } from '@/components/legal/OperatorContact';
 import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayout';
 
@@ -27,7 +27,13 @@ import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayo
  *                               1000) of the goods value before tax, after the
  *                               seller's share of any order discount; tax and
  *                               delivery charges are excluded
- *   holding period              sellerHoldDays 7, counted from DELIVERED
+ *   holding period              retail: until 00:15 IST on day D+8, the 7-day
+ *                               replacement window plus 15 minutes, and while a
+ *                               replacement request is active
+ *                               (domain/sellerEarningsRelease); wholesale:
+ *                               sellerHoldDays 7, counted from DELIVERED
+ *   replacement requests        replacement.service: retail only, until the
+ *                               end of day D+7 IST
  *   cash on delivery            the seller keeps collected cash; only the fee
  *                               is recorded, as an amount owed that nets
  *                               against later earnings
@@ -141,12 +147,23 @@ const SECTIONS = [
     id: 'returns',
     title: 'Returns, Replacements and Refunds',
     body: (
-      <P>
-        The return window, the conditions for a return and whether a replacement is available are
-        set by you for each product and shown to buyers; you must honour them. Refunds to buyers
-        follow the <Link to="/refund-policy">Refund Policy</Link>. A refund on
-        your order reduces what you earn from it.
-      </P>
+      <>
+        <P>
+          A buyer may ask for a replacement of an item from a retail order until the end of the{' '}
+          <Term>{REPLACEMENT_WINDOW.requestCalendarDays}th calendar day</Term> after delivery, as
+          set out in the <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
+          Requests on your orders appear in the seller workspace, where you review them and update
+          their progress. The platform may also review a request.
+        </P>
+        <P>
+          The return window and the conditions for a return of each product are set by you and
+          shown to buyers; you must honour them.
+        </P>
+        <P>
+          Refunds to buyers follow the <Link to="/refund-policy">Refund Policy</Link>. A refund on
+          your order reduces what you earn from it.
+        </P>
+      </>
     ),
   },
   {
@@ -177,14 +194,24 @@ const SECTIONS = [
       <>
         <P>
           Your earnings from an order are the value of your goods, as above, less the platform
-          fee. They are recorded when the order is delivered, held for{' '}
-          <Term>{SELLER_TERMS.holdDays} days</Term> from delivery, and then become payable. They
-          are reduced if the order is later cancelled or refunded.
+          fee. They are recorded when the order is delivered.
         </P>
         <P>
+          Earnings from a retail order are held until the buyer&rsquo;s replacement window has
+          closed, and become payable shortly after. The window closes at the end of the{' '}
+          <Term>{REPLACEMENT_WINDOW.requestCalendarDays}th calendar day</Term> after the delivery
+          date, in India Standard Time. If the buyer asks for a replacement within that window,
+          your earnings from that order stay on hold until the request is closed.
+        </P>
+        <P>
+          Earnings from a wholesale order are held for <Term>{SELLER_TERMS.holdDays} days</Term>{' '}
+          from delivery and then become payable.
+        </P>
+        <P>Earnings are reduced if the order is later cancelled or refunded.</P>
+        <P>
           Payable earnings are paid to the bank account you have registered for payouts. Your
-          earnings, the holding period of each order and your payouts are shown in the seller
-          workspace.
+          earnings, what is on hold and why, the expected release date of each order and your
+          payouts are shown in the seller workspace.
         </P>
         <P>
           <Term>Cash on delivery.</Term> When you collect the cash for a cash-on-delivery order,
