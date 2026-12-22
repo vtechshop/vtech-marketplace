@@ -20,6 +20,7 @@ import PlatformSetting from '../../src/models/PlatformSetting.js';
 import inventoryService from '../../src/services/inventory.service.js';
 import platformSettingsService from '../../src/services/platformSettings.service.js';
 import settlementService from '../../src/services/settlement.service.js';
+import { retailReleaseOpensAt } from '../../src/domain/sellerEarningsRelease.js';
 import { signResult } from '../../src/services/payment/providers/mock.provider.js';
 import { PROVIDER_OUTCOME } from '../../src/services/payment/provider.contract.js';
 
@@ -413,13 +414,26 @@ describe('O2 — a paid retail order can be fulfilled by the seller who owns it'
     const order = await Order.findById(orderId);
     expect(order.status).toBe(ORDER_STATUS.DELIVERED);
 
-    // …and the money reached the seller's ledger.
+    // …and the money reached the seller's ledger — HELD, even at a zero-day
+    // hold, until the 7-day replacement window has closed plus 15 minutes.
     const entries = await SettlementLedgerEntry.find({ order: order._id });
     expect(entries.length).toBeGreaterThan(0);
+    const opensAt = retailReleaseOpensAt(order.fulfillment.deliveredAt);
+    for (const entry of entries) {
+      expect(entry.state).toBe('HELD');
+      expect(entry.releaseAt.toISOString()).toBe(opensAt.toISOString());
+    }
 
     const balance = await SellerBalance.findOne({ seller: vendor.seller._id });
     expect(balance).toBeTruthy();
-    expect(balance.payable).toBeGreaterThan(0);
+    expect(balance.payable).toBe(0);
+    expect(balance.held).toBeGreaterThan(0);
+
+    // Once the window has closed, the sweep makes it payable.
+    await settlementService.releaseDueEntries({ sellerId: vendor.seller._id, now: opensAt });
+    const released = await SellerBalance.findOne({ seller: vendor.seller._id });
+    expect(released.held).toBe(0);
+    expect(released.payable).toBeGreaterThan(0);
   });
 });
 

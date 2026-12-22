@@ -836,7 +836,7 @@ function MoneyCentre({ finance, reach, go }: { finance: Finance; reach: (to: str
           linkLabel="Settlement"
           go={go}
           steps={[
-            ['On hold', finance.seller.held, 'Inside the return window'],
+            ['On hold', finance.seller.held, 'Inside the replacement window or hold period'],
             ['Payable', finance.seller.payable, 'Claimable now'],
             ['Paying out', finance.seller.processing],
             ['Paid', finance.seller.paid],

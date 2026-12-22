@@ -14,6 +14,15 @@ import {
   type StatementEntry,
 } from '../../src/features/vendor/sellerPayouts';
 import { formatRate, shortDate } from '../../src/features/vendor/sellerFormat';
+import {
+  HOLD_COPY,
+  heldDescription,
+  holdSplit,
+  introText,
+  nextReleaseText,
+  splitDescription,
+  statementHoldText,
+} from '../../src/features/vendor/holdDisplay';
 import { PayoutDestinationForm, PayoutGetPaidCard, PayoutRow } from '../../src/components/vendor/PayoutPanels';
 import { formatMoney } from '../../src/lib/money';
 import {
@@ -29,6 +38,7 @@ import {
   Row,
   SectionHeader,
   Select,
+  SummaryRow,
   colors,
   spacing,
 } from '../../src/ui';
@@ -41,11 +51,18 @@ import { loadNextOnScroll } from '../../src/lib/pagedList';
  *  THE SELLER'S MONEY — `pages/vendor/VendorSettlements.jsx`
  * ==========================================================================
  *
- * FOUR FIGURES, NOT ONE. "Balance: ₹40,000" is the display this screen refuses
- * to be. A seller needs to know which part they can have today, which is inside
- * the return window, and which is already on its way to their bank — three
- * different answers one number hides. So each gets its own card, with the
- * reason underneath it.
+ * SEPARATE FIGURES, NOT ONE. "Balance: ₹40,000" is the display this screen
+ * refuses to be. A seller needs to know which part they can have today, which
+ * is held until the customer's replacement window closes, and which is already
+ * on its way to their bank — different answers one number hides. So each gets
+ * its own card, with the reason underneath it.
+ *
+ * WHY MONEY IS HELD, AND UNTIL WHEN, IS THE SERVER'S ANSWER. Retail earnings
+ * stay on hold until the 7-day replacement window has closed, and while a
+ * replacement request is in progress. The server sends the held amount split
+ * by reason, the next release and each entry's expected release; `holdDisplay`
+ * only words and formats them. An older server sends none of it, and the
+ * screen then shows only the figures it always did.
  *
  * EVERY FIGURE COMES FROM THE SERVER. Nothing here adds two amounts together.
  *
@@ -62,13 +79,16 @@ type Tone = 'neutral' | 'success' | 'warning' | 'brand';
 function MoneyCard({
   label,
   amount,
+  value,
   description,
   tone = 'neutral',
   emphasis = false,
   testID,
 }: {
   label: string;
-  amount: number;
+  /** Paise — or `value`, already worded, for a figure that is not money. */
+  amount?: number;
+  value?: string;
   description: string;
   tone?: Tone;
   emphasis?: boolean;
@@ -78,7 +98,7 @@ function MoneyCard({
     <Card style={emphasis ? { borderColor: colors.brandBorder } : undefined}>
       <Row gap={spacing.sm} style={{ flexWrap: 'wrap' }}>
         <AppText variant={emphasis ? 'display' : 'title'} style={styles.figures} testID={testID}>
-          {formatMoney(amount)}
+          {value ?? formatMoney(amount ?? 0)}
         </AppText>
         {tone !== 'neutral' ? <Badge label={label} tone={tone} /> : null}
       </Row>
@@ -96,6 +116,7 @@ function MoneyCard({
 
 function StatementRow({ entry }: { entry: StatementEntry }) {
   const debit = entry.signedAmount < 0;
+  const holdText = statementHoldText(entry);
 
   return (
     <Card testID={`statement-entry-${entry.id}`}>
@@ -108,6 +129,11 @@ function StatementRow({ entry }: { entry: StatementEntry }) {
           <AppText variant="caption" color={colors.muted}>
             {entry.orderNumber ?? '—'} · {shortDate(entry.createdAt)}
           </AppText>
+          {holdText ? (
+            <AppText variant="caption" color={colors.warning} testID={`statement-hold-${entry.id}`}>
+              {holdText}
+            </AppText>
+          ) : null}
         </View>
         {/* The server's sign, shown; the figure beside it is the same amount, unsigned. */}
         <AppText variant="bodyStrong" color={debit ? colors.danger : colors.ink} style={styles.figures}>
@@ -155,7 +181,10 @@ export default function VendorSettlements() {
     );
   }
 
-  const { balance, terms, destination } = earnings.data;
+  const { balance, terms, destination, hold } = earnings.data;
+  // Absent from an older server: then neither the next release nor the split is shown.
+  const split = hold ? holdSplit(hold) : [];
+  const splitNote = hold ? splitDescription(terms) : null;
 
   if (editingDestination) {
     return <PayoutDestinationForm destination={destination} onDone={() => setEditingDestination(false)} />;
@@ -198,9 +227,7 @@ export default function VendorSettlements() {
             {<View style={{ gap: spacing.lg, marginBottom: spacing.xs }}>
             <PageHeader
               title="Earnings"
-              description={`You earn when an order is delivered. We take ${formatRate(
-                terms.platformFeeBasisPoints,
-              )} of the goods value, and the rest is yours after a ${terms.holdDays}-day return window.`}
+              description={introText(terms, formatRate(terms.platformFeeBasisPoints))}
             />
 
             {/* The debt case, stated plainly rather than hidden behind a zero. */}
@@ -214,20 +241,34 @@ export default function VendorSettlements() {
 
             <View style={{ gap: spacing.md }}>
               <MoneyCard
-                label="Available now"
+                label={HOLD_COPY.TOTAL_LABEL}
+                amount={balance.lifetime.net}
+                description={HOLD_COPY.TOTAL_DESCRIPTION}
+                testID="balance-total"
+              />
+              <MoneyCard
+                label={HOLD_COPY.AVAILABLE_LABEL}
                 amount={balance.available}
-                description="Ready to pay out to your bank."
+                description={HOLD_COPY.AVAILABLE_DESCRIPTION}
                 tone="success"
                 emphasis
                 testID="balance-available"
               />
               <MoneyCard
-                label="On hold"
+                label={HOLD_COPY.HELD_LABEL}
                 amount={balance.held}
-                description={`Earned, inside the ${terms.holdDays}-day return window.`}
+                description={heldDescription(terms)}
                 tone="warning"
                 testID="balance-held"
               />
+              {hold ? (
+                <MoneyCard
+                  label={HOLD_COPY.NEXT_RELEASE_LABEL}
+                  value={nextReleaseText(hold)}
+                  description={HOLD_COPY.NEXT_RELEASE_DESCRIPTION}
+                  testID="balance-next-release"
+                />
+              ) : null}
               <MoneyCard
                 label="Paying out"
                 amount={balance.processing}
@@ -242,6 +283,23 @@ export default function VendorSettlements() {
                 testID="balance-paid"
               />
             </View>
+
+            {/* Why money is on hold — only what the server listed. */}
+            {split.length > 0 ? (
+              <Card style={{ gap: spacing.sm }} testID="hold-split">
+                <SectionHeader title={HOLD_COPY.SPLIT_TITLE} description={splitNote ?? undefined} />
+                <View>
+                  {split.map((row) => (
+                    <SummaryRow
+                      key={row.reason}
+                      label={row.label}
+                      value={formatMoney(row.amount)}
+                      testID={`hold-reason-${row.reason}`}
+                    />
+                  ))}
+                </View>
+              </Card>
+            ) : null}
 
             <PayoutGetPaidCard earnings={earnings.data} onEditDestination={() => setEditingDestination(true)} />
 

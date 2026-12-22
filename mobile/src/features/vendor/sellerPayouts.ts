@@ -48,6 +48,32 @@ export interface SettlementTerms {
   /** Paise. A request below this is refused. */
   minimumPayoutAmount: number;
   payoutRequestsOpen: boolean;
+  /**
+   * Retail earnings are held until the customer's replacement window closes,
+   * whatever `holdDays` says. Absent from an older server.
+   */
+  replacementWindowDays?: number;
+  /** Minutes after the window closes before the earnings are released. Absent from an older server. */
+  releaseMarginMinutes?: number;
+}
+
+/** Why an earning is held — the server's reasons. */
+export type HoldReason = 'REPLACEMENT_REQUEST' | 'REPLACEMENT_WINDOW' | 'HOLD_PERIOD';
+
+/** The held amount, explained. Every figure is the server's. */
+export interface HoldSummary {
+  /** Paise. */
+  total: number;
+  /** ISO; null when nothing held has a release date. */
+  nextReleaseAt: string | null;
+  byReason: {
+    /** A `HoldReason`; an unknown one is shown by its own name. */
+    reason: string;
+    /** Paise. */
+    amount: number;
+    entries: number;
+    nextReleaseAt: string | null;
+  }[];
 }
 
 /**
@@ -74,6 +100,8 @@ export interface SellerEarnings {
   balance: SellerBalanceDTO;
   terms: SettlementTerms;
   destination: PayoutDestination | null;
+  /** Absent from an older server: then neither the next release nor the split is shown. */
+  hold?: HoldSummary;
 }
 
 /** `SettlementLedgerEntry.toSellerJSON()`. */
@@ -85,6 +113,10 @@ export interface StatementEntry {
   signedAmount: number;
   orderNumber: string | null;
   createdAt: string;
+  /** Why a HELD entry is held (a `HoldReason`); null otherwise. Absent from an older server. */
+  holdReason?: string | null;
+  /** ISO; null when not HELD or while a replacement request is in progress. Absent from an older server. */
+  expectedReleaseAt?: string | null;
 }
 
 /** `Payout.toPayeeJSON()`. */

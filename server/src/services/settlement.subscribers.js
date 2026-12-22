@@ -57,8 +57,8 @@ export function registerSettlementSubscribers() {
     /**
      * The goods arrived. NOW the sale is real and the seller has earned.
      *
-     * Entries are created HELD with a release date; the return window has to
-     * close before anything becomes collectable.
+     * Entries are created HELD with a release date; for a retail order the
+     * replacement window has to close before anything becomes collectable.
      */
     on(ORDER_EVENTS.DELIVERED, async ({ orderId }) => {
       const result = await settlementService.recordEarningsForOrder(orderId, {

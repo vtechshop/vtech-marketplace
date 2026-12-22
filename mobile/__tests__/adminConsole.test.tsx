@@ -321,7 +321,7 @@ describe('the money centre', () => {
 
     await fireEvent.press(screen.getByTestId('admin-money-flow-seller'));
     expect(screen.getByTestId('admin-money-flow-seller-body')).toBeTruthy();
-    expect(screen.getByText('Inside the return window')).toBeTruthy();
+    expect(screen.getByText('Inside the replacement window or hold period')).toBeTruthy();
     await fireEvent.press(within(screen.getByTestId('admin-money-flow-seller-body')).getByLabelText('Settlement'));
     expect(mockPush).toHaveBeenCalledWith('/admin/settlements');
 
@@ -335,7 +335,7 @@ describe('the money centre', () => {
     signIn(REVIEWER);
     await loaded();
     await fireEvent.press(screen.getByTestId('admin-money-flow-seller'));
-    expect(screen.getByText('Inside the return window')).toBeTruthy();
+    expect(screen.getByText('Inside the replacement window or hold period')).toBeTruthy();
     expect(within(screen.getByTestId('admin-money-flow-seller-body')).queryByLabelText('Settlement')).toBeNull();
   });
 });

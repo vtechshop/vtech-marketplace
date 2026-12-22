@@ -16,9 +16,13 @@
 # NEEDS    IN THIS ORDER
 #            1. 50 in this run (destination saved minutes ago; cooling 24 h —
 #               the default — still in force)
-#            2. COORDINATOR: seller hold set to 0 days
-#               (scratch t-seller/settlement-terms.mjs zero-hold)
-#            3. 41 run AGAIN after that, so a sale is "Available"
+#            2. 41 in this run (a delivered retail COD sale, "On hold")
+#            3. COORDINATOR, LOCAL test database only: move that order's
+#               fulfillment.deliveredAt back 9 days and set its HELD ledger
+#               entries' releaseAt to now. A retail sale stays held until
+#               the 7-day replacement window closes (+15 minutes), whatever
+#               the seller hold setting, so zero-hold alone no longer makes
+#               it "Available".
 #          Without 2 and 3 nothing is available, the button is off, and this
 #          flow stops at its first assertion — by design, it does not pretend.
 # LEAVES   nothing changed: no payout was created.

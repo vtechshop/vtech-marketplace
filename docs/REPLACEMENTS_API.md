@@ -429,9 +429,16 @@ While a request is **active**, the settlement release sweep
 (`settlementService.releaseDueEntries`, used by the housekeeping job, the admin
 "release" action, the seller balance read and payout requests) does **not**
 move that seller's HELD earnings for that order to PAYABLE, even after their
-normal hold (`settlement.sellerHoldDays`, 7 by default) has passed. When the
-request ends (`REJECTED` or `COMPLETED`) the entries release on the next sweep,
-provided their own hold date has passed. No ledger entry or payment record is
+release date has passed. When the request ends (`REJECTED` or `COMPLETED`) the
+entries release on the next sweep, provided their own release date has passed.
+
+Independently of any request, a retail order's earnings are never released
+before the replacement window has fully closed plus a 15-minute margin
+(00:15 IST on delivery date + 8), whatever `settlement.sellerHoldDays` is set
+to; a longer configured hold still wins. B2B orders keep the configured hold
+alone. The rule is `src/domain/sellerEarningsRelease.js`; see
+`docs/SETTLEMENT.md` §5 ("When held earnings become payable"). No deduction or
+adjustment is made for a replacement of any status. No ledger entry or payment record is
 written or changed; earnings already released before the request was made are
 not clawed back. If an admin reopens a rejected request before release, the
 hold applies again.

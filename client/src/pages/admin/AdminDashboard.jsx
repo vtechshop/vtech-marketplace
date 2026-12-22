@@ -1032,7 +1032,7 @@ function MoneyCentre({ finance, reach }) {
             to={reach('/admin/settlements')}
             linkLabel="Settlement"
             steps={[
-              ['On hold', finance.seller.held, 'Inside the return window'],
+              ['On hold', finance.seller.held, 'Inside the replacement window or hold period'],
               ['Payable', finance.seller.payable, 'Claimable now'],
               ['Paying out', finance.seller.processing],
               ['Paid', finance.seller.paid],

@@ -150,8 +150,16 @@ export const test = base.extend({
        * /login, so signing in as a second role without clearing the first
        * session lands on /dashboard and the form is never there. Clearing makes
        * this helper idempotent whatever ran before it.
+       *
+       * Clear from a STATIC file on the same origin, not from the app. Loading
+       * the app starts a background session refresh; if its reply lands after
+       * clearCookies() it sets a fresh refresh cookie, /login restores the old
+       * session and redirects away, and the form never appears (seen in CI on
+       * PR #32, spec 80, twice). Navigating to an image runs no app code, so no
+       * request can be in flight, and it is still this origin, so localStorage
+       * can be cleared.
        */
-      await page.goto('/');
+      await page.goto('/favicon.png');
       await page.context().clearCookies();
       await page.evaluate(() => {
         try {

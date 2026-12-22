@@ -8,13 +8,16 @@
 #              due"), records the cash (asked first) → "COD · collected"
 #            - the seller's statement then carries a "Sale" for that order,
 #              credited (+), in the state the platform's terms put it in:
-#              "On hold" while the return window runs (the default, 7 days),
-#              or "Available" when the hold is 0
+#              "On hold" while the 7-day replacement window runs, or
+#              "Available" once the window has closed (+15 minutes). A retail
+#              sale is held that long whatever the seller hold setting says.
 #          This is the order that makes a payout possible; see 52/53.
 # NEEDS    00 (cash on delivery on). Seed as for 40.
 # LEAVES   one DELIVERED, paid retail order for vendor A and its sale + fee on
-#          the statement. RUN IT AGAIN after the coordinator sets the hold to
-#          0 days (see the report) to get a sale that is "Available".
+#          the statement. For a sale that is "Available" the coordinator,
+#          on the LOCAL test database only, moves this order's
+#          fulfillment.deliveredAt back 9 days and sets its HELD entries'
+#          releaseAt to now (see 52).
 appId: host.exp.exponent
 name: Seller 41 - retail COD order, admin records the cash, seller earns
 ---

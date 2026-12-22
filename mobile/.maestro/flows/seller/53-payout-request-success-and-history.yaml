@@ -5,7 +5,7 @@
 # PROVES   - "Request ₹<available>" → "Request this payout?" → "Yes, pay me":
 #            the payout is created ONCE, the card says
 #            "Payout requested: PO-…, ₹<the same amount>."
-#          - the money has moved, by the server's account: Available now is
+#          - the money has moved, by the server's account: Available is
 #            ₹0.00, the button reads "Request ₹0.00", is off, and says
 #            "You have nothing available to pay out yet."
 #          - the payout is listed on Earnings with its amount, "Paid" (the mock

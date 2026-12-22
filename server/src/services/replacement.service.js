@@ -5,7 +5,7 @@ import Order from '../models/Order.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
-import { replacementWindow } from '../domain/replacementWindow.js';
+import { isRetailOrder, replacementWindow } from '../domain/replacementWindow.js';
 import {
   FOLDERS,
   VISIBILITY,
@@ -14,7 +14,7 @@ import {
   signPrivateUrl,
   uploadAsset,
 } from '../config/storage.js';
-import { CHANNELS, ORDER_STATUS, REPLACEMENT_STATUS } from '../constants/status.js';
+import { ORDER_STATUS, REPLACEMENT_STATUS } from '../constants/status.js';
 import { ERROR_CODES, HTTP_STATUS } from '../constants/httpStatus.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
@@ -206,7 +206,7 @@ function storageUnavailable() {
  *             expired: boolean, eligibleNow: boolean, notAllowedReason: string|null }}
  */
 export function orderEligibility(order, now = new Date()) {
-  const retail = order.channel !== CHANNELS.B2B;
+  const retail = isRetailOrder(order);
   const window = replacementWindow(order.fulfillment?.deliveredAt ?? null, now);
 
   let reason = null;
