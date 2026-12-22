@@ -12,6 +12,13 @@ import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import platformSettingsService from './platformSettings.service.js';
 import { allocate, applyRate, assertMinor } from '../utils/money.js';
+import { isRetailOrder } from '../domain/replacementWindow.js';
+import {
+  HOLD_REASON_ORDER,
+  effectiveReleaseAt,
+  holdStatus,
+  releaseBlocked,
+} from '../domain/sellerEarningsRelease.js';
 import {
   LEDGER_DIRECTION,
   LEDGER_ENTRY_TYPE,
@@ -321,8 +328,10 @@ export async function balanceFor(sellerId) {
  * settled payment exists to allocate. Anything earlier is money we might have
  * to give back.
  *
- * Entries are created HELD, with `releaseAt` set from the configured hold. The
- * sweep promotes them once the return window closes; see `releaseDueEntries`.
+ * Entries are created HELD, with `releaseAt` set by the one release rule
+ * (domain/sellerEarningsRelease.js): the configured hold, and — for a retail
+ * order — never before the 7-day replacement window has closed plus a 15-minute
+ * margin. The sweep promotes them then; see `releaseDueEntries`.
  *
  * IDEMPOTENT: the unique `referenceKey` refuses the second insert. Called twice
  * concurrently, exactly one caller writes and the other returns
@@ -331,7 +340,10 @@ export async function balanceFor(sellerId) {
  *
  * DERIVABLE: reads only the order. Safe as an event handler and as a sweep.
  */
-export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manual' } = {}) {
+export async function recordEarningsForOrder(
+  orderId,
+  { req, sourceEvent = 'manual', now: clock } = {},
+) {
   if (!mongoose.isValidObjectId(orderId)) return { created: false, reason: 'INVALID_ORDER' };
 
   const order = await Order.findById(orderId);
@@ -410,8 +422,21 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
     return { created: false, reason: 'COD_SELLER_HELD_MULTI_SELLER' };
   }
 
-  const now = new Date();
-  const releaseAt = new Date(now.getTime() + config.sellerHoldDays * 24 * 60 * 60 * 1000);
+  // `clock` is for tests only; every production caller leaves it to the server clock.
+  const now = clock ?? new Date();
+
+  /**
+   * THE RELEASE DATE: the configured hold, and for a RETAIL order never before
+   * its replacement window has closed (plus the safety margin), whatever the
+   * hold is set to. B2B and a retail order with no recorded delivery time keep
+   * the configured hold alone. One rule, shared with the release sweep and the
+   * seller's statement: domain/sellerEarningsRelease.js.
+   */
+  const releaseAt = effectiveReleaseAt({
+    retail: isRetailOrder(order),
+    deliveredAt: order.fulfillment?.deliveredAt ?? null,
+    releaseAt: new Date(now.getTime() + config.sellerHoldDays * 24 * 60 * 60 * 1000),
+  });
 
   /**
    * A hold that has already elapsed produces a PAYABLE entry directly.
@@ -425,6 +450,9 @@ export async function recordEarningsForOrder(orderId, { req, sourceEvent = 'manu
    *
    * The sweep remains the mechanism for a genuine hold; this just refuses to
    * make a no-op hold behave like a real one.
+   *
+   * A retail order whose replacement window is still open is never immediately
+   * payable, even at a zero-day hold: its `releaseAt` is the window release.
    */
   const immediatelyPayable = releaseAt.getTime() <= now.getTime();
   const initialState = immediatelyPayable ? LEDGER_STATE.PAYABLE : LEDGER_STATE.HELD;
@@ -1066,6 +1094,28 @@ async function reversalSettledBeforeRelease(orderId) {
 }
 
 /**
+ * What the release rule needs to know about each order: whether it is retail
+ * and when the server recorded its delivery. One lean query for a whole batch.
+ * A failed lookup throws — nothing is released on a check that did not run.
+ */
+async function releaseContexts(orderIds) {
+  const ids = [...new Set(orderIds.filter(Boolean).map(String))];
+  const contexts = new Map();
+  if (ids.length === 0) return contexts;
+
+  const orders = await Order.find({ _id: { $in: ids } })
+    .select('channel fulfillment.deliveredAt')
+    .lean();
+  for (const order of orders) {
+    contexts.set(String(order._id), {
+      retail: isRetailOrder(order),
+      deliveredAt: order.fulfillment?.deliveredAt ?? null,
+    });
+  }
+  return contexts;
+}
+
+/**
  * RETAIL REPLACEMENT REQUESTS HOLD THE MONEY.
  *
  * While a replacement request is ACTIVE (anything but REJECTED or COMPLETED),
@@ -1116,9 +1166,21 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
    */
   const due = await SettlementLedgerEntry.find(filter).sort({ releaseAt: 1, _id: 1 }).limit(limit);
 
+  /**
+   * THE REPLACEMENT WINDOW, AT RELEASE TIME.
+   *
+   * New entries already carry the window in their `releaseAt`. Entries written
+   * before the rule existed may carry an earlier one; they are protected here,
+   * by the same rule, without any write to them — no amount or date changes,
+   * and they release on the first sweep after their effective release.
+   */
+  const contexts = await releaseContexts(due.map((entry) => entry.order));
+
   let released = 0;
   let amount = 0;
   let withheld = 0;
+  /** Of `withheld`: entries whose replacement window (plus margin) has not passed. */
+  let windowHeld = 0;
   /** One answer per order in this run, however many of its entries are due. */
   const settledOrders = new Map();
   /** One replacement-hold answer per order and seller in this run. */
@@ -1134,6 +1196,15 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
     // An entry with no order behind it — an adjustment — has nothing to reverse.
     if (entry.order) {
       const key = String(entry.order);
+
+      // Before anything else: still inside the replacement window → stays HELD.
+      const context = contexts.get(key);
+      if (context && releaseBlocked({ ...context, releaseAt: entry.releaseAt }, now)) {
+        withheld += 1;
+        windowHeld += 1;
+        continue;
+      }
+
       if (!settledOrders.has(key)) {
         // eslint-disable-next-line no-await-in-loop
         settledOrders.set(key, await reversalSettledBeforeRelease(entry.order));
@@ -1216,7 +1287,7 @@ export async function releaseDueEntries({ limit = 500, sellerId = null, now = ne
     await emit(DOMAIN_EVENTS.SETTLEMENT_PAYABLE, { sellerId, amount: net });
   }
 
-  return { released, amount, examined: due.length, withheld };
+  return { released, amount, examined: due.length, withheld, windowHeld };
 }
 
 /* ========================================================================== *
@@ -1241,6 +1312,131 @@ export async function listForSeller(
   ]);
 
   return { items, total, page, limit };
+}
+
+/* -------------------------------------------------------------------------- *
+ * Why money is held, and until when — computed when read, nothing stored
+ * -------------------------------------------------------------------------- */
+
+/** The order ids among `orderIds` with an ACTIVE replacement request for this seller. */
+async function ordersWithActiveRequest(sellerId, orderIds = null) {
+  if (Array.isArray(orderIds) && orderIds.length === 0) return new Set();
+  const filter = { seller: sellerId, status: { $in: ReplacementRequest.ACTIVE } };
+  if (Array.isArray(orderIds)) filter.order = { $in: [...new Set(orderIds.map(String))] };
+  const requests = await ReplacementRequest.find(filter).select('order').lean();
+  return new Set(requests.map((request) => String(request.order)));
+}
+
+/**
+ * `holdReason` and `expectedReleaseAt` for each of a seller's statement lines,
+ * keyed by entry id. Batched: one order query and one request query per page.
+ * See `holdStatus` in domain/sellerEarningsRelease.js for the reasons.
+ *
+ * @returns {Promise<Map<string, { holdReason: string|null, expectedReleaseAt: Date|null }>>}
+ */
+export async function holdDetailsFor(sellerId, entries, { now = new Date() } = {}) {
+  const held = entries.filter((entry) => entry.state === LEDGER_STATE.HELD);
+  const orderIds = held.map((entry) => entry.order).filter(Boolean);
+
+  const [contexts, requested] = await Promise.all([
+    releaseContexts(orderIds),
+    ordersWithActiveRequest(sellerId, orderIds),
+  ]);
+
+  const details = new Map();
+  for (const entry of entries) {
+    const key = entry.order ? String(entry.order) : null;
+    const context = (key && contexts.get(key)) || { retail: false, deliveredAt: null };
+    details.set(
+      String(entry._id),
+      holdStatus(
+        {
+          held: entry.state === LEDGER_STATE.HELD,
+          activeRequest: Boolean(key && requested.has(key)),
+          ...context,
+          releaseAt: entry.releaseAt,
+        },
+        now,
+      ),
+    );
+  }
+  return details;
+}
+
+const earliest = (a, b) => (!a ? b : !b ? a : a.getTime() <= b.getTime() ? a : b);
+
+/**
+ * The seller's held money, split by why it is held.
+ *
+ * Aggregated in the database by order and release date (an order's entries
+ * share both), so the work grows with the number of held ORDERS, not entries.
+ *
+ * @returns {Promise<{ total: number, nextReleaseAt: string|null,
+ *   byReason: Array<{ reason: string, amount: number, entries: number, nextReleaseAt: string|null }> }>}
+ */
+export async function holdSummaryFor(sellerId, { now = new Date() } = {}) {
+  const groups = await SettlementLedgerEntry.aggregate([
+    {
+      $match: {
+        seller: new mongoose.Types.ObjectId(String(sellerId)),
+        state: LEDGER_STATE.HELD,
+      },
+    },
+    {
+      $group: {
+        _id: { order: '$order', releaseAt: '$releaseAt' },
+        amount: SettlementLedgerEntry.signedSumExpression(),
+        entries: { $sum: 1 },
+      },
+    },
+  ]);
+
+  const orderIds = groups.map((group) => group._id.order).filter(Boolean);
+  const [contexts, requested] = await Promise.all([
+    releaseContexts(orderIds),
+    ordersWithActiveRequest(sellerId, orderIds),
+  ]);
+
+  const byReason = new Map();
+  let total = 0;
+  let nextReleaseAt = null;
+
+  for (const group of groups) {
+    const key = group._id.order ? String(group._id.order) : null;
+    const context = (key && contexts.get(key)) || { retail: false, deliveredAt: null };
+    const { holdReason, expectedReleaseAt } = holdStatus(
+      {
+        held: true,
+        activeRequest: Boolean(key && requested.has(key)),
+        ...context,
+        releaseAt: group._id.releaseAt,
+      },
+      now,
+    );
+
+    const row = byReason.get(holdReason) ?? { amount: 0, entries: 0, nextReleaseAt: null };
+    row.amount += group.amount;
+    row.entries += group.entries;
+    row.nextReleaseAt = earliest(row.nextReleaseAt, expectedReleaseAt);
+    byReason.set(holdReason, row);
+
+    total += group.amount;
+    nextReleaseAt = earliest(nextReleaseAt, expectedReleaseAt);
+  }
+
+  return {
+    total,
+    nextReleaseAt: nextReleaseAt ? nextReleaseAt.toISOString() : null,
+    byReason: HOLD_REASON_ORDER.filter((reason) => byReason.has(reason)).map((reason) => {
+      const row = byReason.get(reason);
+      return {
+        reason,
+        amount: row.amount,
+        entries: row.entries,
+        nextReleaseAt: row.nextReleaseAt ? row.nextReleaseAt.toISOString() : null,
+      };
+    }),
+  };
 }
 
 /**
@@ -1378,6 +1574,8 @@ export const settlementService = Object.freeze({
   balanceFor,
   recomputeBalance,
   listForSeller,
+  holdDetailsFor,
+  holdSummaryFor,
   listForAdmin,
   platformTotals,
   findBalanceDrift,

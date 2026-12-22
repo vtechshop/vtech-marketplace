@@ -140,6 +140,51 @@ becomes payable is money on its way out of the door.
 The eligibility check lives in the service, not the subscriber, so it holds even
 if something else calls it earlier.
 
+### When held earnings become payable
+
+Entries are written `HELD` with a `releaseAt`, and the release sweep
+(`releaseDueEntries`) moves them to `PAYABLE` once their **effective release**
+has passed. One rule decides it, in `src/domain/sellerEarningsRelease.js`:
+
+```
+windowReleaseAt   = replacementWindowEndsAt(order.fulfillment.deliveredAt) + 1 ms + 15 min
+                  = 00:15:00.000 IST on delivery date D + 8
+effective release = the LATER of
+                      - releaseAt (written-at + settlement.sellerHoldDays), and
+                      - windowReleaseAt   (retail orders with a deliveredAt only)
+```
+
+- **Retail** earnings stay held until the 7-day **replacement window** has fully
+  closed (23:59:59.999 IST on D + 7, see `domain/replacementWindow.js`) plus a
+  15-minute safety margin. This minimum holds whatever `sellerHoldDays` is set
+  to — 0 included, so a retail entry is never written `PAYABLE` at delivery
+  while the window is open. A longer configured hold still wins.
+- **B2B** orders have no replacement window: the configured hold alone decides,
+  and `sellerHoldDays: 0` still writes the entry `PAYABLE` immediately.
+- A retail order with no server-recorded `deliveredAt` has no window, so the
+  entry's own `releaseAt` decides.
+- "Retail" is the replacement service's own predicate (`isRetailOrder`:
+  `order.channel !== 'B2B'`), so the two can never disagree.
+- Only the server's `fulfillment.deliveredAt` and the server clock are read.
+
+New entries store the effective release as their `releaseAt`. Entries written
+before this rule may carry an earlier `releaseAt`; they are protected **at
+release time** — the sweep loads each order's channel and `deliveredAt` and
+leaves an entry `HELD` (counted in `withheld` and `windowHeld`, with no write to
+it) while its effective release is in the future. No ledger amount or date is
+changed and no migration is needed. `PAYABLE`, `PROCESSING` and `PAID` entries
+are never touched.
+
+An **active replacement request** (anything but `REJECTED` or `COMPLETED`) keeps
+that seller's held entries for that order held whatever their dates — see
+`docs/REPLACEMENTS_API.md` §9. Once it ends, the entries release on the first
+sweep after their effective release. No deduction or adjustment is made for a
+replacement of any status, and disputes add no hold.
+
+The seller balance (`GET /vendor/settlements/balance`) reports the held total
+split by reason, and every statement line reports its `holdReason` and
+`expectedReleaseAt` — see §14.
+
 ---
 
 ## 6. Idempotency
@@ -322,7 +367,7 @@ notice.
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `platformFeeBasisPoints` | 1000 (10%) | The platform's commission |
-| `sellerHoldDays` | 7 | Return window before earnings become payable |
+| `sellerHoldDays` | 7 | Hold before earnings become payable. For retail orders the replacement window (7 days + 15 min) is enforced as a minimum whatever this is set to; B2B uses this value alone |
 | `minimumPayoutAmount` | 10 000 paise (₹100) | Below this, a transfer costs more than it moves |
 | `destinationChangeCoolingHours` | 24 | The account-takeover defence |
 | `sellerPayoutRequestsOpen` | true | Whether sellers may self-serve |
@@ -398,6 +443,34 @@ so even a direct write would fail.
 | GET | `/payouts`, `/payouts/:id` | `PAYOUT_READ_OWN` |
 | POST | `/payouts` | `PAYOUT_REQUEST_OWN` |
 | GET · PUT | `/payouts/destination` | `PAYOUT_READ_OWN` · `PAYOUT_REQUEST_OWN` |
+
+#### What the seller sees about held money
+
+`GET /settlements/balance` keeps `balance`, `terms` and `destination`, and adds:
+
+```
+hold: {
+  total: number,              // net of HELD entries (credits − debits); equals balance.held
+  nextReleaseAt: string|null, // ISO; earliest expected release among HELD entries with a date
+  byReason: [                 // only reasons that have entries, in this order:
+    { reason: 'REPLACEMENT_REQUEST' | 'REPLACEMENT_WINDOW' | 'HOLD_PERIOD',
+      amount: number, entries: number, nextReleaseAt: string|null }
+  ]
+}
+terms.replacementWindowDays: 7
+terms.releaseMarginMinutes: 15
+```
+
+Every statement line (`GET /settlements`, `/settlements/history`) keeps its
+fields and adds:
+
+| Field | Value |
+| --- | --- |
+| `holdReason` | `null` unless the line is `HELD`; else `REPLACEMENT_REQUEST` (an active replacement request on that order for this seller), else `REPLACEMENT_WINDOW` (retail, and the replacement window decides a future release), else `HOLD_PERIOD` |
+| `expectedReleaseAt` | ISO or `null`. `null` when not `HELD` or while a replacement request is active (no date until it ends); otherwise the effective release — for an entry written before the window rule, the corrected date |
+
+Both are computed when read (batched, lean lookups of the page's orders and
+the seller's active replacement requests). Nothing new is stored.
 
 ### Affiliate — `/api/v1/affiliate`
 

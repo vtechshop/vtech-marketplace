@@ -138,7 +138,7 @@ export function AdminSettlementOverview() {
           <Card.Header title="Seller money" />
           <Card.Body>
             <dl className="grid grid-cols-2 gap-4">
-              <Figure label="On hold" amount={settlement.seller.held} hint="Inside the return window" />
+              <Figure label="On hold" amount={settlement.seller.held} hint="Inside the replacement window or hold period" />
               <Figure label="Payable" amount={settlement.seller.payable} hint="Claimable now" />
               <Figure label="Paying out" amount={settlement.seller.processing} />
               <Figure label="Paid" amount={settlement.seller.paid} />

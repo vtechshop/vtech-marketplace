@@ -5,6 +5,8 @@ import payoutService from '../../../services/payout.service.js';
 import payoutProfileService from '../../../services/payoutProfile.service.js';
 import platformSettingsService from '../../../services/platformSettings.service.js';
 import { PAYEE_TYPE, CHANNELS } from '../../../constants/status.js';
+import { REPLACEMENT_WINDOW_DAYS } from '../../../domain/replacementWindow.js';
+import { RELEASE_SAFETY_MARGIN_MINUTES } from '../../../domain/sellerEarningsRelease.js';
 
 /**
  * ==========================================================================
@@ -48,16 +50,24 @@ export const getBalance = asyncHandler(async (req, res) => {
 
   await settlementService.releaseDueEntries({ sellerId, limit: 1000 });
 
-  const [balance, config, destination] = await Promise.all([
+  const [balance, config, destination, hold] = await Promise.all([
     settlementService.balanceFor(sellerId),
     platformSettingsService.settlementConfig(),
     payoutProfileService.getFor({ seller: sellerId }),
+    settlementService.holdSummaryFor(sellerId),
   ]);
 
   return sendSuccess(res, {
     message: 'Balance fetched',
     data: {
       balance: balance.toSellerJSON(),
+      /**
+       * Why the held figure is held, and when it is expected to release:
+       * `total` (equals `balance.held`), the earliest known release, and the
+       * split by reason — REPLACEMENT_REQUEST (no date until the request ends),
+       * REPLACEMENT_WINDOW, HOLD_PERIOD. Computed when read; nothing stored.
+       */
+      hold,
       /**
        * The terms, stated where the money is. A seller looking at a held figure
        * needs to know how long it is held for, and one looking at a payable
@@ -75,6 +85,10 @@ export const getBalance = asyncHandler(async (req, res) => {
         b2cFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2C),
         b2bFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2B),
         holdDays: config.sellerHoldDays,
+        // Retail earnings are never released before the replacement window
+        // (these many days after delivery) has closed plus this margin.
+        replacementWindowDays: REPLACEMENT_WINDOW_DAYS,
+        releaseMarginMinutes: RELEASE_SAFETY_MARGIN_MINUTES,
         minimumPayoutAmount: config.minimumPayoutAmount,
         payoutRequestsOpen: config.sellerPayoutRequestsOpen,
       },
@@ -94,8 +108,18 @@ export const listSettlements = asyncHandler(async (req, res) => {
     type,
   });
 
+  // Why each HELD line is held and when it is expected to release (read-time).
+  const holds = await settlementService.holdDetailsFor(req.seller.id, result.items);
+
   return sendPaginated(res, {
-    items: result.items.map((entry) => entry.toSellerJSON()),
+    items: result.items.map((entry) => {
+      const { holdReason, expectedReleaseAt } = holds.get(String(entry._id));
+      return {
+        ...entry.toSellerJSON(),
+        holdReason,
+        expectedReleaseAt: expectedReleaseAt ? expectedReleaseAt.toISOString() : null,
+      };
+    }),
     page: result.page,
     limit: result.limit,
     total: result.total,

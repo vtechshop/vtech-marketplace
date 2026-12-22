@@ -28,6 +28,15 @@ import {
   DESTINATION_TONES,
   newIdempotencyKey,
 } from '@/features/settlement/settlementDisplay';
+import {
+  HOLD_COPY,
+  heldDescription,
+  holdSplit,
+  introText,
+  nextReleaseText,
+  splitDescription,
+  statementHoldText,
+} from '@/features/settlement/holdDisplay';
 
 /**
  * ==========================================================================
@@ -37,9 +46,18 @@ import {
  * FOUR FIGURES, NOT ONE
  * ---------------------
  * "Balance: ₹40,000" is the display this page refuses to be. A seller needs to
- * know which part they can have today, which is inside the return window, and
- * which is already on its way to their bank — three different answers that one
- * number hides. So each gets its own card, with the reason underneath it.
+ * know which part they can have today, which is held until the customer's
+ * replacement window closes, and which is already on its way to their bank —
+ * different answers that one number hides. So each gets its own card, with the
+ * reason underneath it.
+ *
+ * WHY MONEY IS HELD, AND UNTIL WHEN, IS THE SERVER'S ANSWER
+ * ---------------------------------------------------------
+ * Retail earnings stay on hold until the 7-day replacement window has closed,
+ * and while a replacement request is in progress. The server sends the held
+ * amount split by reason, the next release and each entry's expected release;
+ * `holdDisplay` only words and formats them. An older server sends none of it,
+ * and the page then shows only the figures it always did.
  *
  * EVERY FIGURE COMES FROM THE SERVER
  * ----------------------------------
@@ -195,13 +213,13 @@ const TYPE_FILTERS = [
   ),
 ];
 
-function MoneyCard({ label, amount, description, tone = 'neutral', emphasis = false }) {
+function MoneyCard({ label, amount, value, description, tone = 'neutral', emphasis = false }) {
   return (
     <Card className={emphasis ? 'border-brand-200' : undefined}>
       <Card.Body>
         <div className="flex items-center gap-2">
           <span className={emphasis ? 'font-display text-[1.75rem] font-semibold tracking-tight tabular-nums text-ink' : 'font-display text-xl font-semibold tabular-nums text-ink'}>
-            {formatMoney(amount)}
+            {value ?? formatMoney(amount)}
           </span>
           {tone !== 'neutral' && <Badge tone={tone}>{label}</Badge>}
         </div>
@@ -270,7 +288,10 @@ export function VendorSettlements() {
     );
   }
 
-  const { balance, terms, destination } = balanceQuery.data;
+  const { balance, terms, destination, hold } = balanceQuery.data;
+  /** Absent from an older server: then neither the next release nor the split is shown. */
+  const split = hold ? holdSplit(hold) : [];
+  const splitNote = hold ? splitDescription(terms) : null;
 
   const canRequest =
     balance.available > 0 &&
@@ -293,8 +314,7 @@ export function VendorSettlements() {
       <header>
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Earnings</h1>
         <p className="mt-1 text-sm text-muted">
-          You earn when an order is delivered. We take {formatRate(terms.platformFeeBasisPoints)} of
-          the goods value, and the rest is yours after a {terms.holdDays}-day return window.
+          {introText(terms, formatRate(terms.platformFeeBasisPoints))}
         </p>
       </header>
 
@@ -307,20 +327,32 @@ export function VendorSettlements() {
         </Alert>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <MoneyCard
-          label="Available now"
+          label={HOLD_COPY.TOTAL_LABEL}
+          amount={balance.lifetime.net}
+          description={HOLD_COPY.TOTAL_DESCRIPTION}
+        />
+        <MoneyCard
+          label={HOLD_COPY.AVAILABLE_LABEL}
           amount={balance.available}
-          description="Ready to pay out to your bank."
+          description={HOLD_COPY.AVAILABLE_DESCRIPTION}
           tone="success"
           emphasis
         />
         <MoneyCard
-          label="On hold"
+          label={HOLD_COPY.HELD_LABEL}
           amount={balance.held}
-          description={`Earned, inside the ${terms.holdDays}-day return window.`}
+          description={heldDescription(terms)}
           tone="warning"
         />
+        {hold && (
+          <MoneyCard
+            label={HOLD_COPY.NEXT_RELEASE_LABEL}
+            value={nextReleaseText(hold)}
+            description={HOLD_COPY.NEXT_RELEASE_DESCRIPTION}
+          />
+        )}
         <MoneyCard
           label="Paying out"
           amount={balance.processing}
@@ -333,6 +365,26 @@ export function VendorSettlements() {
           description="Everything we have sent you."
         />
       </div>
+
+      {/* --- Why money is on hold (only what the server listed) ------------- */}
+      {split.length > 0 && (
+        <Card>
+          <Card.Header title={HOLD_COPY.SPLIT_TITLE} description={splitNote ?? undefined} />
+          <Card.Body>
+            <ul className="flex flex-col gap-2" aria-label={HOLD_COPY.SPLIT_TITLE}>
+              {split.map((row) => (
+                <li
+                  key={row.reason}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-sm last:border-0"
+                >
+                  <span className="text-ink">{row.label}</span>
+                  <span className="font-medium tabular-nums text-ink">{formatMoney(row.amount)}</span>
+                </li>
+              ))}
+            </ul>
+          </Card.Body>
+        </Card>
+      )}
 
       {/* --- Payout --------------------------------------------------------- */}
       <Card>
@@ -505,32 +557,36 @@ export function VendorSettlements() {
             />
           )}
           <ul className="flex flex-col gap-2">
-            {statement.data?.items.map((entry) => (
-              <li
-                key={entry.id}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-sm last:border-0"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge tone={ENTRY_TONES[entry.type] ?? 'neutral'}>{entryLabel(entry.type)}</Badge>
-                    <Badge tone={STATE_TONES[entry.state] ?? 'neutral'}>
-                      {stateLabel(entry.state)}
-                    </Badge>
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    {entry.orderNumber ?? '—'} · {new Date(entry.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <span
-                  className={
-                    entry.signedAmount < 0 ? 'font-medium text-danger' : 'font-medium text-ink'
-                  }
+            {statement.data?.items.map((entry) => {
+              const holdText = statementHoldText(entry);
+              return (
+                <li
+                  key={entry.id}
+                  className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-sm last:border-0"
                 >
-                  {entry.signedAmount < 0 ? '−' : '+'}
-                  {formatMoney(Math.abs(entry.signedAmount))}
-                </span>
-              </li>
-            ))}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={ENTRY_TONES[entry.type] ?? 'neutral'}>{entryLabel(entry.type)}</Badge>
+                      <Badge tone={STATE_TONES[entry.state] ?? 'neutral'}>
+                        {stateLabel(entry.state)}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs text-muted">
+                      {entry.orderNumber ?? '—'} · {new Date(entry.createdAt).toLocaleDateString()}
+                    </p>
+                    {holdText && <p className="mt-1 text-xs text-warning">{holdText}</p>}
+                  </div>
+                  <span
+                    className={
+                      entry.signedAmount < 0 ? 'font-medium text-danger' : 'font-medium text-ink'
+                    }
+                  >
+                    {entry.signedAmount < 0 ? '−' : '+'}
+                    {formatMoney(Math.abs(entry.signedAmount))}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
 
           {statement.data?.pagination && statement.data.pagination.totalPages > 1 && (

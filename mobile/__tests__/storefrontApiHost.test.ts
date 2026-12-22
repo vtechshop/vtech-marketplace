@@ -18,6 +18,10 @@ import { api, ApiError } from '../src/api/client';
  *
  * The URL is compiled into the app, so nothing at runtime could recover: the
  * fix is the build configuration, and these specs pin both halves.
+ *
+ * 2026-12-21: the same thing happened again when Render was deleted and the
+ * API moved to Hostinger at https://api.khirana.in. Play build 1.0.4 (code 5)
+ * is the first one built against it.
  */
 
 /** What Render's edge sends for a hostname with no service behind it. */
@@ -53,15 +57,17 @@ describe('the preview (staging) build points at the live API', () => {
   };
   const url = easJson.build.preview.env.EXPO_PUBLIC_API_URL;
 
-  it('is the current Render service, not the retired one', () => {
-    expect(url).toBe('https://vtech-marketplace-api-led.onrender.com');
-    expect(url).not.toBe('https://vtech-marketplace.onrender.com');
+  // 2026-12-21: Render and Vercel were deleted; the API moved to Hostinger.
+  it('is the Hostinger API, not either deleted Render service', () => {
+    expect(url).toBe('https://api.khirana.in');
+    expect(url).not.toMatch(/onrender\.com/);
   });
 
   it('is a bare HTTPS origin — the client appends /api/v1 itself', () => {
     const parsed = new URL(url);
     expect(parsed.protocol).toBe('https:');
     expect(parsed.pathname).toBe('/');
-    expect(url).not.toMatch(/\/$|\/api/);
+    // The whole value is the origin: no trailing slash, no /api path.
+    expect(url).toBe(parsed.origin);
   });
 });

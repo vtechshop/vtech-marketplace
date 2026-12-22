@@ -18,7 +18,7 @@
       "distribution": "internal",
       "env": {
         "EXPO_PUBLIC_APP_ENV": "staging",
-        "EXPO_PUBLIC_API_URL": "https://vtech-marketplace-api-led.onrender.com"
+        "EXPO_PUBLIC_API_URL": "https://api.khirana.in"
       },
       "android": {
         "buildType": "apk"

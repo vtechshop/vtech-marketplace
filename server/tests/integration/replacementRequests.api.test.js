@@ -1007,8 +1007,10 @@ describe('settlement hold', () => {
     expect(entries.length).toBeGreaterThan(0);
     expect(entries.every((entry) => entry.state === LEDGER_STATE.HELD)).toBe(true);
 
-    // The hold has passed for both orders.
-    const later = new Date(Date.now() + 8 * DAY);
+    // The hold has passed for both orders. Nine days, not eight: retail earnings
+    // release from 00:15 IST on delivery date + 8, which now + 8 days misses when
+    // this runs between 00:00 and 00:15 IST.
+    const later = new Date(Date.now() + 9 * DAY);
     const first = await settlementService.releaseDueEntries({ now: later });
     expect((await entriesOf(held.orderId)).every((e) => e.state === LEDGER_STATE.HELD)).toBe(true);
     expect(
@@ -1052,7 +1054,8 @@ describe('settlement hold', () => {
     );
 
     const later = await settlementService.releaseDueEntries({
-      now: new Date(Date.now() + 8 * DAY),
+      // Past the replacement window + margin whatever the time of day (see above).
+      now: new Date(Date.now() + 9 * DAY),
     });
     expect(later.released).toBeGreaterThan(0);
   });

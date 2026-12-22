@@ -139,7 +139,7 @@ function Settlement() {
         <Field label="Paid" value={formatMoney(settlement.seller.paid ?? 0)} />
       </Figures>
       <AppText variant="caption" color={colors.muted} style={{ marginTop: -spacing.sm }}>
-        On hold is inside the return window. Payable is claimable now.
+        On hold is inside the replacement window or hold period. Payable is claimable now.
       </AppText>
 
       <Figures
