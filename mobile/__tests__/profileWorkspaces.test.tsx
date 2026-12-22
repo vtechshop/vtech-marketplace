@@ -210,7 +210,9 @@ describe('a customer', () => {
     expect(screen.getByTestId('profile-addresses')).toBeTruthy();
     expect(screen.getByTestId('profile-recent-orders')).toBeTruthy();
     expect(screen.queryByTestId('profile-workspaces')).toBeNull();
-    expect(screen.getByTestId('profile-sell')).toBeTruthy();
+    // Owner's rule: a Customer is shown no Sell invitation (selling starts from
+    // Create Account or the onboarding screen) and no affiliate one.
+    expect(screen.queryByTestId('profile-sell')).toBeNull();
     // Nobody is invited to join: applying is on Create Account only.
     expect(screen.queryByTestId('profile-affiliate')).toBeNull();
     expect(screen.queryByTestId('profile-affiliate-application')).toBeNull();
@@ -333,8 +335,10 @@ describe('a seller — `GET /vendor/me` says so', () => {
     signIn(['VENDOR'], SELLER_PERMS);
     await mount();
     await waitFor(() => expect(asked('/vendor/me')).toBe(true));
+    // The way into the seller workspace once `/vendor/me` has answered "no shop
+    // yet" — a Vendor account's own, not an invitation.
+    await waitFor(() => expect(screen.getByTestId('profile-sell')).toBeTruthy());
     expect(screen.queryByTestId('profile-seller-card')).toBeNull();
-    expect(screen.getByTestId('profile-sell')).toBeTruthy();
   });
 });
 
