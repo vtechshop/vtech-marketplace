@@ -1,5 +1,5 @@
 import { APP_NAME, OPERATOR_PHRASE, legal } from '../config';
-import { SELLER_TERMS } from '../business';
+import { REPLACEMENT_WINDOW, SELLER_TERMS } from '../business';
 import type { LegalSection } from '../types';
 
 /**
@@ -58,7 +58,9 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
     id: 'returns',
     title: "Returns, Replacements and Refunds",
     blocks: [
-    { p: [`The return window, the conditions for a return and whether a replacement is available are set by you for each product and shown to buyers; you must honour them. Refunds to buyers follow the `, { link: `Refund Policy`, to: '/refund-policy' }, `. A refund on your order reduces what you earn from it.`] },
+    { p: [`A buyer may ask for a replacement of an item from a retail order until the end of the `, { b: `${REPLACEMENT_WINDOW.requestCalendarDays}th calendar day` }, ` after delivery, as set out in the `, { link: `Return & Replacement Policy`, to: '/return-replacement-policy' }, `. Requests on your orders appear in the seller workspace, where you review them and update their progress. The platform may also review a request.`] },
+    { p: [`The return window and the conditions for a return of each product are set by you and shown to buyers; you must honour them.`] },
+    { p: [`Refunds to buyers follow the `, { link: `Refund Policy`, to: '/refund-policy' }, `. A refund on your order reduces what you earn from it.`] },
     ],
   },
   {
@@ -74,8 +76,11 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
     id: 'payouts',
     title: "Earnings and Payouts",
     blocks: [
-    { p: [`Your earnings from an order are the value of your goods, as above, less the platform fee. They are recorded when the order is delivered, held for `, { b: `${SELLER_TERMS.holdDays} days` }, ` from delivery, and then become payable. They are reduced if the order is later cancelled or refunded.`] },
-    { p: [`Payable earnings are paid to the bank account you have registered for payouts. Your earnings, the holding period of each order and your payouts are shown in the seller workspace.`] },
+    { p: [`Your earnings from an order are the value of your goods, as above, less the platform fee. They are recorded when the order is delivered.`] },
+    { p: [`Earnings from a retail order are held until the buyer’s replacement window has closed, and become payable shortly after. The window closes at the end of the `, { b: `${REPLACEMENT_WINDOW.requestCalendarDays}th calendar day` }, ` after the delivery date, in India Standard Time. If the buyer asks for a replacement within that window, your earnings from that order stay on hold until the request is closed.`] },
+    { p: [`Earnings from a wholesale order are held for `, { b: `${SELLER_TERMS.holdDays} days` }, ` from delivery and then become payable.`] },
+    { p: [`Earnings are reduced if the order is later cancelled or refunded.`] },
+    { p: [`Payable earnings are paid to the bank account you have registered for payouts. Your earnings, what is on hold and why, the expected release date of each order and your payouts are shown in the seller workspace.`] },
     { p: [{ b: `Cash on delivery.` }, ` When you collect the cash for a cash-on-delivery order, you keep it, and the platform fee on that order is recorded as an amount you owe, which is deducted from your later earnings.`] },
     ],
   },

@@ -1,6 +1,6 @@
 import { test, expect, settled } from '../fixtures.mjs';
 import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legalOperator.mjs';
-import { SELLER_TERMS } from '../../../src/config/business.js';
+import { REPLACEMENT_WINDOW, SELLER_TERMS } from '../../../src/config/business.js';
 
 /**
  * The pages added with the Khirana Mart identity: Shipping & Delivery, Seller
@@ -102,7 +102,25 @@ test.describe('the Seller Terms', () => {
 
     await expect(section(page, 'fees')).toContainText(`a fee of ${SELLER_TERMS.commissionPercent}% on each order`);
     await expect(section(page, 'fees')).toContainText('Delivery charges paid by buyers are not currently included in your earnings.');
-    await expect(section(page, 'payouts')).toContainText(`held for ${SELLER_TERMS.holdDays} days from delivery`);
+    // Retail: held until the replacement window closes (domain/sellerEarningsRelease).
+    const days = REPLACEMENT_WINDOW.requestCalendarDays;
+    await expect(section(page, 'payouts')).toContainText(
+      "Earnings from a retail order are held until the buyer’s replacement window has closed",
+    );
+    await expect(section(page, 'payouts')).toContainText(`the end of the ${days}th calendar day after the delivery date, in India Standard Time`);
+    await expect(section(page, 'payouts')).toContainText('stay on hold until the request is closed');
+    // Wholesale keeps the configured hold.
+    await expect(section(page, 'payouts')).toContainText(
+      `Earnings from a wholesale order are held for ${SELLER_TERMS.holdDays} days from delivery`,
+    );
+    await expect(section(page, 'payouts')).not.toContainText('return window');
+    // Replacements: the platform's 7-day request window, linked to the policy.
+    await expect(section(page, 'returns')).toContainText(`until the end of the ${days}th calendar day after delivery`);
+    await expect(section(page, 'returns').getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(
+      'href',
+      '/return-replacement-policy',
+    );
+    await expect(section(page, 'returns')).not.toContainText('whether a replacement is available');
     await expect(section(page, 'introduction')).toContainText(
       `${BUSINESS.operatorName}, which operates ${BUSINESS.brandName}`,
     );

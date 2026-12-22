@@ -9,4 +9,4 @@
  * `mobile/src/features/legal/business.ts` — so every seller's record says
  * which wording they agreed to.
  */
-export const SELLER_TERMS_VERSION = '2026-12-05';
+export const SELLER_TERMS_VERSION = '2026-12-22';
