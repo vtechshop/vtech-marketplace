@@ -1,6 +1,6 @@
 import React from 'react';
 import { ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../SizedImage';
 import { Stack } from 'expo-router';
 import { Alert, AppText, Badge, Button, colors, radius, spacing, KeyboardScreen } from '../../ui';
 import type { ApiError } from '../../api/client';
@@ -37,8 +37,9 @@ export function Thumb({ src, size = 56 }: { src: string | null | undefined; size
       importantForAccessibility="no-hide-descendants"
     >
       {src ? (
-        <Image
-          source={{ uri: src }}
+        <SizedImage
+          uri={src}
+          displayWidth={size}
           style={{ width: '100%', height: '100%' }}
           // The whole product, not a crop of it: this is for recognising it.
           contentFit="contain"

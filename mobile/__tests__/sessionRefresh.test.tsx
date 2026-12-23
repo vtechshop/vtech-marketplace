@@ -50,6 +50,8 @@ let server: {
   calls: string[];
   bearers: (string | undefined)[];
   refreshBodies: string[];
+  /** When true, the refresh answer carries no account — as an older server's might. */
+  omitUser: boolean;
 };
 
 const USER = { id: 'u1', firstName: 'Asha', lastName: 'Rao', email: 'asha@example.com', roles: ['CUSTOMER'], permissions: [] };
@@ -87,7 +89,11 @@ const answer = async (
     return json(200, {
       success: true,
       message: 'ok',
-      data: { accessToken: server.access, refreshToken: server.refresh, user: USER },
+      data: {
+        accessToken: server.access,
+        refreshToken: server.refresh,
+        ...(server.omitUser ? {} : { user: USER }),
+      },
     });
   }
 
@@ -178,6 +184,7 @@ beforeEach(() => {
     calls: [],
     bearers: [],
     refreshBodies: [],
+    omitUser: false,
   };
   client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { gcTime: Infinity } },
@@ -453,7 +460,8 @@ describe('11 — opening the app while the server cannot answer', () => {
 
     expect(who()).toBe('in:asha@example.com');
     expect(await sessionStore.getRefreshToken()).toBe(server.refresh);
-    expect(count('GET /auth/me')).toBe(1);
+    // The account came back with the refresh; it is not asked for twice.
+    expect(count('GET /auth/me')).toBe(0);
   });
 
   it('5 — a session the server REFUSES at launch is still cleared, and the app opens signed out', async () => {
@@ -469,6 +477,37 @@ describe('11 — opening the app while the server cannot answer', () => {
 });
 
 /* ========================================================================== */
+
+describe('launch restores the session in ONE round trip', () => {
+  it('the account comes from the refresh answer, not a second request — and it replaces the cached hint', async () => {
+    await sessionStore.setRefreshToken(server.refresh);
+    // What the phone remembered is out of date: the server has since taken a role away.
+    await sessionStore.setUserHint({ ...USER, firstName: 'Old', roles: ['CUSTOMER', 'VENDOR'] } as never);
+
+    await launch();
+
+    expect(who()).toBe('in:asha@example.com');
+    expect(count(REFRESH)).toBe(1);
+    expect(count('GET /auth/me')).toBe(0);
+    // The server's account, not the hint, is what the app now holds.
+    const hint = await sessionStore.getUserHint();
+    expect(hint?.firstName).toBe('Asha');
+    expect(hint?.roles).toEqual(['CUSTOMER']);
+  });
+
+  it('a refresh answer with no account (an older server) still asks GET /auth/me, once', async () => {
+    await sessionStore.setRefreshToken(server.refresh);
+    await sessionStore.setUserHint({ ...USER, firstName: 'Old' } as never);
+    server.omitUser = true;
+
+    await launch();
+
+    expect(who()).toBe('in:asha@example.com');
+    expect(count(REFRESH)).toBe(1);
+    expect(count('GET /auth/me')).toBe(1);
+    expect((await sessionStore.getUserHint())?.firstName).toBe('Asha');
+  });
+});
 
 describe('what does not need a session is untouched', () => {
   it('a public read is answered whatever state the refresh route is in', async () => {

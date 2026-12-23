@@ -9,7 +9,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from './SizedImage';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppText, colors, radius, spacing, touchTarget } from '../ui';
 import { ZoomableImage } from './ZoomableImage';
@@ -111,8 +111,9 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
             accessibilityHint="Opens this picture full-screen"
             testID={`product-image-${index}`}
           >
-            <Image
-              source={{ uri: image.url }}
+            <SizedImage
+              uri={image.url}
+              displayWidth={width}
               style={{ width, height: width, backgroundColor: colors.surface }}
               contentFit="contain"
               transition={150}
@@ -148,8 +149,9 @@ export function ProductGallery({ images, name }: { images: GalleryImage[]; name:
                   style={[styles.thumb, selected && styles.thumbSelected]}
                   testID={`product-thumbnail-${index}`}
                 >
-                  <Image
-                    source={{ uri: image.url }}
+                  <SizedImage
+                    uri={image.url}
+                    displayWidth={THUMB}
                     style={{ width: '100%', height: '100%' }}
                     contentFit="contain"
                     cachePolicy="memory-disk"

@@ -11,6 +11,18 @@ import {
 } from '../features/notifications/deviceRegistration';
 import { dropHeldTap } from '../features/notifications/notificationTaps';
 
+/** An account as the server sends it: enough to sign somebody in with. */
+function isSessionUser(value: unknown): value is SessionUser {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<SessionUser>;
+  return (
+    typeof candidate.id === 'string' &&
+    candidate.id.length > 0 &&
+    typeof candidate.email === 'string' &&
+    Array.isArray(candidate.roles)
+  );
+}
+
 /**
  * ==========================================================================
  *  AUTHENTICATION  (Phase P4)
@@ -174,11 +186,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const hint = await sessionStore.getUserHint();
       if (hint && !cancelled) setUser(hint);
 
-      const accessToken = await api.refreshSession();
+      const restored = await api.restoreSession();
 
       if (cancelled) return;
 
-      if (!accessToken) {
+      if (!restored) {
         // `refreshSession` has already cleared the token if it was rejected;
         // if it failed on the network it kept it. Either way there is no live
         // session right now, and the hint must not stand in for one.
@@ -209,10 +221,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       void registerDevice();
 
       try {
-        const fresh = await api.get<{ user: SessionUser }>(ENDPOINTS.auth.me);
+        /**
+         * Still the server's answer, and still fresh: the refresh just read
+         * the account from the database (refusing a suspended one) and sent it
+         * back - the same `toPublicJSON()` GET /auth/me returns. Asking again
+         * was a second round trip in a row before the first screen, for the
+         * same object. /auth/me is asked only when the answer did not carry a
+         * usable account (an older server).
+         */
+        const fresh = isSessionUser(restored.user)
+          ? restored.user
+          : (await api.get<{ user: SessionUser }>(ENDPOINTS.auth.me)).user;
         if (cancelled) return;
-        setUser(fresh.user);
-        await sessionStore.setUserHint(fresh.user);
+        setUser(fresh);
+        await sessionStore.setUserHint(fresh);
       } catch {
         // Refresh worked, so the session is live; a failed profile read is
         // transient. Keep the hint and let the next screen retry.

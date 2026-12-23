@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../SizedImage';
 import { useRouter } from 'expo-router';
 import { AppText, Badge, Button, Card, Row, colors, radius, spacing } from '../../ui';
 import { useAuth } from '../../auth/AuthProvider';
@@ -115,8 +115,9 @@ export function WholesaleProductCard({
       >
         <View style={styles.imageWrap}>
           {image ? (
-            <Image
-              source={{ uri: image }}
+            <SizedImage
+              uri={image}
+              screenFraction={0.5}
               style={styles.gridImage}
               contentFit="contain"
               transition={150}
@@ -206,8 +207,9 @@ export function WholesaleProductCard({
     >
       <View style={styles.imageWrap}>
         {image ? (
-          <Image
-            source={{ uri: image }}
+          <SizedImage
+            uri={image}
+            screenFraction={1}
             style={styles.image}
             contentFit="contain"
             transition={150}

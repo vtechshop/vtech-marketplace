@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../../src/components/SizedImage';
 import { useRouter } from 'expo-router';
 import { ProductCard } from '../../src/components/ProductCard';
 import { useTabBarClearance } from '../../src/components/floatingTabBar';
@@ -35,8 +35,9 @@ function Picture({ category, size, rounded }: { category: BrowseCategory; size: 
   return (
     <View style={[styles.picture, { width: size, height: size, borderRadius: rounded }]}>
       {category.picture?.url ? (
-        <Image
-          source={{ uri: category.picture.url }}
+        <SizedImage
+          uri={category.picture.url}
+          displayWidth={size}
           style={StyleSheet.absoluteFill}
           contentFit="contain"
           accessibilityIgnoresInvertColors

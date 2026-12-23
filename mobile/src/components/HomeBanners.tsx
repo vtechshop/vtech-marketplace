@@ -9,7 +9,7 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from './SizedImage';
 import { useRouter } from 'expo-router';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Skeleton, colors, radius, spacing } from '../ui';
@@ -151,8 +151,9 @@ export function HomeBanners({
         renderItem={({ item: banner, index: at }) => {
           const own = heights[at];
           const image = (
-            <Image
-              source={{ uri: banner.imageUrl }}
+            <SizedImage
+              uri={banner.imageUrl}
+              displayWidth={width}
               style={{ width, height: own }}
               contentFit="contain"
               transition={150}

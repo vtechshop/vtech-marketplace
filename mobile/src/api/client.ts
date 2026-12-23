@@ -163,7 +163,7 @@ export function setSessionLostHandler(handler: (() => void) | null): void {
  * its verdict on the token, and is treated as a refusal.
  */
 type RefreshOutcome =
-  | { kind: 'renewed'; accessToken: string }
+  | { kind: 'renewed'; accessToken: string; user: unknown }
   | { kind: 'rejected' }
   | { kind: 'unavailable'; error: ApiError };
 
@@ -234,7 +234,10 @@ async function renewSession(): Promise<RefreshOutcome> {
       }
 
       accessToken = payload.data.accessToken;
-      return { kind: 'renewed', accessToken };
+      // The refresh answer carries the account as the server holds it now —
+      // the same `toPublicJSON()` that GET /auth/me returns, read from the
+      // database in the same request. Launch uses it instead of asking again.
+      return { kind: 'renewed', accessToken, user: payload.data?.user ?? null };
     } catch {
       // A network failure is NOT an invalid session. Keep the token so the
       // next attempt on a working connection can still recover — clearing it
@@ -258,6 +261,19 @@ async function renewSession(): Promise<RefreshOutcome> {
 async function refreshSession(): Promise<string | null> {
   const outcome = await renewSession();
   return outcome.kind === 'renewed' ? outcome.accessToken : null;
+}
+
+/**
+ * The launch-time restore, in ONE round trip: the access token, and the
+ * account the server sent back with it.
+ *
+ * `null` means the same as `refreshSession`'s `null`. `user` is whatever the
+ * server put in the answer — the caller checks it, and falls back to GET
+ * /auth/me when it is missing (an older server) or not an account.
+ */
+async function restoreSession(): Promise<{ accessToken: string; user: unknown } | null> {
+  const outcome = await renewSession();
+  return outcome.kind === 'renewed' ? { accessToken: outcome.accessToken, user: outcome.user } : null;
 }
 
 /* ========================================================================== *
@@ -490,6 +506,7 @@ export const api = {
 
   /** Exposed for the auth flow and for tests. Never called by a screen. */
   refreshSession,
+  restoreSession,
 };
 
 /**

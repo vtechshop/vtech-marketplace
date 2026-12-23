@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../../src/components/SizedImage';
 import { Stack, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -185,8 +185,9 @@ export default function VendorProducts() {
       <Card testID={`vendor-product-${item.id}`}>
         <Row align="flex-start" gap={spacing.md}>
           {image ? (
-            <Image
-              source={{ uri: image }}
+            <SizedImage
+              uri={image}
+              displayWidth={64}
               style={styles.thumb}
               contentFit="cover"
               transition={150}
