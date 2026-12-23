@@ -4,6 +4,7 @@ import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import SellerProfile from '../models/SellerProfile.js';
 import ApiError from '../utils/ApiError.js';
+import { assertTenantId } from '../utils/tenant.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import productService from './product.service.js';
 import { createStateMachine } from '../utils/stateMachine.js';
@@ -662,8 +663,9 @@ export async function getForBuyer(rfqId, buyerId) {
  * thread) starts here, none of them can touch a draft either.
  */
 export async function getForSeller(rfqId, sellerId) {
+  const seller = assertTenantId(sellerId, 'rfq.getForSeller');
   if (!mongoose.isValidObjectId(rfqId)) throw ApiError.notFound('RFQ not found');
-  const rfq = await RFQ.findOne({ _id: rfqId, seller: sellerId, status: { $ne: RFQ_STATUS.DRAFT } });
+  const rfq = await RFQ.findOne({ _id: rfqId, seller, status: { $ne: RFQ_STATUS.DRAFT } });
   if (!rfq) throw ApiError.notFound('RFQ not found');
   return rfq;
 }
@@ -675,6 +677,7 @@ export async function listForBuyer(buyerId, { page = 1, limit = 20, status } = {
 }
 
 export async function listForSeller(sellerId, { page = 1, limit = 20, status } = {}) {
+  assertTenantId(sellerId, 'rfq.listForSeller');
   // A seller never sees a buyer's unsent drafts — those have not been offered
   // to anybody yet. Asking for them by status gets none, rather than the
   // filter being replaced by the caller's.

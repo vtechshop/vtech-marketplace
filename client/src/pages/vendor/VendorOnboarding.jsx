@@ -20,6 +20,7 @@ import { useRfqSummary } from '@/features/b2b/useB2B';
 import { NavCount, NavCountText } from '@/features/b2b/rfq/RfqBits';
 import { useSellerBalance } from '@/features/settlement/useSettlement';
 import { useUnreadCount } from '@/features/notifications/useNotifications';
+import { useRegistrationOptions } from '@/features/affiliate/useAffiliate';
 import { groupForScope, inboxPathForScope } from '@/features/notifications/notificationDisplay';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { formatMoney } from '@/lib/money';
@@ -131,6 +132,13 @@ export function VendorOnboarding() {
 
 function RegisterForm() {
   const register = useRegisterSeller();
+  /**
+   * Admin → Settings → "Seller registration". Only an explicit `false` closes
+   * the form: an older API that does not send the flag leaves it open, and the
+   * server refuses a closed registration either way.
+   */
+  const registrationOptions = useRegistrationOptions();
+  const registrationClosed = registrationOptions.data?.sellerRegistrationOpen === false;
   const [form, setForm] = useState({
     businessName: '',
     sellerType: 'RETAILER',
@@ -156,7 +164,7 @@ function RegisterForm() {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (register.isPending) return;
+    if (register.isPending || registrationClosed) return;
     setFormError(null);
     setFieldErrors({});
 
@@ -218,6 +226,11 @@ function RegisterForm() {
         <Card.Header title="Business details" description="You can refine these later." />
         <Card.Body>
           <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+            {registrationClosed && (
+              <Alert tone="warning" title="Seller registration is closed">
+                New seller registrations are closed at the moment. Please check back later.
+              </Alert>
+            )}
             {formError && <Alert tone="danger">{formError}</Alert>}
 
             <div className="grid gap-4 sm:grid-cols-2">
@@ -322,7 +335,7 @@ function RegisterForm() {
             </div>
 
             <div className="flex justify-end">
-              <Button type="submit" isLoading={register.isPending}>
+              <Button type="submit" isLoading={register.isPending} disabled={registrationClosed}>
                 Create seller account
               </Button>
             </div>

@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import SpaceBooking from '../models/SpaceBooking.js';
 import ApiError from '../utils/ApiError.js';
+import { assertTenantId } from '../utils/tenant.js';
 import { createStateMachine } from '../utils/stateMachine.js';
 import {
   BOOKING_APPROVAL_STATUS,
@@ -260,16 +261,17 @@ export async function cancelForAuction(auctionId, { reason, session, req, actorI
  * learn the existence of, and a 403 would confirm it exists.
  */
 export async function getForSeller(bookingId, sellerId) {
+  const seller = assertTenantId(sellerId, 'spaceBooking.getForSeller');
   if (!mongoose.isValidObjectId(bookingId)) throw ApiError.notFound('Booking not found');
 
-  const booking = await SpaceBooking.findOne({ _id: bookingId, seller: sellerId }).populate('space');
+  const booking = await SpaceBooking.findOne({ _id: bookingId, seller }).populate('space');
   if (!booking) throw ApiError.notFound('Booking not found');
 
   return booking;
 }
 
 export async function listForSeller(sellerId, { page = 1, limit = 20, paymentStatus } = {}) {
-  const filter = { seller: sellerId };
+  const filter = { seller: assertTenantId(sellerId, 'spaceBooking.listForSeller') };
   if (paymentStatus) filter.paymentStatus = paymentStatus;
 
   const [items, total] = await Promise.all([

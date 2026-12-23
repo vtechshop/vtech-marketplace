@@ -729,3 +729,104 @@ describe('POST /admin/users/:userId/account-type', () => {
     expect(await rolesOf(legacy._id)).toEqual([ROLES.AFFILIATE]);
   });
 });
+
+/* ========================================================================== *
+ * The affiliate workspace refuses a legacy VENDOR + AFFILIATE account
+ * ========================================================================== */
+
+describe('affiliate workspace while VENDOR + AFFILIATE is unresolved', () => {
+  const AFFILIATE = '/api/v1/affiliate';
+
+  const workspaceCalls = (token) => [
+    ['PATCH /me', authed(token).patch(`${AFFILIATE}/me`).send({})],
+    ['GET /dashboard', authed(token).get(`${AFFILIATE}/dashboard`)],
+    ['GET /referrals', authed(token).get(`${AFFILIATE}/referrals`)],
+    ['GET /commissions', authed(token).get(`${AFFILIATE}/commissions`)],
+    [
+      'GET /commissions/:id',
+      authed(token).get(`${AFFILIATE}/commissions/${new mongoose.Types.ObjectId()}`),
+    ],
+    ['GET /payouts/balance', authed(token).get(`${AFFILIATE}/payouts/balance`)],
+    ['GET /payouts/destination', authed(token).get(`${AFFILIATE}/payouts/destination`)],
+    ['PUT /payouts/destination', authed(token).put(`${AFFILIATE}/payouts/destination`).send({})],
+    ['GET /payouts', authed(token).get(`${AFFILIATE}/payouts`)],
+    ['POST /payouts', authed(token).post(`${AFFILIATE}/payouts`).send({})],
+    ['GET /payouts/history', authed(token).get(`${AFFILIATE}/payouts/history`)],
+    [
+      'GET /payouts/:id',
+      authed(token).get(`${AFFILIATE}/payouts/${new mongoose.Types.ObjectId()}`),
+    ],
+  ];
+
+  it('refuses every workspace route with the shared "needs review" message', async () => {
+    const admin = await adminAccount();
+    const legacy = await legacyConflict(admin);
+
+    for (const [label, call] of workspaceCalls(legacy.token)) {
+      const res = await call;
+      expect(res.status, `${label}: ${JSON.stringify(res.body)}`).toBe(403);
+      expect(res.body.message, label).toBe(ACCOUNT_TYPE_MESSAGES.ROLE_CONFLICT);
+      expect(res.body.errors, label).toEqual([{ field: 'accountType', message: 'ROLE_CONFLICT' }]);
+    }
+  });
+
+  it('keeps the status lookup, the vendor workspace and the money untouched', async () => {
+    const admin = await adminAccount();
+    const legacy = await legacyConflict(admin);
+    const owed = await Commission.create({
+      affiliate: legacy.affiliateId,
+      order: new mongoose.Types.ObjectId(),
+      orderNumber: 'ORD-OWED-GUARD',
+      channel: CHANNELS.B2C,
+      basisAmount: 100000,
+      rateBasisPoints: 500,
+      amount: 5000,
+      status: COMMISSION_STATUS.PAYABLE,
+    });
+
+    // The apps read the affiliate status here to show the "needs review" notice.
+    const me = await authed(legacy.token).get(`${AFFILIATE}/me`);
+    expect(me.status, JSON.stringify(me.body)).toBe(200);
+
+    // The Vendor workspace is the one this account keeps using.
+    const vendor = await authed(legacy.token).get('/api/v1/vendor/me');
+    expect(vendor.status, JSON.stringify(vendor.body)).toBe(200);
+    expect(vendor.body.data.isSeller).toBe(true);
+
+    // Nothing about the affiliate's money changed.
+    expect((await AffiliateProfile.findById(legacy.affiliateId)).status).toBe(
+      AFFILIATE_STATUS.ACTIVE,
+    );
+    expect(await Commission.findById(owed._id).lean()).toMatchObject({
+      status: COMMISSION_STATUS.PAYABLE,
+      amount: 5000,
+    });
+  });
+
+  it('opens again by itself once an administrator keeps AFFILIATE', async () => {
+    const admin = await adminAccount();
+    const legacy = await legacyConflict(admin);
+    expect((await authed(legacy.token).get(`${AFFILIATE}/dashboard`)).status).toBe(403);
+
+    const res = await resolve(admin.token, legacy.userId, {
+      keep: 'AFFILIATE',
+      reason: 'Owner chose to keep promoting',
+    });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+
+    // Resolving signs the account out; a fresh session reaches the workspace.
+    const fresh = await api()
+      .post(`${AUTH}/login`)
+      .send({ email: legacy.email, password: legacy.password });
+    expect(fresh.status, JSON.stringify(fresh.body)).toBe(200);
+    const dashboard = await authed(fresh.body.data.accessToken).get(`${AFFILIATE}/dashboard`);
+    expect(dashboard.status, JSON.stringify(dashboard.body)).toBe(200);
+  });
+
+  it('does not affect an ordinary affiliate', async () => {
+    const admin = await adminAccount();
+    const affiliate = await approvedAffiliate(admin);
+    expect((await authed(affiliate.token).get(`${AFFILIATE}/dashboard`)).status).toBe(200);
+    expect((await authed(affiliate.token).get(`${AFFILIATE}/payouts/balance`)).status).toBe(200);
+  });
+});

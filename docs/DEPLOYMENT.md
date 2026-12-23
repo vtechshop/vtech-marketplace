@@ -83,6 +83,13 @@ build on boot is how a deploy stalls — so an index exists only if a migration 
 and skipping the step ships a database with no unique constraints and ownership queries
 that table-scan.
 
+**Owner-gated migrations are never applied by a plain `npm run migrate`.** Migrations that
+change accounts or business data are listed in `server/scripts/lib/migrationGates.js`
+(today: `031-b2b-buyers-to-verification`). The runner shows them as `HELD` and skips
+them; they run only with the owner's go-ahead and an explicit
+`npm run migrate -- --allow=<name>`. So `migrate:status` may list a held migration as
+pending: that is expected.
+
 Step 4 is the one people forget. The frontend URL does not exist until step 3, so the
 backend has to be updated afterwards.
 

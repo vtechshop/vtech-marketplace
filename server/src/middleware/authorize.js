@@ -25,7 +25,7 @@ function requireAuthContext(req) {
 export function authorize(...permissions) {
   const required = permissions.flat();
 
-  return function authorizeMiddleware(req, _res, next) {
+  return tagRequired(function authorizeMiddleware(req, _res, next) {
     requireAuthContext(req);
 
     const missing = required.filter((permission) => !req.auth.permissions.includes(permission));
@@ -39,7 +39,21 @@ export function authorize(...permissions) {
     }
 
     return next();
-  };
+  }, required);
+}
+
+/**
+ * Records what an `authorize()` middleware requires, read-only, on the
+ * function itself. Nothing at run time reads it; the route-coverage contract
+ * test (tests/contract/routeGuards.contract.test.js) uses it to prove every
+ * admin route sits behind ADMIN_PANEL_ACCESS.
+ */
+function tagRequired(middleware, required) {
+  Object.defineProperty(middleware, 'requiredPermissions', {
+    value: Object.freeze([...required]),
+    enumerable: false,
+  });
+  return middleware;
 }
 
 /** Requires AT LEAST ONE of the given permissions. */
