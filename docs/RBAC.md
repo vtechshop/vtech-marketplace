@@ -55,6 +55,26 @@ refuses every road to that pair:
 Suspending, rejecting and closing an affiliate still work on a legacy account that holds
 both (the `$ne` filter only stops the role being *added*).
 
+**Until it is resolved, a legacy account cannot use the affiliate workspace.**
+`refuseRoleConflict` (middleware/accountType.js) sits on every `/affiliate` workspace route:
+`PATCH /me`, the dashboard, referrals, commissions, and every `/payouts` route (balance,
+destination, request, history, detail). It answers 403 with the same words the apps show
+("This account is both a seller and an affiliate. An administrator will review it and keep
+one…") and `errors[0] = { field: 'accountType', message: 'ROLE_CONFLICT' }`.
+
+- **Still open to the account:** `POST /attribute` (shopping), `GET /me` (the apps read the
+  status from it) and the notification inbox.
+- **Untouched:** commissions, referrals and balances. Its Vendor workspace works as before.
+- **Ends by itself** once an administrator keeps one role, because roles are re-read on
+  every request.
+- **Getting unpaid commission paid:** keep VENDOR is refused while commission is unpaid (see
+  below). Either an administrator pays it on the affiliate's behalf (`POST /admin/payouts`,
+  which needs a payout destination already on file), or the administrator keeps AFFILIATE
+  and the affiliate requests the payout as normal.
+
+`tests/contract/routeGuards.contract.test.js` fails if a new affiliate workspace route is
+added without the guard.
+
 ### Clients
 
 `toPublicJSON()` (register, login, refresh, `/auth/me`, `/users/me`) and the admin user DTO

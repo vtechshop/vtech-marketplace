@@ -124,4 +124,8 @@ export const ACCOUNT_TYPE_MESSAGES = Object.freeze({
   SELLER_CANNOT_AFFILIATE:
     "This is a seller account. A seller account can't also become an affiliate.",
   NO_CONFLICT: 'This account does not hold both Vendor and Affiliate',
+  /** Same words as the web and mobile WorkspaceGuard, so every surface says one thing. */
+  ROLE_CONFLICT:
+    'This account is both a seller and an affiliate. An administrator will review it and keep one. ' +
+    'Your affiliate commission history and any unpaid earnings are kept.',
 });

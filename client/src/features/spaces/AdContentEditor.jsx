@@ -180,7 +180,7 @@ export function AdContentEditor({ booking }) {
           value={form.ctaUrl}
           onChange={handleChange}
           error={fieldErrors.ctaUrl}
-          hint="Optional. Where the placement sends a shopper."
+          hint="Optional. A page on this website, for example /products/… — links to other websites are not allowed."
         />
       </div>
 

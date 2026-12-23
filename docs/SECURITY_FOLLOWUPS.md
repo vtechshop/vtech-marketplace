@@ -70,7 +70,7 @@ The admin audit explorer (`GET /admin/audit`) returns the `access` block. No new
 
 **Known gaps:**
 
-- `GET /admin/sellers` still returns every seller's **unmasked PAN**. The read is now audited, but masking it, as the billing view already does, is a product decision.
+- ~~`GET /admin/sellers` returns every seller's unmasked PAN.~~ **Fixed (SaaS S1):** the list now masks it (`ABCDE****F`), as the billing view already did. The verification round a reviewer opens still shows the full PAN to compare with the uploaded card, and the seller's own profile is unchanged.
 - Each list page writes one row. There is no aggregation yet.
 - No index was added for "who viewed this person", so `access.subjectUser` queries scan by `createdAt`. Add an index in a reviewed migration if needed.
 

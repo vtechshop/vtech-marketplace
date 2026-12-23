@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import env from '../../config/env.js';
 import { pageParam } from '../shared/pagination.validation.js';
 import {
   AUCTION_STATUS_VALUES,
@@ -281,6 +282,44 @@ const httpsUrl = z
   .url('Must be a full URL')
   .refine((value) => value.startsWith('https://'), { message: 'Must be an https URL' });
 
+/**
+ * WHERE A PLACEMENT MAY SEND A SHOPPER: ONLY INSIDE THE PLATFORM.
+ *
+ * Stores live inside khirana.in, and no placement may send a shopper to
+ * another website (the owner's rule: no external domains). Accepted:
+ *   - an internal path, `/products/<id>` or `/store/<slug>/...`;
+ *   - a full URL on one of the platform's own web origins (`CORS_ORIGINS`),
+ *     which is the same page written out in full.
+ * Refused: any other host, protocol-relative `//host`, backslashes, and any
+ * scheme other than the platform origin's own.
+ */
+function isPlatformLink(value) {
+  if (value.startsWith('/')) {
+    return !value.startsWith('//') && !value.includes('\\') && !/[\u0000-\u001f]/.test(value);
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return env.CORS_ORIGINS.some((origin) => {
+    try {
+      return new URL(origin).origin === url.origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const internalLink = z
+  .string()
+  .trim()
+  .max(500)
+  .refine(isPlatformLink, {
+    message: 'Must be a page on this website, for example /products/… or /store/…',
+  });
+
 export const updateContentSchema = z
   .object({
     // Explicit null clears the selection.
@@ -289,7 +328,7 @@ export const updateContentSchema = z
     subtext: z.string().trim().max(300).nullable().optional(),
     imageUrl: httpsUrl.nullable().optional(),
     imagePublicId: z.string().trim().max(200).nullable().optional(),
-    ctaUrl: httpsUrl.nullable().optional(),
+    ctaUrl: internalLink.nullable().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: 'Provide at least one field to change',

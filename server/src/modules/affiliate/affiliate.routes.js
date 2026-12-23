@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
+import { refuseRoleConflict } from '../../middleware/accountType.js';
 import { validate } from '../../middleware/validate.js';
 import { PERMISSIONS } from '../../constants/permissions.js';
 import * as controller from './affiliate.controller.js';
@@ -78,6 +79,16 @@ const requireActiveAffiliate = asyncHandler(async (req, res, next) => {
 
 router.use(authenticate);
 
+/**
+ * `refuseRoleConflict` (middleware/accountType.js) sits on every affiliate
+ * WORKSPACE route below: the profile edit, dashboard, referrals, commissions
+ * and payouts. A legacy account holding both VENDOR and AFFILIATE is refused
+ * there until an administrator keeps one role; its commissions and balances
+ * are untouched. Open to it on purpose: /register and /attribute (shopping
+ * paths), GET /me (the apps read the affiliate status from it to show the
+ * "needs review" notice) and the notification inbox.
+ */
+
 /* --- Joining, and being referred ------------------------------------------ */
 
 router.post('/register', (req, res, next) =>
@@ -106,6 +117,7 @@ router.get('/me', controller.getMyProfile);
 router.patch(
   '/me',
   authorize(PERMISSIONS.AFFILIATE_PROFILE_MANAGE),
+  refuseRoleConflict,
   requireActiveAffiliate,
   validate({ body: updateAffiliateSchema }),
   controller.updateMyProfile,
@@ -114,12 +126,14 @@ router.patch(
 router.get(
   '/dashboard',
   authorize(PERMISSIONS.AFFILIATE_DASHBOARD_READ),
+  refuseRoleConflict,
   controller.getDashboard,
 );
 
 router.get(
   '/referrals',
   authorize(PERMISSIONS.AFFILIATE_DASHBOARD_READ),
+  refuseRoleConflict,
   validate({ query: listReferralsSchema }),
   controller.listReferrals,
 );
@@ -129,6 +143,7 @@ router.get(
 router.get(
   '/commissions',
   authorize(PERMISSIONS.COMMISSION_READ_OWN),
+  refuseRoleConflict,
   validate({ query: listCommissionsSchema }),
   controller.listCommissions,
 );
@@ -136,6 +151,7 @@ router.get(
 router.get(
   '/commissions/:commissionId',
   authorize(PERMISSIONS.COMMISSION_READ_OWN),
+  refuseRoleConflict,
   validate({ params: commissionIdSchema }),
   controller.getCommission,
 );
@@ -157,14 +173,20 @@ router.get(
 router.get(
   '/payouts/balance',
   authorize(PERMISSIONS.PAYOUT_READ_OWN),
+  refuseRoleConflict,
   payoutsController.getBalance,
 );
 
 router
   .route('/payouts/destination')
-  .get(authorize(PERMISSIONS.PAYOUT_READ_OWN), payoutsController.getDestination)
+  .get(
+    authorize(PERMISSIONS.PAYOUT_READ_OWN),
+    refuseRoleConflict,
+    payoutsController.getDestination,
+  )
   .put(
     authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+    refuseRoleConflict,
     requireActiveAffiliate,
     validate({ body: upsertPayoutProfileSchema }),
     payoutsController.setDestination,
@@ -174,11 +196,13 @@ router
   .route('/payouts')
   .get(
     authorize(PERMISSIONS.PAYOUT_READ_OWN),
+    refuseRoleConflict,
     validate({ query: listPayoutsSchema }),
     payoutsController.listPayouts,
   )
   .post(
     authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+    refuseRoleConflict,
     requireActiveAffiliate,
     validate({ body: requestPayoutSchema }),
     payoutsController.requestPayout,
@@ -188,6 +212,7 @@ router
 router.get(
   '/payouts/history',
   authorize(PERMISSIONS.PAYOUT_READ_OWN),
+  refuseRoleConflict,
   validate({ query: listPayoutsSchema }),
   payoutsController.listPayouts,
 );
@@ -195,6 +220,7 @@ router.get(
 router.get(
   '/payouts/:payoutId',
   authorize(PERMISSIONS.PAYOUT_READ_OWN),
+  refuseRoleConflict,
   validate({ params: payoutIdSchema }),
   payoutsController.getPayout,
 );

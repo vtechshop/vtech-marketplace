@@ -73,7 +73,12 @@ describe('the affiliate programme switch', () => {
     const res = await api().get(`${AUTH}/registration-options`);
 
     expect(res.status).toBe(200);
-    expect(res.body.data).toEqual({ affiliateRegistrationOpen: false, b2bVerificationRequired: false });
+    expect(res.body.data).toEqual({
+      affiliateRegistrationOpen: false,
+      b2bVerificationRequired: false,
+      // SaaS S1: the seller onboarding page reads this switch too. Open by default.
+      sellerRegistrationOpen: true,
+    });
   });
 
   it('while closed, an application is refused and NO account is created', async () => {

@@ -6,6 +6,7 @@ import sellerBilling from '../../../services/sellerBilling.service.js';
 import SellerVerification from '../../../models/SellerVerification.js';
 import SellerDocument from '../../../models/SellerDocument.js';
 import { signPrivateUrl } from '../../../config/storage.js';
+import { maskPan } from '../../../constants/b2bVerification.js';
 
 /**
  * Admin seller review. Person 2 (platform side).
@@ -52,7 +53,16 @@ export const listSellers = asyncHandler(async (req, res) => {
   const { items, total, page, limit } = await sellerService.listSellers(req.validated.query);
 
   return sendPaginated(res, {
-    items: items.map((seller) => sellerService.toOwnerProfile(seller)),
+    /**
+     * PAN MASKED IN THE LIST. A directory of every seller is not the place a
+     * full tax identifier needs to be readable (docs/SECURITY_FOLLOWUPS.md).
+     * The review screens are unchanged: a verification round still shows the
+     * full PAN the reviewer compares with the uploaded card.
+     */
+    items: items.map((seller) => {
+      const profile = sellerService.toOwnerProfile(seller);
+      return { ...profile, panNumber: maskPan(profile.panNumber) };
+    }),
     page,
     limit,
     total,

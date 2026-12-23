@@ -5,6 +5,7 @@ import QuotationVersion from '../models/QuotationVersion.js';
 import RFQ from '../models/RFQ.js';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
+import { assertTenantId } from '../utils/tenant.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import rfqService from './rfq.service.js';
 import orderService from './order.service.js';
@@ -923,8 +924,9 @@ export async function getForBuyer(quotationId, buyerId) {
 }
 
 export async function getForSeller(quotationId, sellerId) {
+  const seller = assertTenantId(sellerId, 'quotation.getForSeller');
   if (!mongoose.isValidObjectId(quotationId)) throw ApiError.notFound('Quotation not found');
-  const quotation = await Quotation.findOne({ _id: quotationId, seller: sellerId });
+  const quotation = await Quotation.findOne({ _id: quotationId, seller });
   if (!quotation) throw ApiError.notFound('Quotation not found');
   return quotation;
 }
@@ -943,7 +945,7 @@ export async function listForBuyer(buyerId, { page = 1, limit = 20, status, rfqI
 }
 
 export async function listForSeller(sellerId, { page = 1, limit = 20, status, rfqId } = {}) {
-  const filter = { seller: sellerId };
+  const filter = { seller: assertTenantId(sellerId, 'quotation.listForSeller') };
   if (status) filter.status = status;
   if (rfqId && mongoose.isValidObjectId(rfqId)) filter.rfq = rfqId;
   return paginate(filter, { page, limit });

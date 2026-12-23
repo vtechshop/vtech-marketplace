@@ -24,6 +24,11 @@ import {
 } from '../constants/status.js';
 import { SELLER_TERMS_VERSION } from '../constants/sellerTerms.js';
 import { checkGstinMatchesPan } from '../modules/shared/fieldRules.js';
+import platformSettingsService from './platformSettings.service.js';
+
+/** Shown when Admin → Settings has seller registration switched off. */
+export const SELLER_REGISTRATION_CLOSED =
+  'New seller registrations are closed at the moment. Please check back later.';
 
 /**
  * ==========================================================================
@@ -144,6 +149,18 @@ export async function registerSeller(userId, input, { req } = {}) {
   // One account type: an affiliate account cannot also sell. Checked before
   // anything is written, so a refusal leaves no SellerProfile behind.
   await assertNotAffiliateAccount(userId);
+
+  /**
+   * Admin → Settings → "Seller registration". The switch was stored and shown
+   * but never read, so turning it off changed nothing. Closed now refuses NEW
+   * registrations only: existing sellers, and applications already started,
+   * carry on exactly as before.
+   */
+  if (!(await platformSettingsService.sellerRegistrationOpen({ fresh: true }))) {
+    throw ApiError.forbidden(SELLER_REGISTRATION_CLOSED, {
+      errors: [{ field: 'sellerRegistration', message: 'SELLER_REGISTRATION_CLOSED' }],
+    });
+  }
 
   const seller = await withTransaction(async (session) => {
     const [created] = await SellerProfile.create(

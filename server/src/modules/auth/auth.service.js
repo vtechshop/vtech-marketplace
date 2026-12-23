@@ -109,6 +109,8 @@ export async function registrationOptions() {
   const b2b = await platformSettingsService.b2bVerificationConfig({ fresh: true });
   return {
     affiliateRegistrationOpen: await platformSettingsService.affiliateRegistrationOpen({ fresh: true }),
+    // Read by the seller onboarding page to say registration is closed before a form is filled in.
+    sellerRegistrationOpen: await platformSettingsService.sellerRegistrationOpen({ fresh: true }),
     // Phase 3. True: "Business buyer" opens an application, approved by an administrator.
     b2bVerificationRequired: b2b.enforced,
   };

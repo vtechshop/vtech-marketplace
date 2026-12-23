@@ -195,7 +195,11 @@ export function useRegistrationOptions() {
   return useQuery({
     queryKey: ['auth', 'registration-options'] as const,
     queryFn: ({ signal }) =>
-      api.get<{ affiliateRegistrationOpen: boolean; b2bVerificationRequired?: boolean }>(
+      api.get<{
+        affiliateRegistrationOpen: boolean;
+        b2bVerificationRequired?: boolean;
+        sellerRegistrationOpen?: boolean;
+      }>(
         '/auth/registration-options',
         { signal },
       ),

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import mongoose from 'mongoose';
+import env from '../../src/config/env.js';
 import { api, authed, registerAndLogin } from '../helpers/api.js';
 import { makeSeller, makeProduct, b2cConfig } from '../helpers/factories.js';
 import {
@@ -182,7 +183,7 @@ describe('creative is behind payment, on the server', () => {
       productId: product.id,
       headline: 'Winter tools sale',
       subtext: 'Up to 30% off',
-      ctaUrl: 'https://example.test/offers',
+      ctaUrl: '/products?category=winter-tools',
     });
 
     expect(res.status).toBe(200);
@@ -370,6 +371,29 @@ describe('the space decides what the creative must contain', () => {
     expect(
       (await patchContent(winner.token, booking._id, { ctaUrl: 'javascript:alert(1)' })).status,
     ).toBe(422);
+  });
+
+  it('sends a shopper only to a page on this website, never another site', async () => {
+    const { winner, booking } = await wonBooking({ paid: true });
+    const platform = env.CORS_ORIGINS[0].replace(/\/+$/, '');
+
+    for (const ctaUrl of [
+      'https://example.test/offers',
+      '//example.test/offers',
+      '/\\example.test',
+      'https://khirana.in.example.test/store/x',
+      'ftp://example.test/x',
+      'data:text/html,hi',
+    ]) {
+      const res = await patchContent(winner.token, booking._id, { ctaUrl });
+      expect(res.status, ctaUrl).toBe(422);
+    }
+
+    for (const ctaUrl of ['/store/sellerone', '/products?category=x', `${platform}/store/sellerone`]) {
+      const res = await patchContent(winner.token, booking._id, { ctaUrl });
+      expect(res.status, `${ctaUrl}: ${JSON.stringify(res.body)}`).toBe(200);
+      expect((await SpaceBooking.findById(booking._id)).content.ctaUrl).toBe(ctaUrl);
+    }
   });
 });
 

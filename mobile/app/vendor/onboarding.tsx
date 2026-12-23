@@ -44,6 +44,7 @@ import {
   type SellerProfile,
   type SellerVerification,
 } from '../../src/features/vendor/sellerProfile';
+import { useRegistrationOptions } from '../../src/features/affiliate/useAffiliate';
 import {
   Alert,
   AppText,
@@ -134,6 +135,12 @@ export default function VendorOnboarding() {
 
 function RegisterForm() {
   const register = useRegisterSeller();
+  /**
+   * Admin → Settings → "Seller registration", as on the web. Only an explicit
+   * `false` closes the form; the server refuses a closed registration anyway.
+   */
+  const registrationOptions = useRegistrationOptions();
+  const registrationClosed = registrationOptions.data?.sellerRegistrationOpen === false;
 
   const [form, setForm] = useState({
     businessName: '',
@@ -156,7 +163,7 @@ function RegisterForm() {
   };
 
   const submit = async () => {
-    if (register.isPending) return;
+    if (register.isPending || registrationClosed) return;
     setFormError(null);
     setFieldErrors({});
 
@@ -227,6 +234,14 @@ function RegisterForm() {
           <AppText variant="caption" color={colors.muted} style={{ marginBottom: spacing.md }}>
             You can refine these later.
           </AppText>
+
+          {registrationClosed ? (
+            <View style={{ marginBottom: spacing.md }}>
+              <Alert tone="warning" title="Seller registration is closed" testID="seller-register-closed">
+                New seller registrations are closed at the moment. Please check back later.
+              </Alert>
+            </View>
+          ) : null}
 
           {formError ? (
             <View style={{ marginBottom: spacing.md }}>
@@ -342,7 +357,7 @@ function RegisterForm() {
             title="Create seller account"
             onPress={() => void submit()}
             loading={register.isPending}
-            disabled={form.businessName.trim() === ''}
+            disabled={registrationClosed || form.businessName.trim() === ''}
             testID="seller-register-submit"
           />
         </Card>

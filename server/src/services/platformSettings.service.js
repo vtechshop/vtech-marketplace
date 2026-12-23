@@ -407,6 +407,18 @@ export async function b2bVerificationConfig({ fresh = false } = {}) {
   };
 }
 
+/**
+ * Whether new seller registrations are accepted, as a Super Admin set it.
+ *
+ * Defaults to OPEN, as the setting always has: a platform that never touched
+ * the switch keeps accepting sellers. Closing it stops NEW registrations only;
+ * a seller who already registered can still finish verification.
+ */
+export async function sellerRegistrationOpen({ fresh = false } = {}) {
+  const settings = await current({ fresh });
+  return settings?.limits?.sellerRegistrationOpen !== false;
+}
+
 export async function affiliateRegistrationOpen({ fresh = false } = {}) {
   const settings = await current({ fresh });
   // Unreadable settings read as closed: the safe direction for opening a programme.
@@ -486,6 +498,7 @@ export function feeBasisPointsForChannel(config, channel) {
 
 export const platformSettingsService = Object.freeze({
   affiliateRegistrationOpen,
+  sellerRegistrationOpen,
   b2bVerificationConfig,
   settlementConfig,
   codConfig,

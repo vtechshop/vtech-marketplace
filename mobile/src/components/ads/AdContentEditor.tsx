@@ -200,7 +200,7 @@ export function AdContentEditor({ booking }: { booking: Booking }) {
           autoCorrect={false}
           maxLength={500}
           error={fieldError(failure, 'ctaUrl')}
-          hint="Optional. Where the placement sends a shopper."
+          hint="Optional. A page on this website, for example /products/… — links to other websites are not allowed."
           testID="ad-content-link"
         />
       </View>
