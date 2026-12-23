@@ -7,6 +7,7 @@ import AppShell from '@/components/layout/AppShell';
 import PageLoader from '@/components/feedback/PageLoader';
 import { ProtectedRoute } from '@/routes/ProtectedRoute';
 import { SellerRoute } from '@/routes/SellerRoute';
+import { WorkspaceGuard } from '@/routes/WorkspaceGuard';
 import { GuestRoute } from '@/routes/GuestRoute';
 import { RoleRoute } from '@/routes/RoleRoute';
 import { B2BHistoryRoute } from '@/routes/B2BHistoryRoute';
@@ -214,7 +215,13 @@ export const router = createBrowserRouter([
 
       // --- Requires a session ---------------------------------------------
       {
-        element: <ProtectedRoute />,
+        // WorkspaceGuard: /vendor/* and /affiliate/* show the account-type
+        // refusal in place of the page when this account is the other type.
+        element: (
+          <ProtectedRoute>
+            <WorkspaceGuard />
+          </ProtectedRoute>
+        ),
         children: [
           { path: 'dashboard', element: withSuspense(Dashboard) },
           { path: 'cart', element: withSuspense(Cart) },

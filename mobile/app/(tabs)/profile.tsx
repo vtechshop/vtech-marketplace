@@ -34,6 +34,7 @@ import { useMySeller } from '../../src/features/vendor/sellerProfile';
 import { useAffiliateProfile } from '../../src/features/affiliate/useAffiliate';
 import { affiliateLabel } from '../../src/features/affiliate/affiliateDisplay';
 import { APP_NAME } from '../../src/features/legal/config';
+import { workspaceAccess } from '../../src/lib/accountType';
 import {
   ListGroup,
   ListRow,
@@ -65,15 +66,22 @@ import { useTabBarClearance } from '../../src/components/floatingTabBar';
  *   account      details, password, addresses, notifications
  *   help         contact and the policies — reachable signed out as well
  *
- * WHO GETS WHICH WORKSPACE is the website's rule, word for word:
+ * WHO GETS WHICH WORKSPACE is the website's rule, word for word —
+ * `workspaceAccess` (src/lib/accountType.ts, the copy of the website's), by
+ * account type: a Vendor is never offered Affiliate, an Affiliate never Seller
+ * or seller Earnings, a Customer neither, a Business buyer only Procurement.
+ * Within that:
  *   Console       `admin:panel:access`
  *   Seller        `GET /vendor/me` says the account is a seller (asked only by
  *                 an account holding `seller:profile:manage`, which every
  *                 seller does — an ordinary customer is never asked)
  *   Earnings      `settlement:read:own` AND a seller
  *   Procurement   `b2b:quote:request`
- *   Affiliate     `GET /affiliate/me` says the account is registered (asked
- *                 only by an account holding `commission:read:own`)
+ *   Affiliate     `GET /affiliate/me` says the affiliate is approved (or
+ *                 suspended, read-only)
+ * An affiliate APPLICANT gets no workspace: their application is a status row
+ * in the Account section, linking to its status screen. Nothing on this screen
+ * invites an account to sell or to join the affiliate programme.
  * Showing a workspace grants nothing and hiding one protects nothing: every
  * screen behind these cards asks the server, and the server decides.
  *
@@ -744,18 +752,38 @@ export default function ProfileScreen() {
    */
   const canWholesale = permissions.includes(B2B_CATALOG_READ) || roles.includes('B2B_BUYER');
 
+  /** Which workspaces this account type is offered — the one rule, shared with the website. */
+  const access = workspaceAccess(user, { isSeller, affiliateRecord });
+
   /** The workspaces this account holds, in the order the Profile leads with them. */
   const workspaces: WorkspaceKey[] = [
     can(user, PERMISSIONS.ADMIN_PANEL_ACCESS) ? ('admin' as const) : null,
-    isSeller && seller.data?.seller ? ('seller' as const) : null,
-    mayRequestQuotes ? ('procurement' as const) : null,
-    affiliateProfile ? ('affiliate' as const) : null,
+    access.seller && isSeller && seller.data?.seller ? ('seller' as const) : null,
+    access.procurement && mayRequestQuotes ? ('procurement' as const) : null,
+    access.affiliate && affiliateProfile ? ('affiliate' as const) : null,
   ].filter((key): key is WorkspaceKey => key !== null);
   const primary = workspaces[0];
   const shopper = workspaces.length === 0;
 
-  /** The website's Earnings entry: `settlement:read:own` and a seller. */
-  const mayEarnings = permissions.includes(SETTLEMENT_READ_OWN) && isSeller;
+  /** The website's Earnings entry: `settlement:read:own` and a seller, never an affiliate. */
+  const mayEarnings = access.sellerEarnings && permissions.includes(SETTLEMENT_READ_OWN);
+
+  /**
+   * The way into the seller workspace for an account that IS on the seller
+   * side (an administrator, or a Vendor with no shop yet) — the website's "Sell"
+   * menu item. Never shown to a Customer, an Affiliate or a Business buyer:
+   * they start selling from Create Account or the onboarding screen itself.
+   */
+  const sellEntry = access.seller && !isSeller && !seller.isLoading;
+
+  /**
+   * An affiliate application that is not (yet) an affiliate workspace: a plain
+   * status row in the Account section, linking to its status screen. For an
+   * applicant that is `access.affiliateApplication`; an account offered the
+   * workspace whose record is not approved (an administrator's) keeps its row.
+   */
+  const affiliateStatusRow =
+    access.affiliateApplication ?? (access.affiliate && affiliateApplication ? affiliateApplication.status : null);
 
   const savedItems = wishlist.data?.items ?? [];
   const savedCount = wishlist.data?.total ?? 0;
@@ -904,26 +932,15 @@ export default function ProfileScreen() {
           </View>
         )}
 
-        {/* ------------------------------------------------------------- do more */}
-        {!isSeller || affiliateApplication ? (
+        {/* ----------------------------------------------- the seller side, no shop yet */}
+        {sellEntry ? (
           <View style={styles.pair}>
-            {!isSeller ? (
-              <OpportunityTile
-                label={`Sell on ${APP_NAME}`}
-                hint="Apply to sell to retail and business buyers"
-                onPress={() => open('/vendor/onboarding')}
-                testID="profile-sell"
-              />
-            ) : null}
-            {/* Nobody joins from here: applying is on Create Account only. */}
-            {affiliateApplication ? (
-              <OpportunityTile
-                label="Affiliate application"
-                hint={affiliateLabel(affiliateApplication.status)}
-                onPress={() => open('/affiliate')}
-                testID="profile-affiliate-application"
-              />
-            ) : null}
+            <OpportunityTile
+              label={`Sell on ${APP_NAME}`}
+              hint="Apply to sell to retail and business buyers"
+              onPress={() => open('/vendor/onboarding')}
+              testID="profile-sell"
+            />
           </View>
         ) : null}
 
@@ -945,6 +962,16 @@ export default function ProfileScreen() {
               onPress={() => router.push('/account/security')}
               testID="profile-security"
             />
+            {/* An affiliate application's status — a row, not an invitation. Nobody joins from here: applying is on Create Account only. */}
+            {affiliateStatusRow ? (
+              <ListRow
+                label="Affiliate application"
+                description={affiliateLabel(affiliateStatusRow)}
+                icon="percent"
+                onPress={() => open('/affiliate')}
+                testID="profile-affiliate-application"
+              />
+            ) : null}
             {/* Phase 3. Apply for (or see the status of) business buying, on this account. */}
             <ListRow
               label="Business buyer"

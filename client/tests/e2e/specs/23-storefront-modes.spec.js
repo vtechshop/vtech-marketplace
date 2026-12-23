@@ -56,7 +56,9 @@ test.describe('retail: a customer storefront', () => {
     await expect(button).toHaveAttribute('aria-expanded', 'true');
     const menu = page.getByRole('navigation', { name: 'Workspaces' });
     await expect(menu.getByRole('link', { name: /^dashboard/i })).toBeVisible();
-    await expect(menu.getByRole('link', { name: /^sell/i })).toBeVisible();
+    // Shopping only: a Customer is invited neither to sell nor to the affiliate programme.
+    await expect(menu.getByRole('link', { name: /^sell/i })).toHaveCount(0);
+    await expect(menu.getByRole('link', { name: /^affiliate/i })).toHaveCount(0);
     // A retail customer cannot raise RFQs, so Procurement is not offered.
     await expect(menu.getByRole('link', { name: /^procurement/i })).toHaveCount(0);
 

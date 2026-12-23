@@ -2,8 +2,8 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/features/auth/useAuth';
 import { useMySeller } from '@/features/vendor/useVendor';
-import { PERMISSIONS, ROLES } from '@/constants/roles';
-import { accountTypeLabel } from '@/lib/accountType';
+import { PERMISSIONS } from '@/constants/roles';
+import { accountTypeLabel, workspaceAccess } from '@/lib/accountType';
 import { useAffiliateProfile } from '@/features/affiliate/useAffiliate';
 import { NotificationBell } from '@/features/notifications/NotificationBell';
 import { MessagesMenu } from '@/features/b2b/MessagesMenu';
@@ -31,11 +31,11 @@ import { useShoppingMode } from './useShoppingMode';
  * The row a shopper sees is the storefront's: Home, Products, Orders, Saved,
  * Account. Everything that is a WORKSPACE rather than shopping — the account
  * dashboard, procurement, selling, the affiliate programme, earnings, the
- * console — sits in the "Workspaces" menu at the end of the row. Nothing was
- * removed and no gate changed: each link keeps exactly the permission and
- * seller checks it had, and the menu only appears when at least one of them
- * passes. What changed is that a retail header no longer reads like an admin
- * dashboard's.
+ * console — sits in the "Workspaces" menu at the end of the row. Each link
+ * keeps its permission check, and the account-type ones (Sell, Affiliate,
+ * Earnings, Procurement) also answer to `workspaceAccess`, so an account sees
+ * only its own type's workspaces. The menu only appears when at least one
+ * passes; a retail header no longer reads like an admin dashboard's.
  */
 const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
@@ -59,6 +59,11 @@ const NAV_LINKS = [
  * locates — "Seller"), and `section` when the workspace covers more than the
  * item's own path (the console item opens /admin/dashboard, the console is
  * all of /admin).
+ *
+ * `workspace` names the key of `workspaceAccess` (lib/accountType.js) that
+ * must be true for the item to show: ONE rule, by account type, shared with
+ * the app. A Vendor is never offered Affiliate, an Affiliate never Seller or
+ * seller Earnings, a Customer neither, a Business buyer only Procurement.
  */
 const WORKSPACE_LINKS = [
   { to: '/dashboard', label: 'Dashboard', requiresAuth: true, description: 'Your account at a glance' },
@@ -69,25 +74,29 @@ const WORKSPACE_LINKS = [
     label: 'Procurement',
     requiresAuth: true,
     permission: PERMISSIONS.B2B_QUOTE_REQUEST,
+    workspace: 'procurement',
     description: 'Wholesale RFQs, quotations and orders',
     // Requests waiting on this buyer, from the procurement summary.
     counts: 'action',
   },
+  // A seller account's workspace. Not an invitation: a customer starts selling
+  // from Create Account or /vendor, not from this menu.
   {
     to: '/vendor',
     label: 'Sell',
     activeLabel: 'Seller',
     requiresAuth: true,
+    workspace: 'seller',
     description: 'Sell on this marketplace',
   },
-  // Phase H. Shown only to an account that HAS an affiliate application or
-  // account (any status): it is where they follow it. Nobody joins from here;
-  // the one place to apply is the Create Account page.
+  // Phase H. An affiliate account's workspace. An applicant follows their
+  // application from the account page instead (Profile's status row); nobody
+  // joins from here — the one place to apply is the Create Account page.
   {
     to: '/affiliate',
     label: 'Affiliate',
     requiresAuth: true,
-    affiliateProgramme: true,
+    workspace: 'affiliate',
     description: 'Referrals and commission',
   },
   // Phase K. A seller's earnings sit beside their catalogue rather than inside
@@ -101,8 +110,9 @@ const WORKSPACE_LINKS = [
     // ...and only once the account actually IS a seller. The permission comes
     // from the VENDOR role, which an account can hold with no SellerProfile
     // behind it; offering that account an Earnings tab leads to a page the API
-    // refuses. `Sell` above stays ungated — that is the way in.
-    requiresSeller: true,
+    // refuses. `workspaceAccess().sellerEarnings` asks both, and never for an
+    // Affiliate account.
+    workspace: 'sellerEarnings',
   },
   // Phase J. One link into the console; the console has its own navigation.
   // Gated on the same permission the server puts in front of the whole /admin
@@ -406,19 +416,18 @@ export function Navbar() {
    * does not, whatever their token permits.
    */
   const { data: sellerState } = useMySeller();
-  // An applicant (pending, rejected, closed) holds no affiliate role, but still
-  // needs the way back to the status of their application.
   const affiliateState = useAffiliateProfile();
-  const hasAffiliateApplication = Boolean(affiliateState.data?.isRegistered);
   const isSeller = sellerState?.isSeller ?? Boolean(sellerState?.seller);
+  // Which workspaces this account type is offered — the one rule, shared with the app.
+  const access = workspaceAccess(user, {
+    isSeller,
+    affiliateRecord: affiliateState.data?.isRegistered ? affiliateState.data.affiliate : null,
+  });
 
   const allowed = (link) =>
     (!link.requiresAuth || isAuthenticated) &&
     (!link.permission || hasPermission(link.permission)) &&
-    (!link.requiresSeller || isSeller) &&
-    (!link.affiliateProgramme ||
-      Boolean(user?.roles?.includes(ROLES.AFFILIATE)) ||
-      hasAffiliateApplication);
+    (!link.workspace || access[link.workspace] === true);
   const visibleLinks = NAV_LINKS.filter(allowed);
   const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
 

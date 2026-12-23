@@ -10,7 +10,10 @@ import { Badge } from '@/components/ui/Badge';
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
-import { accountTypeLabel } from '@/lib/accountType';
+import { accountTypeLabel, workspaceAccess } from '@/lib/accountType';
+import { useMySeller } from '@/features/vendor/useVendor';
+import { useAffiliateProfile } from '@/features/affiliate/useAffiliate';
+import { affiliateLabel } from '@/features/affiliate/commissionDisplay';
 import { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 import { LIMITS, checkFirstName, checkIndianMobile, checkLastName } from '@/lib/fieldRules';
@@ -109,6 +112,17 @@ export function Profile() {
   const verified = Boolean(user?.emailVerified);
   // One account type, never a list of roles: shopping is every account's, not a badge.
   const accountType = accountTypeLabel(user);
+  /**
+   * An affiliate APPLICANT's own application: a status row here, in the account
+   * area, linking to its status page — never a workspace in the menu. Decided
+   * by `workspaceAccess`, the rule the menu and the app use.
+   */
+  const { data: sellerState } = useMySeller();
+  const { data: affiliateState } = useAffiliateProfile();
+  const { affiliateApplication } = workspaceAccess(user, {
+    isSeller: sellerState?.isSeller ?? Boolean(sellerState?.seller),
+    affiliateRecord: affiliateState?.isRegistered ? affiliateState.affiliate : null,
+  });
   // The same initial the header shows for this account — nothing uploaded, nothing invented.
   const initial = (user?.fullName ?? user?.firstName ?? user?.email ?? '?').trim().charAt(0).toUpperCase();
 
@@ -230,6 +244,17 @@ export function Profile() {
                   {accountType}
                 </Badge>
               </SummaryRow>
+              {affiliateApplication && (
+                <SummaryRow label="Affiliate application">
+                  <Link
+                    to="/affiliate"
+                    className="font-semibold text-brand-700"
+                    data-testid="affiliate-application-status"
+                  >
+                    {affiliateLabel(affiliateApplication)}
+                  </Link>
+                </SummaryRow>
+              )}
               <SummaryRow label="Email verified">
                 <span className={verified ? 'font-semibold text-success' : 'font-semibold text-warning'}>
                   {verified ? 'Yes' : 'Not yet'}

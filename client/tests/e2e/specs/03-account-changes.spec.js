@@ -27,17 +27,6 @@ async function registerCustomer(page, tag) {
   return email;
 }
 
-/**
- * Selling and the affiliate programme are workspaces, not shopping, so the
- * header keeps them behind its "Workspaces" menu. The links, and their gates,
- * are unchanged; this opens the menu they are in.
- */
-async function openWorkspaces(page) {
-  const button = page.locator('header').getByRole('button', { name: /^workspaces/i });
-  await button.click();
-  await expect(button).toHaveAttribute('aria-expanded', 'true');
-}
-
 /** In-app navigation, as a link click would do it — no reload, so no fresh session. */
 async function navigateInApp(page, path) {
   await page.evaluate((to) => {
@@ -75,8 +64,10 @@ test.describe('an account that changes mid-session', () => {
   test('a new seller can open the seller workspace without reloading', async ({ page }) => {
     await registerCustomer(page, 'seller');
 
-    await openWorkspaces(page);
-    await page.getByRole('navigation').getByRole('link', { name: /^sell$/i }).click();
+    // A Customer's Workspaces menu offers no "Sell" (owner's rule: no
+    // invitations); the seller application is reached at /vendor, as the
+    // Create Account page and the Seller Terms link it.
+    await navigateInApp(page, '/vendor');
     const businessName = page.getByLabel(/business name/i);
     await expect(businessName, 'the Become-a-seller form never rendered').toBeVisible({ timeout: 20_000 });
 
@@ -126,8 +117,7 @@ test.describe('an account that changes mid-session', () => {
       if (/\/api\/v1\/vendor\/notifications/.test(request.url())) asked.push(request.url());
     });
 
-    await openWorkspaces(page);
-    await page.getByRole('navigation').getByRole('link', { name: /^sell$/i }).click();
+    await navigateInApp(page, '/vendor');
     await expect(page.getByLabel(/business name/i)).toBeVisible({ timeout: 20_000 });
     await settled(page);
 
