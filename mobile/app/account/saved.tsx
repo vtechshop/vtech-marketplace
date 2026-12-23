@@ -1,6 +1,6 @@
 import React from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../../src/components/SizedImage';
 import { Stack, useRouter } from 'expo-router';
 import {
   useMoveToCart,
@@ -58,8 +58,9 @@ function SavedRow({ entry }: { entry: SavedItem }) {
       <Row gap={spacing.md} align="flex-start">
         <View style={styles.thumbnail}>
           {product?.image ? (
-            <Image
-              source={{ uri: product.image }}
+            <SizedImage
+              uri={product.image}
+              displayWidth={72}
               style={{ width: '100%', height: '100%' }}
               contentFit="contain"
               transition={150}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from './SizedImage';
 import { useRouter } from 'expo-router';
 import { useSpacePlacements } from '../features/spaces/useSpacePlacements';
 import { formatMoney } from '../lib/money';
@@ -54,8 +54,9 @@ export function SponsoredSpaceArea({
         return (
           <Card key={space.id} style={{ gap: spacing.md }} testID={`sponsored-space-${space.id}`}>
             {picture ? (
-              <Image
-                source={{ uri: picture }}
+              <SizedImage
+                uri={picture}
+                screenFraction={1}
                 style={styles.picture}
                 contentFit="cover"
                 transition={150}

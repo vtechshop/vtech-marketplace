@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from './SizedImage';
 import { useRouter } from 'expo-router';
 import { AppText, Badge, Button, Row, Sheet, colors, radius, spacing } from '../ui';
 import { useAuth } from '../auth/AuthProvider';
@@ -56,8 +56,9 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
     <View style={{ gap: spacing.md }}>
       <View style={styles.imageWrap}>
         {image ? (
-          <Image
-            source={{ uri: image }}
+          <SizedImage
+            uri={image}
+            screenFraction={1}
             style={styles.image}
             contentFit="contain"
             cachePolicy="memory-disk"

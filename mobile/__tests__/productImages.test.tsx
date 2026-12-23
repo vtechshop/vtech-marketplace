@@ -10,7 +10,9 @@ import { render, screen } from '@testing-library/react-native';
  * A product has ONE image set (`server/src/models/Product.js`: `media`), shared
  * by its retail and its wholesale listing. A card shows the first IMAGE in it —
  * the website's rule (`features/catalog/ProductCard.jsx`) — and uses its URL
- * exactly as the server sent it: nothing is made up, and no host is invented.
+ * as the server sent it: nothing is made up, and no host is invented. The one
+ * change is a Cloudinary delivery size (`lib/imageSize.ts`), so a card does
+ * not download the full upload; take that away and the URL is the server's.
  * A product with no image is still shown, on the plain fallback.
  */
 const mockImages: { uri?: string }[] = [];
@@ -68,6 +70,8 @@ const mount = async (ui: React.ReactElement) => {
   await render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 };
 const lastImage = () => mockImages[mockImages.length - 1]?.uri;
+/** The URL with the delivery size taken out — the server's URL, if nothing else changed. */
+const original = (url: string | undefined) => url?.replace(/\/upload\/c_limit,w_\d+,f_auto,q_auto\//, '/upload/');
 
 beforeEach(() => {
   mockImages.length = 0;
@@ -87,7 +91,8 @@ describe('the retail card', () => {
         ])}
       />,
     );
-    expect(lastImage()).toBe(photo);
+    expect(lastImage()).not.toBe(photo);
+    expect(original(lastImage())).toBe(photo);
   });
 
   it('a product with no image is still shown, on the plain fallback — no picture is made up', async () => {
@@ -101,7 +106,7 @@ describe('retail and wholesale show the SAME picture of the same product', () =>
   it.each([
     ['an uploaded photo (absolute https)', 'https://res.cloudinary.com/demo/image/upload/v1/products/helmet.jpg'],
     ['a path the server sent as it is (relative)', '/products/aud-a-helm-01.svg'],
-  ])('%s: used exactly as sent, on both cards', async (_name, url) => {
+  ])('%s: the server\'s picture, on both cards', async (_name, url) => {
     const item = product('c', [media('IMAGE', url)]);
 
     await mount(<ProductCard product={item} />);
@@ -111,8 +116,10 @@ describe('retail and wholesale show the SAME picture of the same product', () =>
     await mount(<WholesaleProductCard product={item} layout="grid" />);
     const wholesaleGrid = lastImage();
 
-    expect(retail).toBe(url);
-    expect(wholesaleList).toBe(url);
-    expect(wholesaleGrid).toBe(url);
+    expect(original(retail)).toBe(url);
+    expect(original(wholesaleList)).toBe(url);
+    expect(original(wholesaleGrid)).toBe(url);
+    // A path that is not a Cloudinary upload is not touched at all.
+    if (url.startsWith('/')) expect([retail, wholesaleList, wholesaleGrid]).toEqual([url, url, url]);
   });
 });

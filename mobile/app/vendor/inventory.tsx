@@ -6,7 +6,7 @@ import {
   StyleSheet,
   View,
 } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../../src/components/SizedImage';
 import { Stack, useRouter } from 'expo-router';
 import { ApiError } from '../../src/api/client';
 import { useAuth } from '../../src/auth/AuthProvider';
@@ -121,8 +121,9 @@ export default function VendorInventory() {
     <Card testID={`inventory-${item.productId}`}>
       <Row align="flex-start" gap={spacing.md}>
         {item.product?.image ? (
-          <Image
-            source={{ uri: item.product.image }}
+          <SizedImage
+            uri={item.product.image}
+            displayWidth={48}
             style={styles.thumb}
             contentFit="cover"
             transition={150}

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from '../SizedImage';
 import { AppText, colors, radius, spacing } from '../../ui';
 import { STOCK_LABELS, stockState, type StockState } from '../../features/orders/orderDisplay';
 
@@ -36,8 +36,9 @@ export function LineThumb({
       importantForAccessibility="no-hide-descendants"
     >
       {uri ? (
-        <Image
-          source={{ uri }}
+        <SizedImage
+          uri={uri}
+          displayWidth={size}
           style={styles.image}
           contentFit="contain"
           transition={150}

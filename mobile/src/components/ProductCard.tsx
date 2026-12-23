@@ -1,6 +1,6 @@
 import React from 'react';
 import { Pressable, View, StyleSheet } from 'react-native';
-import { Image } from 'expo-image';
+import { SizedImage } from './SizedImage';
 import { useRouter } from 'expo-router';
 import { AppText, Badge, Button, Card, Row, colors, spacing, radius } from '../ui';
 import { useAddProductToCart } from '../features/commerce/useAddProductToCart';
@@ -65,7 +65,7 @@ export function ProductCard({
   // The product's own first picture: the first IMAGE in its media, as the
   // website's card takes it (`features/catalog/ProductCard.jsx`) — not the first
   // public entry of any kind, which could be a video or a document. The URL is
-  // used exactly as the server sent it.
+  // the server's; `SizedImage` only asks Cloudinary for it at the card's size.
   const image = product.media?.find((m) => m.kind === 'IMAGE' && m.url)?.url ?? null;
 
   const open = onPress ?? (() => router.push(`/product/${product.id}`));
@@ -89,8 +89,9 @@ export function ProductCard({
     >
       <View style={styles.imageWrap}>
         {image ? (
-          <Image
-            source={{ uri: image }}
+          <SizedImage
+            uri={image}
+            screenFraction={0.5}
             style={styles.image}
             // expo-image caches to disk and decodes off the JS thread, which
             // is what keeps a long product list scrolling at 60fps.
