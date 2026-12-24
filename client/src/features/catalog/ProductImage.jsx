@@ -1,5 +1,15 @@
 import { useState } from 'react';
 import { cn } from '@/lib/cn';
+import { sizedImageProps } from '@/lib/imageSize';
+
+/**
+ * How wide the picture is drawn, for the browser to choose a size from
+ * (`srcset`). A catalogue card is half the screen on a phone and a fifth of it
+ * on a wide desktop; a `compact` thumbnail is under 100 pixels. A caller that
+ * draws it larger (a product page, a quick view) passes its own `sizes`.
+ */
+const CARD_SIZES = '(min-width: 1280px) 20vw, (min-width: 768px) 33vw, 50vw';
+const THUMBNAIL_SIZES = '96px';
 
 /**
  * A product image that fails quietly.
@@ -22,6 +32,10 @@ import { cn } from '@/lib/cn';
  * `fit="contain"` shows the whole photograph inside the box instead of filling
  * it — for catalogue tiles, where cropping cuts the top off a machine shot on a
  * white background. The default stays `cover`, as every other caller expects.
+ *
+ * SIZED. A Cloudinary picture is asked for at the size it is drawn, not as the
+ * seller uploaded it (`lib/imageSize`). If the sized copy cannot be loaded, the
+ * original URL is tried; only when that fails too does the tile above show.
  */
 export function ProductImage({
   src,
@@ -31,8 +45,10 @@ export function ProductImage({
   label = 'No image',
   compact = false,
   fit = 'cover',
+  sizes,
 }) {
   const [failedSrc, setFailedSrc] = useState(null);
+  const [sizedFailedSrc, setSizedFailedSrc] = useState(null);
 
   if (!src || failedSrc === src) {
     return (
@@ -56,13 +72,19 @@ export function ProductImage({
     );
   }
 
+  const picture = sizedImageProps(src, {
+    sizes: sizes ?? (compact ? THUMBNAIL_SIZES : CARD_SIZES),
+    failed: sizedFailedSrc === src,
+  });
+
   return (
     <img
-      src={src}
+      {...picture}
       alt={alt}
       loading={loading}
       decoding="async"
-      onError={() => setFailedSrc(src)}
+      // The sized copy first; then the original; then the tile.
+      onError={() => (picture.srcSet ? setSizedFailedSrc(src) : setFailedSrc(src))}
       className={cn('size-full', fit === 'contain' ? 'object-contain' : 'object-cover', className)}
     />
   );

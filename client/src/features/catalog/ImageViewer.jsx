@@ -70,7 +70,7 @@ export function ImageViewer({ images, index, name, onChange, onClose }) {
       </div>
 
       <div className="relative min-h-0 flex-1 p-4 sm:p-10">
-        <ProductImage src={image?.url} alt={image?.alt || name} fit="contain" loading="eager" />
+        <ProductImage src={image?.url} alt={image?.alt || name} fit="contain" loading="eager" sizes="100vw" />
 
         {count > 1 && (
           <>

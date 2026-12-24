@@ -46,11 +46,9 @@ export function SponsoredSpaceArea({ placement, categoryId, className }) {
           className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-4 sm:flex-row sm:items-center"
         >
           {sponsored.imageUrl ? (
-            <img
-              src={sponsored.imageUrl}
-              alt=""
-              className="h-32 w-full rounded-lg object-cover sm:h-24 sm:w-48"
-            />
+            <div className="h-32 w-full overflow-hidden rounded-lg sm:h-24 sm:w-48">
+              <ProductImage src={sponsored.imageUrl} alt="" sizes="(min-width: 640px) 192px, 100vw" />
+            </div>
           ) : (
             sponsored.product && (
               <div className="h-32 w-full sm:h-24 sm:w-48">

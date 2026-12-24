@@ -147,6 +147,7 @@ export function WholesaleProductDetail() {
               alt={images[activeImage]?.alt || product.name}
               loading="eager"
               label="No image available"
+              sizes="(min-width: 1024px) 50vw, 100vw"
             />
           </div>
           {images.length > 1 && (

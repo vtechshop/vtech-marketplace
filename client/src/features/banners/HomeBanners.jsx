@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Skeleton } from '@/components/ui/Skeleton';
+import { sizedImageProps } from '@/lib/imageSize';
 import { useStorefrontBanners } from './useBanners';
 
 /**
@@ -41,15 +42,18 @@ export const AUTO_ADVANCE_MS = 5000;
 
 function Slide({ banner, index, total, frameRef, productPath }) {
   const ratio = banner.width && banner.height ? Math.max(banner.width / banner.height, 1 / TALLEST) : 3;
+  // Asked for at the page's width (`lib/imageSize`); the original if that copy fails.
+  const [sizedFailed, setSizedFailed] = useState(false);
   const image = (
     <img
-      src={banner.imageUrl}
+      {...sizedImageProps(banner.imageUrl, { sizes: '100vw', failed: sizedFailed, fallbackWidth: 1280 })}
       alt={banner.altText}
       // The first banner is what the page opens on; the rest can wait.
       loading={index === 0 ? 'eager' : 'lazy'}
       decoding="async"
       className="size-full object-contain"
       draggable={false}
+      onError={() => setSizedFailed(true)}
     />
   );
 
