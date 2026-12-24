@@ -313,7 +313,8 @@ export function useSponsored(categoryId?: string) {
     queryKey: [...catalogKeys.all, 'sponsored', categoryId ?? 'all'],
     queryFn: ({ signal }) =>
       api.get<{ sponsored: SponsoredPlacement[]; disclosure: string }>(ENDPOINTS.ads.sponsored, {
-        params: { category: categoryId },
+        // `categoryId`, as the server's query schema names it (and the web sends).
+        params: { categoryId },
         signal,
       }),
     staleTime: 60_000,
