@@ -5,6 +5,8 @@ import AssistantUsage from '../../models/AssistantUsage.js';
 import { TOOL_DECLARATIONS, runTool } from './tools.js';
 import { assistantProviderFor } from './providers.js';
 import { TOPIC, TOPIC_REPLIES, topicOf } from './topicGate.js';
+import { isFeatureEnabled } from '../featureSwitches.service.js';
+import { FEATURES } from '../../constants/featureSwitches.js';
 
 /**
  * ==========================================================================
@@ -119,8 +121,17 @@ async function returnQuestion(userId, now = new Date()) {
  * Status and asking
  * ========================================================================== */
 
+/**
+ * On only when BOTH say so: the deployment (AI_ASSISTANT_PROVIDER, which also
+ * picks the provider) and the platform's Ask AI switch (SaaS S2, ON unless an
+ * administrator turned it off).
+ */
+async function assistantOn() {
+  return env.aiAssistantEnabled && (await isFeatureEnabled(FEATURES.ASK_AI));
+}
+
 export async function getStatus(userId) {
-  const enabled = env.aiAssistantEnabled;
+  const enabled = await assistantOn();
   const dailyLimit = env.AI_ASSISTANT_DAILY_LIMIT;
   const used = enabled ? await usedToday(userId) : 0;
   return {
@@ -146,7 +157,7 @@ function toContents(messages) {
  * @param {{ role: 'user'|'assistant', text: string }[]} messages  already validated
  */
 export async function ask(userId, messages) {
-  const provider = env.aiAssistantEnabled ? assistantProviderFor(env.AI_ASSISTANT_PROVIDER) : null;
+  const provider = (await assistantOn()) ? assistantProviderFor(env.AI_ASSISTANT_PROVIDER) : null;
   if (!provider) {
     throw ApiError.serviceUnavailable('Ask AI is not switched on yet. Please contact support.', {
       code: 'ASSISTANT_OFF',

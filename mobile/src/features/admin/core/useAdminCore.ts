@@ -20,6 +20,7 @@ import type {
   AdminUser,
   AuditEntry,
   CategoryPayload,
+  FeatureSwitch,
   PendingProduct,
   PlatformSettings,
   ProductReviewDetail,
@@ -73,6 +74,7 @@ export const adminKeys = {
   dispute: (id: string) => ['admin', 'dispute', id] as const,
   audit: (params: Params) => ['admin', 'audit', params] as const,
   settings: () => ['admin', 'settings'] as const,
+  features: () => ['admin', 'features'] as const,
 };
 
 /** Unwraps the standard paginated envelope: `data` is the array, `meta` the counts. */
@@ -463,4 +465,23 @@ export function useAdminSettings(enabled = true) {
 export const useUpdateSettings = () =>
   useAdminMutation((patch: SettingsPatch) =>
     api.patch<{ settings: PlatformSettings }>(ADMIN_ENDPOINTS.settings, patch),
+  );
+
+/**
+ * SaaS S2. The platform feature switches, as the server resolved them — the
+ * website's `useAdminFeatures`. What a switch does is enforced on the server.
+ */
+export function useAdminFeatures(enabled = true) {
+  return useQuery({
+    queryKey: adminKeys.features(),
+    queryFn: async ({ signal }) =>
+      (await api.get<{ features: FeatureSwitch[] }>(ADMIN_ENDPOINTS.features, { signal })).features,
+    enabled,
+  });
+}
+
+/** One switch per call, as on the website. */
+export const useSetFeature = () =>
+  useAdminMutation(({ key, enabled }: { key: string; enabled: boolean }) =>
+    api.patch<{ changed: boolean; features: FeatureSwitch[] }>(ADMIN_ENDPOINTS.featureByKey(key), { enabled }),
   );

@@ -51,6 +51,8 @@ export const PERMISSIONS = {
   AUDIT_LOG_READ: 'audit:log:read',
   PLATFORM_SETTINGS_READ: 'platform:settings:read',
   PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
+  /** SaaS S2. Turn platform features on and off (Feature controls). */
+  PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
   SETTLEMENT_READ_ANY: 'settlement:read:any',
   PAYOUT_READ_ANY: 'payout:read:any',
   RECONCILIATION_MANAGE: 'reconciliation:manage',
@@ -83,7 +85,7 @@ export function useCan(permission: string): boolean {
  * The console's screens — `components/layout/adminSections.js`
  * ========================================================================== */
 
-export type AdminGroupKey = 'overview' | 'marketplace' | 'commerce' | 'money' | 'operations' | 'system';
+export type AdminGroupKey = 'overview' | 'marketplace' | 'commerce' | 'money' | 'operations' | 'platform' | 'system';
 
 /** The headings, in the order the website's console navigation shows them. */
 export const ADMIN_GROUPS: { key: AdminGroupKey; label: string }[] = [
@@ -92,6 +94,7 @@ export const ADMIN_GROUPS: { key: AdminGroupKey; label: string }[] = [
   { key: 'commerce', label: 'Commerce' },
   { key: 'money', label: 'Money' },
   { key: 'operations', label: 'Operations' },
+  { key: 'platform', label: 'Platform' },
   { key: 'system', label: 'System' },
 ];
 
@@ -137,6 +140,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/notification-delivery', label: 'Delivery', group: 'operations', permission: PERMISSIONS.NOTIFICATION_READ_ANY },
   { to: '/admin/notification-templates', label: 'Templates', group: 'operations', permission: PERMISSIONS.NOTIFICATION_TEMPLATE_MANAGE },
   { to: '/admin/audit', label: 'Audit', group: 'operations', permission: PERMISSIONS.AUDIT_LOG_READ },
+  // SaaS S2. Read on PLATFORM_SETTINGS_READ; changing a switch needs PLATFORM_FEATURES_MANAGE.
+  { to: '/admin/features', label: 'Feature controls', group: 'platform', permission: PERMISSIONS.PLATFORM_SETTINGS_READ },
   { to: '/admin/settings', label: 'Settings', group: 'system', permission: PERMISSIONS.PLATFORM_SETTINGS_READ },
 ];
 

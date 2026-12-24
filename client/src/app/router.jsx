@@ -140,6 +140,7 @@ const AdminAffiliateReview = lazy(() => import('@/pages/admin/AdminAffiliateRevi
 const AdminBusinessBuyers = lazy(() => import('@/pages/admin/AdminBusinessBuyers'));
 const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
+const AdminFeatureControls = lazy(() => import('@/pages/admin/AdminFeatureControls'));
 const AdminOrders = lazy(() =>
   import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminOrders })),
 );
@@ -675,6 +676,11 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
             children: [{ path: 'admin/settings', element: withSuspense(AdminSettings) }],
+          },
+          // SaaS S2. Seen on PLATFORM_SETTINGS_READ; switching needs PLATFORM_FEATURES_MANAGE.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
+            children: [{ path: 'admin/features', element: withSuspense(AdminFeatureControls) }],
           },
 
           /**

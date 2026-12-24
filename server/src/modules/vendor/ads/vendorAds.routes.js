@@ -3,6 +3,8 @@ import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
+import { FEATURES } from '../../../constants/featureSwitches.js';
+import { requireFeature } from '../../../services/featureSwitches.service.js';
 import * as controller from './vendorAds.controller.js';
 import {
   campaignIdSchema,
@@ -36,7 +38,13 @@ router.use(requireSellerContext, authorize(PERMISSIONS.SPONSORSHIP_MANAGE));
 router
   .route('/campaigns')
   .get(validate({ query: listCampaignsSchema }), controller.listCampaigns)
-  .post(validate({ body: createCampaignSchema }), controller.createCampaign);
+  // SaaS S2: no NEW campaign while Sponsor Ads is switched off. Reading,
+  // editing, pausing and ending existing ones stay open.
+  .post(
+    requireFeature(FEATURES.SPONSOR_ADS),
+    validate({ body: createCampaignSchema }),
+    controller.createCampaign,
+  );
 
 router
   .route('/campaigns/:campaignId')
@@ -48,6 +56,7 @@ router
 
 router.post(
   '/campaigns/:campaignId/submit',
+  requireFeature(FEATURES.SPONSOR_ADS),
   validate({ params: campaignIdSchema }),
   controller.submitCampaign,
 );

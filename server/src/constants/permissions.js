@@ -214,6 +214,12 @@ export const PERMISSIONS = Object.freeze({
   AFFILIATE_READ_ANY: 'affiliate:read:any',
   /** Read platform settings without being able to change them. */
   PLATFORM_SETTINGS_READ: 'platform:settings:read',
+  /**
+   * SaaS S2. Turn platform features on and off (`constants/featureSwitches.js`).
+   * Its own permission rather than PLATFORM_SETTINGS_MANAGE: switching Sponsor
+   * Ads off hides every paid placement at once, a decision of its own.
+   */
+  PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
 
   /* ---------------------------------------------------------------------- *
    * Phase K — settlement and payout.

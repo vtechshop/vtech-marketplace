@@ -4,6 +4,8 @@ import SpaceBooking from '../models/SpaceBooking.js';
 import Product from '../models/Product.js';
 import productService from './product.service.js';
 import { periodOf } from './spaceAuction.service.js';
+import { isFeatureEnabled } from './featureSwitches.service.js';
+import { FEATURES } from '../constants/featureSwitches.js';
 import {
   BOOKING_DISPLAY_STATUS,
   BOOKING_PAYMENT_STATUS,
@@ -115,6 +117,10 @@ function publicPlacement(booking, product) {
  * @param {string} [categoryId]  required for CATEGORY, ignored for HOME
  */
 export async function serveForPlacement({ placement, categoryId = null, now = new Date() } = {}) {
+  // SaaS S2. Sponsor Ads switched off: no space is shown. Bookings, payments
+  // and approved artwork are untouched, and show again when it is switched on.
+  if (!(await isFeatureEnabled(FEATURES.SPONSOR_ADS))) return [];
+
   const spaceFilter = { placement, isActive: true };
 
   if (placement === SPACE_PLACEMENT.CATEGORY) {

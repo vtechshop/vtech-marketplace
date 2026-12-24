@@ -39,6 +39,7 @@ export const adminKeys = {
   dispute: (id) => ['admin', 'dispute', id],
   audit: (params) => ['admin', 'audit', params],
   settings: () => ['admin', 'settings'],
+  features: () => ['admin', 'features'],
 };
 
 /** Unwraps the standard paginated envelope: `data` is the array, `meta` the counts. */
@@ -292,3 +293,18 @@ export function useAdminSettings() {
 
 export const useUpdateSettings = () =>
   useAdminMutation((patch) => api.patch(ENDPOINTS.admin.settings, patch));
+
+/**
+ * SaaS S2. The platform feature switches, as the server resolved them. What a
+ * switch does is enforced on the server; this only shows and changes it.
+ */
+export function useAdminFeatures() {
+  return useQuery({
+    queryKey: adminKeys.features(),
+    queryFn: async () => (await api.get(ENDPOINTS.admin.features)).features,
+  });
+}
+
+/** One switch per call: `{ key, enabled }`. Answers `{ changed, features }`. */
+export const useSetFeature = () =>
+  useAdminMutation(({ key, enabled }) => api.patch(ENDPOINTS.admin.featureByKey(key), { enabled }));
