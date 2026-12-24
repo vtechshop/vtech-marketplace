@@ -40,57 +40,61 @@ export function SponsoredSpaceArea({ placement, categoryId, className }) {
 
   return (
     <section aria-label="Sponsored" className={className}>
-      {filled.map(({ space, sponsored }) => (
-        <article
-          key={space.id}
-          className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-4 sm:flex-row sm:items-center"
-        >
-          {sponsored.imageUrl ? (
-            <div className="h-32 w-full overflow-hidden rounded-lg sm:h-24 sm:w-48">
-              <ProductImage src={sponsored.imageUrl} alt="" sizes="(min-width: 640px) 192px, 100vw" />
-            </div>
-          ) : (
-            sponsored.product && (
-              <div className="h-32 w-full sm:h-24 sm:w-48">
-                <ProductImage product={sponsored.product} />
-              </div>
-            )
-          )}
+      {filled.map(({ space, sponsored }) => {
+        // The seller's artwork; without any, the product's own first picture —
+        // the same choice the mobile app makes. No picture at all draws none,
+        // rather than a "No image" tile inside an advertisement.
+        const picture =
+          sponsored.imageUrl ??
+          sponsored.product?.media?.find((asset) => asset.kind === 'IMAGE')?.url ??
+          null;
 
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2">
-              {/*
-                Labelled, always. The server states the disclosure in the
-                payload too, so a client that renders this cannot claim it did
-                not know what it was showing.
-              */}
-              <Badge tone="neutral">Sponsored</Badge>
-              {sponsored.headline && (
-                <span className="font-medium text-ink">{sponsored.headline}</span>
+        return (
+          <article
+            key={space.id}
+            className="flex flex-col gap-3 rounded-card border border-border-subtle bg-surface p-4 sm:flex-row sm:items-center"
+          >
+            {picture && (
+              <div className="h-32 w-full overflow-hidden rounded-lg sm:h-24 sm:w-48">
+                <ProductImage src={picture} alt="" sizes="(min-width: 640px) 192px, 100vw" />
+              </div>
+            )}
+
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {/*
+                  Labelled, always. The server states the disclosure in the
+                  payload too, so a client that renders this cannot claim it did
+                  not know what it was showing.
+                */}
+                <Badge tone="neutral">Sponsored</Badge>
+                {sponsored.headline && (
+                  <span className="font-medium text-ink">{sponsored.headline}</span>
+                )}
+              </div>
+
+              {sponsored.subtext && <p className="mt-1 text-sm text-muted">{sponsored.subtext}</p>}
+
+              {sponsored.product && (
+                <p className="mt-1 truncate text-sm text-ink">
+                  {sponsored.product.name}
+                  {sponsored.product.b2c?.retailPrice != null && (
+                    <span className="ml-2 text-muted">
+                      {formatMoney(sponsored.product.b2c.retailPrice)}
+                    </span>
+                  )}
+                </p>
               )}
             </div>
 
-            {sponsored.subtext && <p className="mt-1 text-sm text-muted">{sponsored.subtext}</p>}
-
             {sponsored.product && (
-              <p className="mt-1 truncate text-sm text-ink">
-                {sponsored.product.name}
-                {sponsored.product.b2c?.retailPrice != null && (
-                  <span className="ml-2 text-muted">
-                    {formatMoney(sponsored.product.b2c.retailPrice)}
-                  </span>
-                )}
-              </p>
+              <Link to={`/products/${sponsored.product.id}`} className="text-sm font-medium">
+                View product
+              </Link>
             )}
-          </div>
-
-          {sponsored.product && (
-            <Link to={`/products/${sponsored.product.id}`} className="text-sm font-medium">
-              View product
-            </Link>
-          )}
-        </article>
-      ))}
+          </article>
+        );
+      })}
     </section>
   );
 }
