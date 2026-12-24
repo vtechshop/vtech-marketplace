@@ -102,7 +102,13 @@ export function QuickViewShell({ product, onClose, children }) {
           <div className="grid sm:grid-cols-2">
             <div className="border-b border-border-subtle bg-white p-4 sm:border-b-0 sm:border-r sm:p-6">
               <div className="relative mx-auto h-[min(40dvh,20rem)] w-full sm:aspect-square sm:h-auto">
-                <ProductImage src={image?.url} alt={image?.alt || product.name} fit="contain" loading="eager" />
+                <ProductImage
+                  src={image?.url}
+                  alt={image?.alt || product.name}
+                  fit="contain"
+                  loading="eager"
+                  sizes="(min-width: 640px) 50vw, 100vw"
+                />
               </div>
             </div>
 
