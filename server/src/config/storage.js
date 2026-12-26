@@ -81,6 +81,8 @@ export const FOLDERS = Object.freeze({
    * only ever cite photos its own author uploaded (see replacement.service.js).
    */
   REPLACEMENT_EVIDENCE: 'orders/replacements',
+  /** SaaS S3. A store's logo and banner. Public: shown on the store's page. */
+  STORE_MEDIA: 'stores',
 });
 
 /** Folders whose contents are private, regardless of what a caller passes. */

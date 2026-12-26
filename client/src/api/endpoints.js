@@ -199,6 +199,12 @@ export const ENDPOINTS = Object.freeze({
     category: (categoryId) => `/spaces/category/${categoryId}`,
   },
 
+  // SaaS S3. Which feature switches are on (`{ key: boolean }`), public, so a
+  // screen whose feature is off can stay hidden. The server enforces anyway.
+  platform: {
+    features: '/platform/features',
+  },
+
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
     me: '/affiliate/me',
@@ -219,6 +225,14 @@ export const ENDPOINTS = Object.freeze({
 
   vendor: {
     notifications: notificationPaths('/vendor/notifications'),
+
+    // SaaS S3. The seller's own store (a DRAFT until store pages ship).
+    store: {
+      root: '/vendor/store',
+      slugCheck: '/vendor/store/slug-check',
+      slug: '/vendor/store/slug',
+      media: (kind) => `/vendor/store/media/${kind}`,
+    },
 
     // Phase I — the supplier's advertising desk.
     ads: {

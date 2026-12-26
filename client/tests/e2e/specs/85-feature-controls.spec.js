@@ -76,8 +76,11 @@ test('Feature controls is under Platform, with every switch in its starting stat
     await expect(stateOf(page, key), key).toHaveText(state);
   }
 
-  // Not built yet: the button is there but cannot be used.
-  for (const [key] of EXPECTED.slice(0, 6)) {
+  // Not built yet: the button is there but cannot be used. (`stores` is
+  // previewed on this test stack, FEATURE_PREVIEW in stack.mjs, so it can be
+  // switched here for spec 86; production ignores the preview list.)
+  await expect(toggleOf(page, 'stores')).toBeEnabled();
+  for (const [key] of EXPECTED.slice(1, 6)) {
     await expect(toggleOf(page, key), key).toBeDisabled();
   }
   await expect(toggleOf(page, 'sponsorAds')).toBeEnabled();

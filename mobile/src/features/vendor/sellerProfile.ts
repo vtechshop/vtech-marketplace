@@ -242,6 +242,8 @@ export const SELLER_PERMISSIONS = {
   SPONSORSHIP_MANAGE: 'sponsorship:manage',
   /** Retail replacement requests on the seller's own lines. */
   RETURN_MANAGE: 'return:manage',
+  /** SaaS S3. The seller's own store settings. */
+  STORE_MANAGE: 'store:manage',
 } as const;
 
 export interface SellerAccess {
@@ -253,6 +255,8 @@ export interface SellerAccess {
   ads: boolean;
   /** The replacement desk: an approved seller with `return:manage`. */
   replacements: boolean;
+  /** SaaS S3. Store settings; shown only while the platform's `stores` switch is on. */
+  store: boolean;
 }
 
 /**
@@ -279,6 +283,7 @@ export function useSellerAccess(seller: SellerProfile | null | undefined): Selle
     payments: canSell && has(SELLER_PERMISSIONS.SETTLEMENT_READ_OWN),
     ads: canSell && has(SELLER_PERMISSIONS.SPONSORSHIP_MANAGE),
     replacements: canSell && has(SELLER_PERMISSIONS.RETURN_MANAGE),
+    store: canSell && has(SELLER_PERMISSIONS.STORE_MANAGE),
   };
 }
 

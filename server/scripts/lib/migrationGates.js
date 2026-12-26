@@ -22,6 +22,9 @@ export const OWNER_GATED_MIGRATIONS = Object.freeze({
   '031-b2b-buyers-to-verification':
     'Moves existing business buyers into verification (changes account roles). ' +
     "Run only with the owner's go-ahead, after the dry run: node scripts/b2b-migration-031-dry-run.js",
+  '034-store-indexes':
+    'SaaS S3: builds the new stores collection indexes (writes no data). ' +
+    "Run with the owner's go-ahead, before the stores feature switch is turned on.",
 });
 
 /** `--allow=a,b --allow=c` → Set {a, b, c}. Anything else is ignored. */

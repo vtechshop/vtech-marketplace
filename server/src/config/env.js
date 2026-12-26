@@ -429,6 +429,14 @@ const envSchema = z.object({
   AI_ASSISTANT_DAILY_LIMIT: z.coerce.number().int().min(0).max(1_000).default(30),
   // How long one call to the model may take before the answer is abandoned.
   AI_ASSISTANT_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(60_000).default(20_000),
+
+  // --- Feature preview (SaaS) -----------------------------------------------
+  // Comma-separated feature switch keys (constants/featureSwitches.js) whose
+  // feature is still being built, made SWITCHABLE on this stack so it can be
+  // tried and tested. It switches nothing on by itself: an administrator still
+  // turns the switch on. IGNORED IN PRODUCTION, where an unfinished feature can
+  // never be switched on.
+  FEATURE_PREVIEW: z.string().trim().default(''),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -490,6 +498,13 @@ const env = Object.freeze({
   aiReviewImagesEnabled: parsed.data.AI_REVIEW_PROVIDER !== 'off' && parsed.data.AI_REVIEW_IMAGES === 'on',
   /** Whether "Ask AI" answers at all. */
   aiAssistantEnabled: parsed.data.AI_ASSISTANT_PROVIDER !== 'off',
+  /** FEATURE_PREVIEW as a list, and empty in production whatever it says. */
+  featurePreview:
+    parsed.data.NODE_ENV === 'production'
+      ? []
+      : parsed.data.FEATURE_PREVIEW.split(',')
+          .map((key) => key.trim())
+          .filter(Boolean),
 });
 
 /**

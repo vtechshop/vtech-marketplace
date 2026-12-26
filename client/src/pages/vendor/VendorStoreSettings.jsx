@@ -1,0 +1,588 @@
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Container } from '@/components/layout/Container';
+import { Card } from '@/components/ui/Card';
+import { Button } from '@/components/ui/Button';
+import { Input } from '@/components/ui/Input';
+import { Checkbox } from '@/components/ui/Checkbox';
+import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Skeleton } from '@/components/ui/Skeleton';
+import { ConfirmDialog } from '@/components/ui/Modal';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkIndianPhone,
+  checkPincode,
+  checkState,
+  checkText,
+} from '@/lib/fieldRules';
+import { validateForm } from '@/lib/validateForm';
+import {
+  useMyStore,
+  useRemoveStoreImage,
+  useReplaceStoreImage,
+  useSaveStore,
+  useSetStoreSlug,
+  useStoreSlugCheck,
+} from '@/features/stores/useMyStore';
+
+/**
+ * ==========================================================================
+ *  STORE SETTINGS (SaaS S3) — the seller's own store, as a DRAFT
+ * ==========================================================================
+ *
+ * The first visit sets the store up (the server makes it, named after the
+ * business). Nothing here is public yet: store pages come in a later step, so
+ * the store stays a DRAFT only its owner sees.
+ *
+ * Only reachable while the platform's `stores` switch is on. If it is off the
+ * server answers FEATURE_DISABLED and this page says so.
+ */
+
+// Mirrors server/src/constants/stores.js.
+const STORE_LIMITS = { nameMin: 2, nameMax: 60, descriptionMax: 500, slugMin: 3, slugMax: 40, bannerAltMax: 120 };
+const SLUG_FORMAT = /^[a-z0-9](?:[a-z0-9-]{1,38}[a-z0-9])$/;
+
+const IMAGE_RULES = {
+  logo: { label: 'Logo', maxBytes: 2 * 1024 * 1024, limit: '2 MB', help: 'Square works best. Up to 2 MB.' },
+  banner: {
+    label: 'Banner',
+    maxBytes: 4 * 1024 * 1024,
+    limit: '4 MB',
+    help: 'A wide picture for the top of your store page. Up to 4 MB.',
+  },
+};
+const ACCEPT = 'image/png,image/jpeg,image/webp';
+
+function formFrom(store) {
+  return {
+    name: store.name ?? '',
+    description: store.description ?? '',
+    email: store.contact?.email ?? '',
+    phone: store.contact?.phone ?? '',
+    addressLine: store.contact?.addressLine ?? '',
+    city: store.contact?.city ?? '',
+    state: store.contact?.state ?? '',
+    pincode: store.contact?.pincode ?? '',
+    showAddress: store.contact?.showAddress ?? false,
+  };
+}
+
+export function VendorStoreSettings() {
+  useDocumentTitle('Store settings');
+  const query = useMyStore();
+  const disabled = query.isError && query.error?.code === 'FEATURE_DISABLED';
+
+  return (
+    <Container className="flex max-w-4xl flex-col gap-6 py-8">
+      <header data-testid="store-page" className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">
+            Store settings
+          </h1>
+          <p className="mt-1 max-w-2xl text-sm text-muted">
+            Your own store on the marketplace: its name, address, contact details, logo and banner.
+          </p>
+        </div>
+        {query.isSuccess && (
+          <span data-testid="store-status">
+            <Badge tone="warning">{query.data.status === 'DRAFT' ? 'Draft' : query.data.status}</Badge>
+          </span>
+        )}
+      </header>
+
+      {query.isPending && (
+        <div className="flex flex-col gap-4" aria-label="Loading your store">
+          <Skeleton className="h-28 w-full rounded-2xl" />
+          <Skeleton className="h-96 w-full rounded-2xl" />
+        </div>
+      )}
+
+      {disabled && (
+        <div data-testid="store-disabled">
+          <Alert tone="info" title="Stores are not switched on yet">
+            Your own store page is coming soon. Nothing is lost while it is off.
+          </Alert>
+        </div>
+      )}
+
+      {query.isError && !disabled && (
+        <div data-testid="store-load-error">
+          <Alert tone="danger" title="Could not load your store">
+            {query.error.status === 403 ? (
+              <>
+                Stores belong to approved seller accounts.{' '}
+                <Link to="/vendor" className="font-semibold">
+                  Go to selling
+                </Link>
+                .
+              </>
+            ) : (
+              <>
+                {query.error.message}{' '}
+                <button type="button" className="font-semibold underline" onClick={() => query.refetch()}>
+                  Try again
+                </button>
+              </>
+            )}
+          </Alert>
+        </div>
+      )}
+
+      {query.isSuccess && <StoreWorkspace store={query.data} />}
+    </Container>
+  );
+}
+
+function StoreWorkspace({ store }) {
+  return (
+    <>
+      {store.status === 'DRAFT' && (
+        <Alert tone="info">
+          Your store is a draft. Shoppers cannot see it yet; store pages open in a later update.
+        </Alert>
+      )}
+      <AddressCard store={store} />
+      <DetailsForm store={store} />
+      <ImagesCard store={store} />
+    </>
+  );
+}
+
+/* --------------------------------------------------------------- the address */
+
+function AddressCard({ store }) {
+  const [value, setValue] = useState(store.slug);
+  const [saved, setSaved] = useState(false);
+  const setSlug = useSetStoreSlug();
+  const typed = value.trim().toLowerCase();
+  const debounced = useDebouncedValue(typed, 400);
+  const formatOk = SLUG_FORMAT.test(typed) && !typed.includes('--');
+  const changed = typed !== store.slug;
+  const check = useStoreSlugCheck(debounced, {
+    enabled: store.slugEditable && changed && formatOk && debounced === typed,
+  });
+  const origin = typeof window === 'undefined' ? '' : window.location.origin;
+
+  let status = null;
+  if (changed && typed) {
+    if (!formatOk) {
+      status = {
+        tone: 'danger',
+        text: `Use ${STORE_LIMITS.slugMin} to ${STORE_LIMITS.slugMax} lowercase letters, numbers and single hyphens.`,
+      };
+    } else if (check.isFetching || debounced !== typed) {
+      status = { tone: 'muted', text: 'Checking…' };
+    } else if (check.data?.available) {
+      status = { tone: 'success', text: 'Available' };
+    } else if (check.data) {
+      status = { tone: 'danger', text: check.data.message };
+    } else if (check.isError) {
+      status = { tone: 'danger', text: check.error.message };
+    }
+  }
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setSaved(false);
+    if (!changed || !formatOk || setSlug.isPending) return;
+    try {
+      await setSlug.mutateAsync(typed);
+      setSaved(true);
+    } catch {
+      // Shown below.
+    }
+  };
+
+  return (
+    <Card data-testid="store-address-card">
+      <Card.Header
+        title="Store address"
+        description={
+          store.slugEditable
+            ? 'The link to your store. You can change it while your store is a draft.'
+            : 'Your store is live, so its address can only be changed by an administrator.'
+        }
+      />
+      <Card.Body>
+        <p className="mb-4 break-all text-sm text-ink">
+          <span className="text-muted">{origin}</span>
+          <span className="font-semibold" data-testid="store-path">
+            {store.path}
+          </span>
+        </p>
+        {store.slugEditable && (
+          <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
+            <Input
+              label="Address"
+              name="slug"
+              value={value}
+              onChange={(event) => {
+                setSaved(false);
+                setSlug.reset();
+                setValue(event.target.value);
+              }}
+              maxLength={STORE_LIMITS.slugMax}
+              autoCapitalize="none"
+              autoComplete="off"
+              spellCheck={false}
+              data-testid="store-slug-input"
+            />
+            {status && (
+              <p
+                role="status"
+                data-testid="store-slug-check"
+                className={`text-sm ${
+                  status.tone === 'success' ? 'text-success' : status.tone === 'danger' ? 'text-danger' : 'text-muted'
+                }`}
+              >
+                {status.text}
+              </p>
+            )}
+            {setSlug.isError && (
+              <div data-testid="store-slug-error">
+                <Alert tone="danger">{setSlug.error.message}</Alert>
+              </div>
+            )}
+            {saved && (
+              <div data-testid="store-slug-saved">
+                <Alert tone="success">Address saved.</Alert>
+              </div>
+            )}
+            <div>
+              <Button
+                type="submit"
+                variant="secondary"
+                isLoading={setSlug.isPending}
+                disabled={!changed || !formatOk || check.data?.available === false}
+                data-testid="store-slug-save"
+              >
+                Save address
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card.Body>
+    </Card>
+  );
+}
+
+/* --------------------------------------------------------------- name, description, contact */
+
+function DetailsForm({ store }) {
+  const [form, setForm] = useState(() => formFrom(store));
+  const save = useSaveStore();
+  const [saved, setSaved] = useState(false);
+  const [clientErrors, setClientErrors] = useState({});
+  const fieldErrors = { ...(save.error?.fieldErrors ?? {}), ...clientErrors };
+
+  const change = (event) => {
+    setSaved(false);
+    const { name, type, checked, value } = event.target;
+    setClientErrors((current) => ({ ...current, [name]: undefined, [`contact.${name}`]: undefined }));
+    setForm((current) => ({ ...current, [name]: type === 'checkbox' ? checked : value }));
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (save.isPending) return;
+    setSaved(false);
+
+    const { errors, values } = validateForm({
+      name: checkBusinessName(form.name, {
+        label: 'Store name',
+        min: STORE_LIMITS.nameMin,
+        max: STORE_LIMITS.nameMax,
+      }),
+      description: checkText(form.description, {
+        label: 'Description',
+        max: STORE_LIMITS.descriptionMax,
+        required: false,
+        multiline: true,
+      }),
+      'contact.email': checkEmail(form.email, { label: 'Store email', required: false }),
+      'contact.phone': checkIndianPhone(form.phone, { label: 'Store phone', required: false }),
+      'contact.addressLine': checkAddressLine(form.addressLine, { label: 'Address', min: 1, required: false }),
+      'contact.city': checkCity(form.city, { required: false }),
+      'contact.state': checkState(form.state, { required: false }),
+      'contact.pincode': checkPincode(form.pincode, { required: false }),
+    });
+    if (Object.keys(errors).length > 0) {
+      setClientErrors(errors);
+      return;
+    }
+    setClientErrors({});
+
+    try {
+      await save.mutateAsync({
+        name: values.name,
+        description: values.description ?? '',
+        contact: {
+          email: values['contact.email'] ?? '',
+          phone: values['contact.phone'] ?? '',
+          addressLine: values['contact.addressLine'] ?? '',
+          city: values['contact.city'] ?? '',
+          state: values['contact.state'] ?? '',
+          pincode: values['contact.pincode'] ?? '',
+          showAddress: form.showAddress,
+        },
+      });
+      setSaved(true);
+    } catch {
+      // Shown below, in the server's words.
+    }
+  };
+
+  return (
+    <Card data-testid="store-form">
+      <Card.Header title="Store details" description="Only the store name is required." />
+      <Card.Body>
+        <form className="flex flex-col gap-4" onSubmit={submit} noValidate>
+          {save.isError && !Object.keys(fieldErrors).length && (
+            <div data-testid="store-form-error">
+              <Alert tone="danger">{save.error.message}</Alert>
+            </div>
+          )}
+          {saved && (
+            <div data-testid="store-saved">
+              <Alert tone="success">Saved.</Alert>
+            </div>
+          )}
+
+          <Input
+            label="Store name"
+            name="name"
+            value={form.name}
+            onChange={change}
+            error={fieldErrors.name}
+            required
+            maxLength={STORE_LIMITS.nameMax}
+            data-testid="store-name"
+          />
+          <label className="flex flex-col gap-1.5 text-sm font-medium text-ink">
+            Description (optional)
+            <textarea
+              name="description"
+              rows={4}
+              maxLength={STORE_LIMITS.descriptionMax}
+              value={form.description}
+              onChange={change}
+              aria-invalid={Boolean(fieldErrors.description) || undefined}
+              className="rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm font-normal text-ink transition-[border-color,box-shadow] hover:border-ink/30 focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
+              data-testid="store-description"
+            />
+            <span className="text-xs font-normal text-muted">
+              {form.description.length}/{STORE_LIMITS.descriptionMax}
+            </span>
+            {fieldErrors.description && (
+              <span className="text-xs font-normal text-danger">{fieldErrors.description}</span>
+            )}
+          </label>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Input
+              label="Store email (optional)"
+              name="email"
+              type="email"
+              value={form.email}
+              onChange={change}
+              error={fieldErrors['contact.email']}
+              maxLength={LIMITS.email.max}
+              data-testid="store-email"
+            />
+            <Input
+              label="Store phone (optional)"
+              name="phone"
+              type="tel"
+              value={form.phone}
+              onChange={change}
+              error={fieldErrors['contact.phone']}
+              maxLength={LIMITS.phone.max}
+              data-testid="store-phone"
+            />
+          </div>
+          <Input
+            label="Shop address (optional)"
+            name="addressLine"
+            value={form.addressLine}
+            onChange={change}
+            error={fieldErrors['contact.addressLine']}
+            maxLength={LIMITS.addressLine.max}
+            data-testid="store-address"
+          />
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Input
+              label="City"
+              name="city"
+              value={form.city}
+              onChange={change}
+              error={fieldErrors['contact.city']}
+              maxLength={LIMITS.city.max}
+              data-testid="store-city"
+            />
+            <Input
+              label="State"
+              name="state"
+              value={form.state}
+              onChange={change}
+              error={fieldErrors['contact.state']}
+              maxLength={LIMITS.state.max}
+              data-testid="store-state"
+            />
+            <Input
+              label="Pincode"
+              name="pincode"
+              value={form.pincode}
+              onChange={change}
+              error={fieldErrors['contact.pincode']}
+              inputMode="numeric"
+              maxLength={6}
+              data-testid="store-pincode"
+            />
+          </div>
+          <Checkbox
+            name="showAddress"
+            checked={form.showAddress}
+            onChange={change}
+            label="Show the shop address on my store page"
+            description="Off by default. Your email and phone are shown only if you fill them in."
+            data-testid="store-show-address"
+          />
+          <div>
+            <Button type="submit" isLoading={save.isPending} data-testid="store-save">
+              Save store details
+            </Button>
+          </div>
+        </form>
+      </Card.Body>
+    </Card>
+  );
+}
+
+/* --------------------------------------------------------------- logo and banner */
+
+function ImagesCard({ store }) {
+  return (
+    <Card data-testid="store-images">
+      <Card.Header title="Logo and banner" description="Optional. PNG, JPEG or WebP." />
+      <Card.Body className="grid gap-6 sm:grid-cols-2">
+        <ImageSlot kind="logo" image={store.branding?.logo} />
+        <ImageSlot kind="banner" image={store.branding?.banner} />
+      </Card.Body>
+    </Card>
+  );
+}
+
+function ImageSlot({ kind, image }) {
+  const rules = IMAGE_RULES[kind];
+  const replace = useReplaceStoreImage();
+  const remove = useRemoveStoreImage();
+  const [problem, setProblem] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [alt, setAlt] = useState(image?.alt ?? '');
+  const inputId = `store-${kind}-input`;
+
+  const choose = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    setProblem(null);
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setProblem(`${rules.label} must be a PNG, JPEG or WebP image.`);
+      return;
+    }
+    if (file.size > rules.maxBytes) {
+      setProblem(`${rules.label} must be ${rules.limit} or smaller.`);
+      return;
+    }
+    try {
+      await replace.mutateAsync({ kind, file, alt: kind === 'banner' ? alt.trim() : undefined });
+    } catch (error) {
+      setProblem(error.message);
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-3" data-testid={`store-${kind}`}>
+      <div className="flex items-center justify-between gap-2">
+        <label htmlFor={inputId} className="text-sm font-medium text-ink">
+          {rules.label}
+        </label>
+        {image && <Badge tone="success">Added</Badge>}
+      </div>
+      <div className="grid h-28 place-items-center overflow-hidden rounded-xl border border-border bg-surface-muted">
+        {image?.url ? (
+          <img
+            src={image.url}
+            alt={kind === 'banner' && image.alt ? image.alt : `${rules.label} preview`}
+            className="max-h-24 max-w-full object-contain"
+            data-testid={`store-${kind}-preview`}
+          />
+        ) : (
+          <span className="text-sm text-muted">No {rules.label.toLowerCase()} yet</span>
+        )}
+      </div>
+      <p className="text-xs text-muted">{rules.help}</p>
+      {kind === 'banner' && (
+        <Input
+          label="Describe the banner (optional)"
+          name="bannerAlt"
+          value={alt}
+          onChange={(event) => setAlt(event.target.value)}
+          hint="Read aloud to shoppers who use a screen reader. Saved with the next upload."
+          maxLength={STORE_LIMITS.bannerAltMax}
+          data-testid="store-banner-alt"
+        />
+      )}
+      {problem && (
+        <div data-testid={`store-${kind}-error`}>
+          <Alert tone="danger">{problem}</Alert>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          id={inputId}
+          type="file"
+          accept={ACCEPT}
+          onChange={choose}
+          disabled={replace.isPending}
+          className="text-sm file:mr-3 file:rounded-full file:border-0 file:bg-brand-50 file:px-4 file:py-2 file:font-semibold file:text-brand-700"
+          data-testid={inputId}
+        />
+        {image && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setConfirming(true)}
+            disabled={remove.isPending}
+            data-testid={`store-${kind}-remove`}
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        title={`Remove the ${rules.label.toLowerCase()}?`}
+        description="You can add a new one at any time."
+        confirmLabel="Remove"
+        isLoading={remove.isPending}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() =>
+          remove.mutate(kind, {
+            onSettled: () => setConfirming(false),
+            onError: (error) => setProblem(error.message),
+          })
+        }
+      />
+    </div>
+  );
+}
+
+export default VendorStoreSettings;

@@ -25,6 +25,7 @@ import {
   type SellerProfile,
 } from '../../src/features/vendor/sellerProfile';
 import { useSellerBalance, useVendorOrders } from '../../src/features/vendor/useVendor';
+import { useFeatureOn } from '../../src/features/platform/usePlatformFeatures';
 import { formatMoney } from '../../src/lib/money';
 import {
   Alert,
@@ -582,6 +583,8 @@ function Attention({ access, go }: { access: SellerAccess; go: Go }) {
 function Hub({ access, go }: { access: SellerAccess; go: Go }) {
   // Requests waiting on this supplier: the count beside "Quotation requests".
   const summary = useSellerRfqSummary(access.quotations);
+  // SaaS S3. Store settings only while the platform's `stores` switch is on.
+  const storesOn = useFeatureOn('stores');
 
   const areas: {
     title: string;
@@ -664,6 +667,12 @@ function Hub({ access, go }: { access: SellerAccess; go: Go }) {
         { label: 'Documents', href: '/vendor/onboarding', testID: 'hub-documents' },
         { label: 'Billing & invoice details', href: '/vendor/billing', testID: 'hub-billing' },
       ],
+    },
+    {
+      title: 'Store',
+      description: 'Your own store page: its name, address, contact details, logo and banner.',
+      show: storesOn && access.store,
+      links: [{ label: 'Store settings', href: '/vendor/store', testID: 'hub-store' }],
     },
   ];
 

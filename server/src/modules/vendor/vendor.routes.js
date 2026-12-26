@@ -25,6 +25,7 @@ import adsRoutes from './ads/vendorAds.routes.js';
 import auctionRoutes from './spaces/vendorAuctions.routes.js';
 import bookingRoutes from './spaces/vendorBookings.routes.js';
 import settlementRoutes from './settlements/vendorSettlements.routes.js';
+import storeRoutes from './store/vendorStore.routes.js';
 import { vendorRouter as replacementRoutes } from '../replacements/replacements.routes.js';
 import {
   registerSellerSchema,
@@ -215,6 +216,9 @@ router.use('/ads', adsRoutes);
  */
 router.use('/ad-auctions', auctionRoutes);
 router.use('/ad-bookings', bookingRoutes);
+
+// SaaS S3. The seller's own store settings, behind the `stores` feature switch.
+router.use('/store', storeRoutes);
 
 /**
  * Phase L. Gated on seller IDENTITY, not on seller capability: a PENDING or

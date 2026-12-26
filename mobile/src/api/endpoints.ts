@@ -70,6 +70,12 @@ export const ENDPOINTS = {
     events: '/ads/events',
   },
 
+  // SaaS S3. Which feature switches are on (`{ key: boolean }`), public, so a
+  // screen whose feature is off can stay hidden. The server enforces anyway.
+  platform: {
+    features: '/platform/features',
+  },
+
   /** "Ask AI": signed-in customers' support assistant — the website's too. */
   support: {
     assistant: '/support/assistant',
@@ -191,6 +197,13 @@ export const ENDPOINTS = {
 
   vendor: {
     me: '/vendor/me',
+    // SaaS S3. The seller's own store (a DRAFT until store pages ship).
+    store: {
+      root: '/vendor/store',
+      slugCheck: '/vendor/store/slug-check',
+      slug: '/vendor/store/slug',
+      media: (kind: 'logo' | 'banner') => `/vendor/store/media/${kind}`,
+    },
     // Billing & Invoice Details — the signed-in seller's own; no id in the path.
     billing: '/vendor/billing',
     billingLogo: '/vendor/billing/logo',

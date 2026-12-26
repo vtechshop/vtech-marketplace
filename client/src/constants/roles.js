@@ -178,6 +178,9 @@ export const PERMISSIONS = Object.freeze({
   PLATFORM_SETTINGS_READ: 'platform:settings:read',
   /** SaaS S2. Turn platform features on and off (Admin -> Platform -> Feature controls). */
   PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
+  /** SaaS S3. A seller's own store settings (behind the `stores` feature switch). */
+  STORE_READ_OWN: 'store:read:own',
+  STORE_MANAGE: 'store:manage',
 });
 
 /** Where each role lands after signing in. */
