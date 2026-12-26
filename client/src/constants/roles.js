@@ -176,6 +176,8 @@ export const PERMISSIONS = Object.freeze({
   NOTIFICATION_MANAGE: 'notification:manage',
   NOTIFICATION_TEMPLATE_MANAGE: 'notification:template:manage',
   PLATFORM_SETTINGS_READ: 'platform:settings:read',
+  /** SaaS S2. Turn platform features on and off (Admin -> Platform -> Feature controls). */
+  PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
 });
 
 /** Where each role lands after signing in. */

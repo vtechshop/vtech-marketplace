@@ -37,6 +37,8 @@ import * as adminDashboard from './dashboard/adminDashboard.controller.js';
 import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
 import * as adminSettings from './settings/adminSettings.controller.js';
+import * as adminFeatures from './settings/adminFeatures.controller.js';
+import { featureKeyParamsSchema, setFeatureBodySchema } from './settings/adminFeatures.validation.js';
 import * as invoices from '../invoices/invoices.controller.js';
 import { orderInvoiceParamsSchema, pdfQuerySchema } from '../invoices/invoices.validation.js';
 import * as adminSettlements from './settlements/adminSettlements.controller.js';
@@ -1368,6 +1370,23 @@ settings.patch(
 );
 
 router.use('/settings', settings);
+
+/* ========================================================================== *
+ * Platform feature switches (SaaS S2)
+ * ========================================================================== */
+
+const features = Router();
+
+features.get('/', authorize(PERMISSIONS.PLATFORM_SETTINGS_READ), adminFeatures.listFeatures);
+
+features.patch(
+  '/:key',
+  authorize(PERMISSIONS.PLATFORM_FEATURES_MANAGE),
+  validate({ params: featureKeyParamsSchema, body: setFeatureBodySchema }),
+  adminFeatures.setFeature,
+);
+
+router.use('/features', features);
 
 /**
  * The administrator's OWN inbox.

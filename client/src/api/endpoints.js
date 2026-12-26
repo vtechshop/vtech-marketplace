@@ -423,6 +423,9 @@ export const ENDPOINTS = Object.freeze({
 
     audit: '/admin/audit',
     settings: '/admin/settings',
+    // SaaS S2. The platform feature switches; one switch per PATCH.
+    features: '/admin/features',
+    featureByKey: (key) => `/admin/features/${encodeURIComponent(key)}`,
 
     // --- Phase K — settlement, payouts, reconciliation. ---
     settlements: '/admin/settlements',

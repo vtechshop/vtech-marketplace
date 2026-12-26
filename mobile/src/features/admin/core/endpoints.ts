@@ -69,4 +69,7 @@ export const ADMIN_ENDPOINTS = {
 
   audit: '/admin/audit',
   settings: '/admin/settings',
+  // SaaS S2. The platform feature switches; one switch per PATCH.
+  features: '/admin/features',
+  featureByKey: (key: string) => `/admin/features/${encodeURIComponent(key)}`,
 } as const;

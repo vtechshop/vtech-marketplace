@@ -341,11 +341,12 @@ describe('the money centre', () => {
 });
 
 describe('console navigation', () => {
-  it('lists the five groups, Marketplace open and the rest collapsed to a line', async () => {
+  it('lists the six groups, Marketplace open and the rest collapsed to a line', async () => {
     await loaded();
 
     expect(order(/^admin-hub-[a-z]+$/)).toEqual([
-      'admin-hub-marketplace', 'admin-hub-commerce', 'admin-hub-money', 'admin-hub-operations', 'admin-hub-system',
+      'admin-hub-marketplace', 'admin-hub-commerce', 'admin-hub-money', 'admin-hub-operations', 'admin-hub-platform',
+      'admin-hub-system',
     ]);
     expect(order(/^admin-nav-/)).toEqual([
       'admin-nav-users', 'admin-nav-sellers', 'admin-nav-products', 'admin-nav-categories', 'admin-nav-banners', 'admin-nav-inventory',
@@ -444,7 +445,7 @@ describe('the Console sheet on other console screens', () => {
     expect(screen.getByTestId('admin-console-sheet')).toBeTruthy();
     expect(order(/^admin-console-sheet-group-[a-z]+$/)).toEqual([
       'admin-console-sheet-group-marketplace', 'admin-console-sheet-group-commerce', 'admin-console-sheet-group-money',
-      'admin-console-sheet-group-operations', 'admin-console-sheet-group-system',
+      'admin-console-sheet-group-operations', 'admin-console-sheet-group-platform', 'admin-console-sheet-group-system',
     ]);
     expect(screen.getByTestId('admin-nav-sellers').props.accessibilityState).toEqual(expect.objectContaining({ selected: true }));
     expect(screen.getByTestId('admin-nav-sellers').props.accessibilityLabel).toBe('Sellers, current screen');

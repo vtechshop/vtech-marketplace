@@ -3,6 +3,8 @@ import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
+import { FEATURES } from '../../../constants/featureSwitches.js';
+import { requireFeature } from '../../../services/featureSwitches.service.js';
 import * as controller from './vendorAuctions.controller.js';
 import {
   auctionIdSchema,
@@ -42,8 +44,11 @@ router.get('/', validate({ query: listVendorAuctionsSchema }), controller.listAu
 
 router.get('/:auctionId', validate({ params: auctionIdSchema }), controller.getAuction);
 
+// SaaS S2: no new bid while Sponsor Ads is switched off. Bids already placed,
+// awards and bookings are untouched.
 router.post(
   '/:auctionId/bids',
+  requireFeature(FEATURES.SPONSOR_ADS),
   validate({ params: auctionIdSchema, body: placeBidSchema }),
   controller.placeBid,
 );

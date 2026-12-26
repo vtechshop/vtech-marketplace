@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { FEATURE_SWITCHES } from '../constants/featureSwitches.js';
 
 /**
  * ==========================================================================
@@ -32,6 +33,16 @@ import mongoose from 'mongoose';
  */
 
 const { Schema } = mongoose;
+
+/**
+ * SaaS S2. One Boolean per switch, with the default the switch list gives it,
+ * so the field set cannot drift from `constants/featureSwitches.js`. A document
+ * written before this existed has no `features` at all and reads as the
+ * defaults, so no migration is needed.
+ */
+const featureFields = Object.fromEntries(
+  FEATURE_SWITCHES.map((entry) => [entry.field, { type: Boolean, default: entry.defaultEnabled }]),
+);
 
 /** The one document's key. A constant, never supplied by a request. */
 export const SETTINGS_KEY = 'platform';
@@ -355,6 +366,15 @@ const platformSettingSchema = new Schema(
       changedAt: { type: Date, default: null },
       changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     },
+
+    /* --- Feature switches (SaaS S2) ------------------------------------- */
+
+    /**
+     * Which platform features are on. Read through
+     * `services/featureSwitches.service.js` and written only by its
+     * `setFeature`, which audits every change. Off never deletes data.
+     */
+    features: featureFields,
 
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },

@@ -454,6 +454,18 @@ export interface AuditEntry {
  * Settings — `PlatformSetting.toAdminJSON()` and `updateSettingsSchema`
  * -------------------------------------------------------------------------- */
 
+/** SaaS S2. One platform feature switch (`GET /admin/features`). */
+export interface FeatureSwitch {
+  key: string;
+  label: string;
+  description: string;
+  offMeans: string;
+  enabled: boolean;
+  defaultEnabled: boolean;
+  /** False for a feature not built yet: shown OFF and cannot be switched on. */
+  available: boolean;
+}
+
 export interface PlatformSettings {
   platformName: string;
   supportEmail: string | null;

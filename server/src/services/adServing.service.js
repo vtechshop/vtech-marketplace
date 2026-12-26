@@ -11,6 +11,8 @@ import productService from './product.service.js';
 import searchService from './search.service.js';
 import sponsorshipService from './sponsorship.service.js';
 import settlementService from './settlement.service.js';
+import { isFeatureEnabled } from './featureSwitches.service.js';
+import { FEATURES } from '../constants/featureSwitches.js';
 import {
   AD_EVENT_TYPE,
   AD_PRICING_MODEL,
@@ -221,6 +223,10 @@ export function verifyPlacement(token = {}) {
 export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS } = {}) {
   const slots = Math.max(0, Math.min(limit, env.ADS_MAX_SLOTS));
   if (slots === 0) return [];
+
+  // SaaS S2. Sponsor Ads switched off: nothing is served. Campaigns, budgets
+  // and history are untouched, and serving resumes when it is switched on.
+  if (!(await isFeatureEnabled(FEATURES.SPONSOR_ADS))) return [];
 
   const now = new Date();
 
