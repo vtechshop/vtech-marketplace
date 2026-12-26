@@ -13,6 +13,9 @@ import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.
  *   once it is on, the dashboard links to Store settings; the store is a
  *     DRAFT with an address made for it; details save and survive a reload;
  *     the address is checked while typing and can be changed
+ *   a seller publishes the store; a signed-out shopper sees it at
+ *     /store/<slug> with its products; pausing closes it ("not found")
+ *   an unknown address shows "Store not found"
  *   a customer cannot open the page
  *
  * Every test puts the switch back OFF, so the platform is left as found.
@@ -122,6 +125,71 @@ test('a seller sets up their draft store: details, and an address checked while 
   await expect(page.getByTestId('store-path')).toHaveText(`/store/${slug}`);
 
   page.expectClean();
+});
+
+test('a seller publishes their store, shoppers see it, and pausing closes it', async ({
+  page,
+  request,
+  browser,
+  baseURL,
+  signIn,
+}) => {
+  await setStores(request, true);
+  await signIn('vendor');
+  await page.goto('/vendor/store');
+  await settled(page);
+  const path = (await page.getByTestId('store-path').textContent()).trim();
+  const storeName = await page.getByTestId('store-name').inputValue();
+
+  // Publish, confirmed first.
+  await page.getByTestId('store-publish').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(path);
+  await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByTestId('store-visibility-status')).toHaveText('Open');
+  // The address is locked once shoppers may have the link.
+  await expect(page.getByTestId('store-slug-input')).toHaveCount(0);
+
+  // A signed-out shopper sees the store and its own products.
+  // A fresh context does not inherit the config's baseURL.
+  const shopperContext = await browser.newContext({ baseURL });
+  const shopper = await shopperContext.newPage();
+  try {
+    await shopper.goto(path);
+    await expect(shopper.getByTestId('store-public-name')).toHaveText(storeName);
+    await expect(shopper.getByTestId('store-public-products').locator('li').first()).toBeVisible();
+    const firstProduct = shopper.getByTestId('store-public-products').locator('a[href^="/products/"]').first();
+    await expect(firstProduct).toBeVisible();
+
+    // The owner's "View your store" goes to the same page.
+    await page.getByTestId('store-view-link').click();
+    await expect(page).toHaveURL(new RegExp(`${path}$`));
+    await expect(page.getByTestId('store-public-name')).toHaveText(storeName);
+
+    // Pause: shoppers get "not found", the seller sees Paused.
+    await page.goto('/vendor/store');
+    await settled(page);
+    await page.getByTestId('store-pause').click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(page.getByTestId('store-visibility-status')).toHaveText('Paused');
+    await expect(page.getByTestId('store-publish')).toHaveText('Reopen store');
+
+    await shopper.reload();
+    await expect(shopper.getByTestId('store-not-found')).toBeVisible();
+  } finally {
+    await shopperContext.close();
+  }
+
+  page.expectClean();
+});
+
+test('an unknown store address shows "Store not found"', async ({ page }) => {
+  await page.goto('/store/no-such-store-here');
+  await expect(page.getByTestId('store-not-found')).toBeVisible();
+  expect(page.consoleErrors).toEqual([]);
+  expect(
+    page.networkFailures.filter((line) => !/^GET \S+\/api\/v1\/stores\/no-such-store-here — HTTP 404$/.test(line)),
+  ).toEqual([]);
 });
 
 test('a customer cannot open store settings', async ({ page, request, signIn }) => {

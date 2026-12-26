@@ -168,7 +168,7 @@ describe('Store settings', () => {
 
     expect(screen.getByTestId('store-status')).toHaveTextContent(/^draft$/i);
     expect(screen.getByTestId('store-path')).toHaveTextContent('/store/sri-traders');
-    expect(screen.getByTestId('store-draft-note')).toBeTruthy();
+    expect(screen.getByTestId('store-visibility-status')).toHaveTextContent(/^draft$/i);
     expect(screen.getByTestId('store-name').props.value).toBe('Sri Traders');
     expect(server.sent.map((request) => `${request.method} ${request.path}`)).toEqual(['GET /vendor/store']);
   });

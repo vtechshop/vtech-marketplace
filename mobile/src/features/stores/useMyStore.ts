@@ -35,6 +35,8 @@ export interface MyStore {
   };
   status: 'DRAFT' | 'PUBLISHED' | 'PAUSED' | 'SUSPENDED';
   slugEditable: boolean;
+  publishedAt: string | null;
+  pausedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -113,6 +115,15 @@ export function useReplaceStoreImage() {
     form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
     return api.put<StoreReply>(ENDPOINTS.vendor.store.media(kind), undefined, { formData: form, timeout: 60_000 });
   });
+}
+
+/** SaaS S4a. Open the store to shoppers, or close it for now. */
+export function usePublishStore() {
+  return useStoreWrite(() => api.post<StoreReply>(ENDPOINTS.vendor.store.publish, {}));
+}
+
+export function usePauseStore() {
+  return useStoreWrite(() => api.post<StoreReply>(ENDPOINTS.vendor.store.pause, {}));
 }
 
 export function useRemoveStoreImage() {

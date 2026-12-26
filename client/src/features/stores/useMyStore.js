@@ -50,6 +50,10 @@ export const useReplaceStoreImage = () =>
     return response.data?.data;
   });
 
+/** SaaS S4a. Open the store to shoppers, or close it for now. */
+export const usePublishStore = () => useStoreWrite(() => api.post(ENDPOINTS.vendor.store.publish, {}));
+export const usePauseStore = () => useStoreWrite(() => api.post(ENDPOINTS.vendor.store.pause, {}));
+
 export const useRemoveStoreImage = () =>
   useStoreWrite((kind) => api.delete(ENDPOINTS.vendor.store.media(kind)));
 

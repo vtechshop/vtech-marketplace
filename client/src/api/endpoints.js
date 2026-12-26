@@ -205,6 +205,12 @@ export const ENDPOINTS = Object.freeze({
     features: '/platform/features',
   },
 
+  // SaaS S4a. Published seller stores, as shoppers see them. Public.
+  stores: {
+    bySlug: (slug) => `/stores/${encodeURIComponent(slug)}`,
+    products: (slug) => `/stores/${encodeURIComponent(slug)}/products`,
+  },
+
   affiliate: {
     notifications: notificationPaths('/affiliate/notifications'),
     me: '/affiliate/me',
@@ -232,6 +238,8 @@ export const ENDPOINTS = Object.freeze({
       slugCheck: '/vendor/store/slug-check',
       slug: '/vendor/store/slug',
       media: (kind) => `/vendor/store/media/${kind}`,
+      publish: '/vendor/store/publish',
+      pause: '/vendor/store/pause',
     },
 
     // Phase I — the supplier's advertising desk.

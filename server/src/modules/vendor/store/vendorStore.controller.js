@@ -62,3 +62,13 @@ export const removeMedia = asyncHandler(async (req, res) =>
     await storeService.removeMedia(req.sellerId, req.validated.params.kind, context(req)),
   ),
 );
+
+/** POST /vendor/store/publish — open the store to shoppers (S4a). */
+export const publishStore = asyncHandler(async (req, res) =>
+  reply(res, 'Store published', await storeService.publish(req.sellerId, context(req))),
+);
+
+/** POST /vendor/store/pause — close it for now (S4a). */
+export const pauseStore = asyncHandler(async (req, res) =>
+  reply(res, 'Store paused', await storeService.pause(req.sellerId, context(req))),
+);

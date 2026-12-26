@@ -48,6 +48,7 @@ const AccountDeletion = lazy(() => import('@/pages/AccountDeletion'));
 // --- DEMAND side, Person 1 ---
 const ProductList = lazy(() => import('@/pages/ProductList'));
 const Categories = lazy(() => import('@/pages/Categories'));
+const StorePage = lazy(() => import('@/pages/StorePage'));
 const ProductDetail = lazy(() => import('@/pages/ProductDetail'));
 const Cart = lazy(() => import('@/pages/Cart'));
 const Checkout = lazy(() => import('@/pages/Checkout'));
@@ -181,6 +182,8 @@ export const router = createBrowserRouter([
       { path: 'products', element: withSuspense(ProductList) },
       { path: 'products/:productId', element: withSuspense(ProductDetail) },
       { path: 'categories', element: withSuspense(Categories) },
+      // SaaS S4a. A seller's published store. Public; the API decides what is shown.
+      { path: 'store/:slug', element: withSuspense(StorePage) },
       { path: 'forbidden', element: withSuspense(Forbidden) },
       // Legal pages are read before an account exists, so they are never behind one.
       { path: 'terms', element: withSuspense(Terms) },

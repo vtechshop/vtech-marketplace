@@ -76,6 +76,12 @@ export const ENDPOINTS = {
     features: '/platform/features',
   },
 
+  // SaaS S4a. Published seller stores, as shoppers see them. Public.
+  stores: {
+    bySlug: (slug: string) => `/stores/${encodeURIComponent(slug)}`,
+    products: (slug: string) => `/stores/${encodeURIComponent(slug)}/products`,
+  },
+
   /** "Ask AI": signed-in customers' support assistant — the website's too. */
   support: {
     assistant: '/support/assistant',
@@ -203,6 +209,8 @@ export const ENDPOINTS = {
       slugCheck: '/vendor/store/slug-check',
       slug: '/vendor/store/slug',
       media: (kind: 'logo' | 'banner') => `/vendor/store/media/${kind}`,
+      publish: '/vendor/store/publish',
+      pause: '/vendor/store/pause',
     },
     // Billing & Invoice Details — the signed-in seller's own; no id in the path.
     billing: '/vendor/billing',

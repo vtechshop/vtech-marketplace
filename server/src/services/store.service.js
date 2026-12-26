@@ -2,7 +2,8 @@ import crypto from 'node:crypto';
 import Store from '../models/Store.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { SLUG_PROBLEMS, STORE_LIMITS, STORE_STATUS } from '../constants/stores.js';
-import { checkSlugRules, numberedSlug, slugFromName, slugKey } from './storeSlug.js';
+import { checkSlugRules, normalizeSlug, numberedSlug, slugFromName, slugKey } from './storeSlug.js';
+import { isSellerSellable } from './sellerVisibility.service.js';
 import { recordAudit } from './auditLog.service.js';
 import {
   uploadAsset,
@@ -59,6 +60,8 @@ export function toOwnerJSON(store) {
         : null,
     },
     status: store.status,
+    publishedAt: store.publishedAt ?? null,
+    pausedAt: store.pausedAt ?? null,
     // A DRAFT store's address may change freely; after that it needs an
     // administrator (S5), because shoppers may already have the link.
     slugEditable: store.status === STORE_STATUS.DRAFT,
@@ -329,8 +332,136 @@ export async function removeMedia(sellerId, kind, { actorId = null, req } = {}) 
   return store;
 }
 
+/* ========================================================================== *
+ * SaaS S4a: opening the store to shoppers
+ * ========================================================================== */
+
+/**
+ * Open the store to shoppers. From DRAFT or PAUSED; a SUSPENDED store only an
+ * administrator can reopen (S5). Publishing again is a no-op.
+ *
+ * Once PUBLISHED the address is locked (`slugEditable`): shoppers may already
+ * have the link.
+ */
+export async function publish(sellerId, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  if (store.status === STORE_STATUS.PUBLISHED) return store;
+  if (store.status === STORE_STATUS.SUSPENDED) {
+    throw ApiError.conflict(
+      'Your store has been suspended by the marketplace. Please contact support.',
+      {
+        code: 'STORE_SUSPENDED',
+      },
+    );
+  }
+
+  const before = store.status;
+  store.status = STORE_STATUS.PUBLISHED;
+  store.publishedAt = new Date();
+  store.pausedAt = null;
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_PUBLISHED,
+    resourceId: store._id,
+    message: `Store opened to shoppers at /store/${store.slug}`,
+    before: { status: before },
+    after: { status: store.status },
+  });
+  return store;
+}
+
+/** Close the store to shoppers for now. Orders and products are untouched. */
+export async function pause(sellerId, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  if (store.status === STORE_STATUS.PAUSED) return store;
+  if (store.status !== STORE_STATUS.PUBLISHED) {
+    throw ApiError.conflict('Only a store that is open to shoppers can be paused.', {
+      code: 'STORE_NOT_LIVE',
+    });
+  }
+
+  store.status = STORE_STATUS.PAUSED;
+  store.pausedAt = new Date();
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_PAUSED,
+    resourceId: store._id,
+    message: `Store paused at /store/${store.slug}`,
+    before: { status: STORE_STATUS.PUBLISHED },
+    after: { status: store.status },
+  });
+  return store;
+}
+
+/* ========================================================================== *
+ * SaaS S4a: what shoppers see
+ * ========================================================================== */
+
+/**
+ * The store a shopper may see at this address, or null.
+ *
+ * Null for every reason alike (no such address, not PUBLISHED, seller not
+ * APPROVED), so the caller answers one identical 404 and a store's status
+ * never leaks. Fails closed: if the seller cannot be checked, it is hidden.
+ */
+export async function findPublicBySlug(input) {
+  const slug = normalizeSlug(input);
+  if (!slug || slug.length > STORE_LIMITS.slugMax) return null;
+
+  const store = await Store.findOne({ slug, status: STORE_STATUS.PUBLISHED }).lean();
+  if (!store) return null;
+  if (!(await isSellerSellable(store.seller))) return null;
+  return store;
+}
+
+/**
+ * What a shopper sees. Only what the seller chose to show: the address only
+ * with `showAddress`, never storage ids, never the seller's account or status.
+ */
+export function toPublicJSON(store) {
+  const contact = store.contact ?? {};
+  const address = contact.showAddress
+    ? {
+        line: contact.addressLine ?? null,
+        city: contact.city ?? null,
+        state: contact.state ?? null,
+        pincode: contact.pincode ?? null,
+      }
+    : null;
+  return {
+    slug: store.slug,
+    path: `/store/${store.slug}`,
+    name: store.name,
+    description: store.description ?? '',
+    contact: {
+      email: contact.email ?? null,
+      phone: contact.phone ?? null,
+      address: address && Object.values(address).some(Boolean) ? address : null,
+    },
+    branding: {
+      logo: store.branding?.logo?.url ? { url: store.branding.logo.url } : null,
+      banner: store.branding?.banner?.url
+        ? { url: store.branding.banner.url, alt: store.branding.banner.alt ?? null }
+        : null,
+    },
+    publishedAt: store.publishedAt ?? null,
+  };
+}
+
 export const storeService = Object.freeze({
   toOwnerJSON,
+  toPublicJSON,
+  publish,
+  pause,
+  findPublicBySlug,
   getOrCreateForSeller,
   updateBasics,
   checkSlug,
