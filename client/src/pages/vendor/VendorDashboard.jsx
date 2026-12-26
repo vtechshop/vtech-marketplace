@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useVendorDashboard } from '@/features/vendor/useVendor';
+import { useFeatureOn } from '@/features/platform/usePlatformFeatures';
 
 /**
  * Vendor dashboard.
@@ -53,6 +54,7 @@ export function VendorDashboard() {
   useDocumentTitle('Seller dashboard');
 
   const { data, isPending, isError, error } = useVendorDashboard();
+  const storesOn = useFeatureOn('stores');
 
   if (isPending) {
     return (
@@ -281,6 +283,19 @@ export function VendorDashboard() {
             <Button variant="secondary">Billing details</Button>
           </Link>
         </HubCard>
+
+        {/* SaaS S3. Only while the platform's `stores` switch is on. */}
+        {storesOn && (
+          <HubCard
+            title="Your store"
+            description="Your own store page: its name, address, contact details, logo and banner."
+            icon={<path d="M4 10v10h16V10M3 10l2-6h14l2 6M3 10h18M9 20v-6h6v6" />}
+          >
+            <Link to="/vendor/store" data-testid="vendor-store-link">
+              <Button variant="secondary">Store settings</Button>
+            </Link>
+          </HubCard>
+        )}
       </div>
     </Container>
   );

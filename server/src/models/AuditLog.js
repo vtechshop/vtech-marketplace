@@ -228,6 +228,12 @@ export const AUDIT_ACTIONS = Object.freeze({
   /** SaaS S2. One row per platform feature switch actually flipped. */
   FEATURE_SWITCH_CHANGED: 'FEATURE_SWITCH_CHANGED',
 
+  // SaaS S3. A seller's store.
+  STORE_CREATED: 'STORE_CREATED',
+  STORE_UPDATED: 'STORE_UPDATED',
+  STORE_SLUG_CHANGED: 'STORE_SLUG_CHANGED',
+  STORE_MEDIA_CHANGED: 'STORE_MEDIA_CHANGED',
+
   // Settlement and payout (Phase K)
   SETTLEMENT_RECORDED: 'SETTLEMENT_RECORDED',
   SETTLEMENT_REVERSED: 'SETTLEMENT_REVERSED',

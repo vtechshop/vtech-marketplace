@@ -12,6 +12,7 @@ import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymen
 import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import invoiceFileRoutes from '../../modules/invoices/invoices.routes.js';
 import supportRoutes from '../../modules/support/support.routes.js';
+import platformRoutes from '../../modules/platform/platform.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -107,6 +108,9 @@ router.use('/affiliate', affiliateRoutes);
  * management is under /vendor/ads and /admin/ads and is never public.
  */
 router.use('/ads', publicAdsRoutes);
+
+// SaaS S3. Which feature switches are on, so the apps can hide what is off.
+router.use('/platform', platformRoutes);
 
 /**
  * The public referral link: /api/v1/r/:code

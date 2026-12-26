@@ -1,0 +1,529 @@
+import React, { useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Image } from 'expo-image';
+import { Stack } from 'expo-router';
+import { SellerImagePicker } from '../../src/components/vendor/SellerImagePicker';
+import { fieldErrorMap } from '../../src/features/vendor/sellerProfile';
+import {
+  LIMITS,
+  checkAddressLine,
+  checkBusinessName,
+  checkCity,
+  checkEmail,
+  checkIndianPhone,
+  checkPincode,
+  checkState,
+  checkText,
+} from '../../src/lib/fieldRules';
+import { validateForm } from '../../src/lib/validateForm';
+import { useDebouncedValue } from '../../src/lib/useDebouncedValue';
+import {
+  SLUG_FORMAT,
+  STORE_IMAGE_RULES,
+  STORE_IMAGE_TYPES,
+  STORE_LIMITS,
+  useMyStore,
+  useRemoveStoreImage,
+  useReplaceStoreImage,
+  useSaveStore,
+  useSetStoreSlug,
+  useStoreSlugCheck,
+  type MyStore,
+  type StoreMediaKind,
+} from '../../src/features/stores/useMyStore';
+import {
+  Alert,
+  AppText,
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  ConfirmDialog,
+  Input,
+  Row,
+  Skeleton,
+  colors,
+  radius,
+  spacing,
+} from '../../src/ui';
+
+/**
+ * ==========================================================================
+ *  STORE SETTINGS (SaaS S3) — the website's /vendor/store, on a phone
+ * ==========================================================================
+ *
+ * The seller's own store, as a DRAFT: its address, name, description, contact
+ * details, logo and banner. The same endpoints as the website. The first visit
+ * sets the store up (the server makes it, named after the business).
+ *
+ * Only offered while the platform's `stores` switch is on. If it is off the
+ * server answers FEATURE_DISABLED and this screen says so.
+ */
+
+type Form = {
+  name: string;
+  description: string;
+  email: string;
+  phone: string;
+  addressLine: string;
+  city: string;
+  state: string;
+  pincode: string;
+  showAddress: boolean;
+};
+
+function initialForm(store: MyStore): Form {
+  return {
+    name: store.name ?? '',
+    description: store.description ?? '',
+    email: store.contact?.email ?? '',
+    phone: store.contact?.phone ?? '',
+    addressLine: store.contact?.addressLine ?? '',
+    city: store.contact?.city ?? '',
+    state: store.contact?.state ?? '',
+    pincode: store.contact?.pincode ?? '',
+    showAddress: store.contact?.showAddress ?? false,
+  };
+}
+
+export default function StoreSettingsScreen() {
+  const query = useMyStore();
+  const error = query.error as { code?: string; status?: number; message: string } | null;
+  const disabled = query.isError && error?.code === 'FEATURE_DISABLED';
+
+  return (
+    <View style={styles.page}>
+      <Stack.Screen options={{ title: 'Store settings' }} />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={<RefreshControl refreshing={query.isRefetching} onRefresh={() => void query.refetch()} />}
+        testID="store-settings"
+      >
+        <Row justify="space-between" gap={spacing.sm}>
+          <View style={{ gap: spacing.xs, flexShrink: 1 }}>
+            <AppText variant="title" accessibilityRole="header">
+              Store settings
+            </AppText>
+            <AppText variant="small" color={colors.muted}>
+              Your own store on the marketplace: its name, address, contact details, logo and banner.
+            </AppText>
+          </View>
+          {query.isSuccess ? (
+            <Badge
+              label={query.data.status === 'DRAFT' ? 'Draft' : query.data.status}
+              tone="warning"
+              testID="store-status"
+            />
+          ) : null}
+        </Row>
+
+        {query.isPending ? (
+          <View style={{ gap: spacing.md }} accessibilityLabel="Loading your store">
+            <Skeleton height={110} rounded={radius.lg} />
+            <Skeleton height={360} rounded={radius.lg} />
+          </View>
+        ) : null}
+
+        {disabled ? (
+          <Alert tone="info" title="Stores are not switched on yet" testID="store-disabled">
+            Your own store page is coming soon. Nothing is lost while it is off.
+          </Alert>
+        ) : null}
+
+        {query.isError && !disabled ? (
+          <Alert tone="danger" title="Could not load your store" testID="store-load-error">
+            <AppText variant="small">
+              {error?.status === 403 ? 'Stores belong to approved seller accounts.' : error?.message}
+            </AppText>
+            <View style={{ marginTop: spacing.sm }}>
+              <Button title="Try again" variant="secondary" fullWidth={false} onPress={() => void query.refetch()} />
+            </View>
+          </Alert>
+        ) : null}
+
+        {query.isSuccess ? <Workspace store={query.data} /> : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+function Workspace({ store }: { store: MyStore }) {
+  return (
+    <>
+      {store.status === 'DRAFT' ? (
+        <Alert tone="info" testID="store-draft-note">
+          Your store is a draft. Shoppers cannot see it yet; store pages open in a later update.
+        </Alert>
+      ) : null}
+      <AddressCard store={store} />
+      <DetailsForm store={store} />
+      <ImageSlot kind="logo" store={store} />
+      <ImageSlot kind="banner" store={store} />
+    </>
+  );
+}
+
+/* --------------------------------------------------------------- the address */
+
+function AddressCard({ store }: { store: MyStore }) {
+  const [value, setValue] = useState(store.slug);
+  const [saved, setSaved] = useState(false);
+  const setSlug = useSetStoreSlug();
+  const typed = value.trim().toLowerCase();
+  const debounced = useDebouncedValue(typed, 400);
+  const formatOk = SLUG_FORMAT.test(typed) && !typed.includes('--');
+  const changed = typed !== store.slug;
+  const check = useStoreSlugCheck(debounced, store.slugEditable && changed && formatOk && debounced === typed);
+
+  let status: { tone: 'success' | 'danger' | 'muted'; text: string } | null = null;
+  if (changed && typed) {
+    if (!formatOk) {
+      status = {
+        tone: 'danger',
+        text: `Use ${STORE_LIMITS.slugMin} to ${STORE_LIMITS.slugMax} lowercase letters, numbers and single hyphens.`,
+      };
+    } else if (check.isFetching || debounced !== typed) {
+      status = { tone: 'muted', text: 'Checking…' };
+    } else if (check.data?.available) {
+      status = { tone: 'success', text: 'Available' };
+    } else if (check.data) {
+      status = { tone: 'danger', text: check.data.message ?? 'Not available' };
+    } else if (check.isError) {
+      status = { tone: 'danger', text: check.error.message };
+    }
+  }
+
+  const submit = async () => {
+    setSaved(false);
+    if (!changed || !formatOk || setSlug.isPending) return;
+    try {
+      await setSlug.mutateAsync(typed);
+      setSaved(true);
+    } catch {
+      // Shown below.
+    }
+  };
+
+  const statusColor =
+    status?.tone === 'success' ? colors.success : status?.tone === 'danger' ? colors.danger : colors.muted;
+
+  return (
+    <Card style={{ gap: spacing.sm }} testID="store-address-card">
+      <AppText variant="heading" accessibilityRole="header">
+        Store address
+      </AppText>
+      <AppText variant="small" color={colors.muted}>
+        {store.slugEditable
+          ? 'The link to your store. You can change it while your store is a draft.'
+          : 'Your store is live, so its address can only be changed by an administrator.'}
+      </AppText>
+      <AppText variant="bodyStrong" testID="store-path">
+        {store.path}
+      </AppText>
+
+      {store.slugEditable ? (
+        <>
+          <Input
+            label="Address"
+            value={value}
+            onChangeText={(next) => {
+              setSaved(false);
+              setSlug.reset();
+              setValue(next);
+            }}
+            autoCapitalize="none"
+            autoCorrect={false}
+            maxLength={STORE_LIMITS.slugMax}
+            testID="store-slug-input"
+          />
+          {status ? (
+            <AppText variant="small" color={statusColor} accessibilityLiveRegion="polite" testID="store-slug-check">
+              {status.text}
+            </AppText>
+          ) : null}
+          {setSlug.isError ? (
+            <Alert tone="danger" testID="store-slug-error">
+              {setSlug.error.message}
+            </Alert>
+          ) : null}
+          {saved ? (
+            <Alert tone="success" testID="store-slug-saved">
+              Address saved.
+            </Alert>
+          ) : null}
+          <Button
+            title="Save address"
+            variant="secondary"
+            loading={setSlug.isPending}
+            disabled={!changed || !formatOk || check.data?.available === false}
+            onPress={() => void submit()}
+            testID="store-slug-save"
+          />
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+/* --------------------------------------------------------------- name, description, contact */
+
+function DetailsForm({ store }: { store: MyStore }) {
+  const [form, setForm] = useState<Form>(() => initialForm(store));
+  const save = useSaveStore();
+  const [saved, setSaved] = useState(false);
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const serverErrors = fieldErrorMap(save.error);
+  const errors: Record<string, string | undefined> = { ...serverErrors, ...problems };
+
+  const set = (name: Exclude<keyof Form, 'showAddress'>) => (value: string) => {
+    setSaved(false);
+    setProblems(({ [name]: _a, [`contact.${name}`]: _b, ...rest }) => rest);
+    setForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const submit = async () => {
+    if (save.isPending) return;
+    setSaved(false);
+
+    const { errors: found, values } = validateForm({
+      name: checkBusinessName(form.name, { label: 'Store name', min: STORE_LIMITS.nameMin, max: STORE_LIMITS.nameMax }),
+      description: checkText(form.description, {
+        label: 'Description',
+        max: STORE_LIMITS.descriptionMax,
+        required: false,
+        multiline: true,
+      }),
+      'contact.email': checkEmail(form.email, { label: 'Store email', required: false }),
+      'contact.phone': checkIndianPhone(form.phone, { label: 'Store phone', required: false }),
+      'contact.addressLine': checkAddressLine(form.addressLine, { label: 'Address', min: 1, required: false }),
+      'contact.city': checkCity(form.city, { required: false }),
+      'contact.state': checkState(form.state, { required: false }),
+      'contact.pincode': checkPincode(form.pincode, { required: false }),
+    });
+    setProblems(found);
+    if (Object.keys(found).length > 0) return;
+
+    try {
+      await save.mutateAsync({
+        name: values.name,
+        description: values.description ?? '',
+        contact: {
+          email: values['contact.email'] ?? '',
+          phone: values['contact.phone'] ?? '',
+          addressLine: values['contact.addressLine'] ?? '',
+          city: values['contact.city'] ?? '',
+          state: values['contact.state'] ?? '',
+          pincode: values['contact.pincode'] ?? '',
+          showAddress: form.showAddress,
+        },
+      });
+      setSaved(true);
+    } catch {
+      // Shown below, in the server's words.
+    }
+  };
+
+  const generalError = save.isError && Object.keys(serverErrors).length === 0 ? save.error.message : null;
+
+  return (
+    <Card style={{ gap: spacing.md }} testID="store-form">
+      <AppText variant="heading" accessibilityRole="header">
+        Store details
+      </AppText>
+      <AppText variant="small" color={colors.muted}>
+        Only the store name is required.
+      </AppText>
+
+      <Input
+        label="Store name"
+        value={form.name}
+        onChangeText={set('name')}
+        error={errors.name}
+        maxLength={STORE_LIMITS.nameMax}
+        testID="store-name"
+      />
+      <Input
+        label="Description (optional)"
+        value={form.description}
+        onChangeText={set('description')}
+        error={errors.description}
+        hint={`${form.description.length}/${STORE_LIMITS.descriptionMax}`}
+        multiline
+        numberOfLines={4}
+        maxLength={STORE_LIMITS.descriptionMax}
+        testID="store-description"
+      />
+      <Input
+        label="Store email (optional)"
+        value={form.email}
+        onChangeText={set('email')}
+        error={errors['contact.email']}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        maxLength={LIMITS.email.max}
+        testID="store-email"
+      />
+      <Input
+        label="Store phone (optional)"
+        value={form.phone}
+        onChangeText={set('phone')}
+        error={errors['contact.phone']}
+        keyboardType="phone-pad"
+        maxLength={LIMITS.phone.max}
+        testID="store-phone"
+      />
+      <Input
+        label="Shop address (optional)"
+        value={form.addressLine}
+        onChangeText={set('addressLine')}
+        error={errors['contact.addressLine']}
+        maxLength={LIMITS.addressLine.max}
+        testID="store-address"
+      />
+      <Input label="City" value={form.city} onChangeText={set('city')} error={errors['contact.city']} maxLength={LIMITS.city.max} testID="store-city" />
+      <Input label="State" value={form.state} onChangeText={set('state')} error={errors['contact.state']} maxLength={LIMITS.state.max} testID="store-state" />
+      <Input
+        label="Pincode"
+        value={form.pincode}
+        onChangeText={set('pincode')}
+        error={errors['contact.pincode']}
+        keyboardType="number-pad"
+        maxLength={6}
+        testID="store-pincode"
+      />
+      <Checkbox
+        label="Show the shop address on my store page"
+        description="Off by default. Your email and phone are shown only if you fill them in."
+        checked={form.showAddress}
+        onChange={(next) => {
+          setSaved(false);
+          setForm((current) => ({ ...current, showAddress: next }));
+        }}
+        testID="store-show-address"
+      />
+
+      {generalError ? (
+        <Alert tone="danger" testID="store-form-error">
+          {generalError}
+        </Alert>
+      ) : null}
+      {saved ? (
+        <Alert tone="success" testID="store-saved">
+          Saved.
+        </Alert>
+      ) : null}
+
+      <Button title="Save store details" loading={save.isPending} onPress={() => void submit()} testID="store-save" />
+    </Card>
+  );
+}
+
+/* --------------------------------------------------------------- logo and banner */
+
+function ImageSlot({ kind, store }: { kind: StoreMediaKind; store: MyStore }) {
+  const rules = STORE_IMAGE_RULES[kind];
+  const replace = useReplaceStoreImage();
+  const remove = useRemoveStoreImage();
+  const [confirming, setConfirming] = useState(false);
+  const image = store.branding?.[kind] ?? null;
+  const [alt, setAlt] = useState(store.branding?.banner?.alt ?? '');
+  const failure = replace.error ?? remove.error;
+  const label = rules.label.toLowerCase();
+
+  return (
+    <Card style={{ gap: spacing.sm }} testID={`store-${kind}`}>
+      <Row justify="space-between" gap={spacing.sm}>
+        <AppText variant="heading" accessibilityRole="header">
+          {rules.label} (optional)
+        </AppText>
+        {image ? <Badge label="Added" tone="success" /> : null}
+      </Row>
+      <AppText variant="small" color={colors.muted}>
+        {kind === 'logo'
+          ? `Square works best. PNG, JPEG or WebP, up to ${rules.limitLabel}.`
+          : `A wide picture for the top of your store page. PNG, JPEG or WebP, up to ${rules.limitLabel}.`}
+      </AppText>
+
+      <View style={styles.preview}>
+        {image?.url ? (
+          <Image
+            source={{ uri: image.url }}
+            style={{ width: '100%', height: 96 }}
+            contentFit="contain"
+            accessibilityLabel={kind === 'banner' && store.branding.banner?.alt ? store.branding.banner.alt : `${rules.label} preview`}
+            testID={`store-${kind}-preview`}
+          />
+        ) : (
+          <AppText variant="small" color={colors.muted}>
+            No {label} yet
+          </AppText>
+        )}
+      </View>
+
+      {kind === 'banner' ? (
+        <Input
+          label="Describe the banner (optional)"
+          value={alt}
+          onChangeText={setAlt}
+          hint="Read aloud to shoppers who use a screen reader. Saved with the next upload."
+          maxLength={STORE_LIMITS.bannerAltMax}
+          testID="store-banner-alt"
+        />
+      ) : null}
+
+      {failure ? (
+        <Alert tone="danger" testID={`store-${kind}-error`}>
+          {failure.message}
+        </Alert>
+      ) : null}
+
+      <SellerImagePicker
+        onPicked={(file) => replace.mutate({ kind, file, alt: kind === 'banner' ? alt.trim() : undefined })}
+        loading={replace.isPending}
+        disabled={replace.isPending || remove.isPending}
+        libraryLabel={image ? `Replace the ${label}` : `Choose a ${label}`}
+        rules={{ accept: STORE_IMAGE_TYPES, maxBytes: rules.maxBytes, acceptLabel: 'PNG, JPEG or WebP', limitLabel: rules.limitLabel }}
+        testID={`store-${kind}-picker`}
+      />
+      {image ? (
+        <Button
+          title={`Remove the ${label}`}
+          variant="ghost"
+          size="sm"
+          fullWidth={false}
+          disabled={remove.isPending}
+          onPress={() => setConfirming(true)}
+          testID={`store-${kind}-remove`}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={confirming}
+        title={`Remove the ${label}?`}
+        message="You can add a new one at any time."
+        confirmLabel="Remove"
+        destructive
+        loading={remove.isPending}
+        onCancel={() => setConfirming(false)}
+        onConfirm={() => remove.mutate(kind, { onSettled: () => setConfirming(false) })}
+        testID={`store-${kind}-remove-dialog`}
+      />
+    </Card>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: colors.background },
+  content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
+  preview: {
+    height: 112,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceSunken,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: spacing.sm,
+  },
+});

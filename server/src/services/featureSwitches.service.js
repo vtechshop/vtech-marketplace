@@ -5,6 +5,7 @@ import { recordAudit } from './auditLog.service.js';
 import platformSettingsService from './platformSettings.service.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
+import env from '../config/env.js';
 
 /**
  * ==========================================================================
@@ -28,10 +29,22 @@ import logger from '../config/logger.js';
  * never switch a future feature on.
  */
 
+/**
+ * Can this switch be turned on here? A built feature always can. One still
+ * being built can only where FEATURE_PREVIEW names it, which `config/env.js`
+ * empties in production, so production can never switch an unfinished
+ * feature on.
+ */
+function isAvailable(entry) {
+  if (entry.available) return true;
+  // Checked here as well as in config/env.js: belt and braces.
+  return !env.isProduction && (env.featurePreview ?? []).includes(entry.key);
+}
+
 function resolve(settings, entry) {
-  // A feature that does not exist yet is off, whatever is stored. The admin
-  // API refuses to turn one on; this also covers a value written directly.
-  if (!entry.available) return false;
+  // A feature that is not available is off, whatever is stored. The admin API
+  // refuses to turn one on; this also covers a value written directly.
+  if (!isAvailable(entry)) return false;
   const stored = settings?.features?.[entry.field];
   return typeof stored === 'boolean' ? stored : entry.defaultEnabled;
 }
@@ -59,7 +72,7 @@ export async function listFeatures({ fresh = false } = {}) {
     offMeans: entry.offMeans,
     enabled: resolve(settings, entry),
     defaultEnabled: entry.defaultEnabled,
-    available: entry.available,
+    available: isAvailable(entry),
   }));
 }
 
@@ -77,7 +90,7 @@ export async function listFeatures({ fresh = false } = {}) {
 export async function setFeature(key, enabled, { actorId, req } = {}) {
   const entry = definitionFor(key);
 
-  if (enabled === true && !entry.available) {
+  if (enabled === true && !isAvailable(entry)) {
     throw ApiError.conflict(`${entry.label} is not available yet, so it cannot be switched on.`, {
       code: 'FEATURE_NOT_AVAILABLE',
     });

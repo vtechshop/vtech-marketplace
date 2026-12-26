@@ -100,6 +100,7 @@ const AdminReplacementDetail = lazy(() =>
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
 const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
 const VendorBilling = lazy(() => import('@/pages/vendor/VendorBilling'));
+const VendorStoreSettings = lazy(() => import('@/pages/vendor/VendorStoreSettings'));
 const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
 const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
 const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
@@ -298,6 +299,19 @@ export const router = createBrowserRouter([
                     element: withSuspense(VendorProductEditor),
                   },
                 ],
+              },
+            ],
+          },
+
+          // SaaS S3. The seller's own store (a DRAFT). APPROVED sellers only,
+          // as on the server; the page itself says so when the platform's
+          // `stores` switch is off.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.STORE_MANAGE]} />,
+            children: [
+              {
+                element: <SellerRoute />,
+                children: [{ path: 'vendor/store', element: withSuspense(VendorStoreSettings) }],
               },
             ],
           },

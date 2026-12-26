@@ -49,6 +49,17 @@ describe('owner-gated migrations', () => {
     ]);
   });
 
+  it('holds 034 (store indexes) too, until the owner names it', () => {
+    const list = [...pending, { name: '034-store-indexes' }];
+    expect(partitionPending(list, new Set()).held.map((m) => m.name)).toEqual([
+      B2B_031,
+      '034-store-indexes',
+    ]);
+    const allowed = partitionPending(list, parseAllowList(['--allow=034-store-indexes']));
+    expect(allowed.runnable.map((m) => m.name)).toContain('034-store-indexes');
+    expect(allowed.held.map((m) => m.name)).toEqual([B2B_031]);
+  });
+
   it('every gated name matches a migration file that exists', () => {
     const names = new Set(
       fs

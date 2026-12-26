@@ -221,6 +221,10 @@ export const PERMISSIONS = Object.freeze({
    */
   PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
 
+  /* SaaS S3. A seller's own store: read it, and change its draft settings. */
+  STORE_READ_OWN: 'store:read:own',
+  STORE_MANAGE: 'store:manage',
+
   /* ---------------------------------------------------------------------- *
    * Phase K — settlement and payout.
    *
@@ -365,6 +369,10 @@ export const ROLE_PERMISSIONS = Object.freeze({
     PERMISSIONS.SELLER_CHANNEL_MANAGE,
     PERMISSIONS.SELLER_TEAM_MANAGE,
     PERMISSIONS.SELLER_DOCUMENT_MANAGE,
+
+    // SaaS S3. Their own store (behind the `stores` feature switch).
+    PERMISSIONS.STORE_READ_OWN,
+    PERMISSIONS.STORE_MANAGE,
 
     // Catalog + inventory
     PERMISSIONS.CATALOG_MANAGE,
