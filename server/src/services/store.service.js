@@ -3,7 +3,8 @@ import Store from '../models/Store.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { SLUG_PROBLEMS, STORE_LIMITS, STORE_STATUS } from '../constants/stores.js';
 import { checkSlugRules, normalizeSlug, numberedSlug, slugFromName, slugKey } from './storeSlug.js';
-import { isSellerSellable } from './sellerVisibility.service.js';
+import { hiddenSellerIds, isSellerSellable } from './sellerVisibility.service.js';
+import escapeRegex from '../utils/escapeRegex.js';
 import { recordAudit } from './auditLog.service.js';
 import {
   uploadAsset,
@@ -456,8 +457,51 @@ export function toPublicJSON(store) {
   };
 }
 
+/* ========================================================================== *
+ * SaaS S4b: the store directory
+ * ========================================================================== */
+
+/** A directory card: enough to choose a store, nothing more. */
+export function toDirectoryJSON(store) {
+  const description = store.description ?? '';
+  return {
+    slug: store.slug,
+    path: `/store/${store.slug}`,
+    name: store.name,
+    description: description.length > 160 ? `${description.slice(0, 157).trimEnd()}…` : description,
+    logo: store.branding?.logo?.url ? { url: store.branding.logo.url } : null,
+  };
+}
+
+/**
+ * PUBLISHED stores of sellers who may sell, searchable by name. The same
+ * hidden-seller rule as the storefront (a suspended seller's store is not
+ * listed).
+ */
+export async function listPublic({ q, sort = 'newest', page = 1, limit = 24 } = {}) {
+  const filter = { status: STORE_STATUS.PUBLISHED };
+  const hidden = await hiddenSellerIds();
+  if (hidden.length) filter.seller = { $nin: hidden };
+  const term = String(q ?? '').trim();
+  if (term) filter.name = new RegExp(escapeRegex(term), 'i');
+
+  const order = sort === 'name' ? { name: 1, _id: 1 } : { publishedAt: -1, _id: -1 };
+  const [items, total] = await Promise.all([
+    Store.find(filter)
+      .sort(order)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .select('slug name description branding.logo')
+      .lean(),
+    Store.countDocuments(filter),
+  ]);
+  return { items: items.map(toDirectoryJSON), total, page, limit };
+}
+
 export const storeService = Object.freeze({
   toOwnerJSON,
+  toDirectoryJSON,
+  listPublic,
   toPublicJSON,
   publish,
   pause,

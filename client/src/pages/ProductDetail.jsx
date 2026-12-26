@@ -29,8 +29,10 @@ import { formatMoney } from '@/lib/money';
  * A wholesale-only listing never reaches this page: the API 404s it for a
  * retail audience, so there is no client-side branch to forget.
  */
-export function ProductDetail() {
-  const { productId } = useParams();
+export function ProductDetail({ productId: givenId } = {}) {
+  // A store's product page (SaaS S4b) passes the id it resolved from the handle.
+  const params = useParams();
+  const productId = givenId ?? params.productId;
   const { isAuthenticated } = useAuth();
   const { data: product, isPending, isError, error } = useProduct(productId);
   /**

@@ -1,6 +1,7 @@
 import { registerAffiliateSubscribers } from '../services/affiliate.subscribers.js';
 import { registerSettlementSubscribers } from '../services/settlement.subscribers.js';
 import { registerNotificationSubscribers } from '../services/notification.subscribers.js';
+import { registerStoreSubscribers } from '../services/store.subscribers.js';
 
 /**
  * ==========================================================================
@@ -36,6 +37,8 @@ export function registerDomainSubscribers() {
   registerAffiliateSubscribers();
   registerSettlementSubscribers();
   registerNotificationSubscribers();
+  // SaaS S4b. Store handles for products that go on sale (stores switch on only).
+  registerStoreSubscribers();
 }
 
 export default registerDomainSubscribers;

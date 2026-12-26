@@ -209,6 +209,9 @@ export const ENDPOINTS = Object.freeze({
   stores: {
     bySlug: (slug) => `/stores/${encodeURIComponent(slug)}`,
     products: (slug) => `/stores/${encodeURIComponent(slug)}/products`,
+    // S4b. One product by its store handle (or id); the directory (own switch).
+    product: (slug, ref) => `/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(ref)}`,
+    directory: '/stores',
   },
 
   affiliate: {

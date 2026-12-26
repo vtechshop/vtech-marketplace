@@ -80,6 +80,9 @@ export const ENDPOINTS = {
   stores: {
     bySlug: (slug: string) => `/stores/${encodeURIComponent(slug)}`,
     products: (slug: string) => `/stores/${encodeURIComponent(slug)}/products`,
+    // S4b. One product by its store handle (or id); the directory (own switch).
+    product: (slug: string, ref: string) => `/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(ref)}`,
+    directory: '/stores',
   },
 
   /** "Ask AI": signed-in customers' support assistant — the website's too. */
