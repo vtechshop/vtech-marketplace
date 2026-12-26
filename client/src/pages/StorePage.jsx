@@ -8,7 +8,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ProductCard } from '@/features/catalog/ProductCard';
 import { QuickView } from '@/features/catalog/QuickView';
 import { LISTING_GRID as GRID } from '@/features/catalog/listing';
-import { usePublicStore, usePublicStoreProducts } from '@/features/stores/usePublicStore';
+import { storeProductPath, usePublicStore, usePublicStoreProducts } from '@/features/stores/usePublicStore';
 import { sizedImageProps } from '@/lib/imageSize';
 import { cn } from '@/lib/cn';
 
@@ -23,7 +23,9 @@ import { cn } from '@/lib/cn';
  * No sponsored placements here: a store shows its own products only.
  *
  * Any store a shopper may not see answers one 404, shown as one "not found".
- * Product links go to the usual product page; cart and checkout are shared.
+ * Product links go to the store's own product address (/store/:slug/products/
+ * :handle, S4b; the id when a product has no handle yet); cart and checkout
+ * are shared.
  */
 
 const SORTS = [
@@ -72,7 +74,7 @@ export function StorePage() {
   return <StoreFront store={store.data} />;
 }
 
-function StoreNotFound() {
+export function StoreNotFound() {
   useDocumentTitle('Store not found');
   return (
     <Container
@@ -180,6 +182,7 @@ function StoreProducts({ store }) {
   const products = usePublicStoreProducts(store.slug, { q, sort, page, limit: PAGE_SIZE });
   const items = products.data?.items ?? [];
   const pagination = products.data?.pagination;
+  const handles = products.data?.handles ?? {};
 
   const setParam = (changes) => {
     const next = new URLSearchParams(searchParams);
@@ -261,7 +264,12 @@ function StoreProducts({ store }) {
         <ul className={cn(GRID, products.isFetching && 'opacity-60 transition-opacity')} data-testid="store-public-products">
           {items.map((product) => (
             <li key={product.id}>
-              <ProductCard product={product} layout="commerce" onQuickView={setQuickView} />
+              <ProductCard
+                product={product}
+                layout="commerce"
+                onQuickView={setQuickView}
+                href={storeProductPath(store.slug, handles[product.id] ?? product.id)}
+              />
             </li>
           ))}
         </ul>

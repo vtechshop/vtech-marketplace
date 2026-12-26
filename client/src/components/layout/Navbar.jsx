@@ -16,6 +16,7 @@ import env from '@/config/env';
 import { BrandMark } from './BrandMark';
 import { ShoppingModeSwitch } from './ShoppingMode';
 import { useShoppingMode } from './useShoppingMode';
+import { usePlatformFeatures } from '@/features/platform/usePlatformFeatures';
 
 /**
  * Top navigation.
@@ -41,6 +42,8 @@ const NAV_LINKS = [
   { to: '/', label: 'Home', end: true },
   { to: '/products', label: 'Products' },
   { to: '/categories', label: 'Categories' },
+  // SaaS S4b. Only while the platform's `stores` AND `storeDirectory` switches are on.
+  { to: '/stores', label: 'Stores', features: ['stores', 'storeDirectory'] },
   // Gated on the permission the customer orders API requires (ORDER_READ_OWN,
   // held by CUSTOMER and B2B_BUYER). An account that cannot buy — an affiliate
   // who never signed up as a customer, a legacy VENDOR-only account — was
@@ -416,6 +419,7 @@ export function Navbar() {
    * does not, whatever their token permits.
    */
   const { data: sellerState } = useMySeller();
+  const { data: features } = usePlatformFeatures();
   const affiliateState = useAffiliateProfile();
   const isSeller = sellerState?.isSeller ?? Boolean(sellerState?.seller);
   // Which workspaces this account type is offered — the one rule, shared with the app.
@@ -427,7 +431,8 @@ export function Navbar() {
   const allowed = (link) =>
     (!link.requiresAuth || isAuthenticated) &&
     (!link.permission || hasPermission(link.permission)) &&
-    (!link.workspace || access[link.workspace] === true);
+    (!link.workspace || access[link.workspace] === true) &&
+    (!link.features || link.features.every((key) => features?.[key] === true));
   const visibleLinks = NAV_LINKS.filter(allowed);
   const workspaceLinks = WORKSPACE_LINKS.filter(allowed);
 

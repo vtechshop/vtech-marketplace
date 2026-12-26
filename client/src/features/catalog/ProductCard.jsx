@@ -33,7 +33,7 @@ import { AddToCartButton } from '@/features/cart/AddToCartButton';
  * Photographs are FITTED, never cropped — a product shot on white loses its
  * top or its handle to `cover`.
  */
-export function ProductCard({ product, layout = 'grid', onQuickView, className }) {
+export function ProductCard({ product, layout = 'grid', onQuickView, className, href: linkTo }) {
   const { b2c } = product;
   const effective = b2c?.offerPrice ?? b2c?.retailPrice ?? null;
   const hasOffer = b2c?.offerPrice != null && b2c.offerPrice < b2c.mrp;
@@ -63,7 +63,8 @@ export function ProductCard({ product, layout = 'grid', onQuickView, className }
   );
 
   if (layout === 'commerce') {
-    const href = `/products/${product.id}`;
+    // A store page links to its own product address (SaaS S4b); elsewhere, the usual one.
+    const href = linkTo ?? `/products/${product.id}`;
     return (
       <article
         className={cn(

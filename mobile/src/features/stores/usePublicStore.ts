@@ -41,6 +41,8 @@ export type StoreSort = (typeof STORE_SORTS)[number][0];
 export const publicStoreKeys = {
   store: (slug: string) => ['stores', slug] as const,
   products: (slug: string, q: string, sort: StoreSort) => ['stores', slug, 'products', q, sort] as const,
+  product: (slug: string, ref: string) => ['stores', slug, 'product', ref] as const,
+  directory: (q: string, sort: DirectorySort) => ['stores', 'directory', q, sort] as const,
 };
 
 const notFoundOnce = (count: number, error: { status?: number }) => error?.status !== 404 && count < 2;
@@ -76,6 +78,73 @@ export function usePublicStoreProducts(slug: string | undefined, { q = '', sort 
     },
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     enabled: enabled && Boolean(slug),
+    staleTime: 30_000,
+    retry: notFoundOnce,
+  });
+}
+
+/* ========================================================================== *
+ * SaaS S4b: a product by its store handle, and the store directory
+ * ========================================================================== */
+
+export interface PublicStoreProduct {
+  product: ProductDTO;
+  handle: string | null;
+  store: PublicStore;
+}
+
+/**
+ * One product of a store, by its handle (or its id). 404 STORE_NOT_FOUND when
+ * the store is hidden; 404 when the product is not this store's or not on sale.
+ */
+export function usePublicStoreProduct(slug: string | undefined, ref: string | undefined) {
+  return useQuery({
+    queryKey: publicStoreKeys.product(slug ?? '', ref ?? ''),
+    queryFn: ({ signal }) =>
+      api.get<PublicStoreProduct>(ENDPOINTS.stores.product(slug as string, ref as string), { signal }),
+    enabled: Boolean(slug && ref),
+    staleTime: 60_000,
+    retry: notFoundOnce,
+  });
+}
+
+export interface DirectoryStore {
+  slug: string;
+  path: string;
+  name: string;
+  description: string;
+  logo: { url: string } | null;
+}
+
+export const DIRECTORY_SORTS = [
+  ['newest', 'Newest'],
+  ['name', 'Name: A to Z'],
+] as const;
+export type DirectorySort = (typeof DIRECTORY_SORTS)[number][0];
+
+/**
+ * The open stores, a page at a time. 404 unless the `stores` and
+ * `storeDirectory` switches are both on.
+ */
+export function usePublicStores({ q = '', sort = 'newest' as DirectorySort, enabled = true } = {}) {
+  return useInfiniteQuery({
+    queryKey: publicStoreKeys.directory(q, sort),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }) => {
+      const envelope = await api.envelope<DirectoryStore[]>(ENDPOINTS.stores.directory, {
+        params: { page: pageParam, limit: 24, q: q || undefined, sort },
+        signal,
+      });
+      const pagination = envelope.meta?.pagination;
+      return {
+        stores: envelope.data ?? [],
+        page: pagination?.page ?? pageParam,
+        hasNextPage: pagination?.hasNextPage ?? false,
+        total: pagination?.total ?? 0,
+      };
+    },
+    getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
+    enabled,
     staleTime: 30_000,
     retry: notFoundOnce,
   });

@@ -5,6 +5,24 @@ import { SEARCH_SORTS } from '../catalog/search.validation.js';
 
 export const storeSlugParamsSchema = z.object({ slug: z.string().trim().min(1).max(80) }).strict();
 
+/** SaaS S4b. The store directory. */
+export const storeDirectoryQuerySchema = z
+  .object({
+    q: z.string().trim().max(80).optional(),
+    sort: z.enum(['newest', 'name']).default('newest'),
+    page: z.coerce.number().int().min(1).max(200).default(1),
+    limit: z.coerce.number().int().min(1).max(48).default(24),
+  })
+  .strict();
+
+/** A product handle, or a product id as the fallback. */
+export const storeProductParamsSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(80),
+    ref: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
 const objectId = z.string().regex(/^[0-9a-fA-F]{24}$/, 'Invalid id');
 
 /**

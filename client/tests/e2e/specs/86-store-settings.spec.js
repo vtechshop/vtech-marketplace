@@ -34,16 +34,19 @@ async function token(request, role) {
   return (await response.json()).data.accessToken;
 }
 
-async function setStores(request, enabled) {
+async function setSwitch(request, key, enabled) {
   const admin = await token(request, 'admin');
-  const response = await request.patch(`${API}/admin/features/stores`, {
+  const response = await request.patch(`${API}/admin/features/${key}`, {
     headers: bearer(admin),
     data: { enabled },
   });
   expect(response.ok(), await response.text()).toBe(true);
 }
 
+const setStores = (request, enabled) => setSwitch(request, 'stores', enabled);
+
 test.afterEach(async ({ request }) => {
+  await setSwitch(request, 'storeDirectory', false);
   await setStores(request, false);
 });
 
@@ -158,8 +161,18 @@ test('a seller publishes their store, shoppers see it, and pausing closes it', a
     await shopper.goto(path);
     await expect(shopper.getByTestId('store-public-name')).toHaveText(storeName);
     await expect(shopper.getByTestId('store-public-products').locator('li').first()).toBeVisible();
-    const firstProduct = shopper.getByTestId('store-public-products').locator('a[href^="/products/"]').first();
+    // S4b. Product links stay inside the store: /store/<slug>/products/<handle or id>.
+    const firstProduct = shopper
+      .getByTestId('store-public-products')
+      .locator(`a[href^="${path}/products/"]`)
+      .first();
     await expect(firstProduct).toBeVisible();
+    await firstProduct.click();
+    await expect(shopper).toHaveURL(new RegExp(`${path}/products/[^/]+$`));
+    await expect(shopper.getByTestId('store-product-store-link')).toHaveText(storeName);
+    await expect(shopper.getByRole('heading', { level: 1 })).toBeVisible();
+    await shopper.getByTestId('store-product-store-link').click();
+    await expect(shopper).toHaveURL(new RegExp(`${path}$`));
 
     // The owner's "View your store" goes to the same page.
     await page.getByTestId('store-view-link').click();
@@ -181,6 +194,57 @@ test('a seller publishes their store, shoppers see it, and pausing closes it', a
   }
 
   page.expectClean();
+});
+
+test('the store directory: only with both switches, lists the open store, finds it by name', async ({
+  page,
+  request,
+  signIn,
+}) => {
+  await setStores(request, true);
+  await signIn('vendor');
+  await page.goto('/vendor/store');
+  await settled(page);
+  const storeName = await page.getByTestId('store-name').inputValue();
+  if ((await page.getByTestId('store-visibility-status').textContent()).trim() !== 'Open') {
+    await page.getByTestId('store-publish').click();
+    await page.getByRole('dialog').getByRole('button', { name: /^(Publish|Reopen)/ }).click();
+    await expect(page.getByTestId('store-visibility-status')).toHaveText('Open');
+  }
+
+  // `stores` alone: no directory, no "Stores" link.
+  await page.goto('/stores');
+  await expect(page.getByTestId('stores-directory-off')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Stores', exact: true })).toHaveCount(0);
+
+  await setSwitch(request, 'storeDirectory', true);
+  await page.goto('/');
+  await settled(page);
+  await page.getByRole('navigation').getByRole('link', { name: 'Stores', exact: true }).first().click();
+  await expect(page).toHaveURL(/\/stores$/);
+  const list = page.getByTestId('stores-directory-list');
+  await expect(list.getByTestId('stores-directory-item').filter({ hasText: storeName })).toBeVisible();
+
+  await page.getByTestId('stores-directory-search').fill(storeName.slice(0, 4));
+  await page.getByTestId('stores-directory-search').press('Enter');
+  await expect(page).toHaveURL(/\?q=/);
+  await expect(list.getByTestId('stores-directory-item').filter({ hasText: storeName })).toBeVisible();
+  await page.getByTestId('stores-directory-search').fill('zzzz-no-such-store');
+  await page.getByTestId('stores-directory-search').press('Enter');
+  await expect(page.getByTestId('stores-directory-empty')).toBeVisible();
+
+  // Pausing takes it off the list.
+  await page.goto('/vendor/store');
+  await settled(page);
+  await page.getByTestId('store-pause').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Pause', exact: true }).click();
+  await expect(page.getByTestId('store-visibility-status')).toHaveText('Paused');
+  await page.goto('/stores');
+  await expect(page.getByTestId('stores-directory')).toBeVisible();
+  await expect(page.getByTestId('stores-directory-item').filter({ hasText: storeName })).toHaveCount(0);
+
+  expect(page.consoleErrors).toEqual([]);
+  expect(page.networkFailures.filter((line) => !/\/api\/v1\/stores\?.* — HTTP 404$/.test(line))).toEqual([]);
 });
 
 test('an unknown store address shows "Store not found"', async ({ page }) => {

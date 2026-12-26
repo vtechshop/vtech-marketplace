@@ -30,6 +30,7 @@ import { HomeBanners } from '../../src/components/HomeBanners';
 import { useTabBarClearance } from '../../src/components/floatingTabBar';
 import { useHideOnScroll } from '../../src/components/hideOnScroll';
 import { useStorefrontBanners } from '../../src/features/banners/useBanners';
+import { useFeatureOn } from '../../src/features/platform/usePlatformFeatures';
 import { ApiError } from '../../src/api/client';
 import type { ProductDTO } from '../../src/api/types';
 
@@ -105,6 +106,9 @@ function Assurance({ title, text }: { title: string; text: string }) {
 
 export default function HomeScreen() {
   const router = useRouter();
+  // SaaS S4b. The store directory, only while `stores` AND `storeDirectory` are on.
+  const storesOn = useFeatureOn('stores');
+  const directoryOn = useFeatureOn('storeDirectory');
   const { width } = useWindowDimensions();
 
   /**
@@ -281,6 +285,19 @@ export default function HomeScreen() {
                 testID="home-arrivals-all"
               />
               {products(arrivals)}
+            </View>
+          ) : null}
+
+          {/* ------------------------------------------------- stores (S4b) */}
+          {storesOn && directoryOn ? (
+            <View style={styles.section}>
+              <SectionHeader
+                title="Stores"
+                description="Shop straight from a seller's own store."
+                actionLabel="Browse"
+                onAction={() => router.push('/stores' as never)}
+                testID="home-stores-all"
+              />
             </View>
           ) : null}
 
