@@ -22,7 +22,8 @@ import {
  * feature switch is on: until then every route answers 403 FEATURE_DISABLED.
  * The switch cannot be turned on in production until store pages ship (S4).
  *
- * Nothing here is public. The store is a DRAFT only its owner can see.
+ * Nothing here is public. A store is seen by shoppers only once its owner
+ * publishes it (S4a), at /api/v1/stores/:slug.
  */
 
 const router = Router();
@@ -49,6 +50,10 @@ router.put(
   validate({ body: setSlugSchema }),
   controller.setSlug,
 );
+
+// SaaS S4a. Open the store to shoppers, or pause it. No body.
+router.post('/publish', authorize(PERMISSIONS.STORE_PUBLISH), controller.publishStore);
+router.post('/pause', authorize(PERMISSIONS.STORE_PUBLISH), controller.pauseStore);
 
 router.put(
   '/media/:kind',

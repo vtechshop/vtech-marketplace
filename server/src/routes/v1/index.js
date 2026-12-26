@@ -13,6 +13,7 @@ import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import invoiceFileRoutes from '../../modules/invoices/invoices.routes.js';
 import supportRoutes from '../../modules/support/support.routes.js';
 import platformRoutes from '../../modules/platform/platform.routes.js';
+import storesRoutes from '../../modules/stores/stores.routes.js';
 import { validate } from '../../middleware/validate.js';
 import { maintenanceMode } from '../../middleware/maintenanceMode.js';
 import { followReferral } from '../../modules/affiliate/affiliate.controller.js';
@@ -111,6 +112,9 @@ router.use('/ads', publicAdsRoutes);
 
 // SaaS S3. Which feature switches are on, so the apps can hide what is off.
 router.use('/platform', platformRoutes);
+
+// SaaS S4a. Published seller stores, as shoppers see them.
+router.use('/stores', storesRoutes);
 
 /**
  * The public referral link: /api/v1/r/:code

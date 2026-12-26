@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -25,6 +27,8 @@ import {
 import { validateForm } from '@/lib/validateForm';
 import {
   useMyStore,
+  usePauseStore,
+  usePublishStore,
   useRemoveStoreImage,
   useReplaceStoreImage,
   useSaveStore,
@@ -38,8 +42,8 @@ import {
  * ==========================================================================
  *
  * The first visit sets the store up (the server makes it, named after the
- * business). Nothing here is public yet: store pages come in a later step, so
- * the store stays a DRAFT only its owner sees.
+ * business), as a DRAFT only its owner sees. Publishing opens it to shoppers
+ * at /store/<slug> (S4a) and locks its address; pausing closes it again.
  *
  * Only reachable while the platform's `stores` switch is on. If it is off the
  * server answers FEATURE_DISABLED and this page says so.
@@ -92,7 +96,9 @@ export function VendorStoreSettings() {
         </div>
         {query.isSuccess && (
           <span data-testid="store-status">
-            <Badge tone="warning">{query.data.status === 'DRAFT' ? 'Draft' : query.data.status}</Badge>
+            <Badge tone={(STATUS_COPY[query.data.status] ?? STATUS_COPY.DRAFT).tone}>
+              {(STATUS_COPY[query.data.status] ?? STATUS_COPY.DRAFT).label}
+            </Badge>
           </span>
         )}
       </header>
@@ -143,15 +149,82 @@ export function VendorStoreSettings() {
 function StoreWorkspace({ store }) {
   return (
     <>
-      {store.status === 'DRAFT' && (
-        <Alert tone="info">
-          Your store is a draft. Shoppers cannot see it yet; store pages open in a later update.
-        </Alert>
-      )}
+      <VisibilityCard store={store} />
       <AddressCard store={store} />
       <DetailsForm store={store} />
       <ImagesCard store={store} />
     </>
+  );
+}
+
+/* --------------------------------------------------------------- open to shoppers, or not */
+
+const STATUS_COPY = {
+  DRAFT: { tone: 'warning', label: 'Draft', text: 'Only you can see your store. Publish it to open it to shoppers.' },
+  PUBLISHED: { tone: 'success', label: 'Open', text: 'Shoppers can visit your store.' },
+  PAUSED: { tone: 'warning', label: 'Paused', text: 'Your store is closed to shoppers for now. Your products and orders are not affected.' },
+  SUSPENDED: { tone: 'danger', label: 'Suspended', text: 'The marketplace has suspended your store. Please contact support.' },
+};
+
+function VisibilityCard({ store }) {
+  const { hasPermission } = useAuth();
+  const canPublish = hasPermission(PERMISSIONS.STORE_PUBLISH);
+  const publish = usePublishStore();
+  const pause = usePauseStore();
+  const [confirming, setConfirming] = useState(null);
+  const copy = STATUS_COPY[store.status] ?? STATUS_COPY.DRAFT;
+  const failure = publish.error ?? pause.error;
+  const action = confirming === 'publish' ? publish : pause;
+
+  return (
+    <Card data-testid="store-visibility">
+      <Card.Header
+        title="Open to shoppers"
+        description={copy.text}
+        action={
+          <span data-testid="store-visibility-status">
+            <Badge tone={copy.tone}>{copy.label}</Badge>
+          </span>
+        }
+      />
+      <Card.Body className="flex flex-col gap-3">
+        {failure && (
+          <div data-testid="store-visibility-error">
+            <Alert tone="danger">{failure.message}</Alert>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {canPublish && ['DRAFT', 'PAUSED'].includes(store.status) && (
+            <Button onClick={() => setConfirming('publish')} data-testid="store-publish">
+              {store.status === 'PAUSED' ? 'Reopen store' : 'Publish store'}
+            </Button>
+          )}
+          {canPublish && store.status === 'PUBLISHED' && (
+            <Button variant="secondary" onClick={() => setConfirming('pause')} data-testid="store-pause">
+              Pause store
+            </Button>
+          )}
+          {store.status === 'PUBLISHED' && (
+            <Link to={store.path} data-testid="store-view-link">
+              <Button variant="ghost">View your store</Button>
+            </Link>
+          )}
+        </div>
+      </Card.Body>
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming === 'publish' ? 'Open your store to shoppers?' : 'Pause your store?'}
+        description={
+          confirming === 'publish'
+            ? `Shoppers will be able to visit ${store.path}. After this, only an administrator can change your store address.`
+            : 'Shoppers will not be able to visit your store until you reopen it. Your products stay on the marketplace, and orders are not affected.'
+        }
+        confirmLabel={confirming === 'publish' ? 'Publish' : 'Pause'}
+        isLoading={action.isPending}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => action.mutate(undefined, { onSettled: () => setConfirming(null) })}
+      />
+    </Card>
   );
 }
 

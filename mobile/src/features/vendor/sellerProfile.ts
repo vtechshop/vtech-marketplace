@@ -244,6 +244,8 @@ export const SELLER_PERMISSIONS = {
   RETURN_MANAGE: 'return:manage',
   /** SaaS S3. The seller's own store settings. */
   STORE_MANAGE: 'store:manage',
+  /** SaaS S4a. Open the store to shoppers, or pause it. */
+  STORE_PUBLISH: 'store:publish',
 } as const;
 
 export interface SellerAccess {

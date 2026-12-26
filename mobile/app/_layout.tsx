@@ -154,6 +154,8 @@ export function RootStack() {
       <Stack.Screen name="admin" options={{ headerShown: false }} />
       <Stack.Screen name="legal" options={{ headerShown: false }} />
       <Stack.Screen name="product/[id]" options={{ title: 'Product' }} />
+      {/* SaaS S4a. A seller's published store; the screen sets its own title. */}
+      <Stack.Screen name="store/[slug]" options={{ title: 'Store' }} />
       <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
       <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />
       <Stack.Screen

@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Image } from 'expo-image';
-import { Stack } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
+import { useAuth } from '../../src/auth/AuthProvider';
 import { SellerImagePicker } from '../../src/components/vendor/SellerImagePicker';
-import { fieldErrorMap } from '../../src/features/vendor/sellerProfile';
+import { SELLER_PERMISSIONS, fieldErrorMap } from '../../src/features/vendor/sellerProfile';
 import {
   LIMITS,
   checkAddressLine,
@@ -23,6 +24,8 @@ import {
   STORE_IMAGE_TYPES,
   STORE_LIMITS,
   useMyStore,
+  usePauseStore,
+  usePublishStore,
   useRemoveStoreImage,
   useReplaceStoreImage,
   useSaveStore,
@@ -52,9 +55,10 @@ import {
  *  STORE SETTINGS (SaaS S3) — the website's /vendor/store, on a phone
  * ==========================================================================
  *
- * The seller's own store, as a DRAFT: its address, name, description, contact
- * details, logo and banner. The same endpoints as the website. The first visit
- * sets the store up (the server makes it, named after the business).
+ * The seller's own store: its address, name, description, contact details,
+ * logo and banner, and whether shoppers can visit it (publish / pause, S4a).
+ * The same endpoints as the website. The first visit sets the store up as a
+ * DRAFT (the server makes it, named after the business).
  *
  * Only offered while the platform's `stores` switch is on. If it is off the
  * server answers FEATURE_DISABLED and this screen says so.
@@ -111,8 +115,8 @@ export default function StoreSettingsScreen() {
           </View>
           {query.isSuccess ? (
             <Badge
-              label={query.data.status === 'DRAFT' ? 'Draft' : query.data.status}
-              tone="warning"
+              label={(STATUS_COPY[query.data.status] ?? STATUS_COPY.DRAFT).label}
+              tone={(STATUS_COPY[query.data.status] ?? STATUS_COPY.DRAFT).tone}
               testID="store-status"
             />
           ) : null}
@@ -151,16 +155,88 @@ export default function StoreSettingsScreen() {
 function Workspace({ store }: { store: MyStore }) {
   return (
     <>
-      {store.status === 'DRAFT' ? (
-        <Alert tone="info" testID="store-draft-note">
-          Your store is a draft. Shoppers cannot see it yet; store pages open in a later update.
-        </Alert>
-      ) : null}
+      <VisibilityCard store={store} />
       <AddressCard store={store} />
       <DetailsForm store={store} />
       <ImageSlot kind="logo" store={store} />
       <ImageSlot kind="banner" store={store} />
     </>
+  );
+}
+
+/* --------------------------------------------------------------- open to shoppers, or not */
+
+const STATUS_COPY: Record<MyStore['status'], { tone: 'warning' | 'success' | 'danger'; label: string; text: string }> = {
+  DRAFT: { tone: 'warning', label: 'Draft', text: 'Only you can see your store. Publish it to open it to shoppers.' },
+  PUBLISHED: { tone: 'success', label: 'Open', text: 'Shoppers can visit your store.' },
+  PAUSED: {
+    tone: 'warning',
+    label: 'Paused',
+    text: 'Your store is closed to shoppers for now. Your products and orders are not affected.',
+  },
+  SUSPENDED: { tone: 'danger', label: 'Suspended', text: 'The marketplace has suspended your store. Please contact support.' },
+};
+
+function VisibilityCard({ store }: { store: MyStore }) {
+  const router = useRouter();
+  const { user } = useAuth();
+  const canPublish = (user?.permissions ?? []).includes(SELLER_PERMISSIONS.STORE_PUBLISH);
+  const publish = usePublishStore();
+  const pause = usePauseStore();
+  const [confirming, setConfirming] = useState<'publish' | 'pause' | null>(null);
+  const copy = STATUS_COPY[store.status] ?? STATUS_COPY.DRAFT;
+  const failure = publish.error ?? pause.error;
+  const action = confirming === 'publish' ? publish : pause;
+
+  return (
+    <Card style={{ gap: spacing.sm }} testID="store-visibility">
+      <Row justify="space-between" gap={spacing.sm}>
+        <AppText variant="heading" accessibilityRole="header" style={{ flexShrink: 1 }}>
+          Open to shoppers
+        </AppText>
+        <Badge label={copy.label} tone={copy.tone} testID="store-visibility-status" />
+      </Row>
+      <AppText variant="small" color={colors.muted}>
+        {copy.text}
+      </AppText>
+      {failure ? (
+        <Alert tone="danger" testID="store-visibility-error">
+          {failure.message}
+        </Alert>
+      ) : null}
+      {canPublish && (store.status === 'DRAFT' || store.status === 'PAUSED') ? (
+        <Button
+          title={store.status === 'PAUSED' ? 'Reopen store' : 'Publish store'}
+          onPress={() => setConfirming('publish')}
+          testID="store-publish"
+        />
+      ) : null}
+      {canPublish && store.status === 'PUBLISHED' ? (
+        <Button title="Pause store" variant="secondary" onPress={() => setConfirming('pause')} testID="store-pause" />
+      ) : null}
+      {store.status === 'PUBLISHED' ? (
+        <Button
+          title="View your store"
+          variant="ghost"
+          onPress={() => router.push(store.path as never)}
+          testID="store-view-link"
+        />
+      ) : null}
+      <ConfirmDialog
+        open={confirming !== null}
+        title={confirming === 'publish' ? 'Open your store to shoppers?' : 'Pause your store?'}
+        message={
+          confirming === 'publish'
+            ? `Shoppers will be able to visit ${store.path}. After this, only an administrator can change your store address.`
+            : 'Shoppers will not be able to visit your store until you reopen it. Your products stay on the marketplace, and orders are not affected.'
+        }
+        confirmLabel={confirming === 'publish' ? 'Publish' : 'Pause'}
+        loading={action.isPending}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => action.mutate(undefined, { onSettled: () => setConfirming(null) })}
+        testID="store-visibility-dialog"
+      />
+    </Card>
   );
 }
 

@@ -233,6 +233,9 @@ export const AUDIT_ACTIONS = Object.freeze({
   STORE_UPDATED: 'STORE_UPDATED',
   STORE_SLUG_CHANGED: 'STORE_SLUG_CHANGED',
   STORE_MEDIA_CHANGED: 'STORE_MEDIA_CHANGED',
+  // SaaS S4a. The seller opens or closes their store to shoppers.
+  STORE_PUBLISHED: 'STORE_PUBLISHED',
+  STORE_PAUSED: 'STORE_PAUSED',
 
   // Settlement and payout (Phase K)
   SETTLEMENT_RECORDED: 'SETTLEMENT_RECORDED',
