@@ -9,6 +9,10 @@ import { requireFeature } from '../../../services/featureSwitches.service.js';
 import * as controller from './vendorStore.controller.js';
 import {
   checkSlugQuerySchema,
+  collectionParamsSchema,
+  createCollectionSchema,
+  sectionsBodySchema,
+  updateCollectionSchema,
   mediaBodySchema,
   mediaKindParamsSchema,
   revisionParamsSchema,
@@ -31,6 +35,10 @@ import {
  * S6a. /design (the store page's look: draft, publish, versions) also needs
  * the `storeBuilder` switch; while it is off those routes answer 403
  * FEATURE_DISABLED and the store keeps the marketplace's look.
+ *
+ * S6b. Under /design too: the home page's sections, pictures for them, the
+ * owner's draft preview (signed-in owner only; never public, never cached),
+ * and the store's hand-picked collections.
  */
 
 const router = Router();
@@ -115,6 +123,51 @@ design.post(
   validate({ params: revisionParamsSchema }),
   controller.restoreRevision,
 );
+
+// SaaS S6b. The home page's sections (the whole list, in order).
+design.put(
+  '/sections',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: sectionsBodySchema }),
+  controller.saveSections,
+);
+design.post(
+  '/images',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  uploadImage.single('file'),
+  verifyImageContent,
+  controller.uploadSectionImage,
+);
+// The DRAFT drawn as shoppers would see it. The owner's own, by token.
+design.get('/preview', authorize(PERMISSIONS.STORE_READ_OWN), controller.previewDesign);
+
+// SaaS S6b. Hand-picked collections, for the Featured collection section.
+design.get('/collections', authorize(PERMISSIONS.STORE_READ_OWN), controller.listCollections);
+design.post(
+  '/collections',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: createCollectionSchema }),
+  controller.createCollection,
+);
+design.get(
+  '/collections/:id',
+  authorize(PERMISSIONS.STORE_READ_OWN),
+  validate({ params: collectionParamsSchema }),
+  controller.getCollection,
+);
+design.patch(
+  '/collections/:id',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ params: collectionParamsSchema, body: updateCollectionSchema }),
+  controller.updateCollection,
+);
+design.delete(
+  '/collections/:id',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ params: collectionParamsSchema }),
+  controller.deleteCollection,
+);
+
 router.use('/design', design);
 
 export default router;

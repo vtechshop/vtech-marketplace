@@ -1,10 +1,21 @@
 import Store from '../models/Store.js';
 import StoreRevision from '../models/StoreRevision.js';
+import StoreImage from '../models/StoreImage.js';
+import Product from '../models/Product.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { STORE_STATUS } from '../constants/stores.js';
 import { STORE_REVISIONS_KEPT } from '../constants/storeThemes.js';
+import { STORE_SECTION_IMAGES_MAX } from '../constants/storeSections.js';
 import { normalizeTheme, presetCatalogue, resolveTheme, themeProblems } from './storeTheme.js';
+import {
+  checkReferences,
+  parseStoredSections,
+  renderSections,
+  withSectionIds,
+} from './storeSections.js';
+import { toPublicJSON } from './store.service.js';
 import { recordAudit } from './auditLog.service.js';
+import { uploadAsset, deleteAsset, FOLDERS, VISIBILITY } from '../config/storage.js';
 import withTransaction from '../utils/withTransaction.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
@@ -24,8 +35,14 @@ import logger from '../config/logger.js';
  * (`requireSellerContext`). Revisions are looked up by this seller's store, so
  * one seller can never read or restore another's.
  *
- * In S6a the design is the theme. S6b and S6c add sections, navigation and
- * pages to the same draft/publish cycle.
+ * S6a: the theme. S6b: the home page's sections (services/storeSections.js),
+ * through the same draft, publish and revision cycle. S6c adds navigation and
+ * pages to it.
+ *
+ * PREVIEW (S6b). The owner sees their DRAFT drawn exactly as shoppers would
+ * see it once published, through `previewForOwner`. It is reached only by the
+ * signed-in owner's own routes (no link, no token, nothing public), so a
+ * draft never leaks.
  */
 
 const audit = (entry) =>
@@ -36,9 +53,20 @@ const audit = (entry) =>
     });
   });
 
+/** Stored sections as plain data (they are always the server's own validated output). */
+const plainSections = (sections) =>
+  (sections ?? []).map((section) => ({
+    id: section.id,
+    type: section.type,
+    settings: JSON.parse(JSON.stringify(section.settings ?? {})),
+  }));
+
 /** A stored config as plain data, every field present. */
 export function plainConfig(config) {
-  return { theme: normalizeTheme(config?.theme ?? {}) };
+  return {
+    theme: normalizeTheme(config?.theme ?? {}),
+    homepage: { sections: plainSections(config?.homepage?.sections) },
+  };
 }
 
 const sameConfig = (a, b) => JSON.stringify(plainConfig(a)) === JSON.stringify(plainConfig(b));
@@ -73,6 +101,33 @@ export function toDesignJSON(store) {
   };
 }
 
+/**
+ * S6b. The names of the products the draft and published sections name, for
+ * the editor (sections keep only ids). This seller's products only.
+ */
+export async function designReferences(store) {
+  const ids = new Set();
+  for (const config of [store.design?.draft, store.design?.published]) {
+    for (const { type, settings } of plainConfig(config).homepage.sections) {
+      if (type === 'productGrid') settings.productIds?.forEach((id) => ids.add(String(id)));
+      const links = [settings.cta?.link, settings.link];
+      links.forEach((link) => link?.kind === 'product' && ids.add(String(link.productId)));
+    }
+  }
+  if (ids.size === 0) return { products: {} };
+  const rows = await Product.find({ _id: { $in: [...ids] }, seller: store.seller })
+    .select('name sku status')
+    .lean();
+  return {
+    products: Object.fromEntries(
+      rows.map((row) => [
+        String(row._id),
+        { name: row.name, sku: row.sku ?? null, status: row.status },
+      ]),
+    ),
+  };
+}
+
 /** The presets the editor offers, each fully resolved. Same for every seller. */
 export const themes = () => presetCatalogue();
 
@@ -101,6 +156,7 @@ export async function saveTheme(sellerId, input, { actorId = null, req } = {}) {
 
   const before = plainConfig(store.design?.draft).theme;
   store.design.draft = { ...plainConfig(store.design?.draft), theme };
+  store.markModified('design.draft');
   store.design.draftUpdatedAt = new Date();
   store.design.restoredFrom = null;
   await store.save();
@@ -116,6 +172,139 @@ export async function saveTheme(sellerId, input, { actorId = null, req } = {}) {
     after: { theme },
   });
   return store;
+}
+
+/**
+ * S6b. Sections through the schema and the ownership checks, or 422
+ * SECTIONS_INVALID with every problem (field paths as the editor sends them).
+ */
+async function checkedSections(store, sections, { message }) {
+  const parsed = parseStoredSections(sections);
+  if (!parsed.success) {
+    throw new ApiError(422, message, {
+      code: 'SECTIONS_INVALID',
+      errors: parsed.error.issues.map((issue) => ({
+        field: issue.path.join('.'),
+        message: issue.message,
+      })),
+    });
+  }
+  const checked = await checkReferences(store, withSectionIds(parsed.data.sections));
+  if (checked.errors.length) {
+    throw new ApiError(422, message, { code: 'SECTIONS_INVALID', errors: checked.errors });
+  }
+  return checked.sections;
+}
+
+/**
+ * S6b. Save the home page's sections to the draft: the whole list, in order
+ * (adding, removing and moving are all a new list). `input` has passed the
+ * route's schema; here every reference is checked to be the store's own.
+ */
+export async function saveSections(sellerId, input, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  const sections = await checkedSections(store, input.sections, {
+    message: 'Some sections need attention.',
+  });
+
+  const before = plainConfig(store.design?.draft).homepage.sections;
+  store.design.draft = { ...plainConfig(store.design?.draft), homepage: { sections } };
+  store.design.draftUpdatedAt = new Date();
+  store.design.restoredFrom = null;
+  store.markModified('design.draft');
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_DESIGN_UPDATED,
+    resourceId: store._id,
+    message: `Store home page draft saved (${sections.length} sections)`,
+    before: { sections: before.map((section) => section.type) },
+    after: { sections: sections.map((section) => section.type) },
+  });
+  return store;
+}
+
+/**
+ * S6b. Upload a picture for a section. Stored in the store's public folder,
+ * with a record that ties it to this store: a section may only name pictures
+ * its own store uploaded.
+ */
+export async function uploadSectionImage(sellerId, file, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  if (!file?.buffer) {
+    throw ApiError.validation('Choose an image.', [{ field: 'file', message: 'IMAGE_REQUIRED' }]);
+  }
+  const count = await StoreImage.countDocuments({ store: store._id });
+  if (count >= STORE_SECTION_IMAGES_MAX) {
+    throw ApiError.conflict(
+      `Your store already has ${STORE_SECTION_IMAGES_MAX} section pictures, the most it can keep.`,
+      { code: 'STORE_IMAGES_FULL' },
+    );
+  }
+
+  const stored = await uploadAsset(file.buffer, {
+    folder: FOLDERS.STORE_MEDIA,
+    visibility: VISIBILITY.PUBLIC,
+    resourceType: 'image',
+    filename: file.originalname,
+  });
+  let image;
+  try {
+    image = await StoreImage.create({
+      store: store._id,
+      seller: store.seller,
+      publicId: stored.publicId,
+      url: stored.url,
+      uploadedBy: actorId,
+    });
+  } catch (error) {
+    // Stored but not recorded: remove it rather than leave it behind.
+    await deleteAsset(stored.publicId, { resourceType: 'image' }).catch(() => {});
+    throw error;
+  }
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_SECTION_IMAGE_UPLOADED,
+    resourceId: store._id,
+    message: 'Picture uploaded for the store page',
+  });
+  return { publicId: image.publicId, url: image.url };
+}
+
+/** A theme as shoppers' pages receive it (no readability report). */
+function shopperTheme(theme) {
+  const resolved = resolveTheme(theme);
+  return {
+    preset: resolved.preset,
+    headingFont: resolved.headingFont,
+    radius: resolved.radius,
+    colors: resolved.colors,
+    scale: resolved.scale,
+  };
+}
+
+/**
+ * S6b. The owner's preview: the store as shoppers would see it with the
+ * DRAFT published, theme and sections. Works for a store that is not open
+ * yet. Products are shown by the shoppers' rules (only those on sale).
+ */
+export async function previewForOwner(sellerId) {
+  const store = await storeFor(sellerId);
+  const draft = plainConfig(store.design?.draft);
+  return {
+    store: toPublicJSON(store, { theme: shopperTheme(draft.theme) }),
+    sections: await renderSections(store, draft.homepage.sections),
+    status: store.status,
+    hasUnpublishedChanges: store.design?.published
+      ? !sameConfig(draft, store.design.published)
+      : true,
+  };
 }
 
 async function prune(storeId, latestVersion, session) {
@@ -150,6 +339,11 @@ export async function publishDesign(sellerId, { actorId = null, req } = {}) {
       errors: problems,
     });
   }
+  // S6b. The sections, checked again as a whole: a product, collection or
+  // picture they name may have gone since the draft was saved.
+  draft.homepage.sections = await checkedSections(store, draft.homepage.sections, {
+    message: 'Some sections need attention before you publish.',
+  });
   if (store.design?.published && sameConfig(draft, store.design.published)) return store;
 
   const current = store.design?.version ?? 0;
@@ -229,6 +423,7 @@ export async function discardDraft(sellerId, { actorId = null, req } = {}) {
   if (sameConfig(store.design?.draft, target) && !store.design?.restoredFrom) return store;
 
   store.design.draft = target;
+  store.markModified('design.draft');
   store.design.draftUpdatedAt = new Date();
   store.design.restoredFrom = null;
   await store.save();
@@ -279,6 +474,7 @@ export async function restoreRevision(sellerId, version, { actorId = null, req }
   }
 
   store.design.draft = plainConfig(revision.config);
+  store.markModified('design.draft');
   store.design.draftUpdatedAt = new Date();
   store.design.restoredFrom = version;
   await store.save();
@@ -303,14 +499,18 @@ export async function restoreRevision(sellerId, version, { actorId = null, req }
  */
 export function publicTheme(store, { builderOn }) {
   if (!builderOn || !store?.design?.published) return null;
-  const resolved = resolveTheme(plainConfig(store.design.published).theme);
-  return {
-    preset: resolved.preset,
-    headingFont: resolved.headingFont,
-    radius: resolved.radius,
-    colors: resolved.colors,
-    scale: resolved.scale,
-  };
+  return shopperTheme(plainConfig(store.design.published).theme);
+}
+
+/**
+ * S6b. The PUBLISHED home page sections, drawn for shoppers, while the
+ * `storeBuilder` switch is on. Otherwise null: the page shows the store's
+ * products as before (switching the builder off hides sections, never deletes
+ * them).
+ */
+export async function publicSections(store, { builderOn }) {
+  if (!builderOn || !store?.design?.published) return null;
+  return renderSections(store, plainConfig(store.design.published).homepage.sections);
 }
 
 export const storeDesignService = Object.freeze({
@@ -325,6 +525,11 @@ export const storeDesignService = Object.freeze({
   restoreRevision,
   publicTheme,
   plainConfig,
+  designReferences,
+  saveSections,
+  uploadSectionImage,
+  previewForOwner,
+  publicSections,
 });
 
 export default storeDesignService;

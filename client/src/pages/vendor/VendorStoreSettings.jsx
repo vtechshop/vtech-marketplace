@@ -291,19 +291,33 @@ function Readiness({ query }) {
   );
 }
 
-/** SaaS S6a. The way into the store page's design (shown while the builder is on). */
+/**
+ * SaaS S6a. The way into the store page's design (shown while the builder is on).
+ * S6b. And into its home page sections, collections and preview.
+ */
 function DesignCard() {
   return (
     <Card data-testid="store-design-card">
       <Card.Header
         title="Store design"
-        description="Choose a theme, colours and corners for your store page. Shoppers see changes once you publish them."
+        description="Choose a theme, colours and corners, and build your home page from sections. Shoppers see changes once you publish them."
         action={
           <Link to="/vendor/store/design" data-testid="store-design-link">
             <Button variant="secondary">Edit design</Button>
           </Link>
         }
       />
+      <Card.Body className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold">
+        <Link to="/vendor/store/sections" className="text-brand-700" data-testid="store-sections-link">
+          Home page sections
+        </Link>
+        <Link to="/vendor/store/collections" className="text-brand-700" data-testid="store-collections-link">
+          Collections
+        </Link>
+        <Link to="/vendor/store/preview" className="text-brand-700" data-testid="store-preview-link">
+          Preview your draft
+        </Link>
+      </Card.Body>
     </Card>
   );
 }

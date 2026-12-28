@@ -10,6 +10,7 @@ import type { ProductDTO } from '../api/types';
 import { QuantityStepper } from './customer/QuantityStepper';
 import { SaveToggle, SoldOutHelp } from './customer/SaveToggle';
 import { StockBadge } from './customer/LineBits';
+import { accentChip, brandButton, useStoreLook } from '../features/stores/storeTheme';
 
 /**
  * ==========================================================================
@@ -29,11 +30,18 @@ import { StockBadge } from './customer/LineBits';
  * product's minimum, sign in first, one request at a time, and the server's
  * refusal shown as it was given. The price is the server's; no total is worked
  * out here.
+ *
+ * INSIDE A STORE IT WEARS THE STORE'S THEME (SaaS S6b). Opened from a store
+ * screen (under its `StoreThemeProvider`), Add to cart is the store's brand
+ * colour, the discount chip its accent, the heading its typeface, and "View
+ * details" goes to the product inside the store (`detailsHref`). The sheet
+ * is drawn in a modal, but context reaches it there, so the theme holds.
  */
 const MAX_QUANTITY = 99;
 
-function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () => void }) {
+function QuickViewBody({ product, onClose, detailsHref }: { product: ProductDTO; onClose: () => void; detailsHref?: string }) {
   const router = useRouter();
+  const look = useStoreLook();
   const { isAuthenticated } = useAuth();
   const { add, canAdd, soldOut, minimum, mutation } = useAddProductToCart(product);
   // Starts at the product's minimum, and cannot be taken below it.
@@ -53,8 +61,8 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
   };
 
   return (
-    <View style={{ gap: spacing.md }}>
-      <View style={styles.imageWrap}>
+    <View style={{ gap: spacing.md }} testID="quick-view-body" accessibilityHint={look.themed ? `${look.preset} theme` : undefined}>
+      <View style={[styles.imageWrap, look.themed && { borderRadius: look.radius.card }]}>
         {image ? (
           <SizedImage
             uri={image}
@@ -79,7 +87,7 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
             {product.brand}
           </AppText>
         ) : null}
-        <AppText variant="heading" testID="quick-view-name">
+        <AppText variant="heading" testID="quick-view-name" style={look.themed ? { fontFamily: look.headingFont } : undefined}>
           {product.name ?? 'Unnamed product'}
         </AppText>
 
@@ -92,7 +100,7 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
               <AppText variant="small" color={colors.muted} style={{ textDecorationLine: 'line-through' }}>
                 MRP {formatMoney(product.b2c?.mrp ?? null)}
               </AppText>
-              {discount ? <Badge label={`${discount}% off`} tone="accent" /> : null}
+              {discount ? <Badge label={`${discount}% off`} tone="accent" tint={accentChip(look)} /> : null}
             </>
           ) : null}
         </Row>
@@ -141,6 +149,7 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
             loading={mutation.isPending}
             disabled={soldOut || mutation.isPending}
             testID="quick-view-add"
+            {...brandButton(look)}
             accessibilityHint={
               soldOut
                 ? `${product.name ?? 'This product'} is out of stock`
@@ -169,19 +178,30 @@ function QuickViewBody({ product, onClose }: { product: ProductDTO; onClose: () 
       <Button
         title="View details  →"
         variant="ghost"
-        onPress={() => go(`/product/${product.id}`)}
+        onPress={() => go(detailsHref ?? `/product/${product.id}`)}
         testID="quick-view-details"
       />
     </View>
   );
 }
 
-/** The sheet. `product` is the one to show; `null` is closed. */
-export function ProductQuickView({ product, onClose }: { product: ProductDTO | null; onClose: () => void }) {
+/**
+ * The sheet. `product` is the one to show; `null` is closed. `detailsHref`
+ * (S6b): where "View details" goes, when not the marketplace's product page.
+ */
+export function ProductQuickView({
+  product,
+  onClose,
+  detailsHref,
+}: {
+  product: ProductDTO | null;
+  onClose: () => void;
+  detailsHref?: string;
+}) {
   return (
     <Sheet open={product !== null} onClose={onClose} title="Quick view" testID="quick-view">
       {/* Keyed by product, so one product's quantity and outcome are never another's. */}
-      {product ? <QuickViewBody key={product.id} product={product} onClose={onClose} /> : null}
+      {product ? <QuickViewBody key={product.id} product={product} onClose={onClose} detailsHref={detailsHref} /> : null}
     </Sheet>
   );
 }

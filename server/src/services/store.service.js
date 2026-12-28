@@ -520,8 +520,11 @@ export async function findPublicBySlug(input) {
  *
  * S6a. `theme` is the PUBLISHED design's resolved theme, or null (no design
  * published, or the `storeBuilder` switch is off): the caller decides.
+ *
+ * S6b. `sections` is the published home page, drawn (storeSections.js), or
+ * null: the page then shows the store's products as before.
  */
-export function toPublicJSON(store, { theme = null } = {}) {
+export function toPublicJSON(store, { theme = null, sections = null } = {}) {
   const contact = store.contact ?? {};
   const address = contact.showAddress
     ? {
@@ -549,6 +552,7 @@ export function toPublicJSON(store, { theme = null } = {}) {
     },
     publishedAt: store.publishedAt ?? null,
     theme,
+    sections,
   };
 }
 

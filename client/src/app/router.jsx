@@ -105,6 +105,10 @@ const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
 const VendorBilling = lazy(() => import('@/pages/vendor/VendorBilling'));
 const VendorStoreSettings = lazy(() => import('@/pages/vendor/VendorStoreSettings'));
 const VendorStoreDesign = lazy(() => import('@/pages/vendor/VendorStoreDesign'));
+// SaaS S6b. Home page sections, collections, and the owner's draft preview.
+const VendorStoreSections = lazy(() => import('@/pages/vendor/VendorStoreSections'));
+const VendorStoreCollections = lazy(() => import('@/pages/vendor/VendorStoreCollections'));
+const VendorStorePreview = lazy(() => import('@/pages/vendor/VendorStorePreview'));
 const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
 const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
 const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
@@ -326,6 +330,9 @@ export const router = createBrowserRouter([
                   { path: 'vendor/store', element: withSuspense(VendorStoreSettings) },
                   // S6a. The store page's design (also needs the `storeBuilder` switch).
                   { path: 'vendor/store/design', element: withSuspense(VendorStoreDesign) },
+                  { path: 'vendor/store/sections', element: withSuspense(VendorStoreSections) },
+                  { path: 'vendor/store/collections', element: withSuspense(VendorStoreCollections) },
+                  { path: 'vendor/store/preview', element: withSuspense(VendorStorePreview) },
                 ],
               },
             ],

@@ -2,6 +2,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess } from '../../../utils/ApiResponse.js';
 import storeService from '../../../services/store.service.js';
 import storeDesignService from '../../../services/storeDesign.service.js';
+import storeCollectionsService from '../../../services/storeCollections.service.js';
 
 /**
  * SaaS S3. A seller's own store. The seller comes from the token
@@ -102,8 +103,15 @@ export const getReadiness = asyncHandler(async (req, res) =>
 
 /* S6a. The store page's design. Needs the `storeBuilder` switch as well. */
 
-const replyDesign = (res, message, store) =>
-  sendSuccess(res, { message, data: { design: storeDesignService.toDesignJSON(store) } });
+// S6b. `references`: the names of products the sections name, for the editor.
+const replyDesign = async (res, message, store) =>
+  sendSuccess(res, {
+    message,
+    data: {
+      design: storeDesignService.toDesignJSON(store),
+      references: await storeDesignService.designReferences(store),
+    },
+  });
 
 /** GET /vendor/store/design — the draft, the published copy, and the presets. */
 export const getDesign = asyncHandler(async (req, res) => {
@@ -113,6 +121,7 @@ export const getDesign = asyncHandler(async (req, res) => {
     data: {
       design: storeDesignService.toDesignJSON(store),
       themes: storeDesignService.themes(),
+      references: await storeDesignService.designReferences(store),
     },
   });
 });
@@ -176,3 +185,95 @@ export const restoreRevision = asyncHandler(async (req, res) =>
     ),
   ),
 );
+
+/* S6b. The home page's sections, their pictures, the preview, and collections. */
+
+/** PUT /vendor/store/design/sections { sections } — save the draft's sections. */
+export const saveSections = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Home page draft saved',
+    await storeDesignService.saveSections(req.sellerId, req.validated.body, context(req)),
+  ),
+);
+
+/** POST /vendor/store/design/images — multipart `file`; answers `{ image: { publicId, url } }`. */
+export const uploadSectionImage = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    statusCode: 201,
+    message: 'Picture uploaded',
+    data: {
+      image: await storeDesignService.uploadSectionImage(req.sellerId, req.file, context(req)),
+    },
+  }),
+);
+
+/**
+ * GET /vendor/store/design/preview — the draft, drawn as shoppers would see it.
+ * Never cached: it is the owner's private draft.
+ */
+export const previewDesign = asyncHandler(async (req, res) => {
+  res.set('Cache-Control', 'private, no-store');
+  return sendSuccess(res, {
+    message: 'Store preview',
+    data: { preview: await storeDesignService.previewForOwner(req.sellerId) },
+  });
+});
+
+const replyCollection = async (res, message, collection, statusCode = 200) =>
+  sendSuccess(res, {
+    statusCode,
+    message,
+    data: { collection: await storeCollectionsService.toCollectionJSON(collection) },
+  });
+
+/** GET /vendor/store/design/collections */
+export const listCollections = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Store collections',
+    data: { collections: await storeCollectionsService.listCollections(req.sellerId) },
+  }),
+);
+
+/** GET /vendor/store/design/collections/:id */
+export const getCollection = asyncHandler(async (req, res) =>
+  replyCollection(
+    res,
+    'Store collection',
+    await storeCollectionsService.getCollection(req.sellerId, req.validated.params.id),
+  ),
+);
+
+/** POST /vendor/store/design/collections { title, description?, productIds } */
+export const createCollection = asyncHandler(async (req, res) =>
+  replyCollection(
+    res,
+    'Collection created',
+    await storeCollectionsService.createCollection(req.sellerId, req.validated.body, context(req)),
+    201,
+  ),
+);
+
+/** PATCH /vendor/store/design/collections/:id */
+export const updateCollection = asyncHandler(async (req, res) =>
+  replyCollection(
+    res,
+    'Collection updated',
+    await storeCollectionsService.updateCollection(
+      req.sellerId,
+      req.validated.params.id,
+      req.validated.body,
+      context(req),
+    ),
+  ),
+);
+
+/** DELETE /vendor/store/design/collections/:id */
+export const deleteCollection = asyncHandler(async (req, res) => {
+  await storeCollectionsService.deleteCollection(
+    req.sellerId,
+    req.validated.params.id,
+    context(req),
+  );
+  return sendSuccess(res, { message: 'Collection deleted', data: { deleted: true } });
+});

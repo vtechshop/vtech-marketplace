@@ -322,7 +322,10 @@ function Readiness({
   );
 }
 
-/** SaaS S6a. The way into the store page's design (shown while the builder is on). */
+/**
+ * SaaS S6a. The way into the store page's design (shown while the builder is on).
+ * S6b. And into its home page sections, collections and preview.
+ */
 function DesignCard() {
   const router = useRouter();
   return (
@@ -331,13 +334,32 @@ function DesignCard() {
         Store design
       </AppText>
       <AppText variant="small" color={colors.muted}>
-        Choose a theme, colours and corners for your store page. Shoppers see changes once you publish them.
+        Choose a theme, colours and corners, and build your home page from sections. Shoppers see changes once you
+        publish them.
       </AppText>
       <Button
         title="Edit design"
         variant="secondary"
         onPress={() => router.push('/vendor/store-design' as never)}
         testID="store-design-link"
+      />
+      <Button
+        title="Home page sections"
+        variant="secondary"
+        onPress={() => router.push('/vendor/store-sections' as never)}
+        testID="store-sections-link"
+      />
+      <Button
+        title="Collections"
+        variant="ghost"
+        onPress={() => router.push('/vendor/store-collections' as never)}
+        testID="store-collections-link"
+      />
+      <Button
+        title="Preview your draft"
+        variant="ghost"
+        onPress={() => router.push('/vendor/store-preview' as never)}
+        testID="store-preview-link"
       />
     </Card>
   );

@@ -4,6 +4,8 @@ import { formatMoney } from '@/lib/money';
 import { useDialog } from '@/hooks/useDialog';
 import { buttonClassName } from '@/components/ui/buttonStyles';
 import { ProductActions } from '@/features/cart/ProductActions';
+import { useStoreTheme } from '@/features/stores/storeThemeContext';
+import { themeStyle } from '@/features/stores/storeTheme';
 import { ProductImage } from './ProductImage';
 
 /**
@@ -18,8 +20,11 @@ import { ProductImage } from './ProductImage';
  * A centred dialog from `sm`; below that a sheet from the bottom edge, picture
  * first. Focus, Escape, Tab wrapping and the page's scroll are `useDialog`'s.
  * There is no entrance animation, so reduced motion has nothing to reduce.
+ *
+ * Inside a store (SaaS S6b) it wears the store's theme on its own root, and
+ * "View details" goes to the store's own product address (`detailsHref`).
  */
-export function QuickView({ product, onClose }) {
+export function QuickView({ product, onClose, detailsHref }) {
   const { b2c } = product;
   const effective = b2c?.offerPrice ?? b2c?.retailPrice ?? null;
   const hasOffer = b2c?.offerPrice != null && b2c.offerPrice < b2c.mrp;
@@ -53,7 +58,7 @@ export function QuickView({ product, onClose }) {
 
       <ProductActions product={product} />
 
-      <QuickViewDetailsLink to={`/products/${product.id}`} />
+      <QuickViewDetailsLink to={detailsHref ?? `/products/${product.id}`} />
     </QuickViewShell>
   );
 }
@@ -69,9 +74,17 @@ export function QuickViewShell({ product, onClose, children }) {
   useDialog(panelRef, onClose);
 
   const image = product.media?.find((asset) => asset.kind === 'IMAGE');
+  // A store page's theme (S6b), on the dialog's own root: it holds wherever
+  // the dialog is drawn. Null outside a store: the marketplace's look.
+  const storeTheme = useStoreTheme();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
+      style={themeStyle(storeTheme)}
+      data-store-theme={storeTheme?.preset ?? undefined}
+      data-testid="quick-view"
+    >
       <button
         type="button"
         tabIndex={-1}

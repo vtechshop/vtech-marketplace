@@ -1,7 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
-import type { HeadingFont, RadiusName, ResolvedTheme, ThemePreset } from './storeTheme';
+import type { HeadingFont, RadiusName, ResolvedTheme, StoreTheme, ThemePreset } from './storeTheme';
+import type { DraftSection } from './sectionCatalog';
+import type { PublicStore, RenderedSection } from './usePublicStore';
+import type { PickedFile } from '../vendor/sellerProfile';
 
 /**
  * SaaS S6a. The store page's design — the website's `useStoreDesign`, against
@@ -21,8 +24,9 @@ export interface ThemeSettings {
 }
 
 export interface StoreDesign {
-  draft: { theme: ThemeSettings };
-  published: { theme: ThemeSettings } | null;
+  /** S6b. The home page's sections are part of the draft and of what is published. */
+  draft: { theme: ThemeSettings; homepage?: { sections: DraftSection[] } };
+  published: { theme: ThemeSettings; homepage?: { sections: DraftSection[] } } | null;
   version: number;
   publishedAt: string | null;
   draftUpdatedAt: string | null;
@@ -59,14 +63,25 @@ export const storeDesignKeys = {
   design: ['vendor', 'store', 'design'] as const,
   revisions: ['vendor', 'store', 'design', 'revisions'] as const,
   preview: (theme: ThemeSettings | null) => ['vendor', 'store', 'design', 'preview', theme] as const,
+  // S6b.
+  draftPreview: ['vendor', 'store', 'design', 'draft-preview'] as const,
+  collections: ['vendor', 'store', 'design', 'collections'] as const,
+  collection: (id: string) => ['vendor', 'store', 'design', 'collections', id] as const,
 };
 
-type DesignReply = { design: StoreDesign };
+/** S6b. Names of the products the draft's sections pick, so the editor can show them. */
+export type DesignReferences = { products: Record<string, { name: string; sku: string | null; status: string }> };
+
+type DesignReply = { design: StoreDesign; references?: DesignReferences };
 
 export function useStoreDesign({ enabled = true }: { enabled?: boolean } = {}) {
   return useQuery({
     queryKey: storeDesignKeys.design,
-    queryFn: ({ signal }) => api.get<{ design: StoreDesign; themes: ThemeChoice[] }>(ENDPOINTS.vendor.store.design.root, { signal }),
+    queryFn: ({ signal }) =>
+      api.get<{ design: StoreDesign; themes: ThemeChoice[]; references?: DesignReferences }>(
+        ENDPOINTS.vendor.store.design.root,
+        { signal },
+      ),
     enabled,
     staleTime: 0,
     retry: (count, error: { status?: number }) => error?.status !== 403 && count < 2,
@@ -94,8 +109,10 @@ function useDesignWrite<TInput>(mutationFn: (input: TInput) => Promise<DesignRep
       queryClient.setQueryData(storeDesignKeys.design, (current: { themes?: ThemeChoice[] } | undefined) => ({
         ...(current ?? {}),
         design: data.design,
+        ...(data.references && { references: data.references }),
       }));
       void queryClient.invalidateQueries({ queryKey: storeDesignKeys.revisions });
+      void queryClient.invalidateQueries({ queryKey: storeDesignKeys.draftPreview });
     },
   });
 }
@@ -119,3 +136,110 @@ export function useStoreRevisions({ enabled = true }: { enabled?: boolean } = {}
     retry: false,
   });
 }
+
+/* ========================================================================== *
+ * SaaS S6b: home page sections, their pictures, the draft preview, collections
+ * ========================================================================== */
+
+/** Save the whole list of sections as the draft. 422 SECTIONS_INVALID names each problem by `sections.N.…`. */
+export const useSaveStoreSections = () =>
+  useDesignWrite((sections: DraftSection[]) => api.put<DesignReply>(ENDPOINTS.vendor.store.design.sections, { sections }));
+
+/** Upload a picture for a section: answers `{ publicId, url }`, which the section then names. */
+export function useUploadSectionImage() {
+  return useMutation({
+    retry: 0,
+    mutationFn: async (file: PickedFile) => {
+      const form = new FormData();
+      // React Native's FormData takes a file as `{ uri, name, type }`.
+      form.append('file', { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);
+      return (
+        await api.post<{ image: { publicId: string; url: string } }>(ENDPOINTS.vendor.store.design.images, undefined, {
+          formData: form,
+          timeout: 60_000,
+        })
+      ).image;
+    },
+  });
+}
+
+/** The owner's draft, drawn as shoppers would see it. Never cached by the server. */
+export interface DraftPreview {
+  store: PublicStore & { theme: StoreTheme | null };
+  sections: RenderedSection[];
+  status: string;
+  hasUnpublishedChanges: boolean;
+}
+
+export function useStoreDraftPreview({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: storeDesignKeys.draftPreview,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ preview: DraftPreview }>(ENDPOINTS.vendor.store.design.draftPreview, { signal })).preview,
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: (count, error: { status?: number }) => error?.status !== 403 && count < 2,
+  });
+}
+
+export interface StoreCollection {
+  id: string;
+  title: string;
+  description: string | null;
+  productCount: number;
+  products?: { id: string; name: string; status: string; image: string | null }[];
+  updatedAt: string;
+}
+
+export function useStoreCollections({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: storeDesignKeys.collections,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ collections: StoreCollection[] }>(ENDPOINTS.vendor.store.design.collections, { signal }))
+        .collections,
+    enabled,
+    staleTime: 0,
+    retry: (count, error: { status?: number }) => error?.status !== 403 && count < 2,
+  });
+}
+
+export function useStoreCollection(id: string | null) {
+  return useQuery({
+    queryKey: storeDesignKeys.collection(id ?? ''),
+    queryFn: async ({ signal }) =>
+      (await api.get<{ collection: StoreCollection }>(ENDPOINTS.vendor.store.design.collection(id as string), { signal }))
+        .collection,
+    enabled: Boolean(id),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+export interface CollectionInput {
+  title: string;
+  description?: string | null;
+  productIds: string[];
+}
+
+function useCollectionWrite<TInput>(mutationFn: (input: TInput) => Promise<unknown>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    retry: 0,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: storeDesignKeys.collections });
+      void queryClient.invalidateQueries({ queryKey: storeDesignKeys.draftPreview });
+    },
+  });
+}
+
+export const useCreateStoreCollection = () =>
+  useCollectionWrite((input: CollectionInput) => api.post(ENDPOINTS.vendor.store.design.collections, input));
+export const useUpdateStoreCollection = () =>
+  useCollectionWrite(({ id, ...input }: CollectionInput & { id: string }) =>
+    api.patch(ENDPOINTS.vendor.store.design.collection(id), input),
+  );
+/** 409 COLLECTION_IN_USE while a section (draft or published) shows it. */
+export const useDeleteStoreCollection = () =>
+  useCollectionWrite((id: string) => api.delete(ENDPOINTS.vendor.store.design.collection(id)));

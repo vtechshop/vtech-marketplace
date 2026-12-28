@@ -10,6 +10,7 @@ import { QuickView } from '@/features/catalog/QuickView';
 import { LISTING_GRID as GRID } from '@/features/catalog/listing';
 import { storeProductPath, usePublicStore, usePublicStoreProducts } from '@/features/stores/usePublicStore';
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
+import { StoreSections } from '@/features/stores/StoreSections';
 import { sizedImageProps } from '@/lib/imageSize';
 import { cn } from '@/lib/cn';
 
@@ -30,6 +31,11 @@ import { cn } from '@/lib/cn';
  *
  * S6a. Drawn in the store's PUBLISHED theme when it has one (the API sends it
  * only while the store builder is switched on); otherwise the marketplace look.
+ *
+ * S6b. The store's PUBLISHED home page sections come first when it has any
+ * (again only while the builder is on), then all its products, as before.
+ * The quick view, from either, wears the store's theme and leads to the
+ * store's own product address.
  */
 
 const SORTS = [
@@ -107,17 +113,25 @@ export function StoreNotFound() {
 }
 
 function StoreFront({ store }) {
+  const [quickView, setQuickView] = useState(null);
+  const openQuickView = (product, handle) =>
+    setQuickView({ product, href: storeProductPath(store.slug, handle ?? product.id) });
+
   return (
     <StoreThemeProvider theme={store.theme} data-testid="store-theme">
       <Container className="flex flex-col gap-8 py-6 sm:py-8">
         <StoreHeader store={store} />
-        <StoreProducts store={store} />
+        <StoreSections sections={store.sections} slug={store.slug} onQuickView={openQuickView} />
+        <StoreProducts store={store} onQuickView={openQuickView} />
       </Container>
+      {quickView && (
+        <QuickView product={quickView.product} detailsHref={quickView.href} onClose={() => setQuickView(null)} />
+      )}
     </StoreThemeProvider>
   );
 }
 
-function StoreHeader({ store }) {
+export function StoreHeader({ store }) {
   const [bannerFailed, setBannerFailed] = useState(false);
   const { contact, branding } = store;
   const address = contact.address
@@ -185,9 +199,8 @@ function StoreHeader({ store }) {
   );
 }
 
-function StoreProducts({ store }) {
+function StoreProducts({ store, onQuickView }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [quickView, setQuickView] = useState(null);
   const q = searchParams.get('q') ?? '';
   const sort = SORTS.some(([value]) => value === searchParams.get('sort')) ? searchParams.get('sort') : 'newest';
   const page = Math.max(1, Number.parseInt(searchParams.get('page') ?? '1', 10) || 1);
@@ -281,7 +294,7 @@ function StoreProducts({ store }) {
               <ProductCard
                 product={product}
                 layout="commerce"
-                onQuickView={setQuickView}
+                onQuickView={(picked) => onQuickView(picked, handles[picked.id])}
                 href={storeProductPath(store.slug, handles[product.id] ?? product.id)}
               />
             </li>
@@ -315,8 +328,6 @@ function StoreProducts({ store }) {
           </Button>
         </nav>
       )}
-
-      {quickView && <QuickView product={quickView} onClose={() => setQuickView(null)} />}
     </section>
   );
 }

@@ -29,11 +29,15 @@ async function visibleStore(slug) {
 /**
  * S6a. The store as shoppers see it, with its PUBLISHED theme while the
  * `storeBuilder` switch is on (otherwise `theme` is null: the marketplace look).
+ *
+ * S6b. With `withSections`, its published home page sections too (the store
+ * page only; a product page does not need them).
  */
-async function publicJSON(store) {
+async function publicJSON(store, { withSections = false } = {}) {
   const builderOn = await isFeatureEnabled(FEATURES.STORE_BUILDER);
   return storeService.toPublicJSON(store, {
     theme: storeDesignService.publicTheme(store, { builderOn }),
+    sections: withSections ? await storeDesignService.publicSections(store, { builderOn }) : null,
   });
 }
 
@@ -57,7 +61,7 @@ export const getStore = asyncHandler(async (req, res) => {
   const store = await visibleStore(req.validated.params.slug);
   return sendSuccess(res, {
     message: 'Store fetched',
-    data: { store: await publicJSON(store) },
+    data: { store: await publicJSON(store, { withSections: true }) },
   });
 });
 

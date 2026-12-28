@@ -3,6 +3,7 @@ import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import type { ProductDTO } from '../../api/types';
 import type { StoreTheme } from './storeTheme';
+import type { ResolvedLink, TrustBadge } from './sectionCatalog';
 
 /**
  * SaaS S4a. A published store, as shoppers see it — the website's
@@ -30,7 +31,29 @@ export interface PublicStore {
   publishedAt: string | null;
   /** SaaS S6a. The PUBLISHED theme, or null (none, or the store builder is off). */
   theme?: StoreTheme | null;
+  /** SaaS S6b. The PUBLISHED home page sections, drawn; null while the builder is off. */
+  sections?: RenderedSection[] | null;
 }
+
+/**
+ * SaaS S6b. A section as shoppers get it: the server has already chosen the
+ * products (only those on sale), resolved links to the store's own pages,
+ * taken picture addresses from its own records, and worded trust badges from
+ * real data. Sections with nothing to show are left out by the server.
+ */
+type Picture = { url: string; alt: string | null } | null;
+export type RenderedSection = { id: string } & (
+  | { type: 'hero'; heading: string; subheading: string | null; image: Picture; cta: { label: string; link: ResolvedLink } | null; align: 'left' | 'center' }
+  | { type: 'featuredCollection'; title: string | null; description: string | null; layout: 'grid' | 'carousel'; products: ProductDTO[]; handles: Record<string, string> }
+  | { type: 'productGrid'; title: string | null; source: string; products: ProductDTO[]; handles: Record<string, string> }
+  | { type: 'imageWithText'; image: Picture; heading: string; body: string | null; imageSide: 'left' | 'right' }
+  | { type: 'richText'; heading: string | null; body: string }
+  | { type: 'banner'; image: Picture; link: ResolvedLink | null }
+  | { type: 'testimonials'; title: string | null; items: { quote: string; name: string }[] }
+  | { type: 'faq'; title: string | null; items: { question: string; answer: string }[] }
+  | { type: 'contact'; title: string | null; email: string | null; phone: string | null; address: string | null }
+  | { type: 'trustBadges'; title: string | null; badges: TrustBadge[] }
+);
 
 export const STORE_SORTS = [
   ['newest', 'Newest'],

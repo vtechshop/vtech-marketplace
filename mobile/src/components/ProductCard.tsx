@@ -8,6 +8,7 @@ import { discountPercent, effectivePrice, formatMoney, hasDiscount } from '../li
 import type { ProductDTO } from '../api/types';
 import { StockBadge } from './customer/LineBits';
 import { STOCK_LABELS, stockState } from '../features/orders/orderDisplay';
+import { accentChip, brandButton, useStoreLook } from '../features/stores/storeTheme';
 
 /**
  * One product, in a list.
@@ -41,6 +42,16 @@ import { STOCK_LABELS, stockState } from '../features/orders/orderDisplay';
  * `effectivePrice` and `discountPercent` are field selections and a display
  * percentage. No total, tax or line amount is calculated here — the server
  * prices the cart and the order (Phase P3).
+ *
+ * ---------------------------------------------------------------------------
+ * INSIDE A STORE IT WEARS THE STORE'S THEME (SaaS S6b)
+ * ---------------------------------------------------------------------------
+ * Under a `StoreThemeProvider` with a published theme, Add to cart is the
+ * store's brand colour with its corners, "View cart" its brand, the discount
+ * chip its accent, and the card and picture its corner radii — as the
+ * website's card does inside a store page. Everywhere else (no provider, or
+ * no theme) the look is the marketplace's, unchanged. The sponsored badge is
+ * never themed: it must always read as a label.
  */
 export function ProductCard({
   product,
@@ -59,6 +70,7 @@ export function ProductCard({
   onQuickView?: (product: ProductDTO) => void;
 }) {
   const router = useRouter();
+  const look = useStoreLook();
 
   const price = effectivePrice(product.b2c);
   const discount = discountPercent(product.b2c);
@@ -85,9 +97,9 @@ export function ProductCard({
       }
       // The stock cue is on the picture; it is said here too, after the name.
       accessibilityHint={stock === 'OUT_OF_STOCK' || stock === 'LOW' ? STOCK_LABELS[stock] : undefined}
-      style={styles.card}
+      style={look.themed ? { ...styles.card, borderRadius: look.radius.card } : styles.card}
     >
-      <View style={styles.imageWrap}>
+      <View style={[styles.imageWrap, look.themed && { borderRadius: look.radius.control }]} testID={`product-card-image-${product.id}`}>
         {image ? (
           <SizedImage
             uri={image}
@@ -164,7 +176,9 @@ export function ProductCard({
                   {formatMoney(product.b2c?.mrp ?? null)}
                 </AppText>
                 {/* The website's discount chip: amber, with ink on it. */}
-                {discount ? <Badge label={`${discount}% off`} tone="accent" /> : null}
+                {discount ? (
+                  <Badge label={`${discount}% off`} tone="accent" tint={accentChip(look)} testID={`discount-${product.id}`} />
+                ) : null}
               </>
             ) : null}
           </Row>
@@ -180,6 +194,7 @@ export function ProductCard({
               loading={mutation.isPending}
               disabled={soldOut || mutation.isPending}
               testID={`add-to-cart-${product.id}`}
+              {...brandButton(look)}
               accessibilityHint={
                 soldOut
                   ? `${product.name ?? 'This product'} is out of stock`
@@ -198,7 +213,7 @@ export function ProductCard({
                   accessibilityLabel="View cart"
                   testID={`view-cart-${product.id}`}
                 >
-                  <AppText variant="caption" color={colors.primary} style={styles.viewCart}>
+                  <AppText variant="caption" color={look.brand} style={styles.viewCart}>
                     View cart
                   </AppText>
                 </Pressable>
