@@ -39,6 +39,7 @@ vi.mock('../../src/config/env.js', async () => {
 
 const { api, authed, registerAndLogin } = await import('../helpers/api.js');
 const { makeSeller } = await import('../helpers/factories.js');
+const { withStoreReady } = await import('../helpers/stores.js');
 const { ROLES } = await import('../../src/constants/roles.js');
 const { SELLER_STATUS } = await import('../../src/constants/status.js');
 const { default: User } = await import('../../src/models/User.js');
@@ -83,8 +84,11 @@ async function seller(businessName) {
   return { ...account, seller: profile, store };
 }
 
+// S6a. With the readiness checks satisfied (tests/helpers/stores.js).
 async function open(owner) {
-  const res = await authed(owner.token).post(`${VENDOR_STORE}/publish`).send({});
+  const res = await withStoreReady(owner.seller, () =>
+    authed(owner.token).post(`${VENDOR_STORE}/publish`).send({}),
+  );
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body.data.store;
 }

@@ -6,6 +6,7 @@ import { Alert } from '@/components/ui/Alert';
 import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { storeProductPath, usePublicStoreProduct } from '@/features/stores/usePublicStore';
+import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { ProductDetail } from '@/pages/ProductDetail';
 import { StoreNotFound } from '@/pages/StorePage';
 
@@ -56,8 +57,9 @@ export function StoreProductPage() {
   }
 
   const { product, store } = found.data;
+  // S6a. The store's published theme, as on its home page.
   return (
-    <>
+    <StoreThemeProvider theme={store.theme} data-testid="store-theme">
       <Container className="pt-4">
         <p className="text-sm text-muted" data-testid="store-product-store">
           Sold by{' '}
@@ -67,7 +69,7 @@ export function StoreProductPage() {
         </p>
       </Container>
       <ProductDetail productId={product.id} />
-    </>
+    </StoreThemeProvider>
   );
 }
 

@@ -9,6 +9,7 @@ import { ProductCard } from '@/features/catalog/ProductCard';
 import { QuickView } from '@/features/catalog/QuickView';
 import { LISTING_GRID as GRID } from '@/features/catalog/listing';
 import { storeProductPath, usePublicStore, usePublicStoreProducts } from '@/features/stores/usePublicStore';
+import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { sizedImageProps } from '@/lib/imageSize';
 import { cn } from '@/lib/cn';
 
@@ -26,6 +27,9 @@ import { cn } from '@/lib/cn';
  * Product links go to the store's own product address (/store/:slug/products/
  * :handle, S4b; the id when a product has no handle yet); cart and checkout
  * are shared.
+ *
+ * S6a. Drawn in the store's PUBLISHED theme when it has one (the API sends it
+ * only while the store builder is switched on); otherwise the marketplace look.
  */
 
 const SORTS = [
@@ -104,10 +108,12 @@ export function StoreNotFound() {
 
 function StoreFront({ store }) {
   return (
-    <Container className="flex flex-col gap-8 py-6 sm:py-8">
-      <StoreHeader store={store} />
-      <StoreProducts store={store} />
-    </Container>
+    <StoreThemeProvider theme={store.theme} data-testid="store-theme">
+      <Container className="flex flex-col gap-8 py-6 sm:py-8">
+        <StoreHeader store={store} />
+        <StoreProducts store={store} />
+      </Container>
+    </StoreThemeProvider>
   );
 }
 

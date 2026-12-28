@@ -95,7 +95,20 @@ const OWNER_STORE: Omit<MyStore, 'status'> & { status: string } = {
 };
 
 type Sent = { method: string; path: string; query: string };
-let server: { sent: Sent[]; publicStore: typeof PUBLIC_STORE | null; owner: typeof OWNER_STORE };
+let server: { sent: Sent[]; publicStore: typeof PUBLIC_STORE | null; owner: typeof OWNER_STORE; ready: boolean };
+
+/** S6a. The server's readiness checklist: all ticked, or a logo and email still missing. */
+const readiness = (ready: boolean) => ({
+  ready,
+  checks: [
+    { key: 'sellerApproved', label: 'Your seller account is approved', ok: true },
+    { key: 'name', label: 'Your store has a name', ok: true },
+    { key: 'slug', label: 'Your store has a valid address', ok: true },
+    { key: 'logo', label: 'Your store has a logo', ok: ready },
+    { key: 'contactEmail', label: 'Your store has a contact email', ok: ready },
+    { key: 'publishedProduct', label: 'At least one of your products is on sale', ok: true },
+  ],
+});
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 
@@ -121,6 +134,8 @@ const answer = async (url: unknown, init: { method?: string } = {}) => {
   }
   if (route.startsWith('/stores/')) return json(404, { success: false, code: 'STORE_NOT_FOUND', message: 'Store not found' });
   if (route === '/vendor/store' && method === 'GET') return json(200, { success: true, data: { store: server.owner } });
+  if (route === '/vendor/store/readiness') return json(200, { success: true, data: { readiness: readiness(server.ready) } });
+  if (route === '/platform/features') return json(200, { success: true, data: { features: { stores: true } } });
   if (route === '/vendor/store/publish' && method === 'POST') {
     server.owner = { ...server.owner, status: 'PUBLISHED', slugEditable: false, publishedAt: '2026-12-26T01:00:00.000Z' };
     return json(200, { success: true, data: { store: server.owner } });
@@ -134,7 +149,7 @@ const answer = async (url: unknown, init: { method?: string } = {}) => {
 
 let client: QueryClient;
 beforeEach(() => {
-  server = { sent: [], publicStore: { ...PUBLIC_STORE }, owner: { ...OWNER_STORE } };
+  server = { sent: [], publicStore: { ...PUBLIC_STORE }, owner: { ...OWNER_STORE }, ready: true };
   mockParams.slug = 'anbu-fresh';
   mockPush.mockClear();
   mockAuth.user = {
@@ -196,11 +211,38 @@ describe('a store, as shoppers see it', () => {
   });
 });
 
+describe('before a store can open (S6a)', () => {
+  it('lists what is missing, and Publish stays off until every item is ticked', async () => {
+    server.ready = false;
+    await render(<StoreSettingsScreen />, { wrapper });
+    await screen.findByTestId('store-readiness', {}, { timeout: 5000 });
+
+    expect(screen.getByText('Before your store can open:')).toBeTruthy();
+    expect(screen.getByTestId('store-readiness-logo').props.accessibilityLabel).toBe('To do: Your store has a logo');
+    expect(screen.getByTestId('store-readiness-publishedProduct').props.accessibilityLabel).toBe(
+      'Done: At least one of your products is on sale',
+    );
+    expect(screen.getByTestId('store-publish').props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId('store-publish'));
+    expect(screen.queryByText('Open your store to shoppers?')).toBeNull();
+    expect(writes()).toEqual([]);
+  }, 15000);
+
+  it('asks the same readiness endpoint as the website', () => {
+    expect(ENDPOINTS.vendor.store.readiness).toBe('/vendor/store/readiness');
+    expect(read('client/src/api/endpoints.js')).toContain("readiness: '/vendor/store/readiness'");
+    expect(read('server/src/modules/vendor/store/vendorStore.routes.js')).toContain("router.get('/readiness'");
+  });
+});
+
 describe('opening the store from Store settings', () => {
   it('publishes after confirming, then offers Pause and View your store', async () => {
     await render(<StoreSettingsScreen />, { wrapper });
     await screen.findByTestId('store-visibility', {}, { timeout: 5000 });
     expect(screen.getByTestId('store-visibility-status')).toHaveTextContent(/^draft$/i);
+    // S6a. The checklist first: everything is ticked.
+    await screen.findByTestId('store-readiness', {}, { timeout: 5000 });
+    expect(screen.getByText('Your store is ready to open.')).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId('store-publish'));
     expect(screen.getByText('Open your store to shoppers?')).toBeTruthy();
@@ -223,7 +265,7 @@ describe('opening the store from Store settings', () => {
 
   it('cancelling sends nothing, and without store:publish there is no button', async () => {
     await render(<StoreSettingsScreen />, { wrapper });
-    await screen.findByTestId('store-publish', {}, { timeout: 5000 });
+    await screen.findByTestId('store-readiness', {}, { timeout: 5000 });
     await fireEvent.press(screen.getByTestId('store-publish'));
     await fireEvent.press(screen.getByTestId('store-visibility-dialog-cancel'));
     expect(writes()).toEqual([]);

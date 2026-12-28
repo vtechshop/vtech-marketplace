@@ -28,6 +28,9 @@ export const OWNER_GATED_MIGRATIONS = Object.freeze({
   '037-product-handles-backfill':
     'SaaS S4b: creates a store handle for every existing product (writes only producthandles). ' +
     'Run only after the owner approves the dry run: node scripts/product-handles-dry-run.js',
+  '038-store-revision-indexes':
+    'SaaS S6a: builds the new storerevisions collection index (writes no data). ' +
+    "Run with the owner's go-ahead, before the storeBuilder feature switch is turned on.",
 });
 
 /** `--allow=a,b --allow=c` → Set {a, b, c}. Anything else is ignored. */

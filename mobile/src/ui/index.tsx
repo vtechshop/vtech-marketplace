@@ -934,12 +934,19 @@ export function Chip({
   accessibilityLabel,
   testID,
   compact = false,
+  tint,
 }: {
   label: string;
   selected?: boolean;
   onPress?: () => void;
   accessibilityLabel?: string;
   testID?: string;
+  /**
+   * SaaS S6a. The fill of a selected COMPACT chip, instead of the brand colour:
+   * a store's own brand colour on its store page. White text sits on it, so it
+   * must be one the server has checked for contrast (a store theme's brand).
+   */
+  tint?: string;
   /**
    * Shorter (34), its reach taken up and down so the target is still 48 tall —
    * and only 4 to each side, as before, so neighbours 8 apart never overlap.
@@ -964,7 +971,7 @@ export function Chip({
         styles.chip,
         compact && styles.chipCompact,
         selected && !compact && { backgroundColor: colors.brandSurface, borderColor: colors.brandBorder },
-        selected && compact && { backgroundColor: colors.primary, borderColor: colors.primary },
+        selected && compact && { backgroundColor: tint ?? colors.primary, borderColor: tint ?? colors.primary },
       ]}
     >
       <AppText

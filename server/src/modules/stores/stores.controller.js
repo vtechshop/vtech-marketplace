@@ -5,6 +5,7 @@ import storeService from '../../services/store.service.js';
 import searchService from '../../services/search.service.js';
 import productService from '../../services/product.service.js';
 import productHandlesService from '../../services/productHandles.service.js';
+import storeDesignService from '../../services/storeDesign.service.js';
 import { CHANNELS } from '../../constants/status.js';
 import { isFeatureEnabled } from '../../services/featureSwitches.service.js';
 import { FEATURES } from '../../constants/featureSwitches.js';
@@ -23,6 +24,17 @@ async function visibleStore(slug) {
   const store = await storeService.findPublicBySlug(slug);
   if (!store) throw notFound();
   return store;
+}
+
+/**
+ * S6a. The store as shoppers see it, with its PUBLISHED theme while the
+ * `storeBuilder` switch is on (otherwise `theme` is null: the marketplace look).
+ */
+async function publicJSON(store) {
+  const builderOn = await isFeatureEnabled(FEATURES.STORE_BUILDER);
+  return storeService.toPublicJSON(store, {
+    theme: storeDesignService.publicTheme(store, { builderOn }),
+  });
 }
 
 /**
@@ -45,7 +57,7 @@ export const getStore = asyncHandler(async (req, res) => {
   const store = await visibleStore(req.validated.params.slug);
   return sendSuccess(res, {
     message: 'Store fetched',
-    data: { store: storeService.toPublicJSON(store) },
+    data: { store: await publicJSON(store) },
   });
 });
 
@@ -100,6 +112,6 @@ export const getProduct = asyncHandler(async (req, res) => {
   const handles = await productHandlesService.handlesFor([product.id]);
   return sendSuccess(res, {
     message: 'Store product',
-    data: { product, handle: handles[product.id] ?? null, store: storeService.toPublicJSON(store) },
+    data: { product, handle: handles[product.id] ?? null, store: await publicJSON(store) },
   });
 });

@@ -170,7 +170,10 @@ describe('Store settings', () => {
     expect(screen.getByTestId('store-path')).toHaveTextContent('/store/sri-traders');
     expect(screen.getByTestId('store-visibility-status')).toHaveTextContent(/^draft$/i);
     expect(screen.getByTestId('store-name').props.value).toBe('Sri Traders');
-    expect(server.sent.map((request) => `${request.method} ${request.path}`)).toEqual(['GET /vendor/store']);
+    // S6a. The screen also reads /platform/features (the design link waits for `storeBuilder`).
+    expect(
+      server.sent.filter((request) => request.path !== '/platform/features').map((request) => `${request.method} ${request.path}`),
+    ).toEqual(['GET /vendor/store']);
   });
 
   it('saves the details with one PATCH, in the shape the server takes', async () => {

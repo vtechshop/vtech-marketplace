@@ -39,6 +39,7 @@ const { ROLES } = await import('../../src/constants/roles.js');
 const { CHANNELS, PRODUCT_STATUS, SELLER_STATUS } = await import('../../src/constants/status.js');
 const { STORE_STATUS } = await import('../../src/constants/stores.js');
 const { toMinor } = await import('../../src/utils/money.js');
+const { withStoreReady, READY_LOGO } = await import('../helpers/stores.js');
 const { default: User } = await import('../../src/models/User.js');
 const { default: Store } = await import('../../src/models/Store.js');
 const { default: SellerProfile } = await import('../../src/models/SellerProfile.js');
@@ -85,8 +86,11 @@ async function sellerWithStore(businessName) {
   return { ...account, seller, store: res.body.data.store };
 }
 
+// S6a. With the readiness checks satisfied (tests/helpers/stores.js).
 async function openStore(owner) {
-  const res = await authed(owner.token).post(`${VENDOR_STORE}/publish`).send({});
+  const res = await withStoreReady(owner.seller, () =>
+    authed(owner.token).post(`${VENDOR_STORE}/publish`).send({}),
+  );
   expect(res.status, JSON.stringify(res.body)).toBe(200);
   return res.body.data.store;
 }
@@ -216,8 +220,10 @@ describe('GET /stores/:slug', () => {
       name: 'Anbu Fresh',
       description: 'Vegetables every morning.',
       contact: { email: 'shop@example.com', phone: '9876543210', address: null },
-      branding: { logo: null, banner: null },
+      branding: { logo: { url: READY_LOGO.url }, banner: null },
       publishedAt: expect.any(String),
+      // S6a. No design published (and the builder switch is off): the marketplace look.
+      theme: null,
     });
     const body = JSON.stringify(res.body);
     for (const secret of ['12 Market Road', owner.seller.id, 'publicId', 'status', 'slugKey']) {

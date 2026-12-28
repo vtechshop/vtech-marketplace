@@ -1,6 +1,7 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess } from '../../../utils/ApiResponse.js';
 import storeService from '../../../services/store.service.js';
+import storeDesignService from '../../../services/storeDesign.service.js';
 
 /**
  * SaaS S3. A seller's own store. The seller comes from the token
@@ -88,5 +89,90 @@ export const withdrawSlugRequest = asyncHandler(async (req, res) =>
     res,
     'Address request cleared',
     await storeService.withdrawSlugRequest(req.sellerId, context(req)),
+  ),
+);
+
+/** GET /vendor/store/readiness — what the store still needs before it can open (S6a). */
+export const getReadiness = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Store readiness',
+    data: { readiness: await storeService.publishReadiness(req.sellerId) },
+  }),
+);
+
+/* S6a. The store page's design. Needs the `storeBuilder` switch as well. */
+
+const replyDesign = (res, message, store) =>
+  sendSuccess(res, { message, data: { design: storeDesignService.toDesignJSON(store) } });
+
+/** GET /vendor/store/design — the draft, the published copy, and the presets. */
+export const getDesign = asyncHandler(async (req, res) => {
+  const store = await storeDesignService.getDesign(req.sellerId);
+  return sendSuccess(res, {
+    message: 'Store design',
+    data: {
+      design: storeDesignService.toDesignJSON(store),
+      themes: storeDesignService.themes(),
+    },
+  });
+});
+
+/** PUT /vendor/store/design/theme — save the draft theme. */
+export const saveTheme = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Design draft saved',
+    await storeDesignService.saveTheme(req.sellerId, req.validated.body, context(req)),
+  ),
+);
+
+/**
+ * POST /vendor/store/design/theme/preview — what a theme would look like, and
+ * which pairings would fail, without saving anything. The editor's preview
+ * uses the server's own arithmetic, so it shows exactly what publishing gives.
+ */
+export const previewTheme = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Theme preview',
+    data: { preview: storeDesignService.previewTheme(req.validated.body) },
+  }),
+);
+
+/** POST /vendor/store/design/publish — shoppers see the draft from now on. */
+export const publishDesign = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Design published',
+    await storeDesignService.publishDesign(req.sellerId, context(req)),
+  ),
+);
+
+/** POST /vendor/store/design/discard — back to what shoppers see. */
+export const discardDesign = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Design changes discarded',
+    await storeDesignService.discardDraft(req.sellerId, context(req)),
+  ),
+);
+
+/** GET /vendor/store/design/revisions — published versions, newest first. */
+export const listRevisions = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Design versions',
+    data: { revisions: await storeDesignService.listRevisions(req.sellerId) },
+  }),
+);
+
+/** POST /vendor/store/design/revisions/:version/restore — copy a version into the draft. */
+export const restoreRevision = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Version copied into your draft',
+    await storeDesignService.restoreRevision(
+      req.sellerId,
+      req.validated.params.version,
+      context(req),
+    ),
   ),
 );

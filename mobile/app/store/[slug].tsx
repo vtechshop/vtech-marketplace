@@ -5,6 +5,7 @@ import { ProductCard } from '../../src/components/ProductCard';
 import { ProductQuickView } from '../../src/components/ProductQuickView';
 import { SizedImage } from '../../src/components/SizedImage';
 import type { ProductDTO } from '../../src/api/types';
+import { StoreThemeProvider, useStoreLook } from '../../src/features/stores/storeTheme';
 import {
   STORE_SORTS,
   usePublicStore,
@@ -37,6 +38,11 @@ import {
  * Any store a shopper may not see answers one 404, shown as "Store not found".
  * A link to khirana.in/store/<slug> opens here (the app's links cover the
  * whole web domain).
+ *
+ * S6a. Drawn in the store's PUBLISHED theme when it has one (the API sends it
+ * only while the store builder is switched on): the header band, heading
+ * typeface, links, selected sort and corners. Product cards are the
+ * marketplace's shared ones and keep its look.
  */
 
 const LIST_PADDING = spacing.md;
@@ -75,7 +81,9 @@ export default function StoreScreen() {
           </Alert>
         </ScrollView>
       ) : store.data ? (
-        <StoreFront store={store.data} />
+        <StoreThemeProvider theme={store.data.theme}>
+          <StoreFront store={store.data} />
+        </StoreThemeProvider>
       ) : null}
     </View>
   );
@@ -103,6 +111,7 @@ function StoreNotFound() {
 }
 
 function StoreFront({ store }: { store: PublicStore }) {
+  const look = useStoreLook();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - LIST_PADDING * 2 - GRID_GAP) / 2);
   const [term, setTerm] = useState('');
@@ -134,6 +143,7 @@ function StoreFront({ store }: { store: PublicStore }) {
               selected={sort === value}
               onPress={() => setSort(value)}
               compact
+              tint={look.themed ? look.brand : undefined}
               testID={`store-public-sort-${value}`}
             />
           ))}
@@ -192,18 +202,26 @@ function StoreFront({ store }: { store: PublicStore }) {
 }
 
 function StoreHeader({ store }: { store: PublicStore }) {
+  const look = useStoreLook();
   const { contact, branding } = store;
   const address = contact.address
     ? [contact.address.line, contact.address.city, contact.address.state, contact.address.pincode].filter(Boolean).join(', ')
     : null;
 
   return (
-    <View style={{ gap: spacing.md }} testID="store-public">
+    <View
+      style={[
+        { gap: spacing.md },
+        look.themed ? { backgroundColor: look.brandSurface, borderRadius: look.radius.panel, padding: spacing.md } : null,
+      ]}
+      testID="store-public"
+      accessibilityHint={look.themed ? `${look.preset} theme` : undefined}
+    >
       {branding.banner ? (
         <SizedImage
           uri={branding.banner.url}
           screenFraction={1}
-          style={styles.banner}
+          style={[styles.banner, { borderRadius: look.radius.card }]}
           contentFit="cover"
           accessibilityLabel={branding.banner.alt ?? undefined}
           testID="store-public-banner"
@@ -211,10 +229,16 @@ function StoreHeader({ store }: { store: PublicStore }) {
       ) : null}
       <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' }}>
         {branding.logo ? (
-          <SizedImage uri={branding.logo.url} displayWidth={64} style={styles.logo} contentFit="contain" testID="store-public-logo" />
+          <SizedImage
+            uri={branding.logo.url}
+            displayWidth={64}
+            style={[styles.logo, { borderRadius: look.radius.control }]}
+            contentFit="contain"
+            testID="store-public-logo"
+          />
         ) : null}
         <View style={{ flex: 1, gap: spacing.xs }}>
-          <AppText variant="title" accessibilityRole="header" testID="store-public-name">
+          <AppText variant="title" accessibilityRole="header" style={{ fontFamily: look.headingFont }} testID="store-public-name">
             {store.name}
           </AppText>
           {store.description ? (
@@ -229,9 +253,10 @@ function StoreHeader({ store }: { store: PublicStore }) {
           {contact.phone ? (
             <AppText
               variant="smallStrong"
-              color={colors.primary}
+              color={look.brand}
               accessibilityRole="link"
               onPress={() => void Linking.openURL(`tel:${contact.phone}`)}
+              testID="store-public-phone"
             >
               {contact.phone}
             </AppText>
@@ -239,9 +264,10 @@ function StoreHeader({ store }: { store: PublicStore }) {
           {contact.email ? (
             <AppText
               variant="smallStrong"
-              color={colors.primary}
+              color={look.brand}
               accessibilityRole="link"
               onPress={() => void Linking.openURL(`mailto:${contact.email}`)}
+              testID="store-public-email"
             >
               {contact.email}
             </AppText>
