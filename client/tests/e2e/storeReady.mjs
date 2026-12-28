@@ -22,8 +22,6 @@ export function storeMedia(command) {
   return new Promise((resolvePromise, rejectPromise) => {
     const child = spawn('node', ['scripts/e2e/store-media.mjs', mongoUri, JSON.stringify(command)], {
       cwd: SERVER_DIR,
-      // Named here: the script's model imports load server/.env, whose database
-      // name would otherwise win over the script's own 'e2e' default.
       env: { ...process.env, MONGODB_DB_NAME: 'e2e' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

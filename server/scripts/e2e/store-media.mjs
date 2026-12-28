@@ -20,12 +20,12 @@
  * thing. Logos made here carry the `e2e/` publicId prefix, which no upload
  * ever has, and only those are ever removed.
  *
- * The caller sets MONGODB_DB_NAME=e2e: the model imports load server/.env,
- * which would otherwise name the developer's own database.
+ * No model that loads the server's configuration is imported (User does), so
+ * neither `server/.env` nor its required settings are needed: the seller is
+ * found in the users collection directly. CI has no `.env`, so this matters.
  */
 
 import mongoose from 'mongoose';
-import User from '../../src/models/User.js';
 import SellerProfile from '../../src/models/SellerProfile.js';
 import Store from '../../src/models/Store.js';
 
@@ -48,7 +48,9 @@ function artwork(label) {
 }
 
 async function storeFor(email) {
-  const user = await User.findOne({ email: String(email).toLowerCase() }).select('_id').lean();
+  const user = await mongoose.connection
+    .collection('users')
+    .findOne({ email: String(email).toLowerCase() }, { projection: { _id: 1 } });
   if (!user) throw new Error(`no user ${email}`);
   const seller = await SellerProfile.findOne({ user: user._id }).select('_id').lean();
   if (!seller) throw new Error(`no seller profile for ${email}`);
