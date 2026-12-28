@@ -86,7 +86,35 @@ export const STORE_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as co
 export const myStoreKeys = {
   mine: ['vendor', 'store'] as const,
   slugCheck: (slug: string) => ['vendor', 'store', 'slug-check', slug] as const,
+  readiness: ['vendor', 'store', 'readiness'] as const,
 };
+
+/** SaaS S6a. One thing a store needs before it can open, as the server checks it. */
+export interface ReadinessCheck {
+  key: 'sellerApproved' | 'name' | 'slug' | 'logo' | 'contactEmail' | 'publishedProduct';
+  label: string;
+  ok: boolean;
+}
+export interface StoreReadiness {
+  ready: boolean;
+  checks: ReadinessCheck[];
+}
+
+/**
+ * SaaS S6a. What the store still needs before it can open — the website's
+ * `useStoreReadiness`. Publishing is refused (409 STORE_NOT_READY) until every
+ * check passes.
+ */
+export function useStoreReadiness({ enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: myStoreKeys.readiness,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ readiness: StoreReadiness }>(ENDPOINTS.vendor.store.readiness, { signal })).readiness,
+    enabled,
+    staleTime: 0,
+    retry: false,
+  });
+}
 
 type StoreReply = { store: MyStore };
 
@@ -106,7 +134,11 @@ function useStoreWrite<TInput>(mutationFn: (input: TInput) => Promise<StoreReply
     mutationFn,
     // Never re-sent on its own: an upload the server did store would be stored twice.
     retry: 0,
-    onSuccess: (data) => queryClient.setQueryData(myStoreKeys.mine, data.store),
+    onSuccess: (data) => {
+      queryClient.setQueryData(myStoreKeys.mine, data.store);
+      // S6a. A change to the store can change what it still needs to open.
+      void queryClient.invalidateQueries({ queryKey: myStoreKeys.readiness });
+    },
   });
 }
 

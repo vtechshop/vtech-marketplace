@@ -32,10 +32,13 @@ import {
   useReplaceStoreImage,
   useSaveStore,
   useSetStoreSlug,
+  useStoreReadiness,
   useStoreSlugCheck,
   type MyStore,
   type StoreMediaKind,
+  type StoreReadiness,
 } from '../../src/features/stores/useMyStore';
+import { useFeatureOn } from '../../src/features/platform/usePlatformFeatures';
 import {
   Alert,
   AppText,
@@ -155,9 +158,11 @@ export default function StoreSettingsScreen() {
 }
 
 function Workspace({ store }: { store: MyStore }) {
+  const builderOn = useFeatureOn('storeBuilder');
   return (
     <>
       <VisibilityCard store={store} />
+      {builderOn ? <DesignCard /> : null}
       <AddressCard store={store} />
       <DetailsForm store={store} />
       <ImageSlot kind="logo" store={store} />
@@ -186,6 +191,10 @@ function VisibilityCard({ store }: { store: MyStore }) {
   const publish = usePublishStore();
   const pause = usePauseStore();
   const [confirming, setConfirming] = useState<'publish' | 'pause' | null>(null);
+  const closed = store.status === 'DRAFT' || store.status === 'PAUSED';
+  // S6a. Asked only of someone who can open the store: they are who it is for.
+  const readiness = useStoreReadiness({ enabled: canPublish && closed });
+  const ready = readiness.data?.ready === true;
   const copy = STATUS_COPY[store.status] ?? STATUS_COPY.DRAFT;
   const failure = publish.error ?? pause.error;
   const action = confirming === 'publish' ? publish : pause;
@@ -211,10 +220,18 @@ function VisibilityCard({ store }: { store: MyStore }) {
           {failure.message}
         </Alert>
       ) : null}
-      {canPublish && (store.status === 'DRAFT' || store.status === 'PAUSED') ? (
+      {canPublish && closed ? (
+        <Readiness
+          readiness={readiness.data}
+          loading={readiness.isPending}
+          error={readiness.isError ? (readiness.error as { message: string }).message : null}
+        />
+      ) : null}
+      {canPublish && closed ? (
         <Button
           title={store.status === 'PAUSED' ? 'Reopen store' : 'Publish store'}
           onPress={() => setConfirming('publish')}
+          disabled={!ready}
           testID="store-publish"
         />
       ) : null}
@@ -242,6 +259,85 @@ function VisibilityCard({ store }: { store: MyStore }) {
         onCancel={() => setConfirming(null)}
         onConfirm={() => action.mutate(undefined, { onSettled: () => setConfirming(null) })}
         testID="store-visibility-dialog"
+      />
+    </Card>
+  );
+}
+
+/**
+ * SaaS S6a. What the store still needs before it opens, as the server checks
+ * it — the website's checklist. Publishing stays off until every item is ticked.
+ */
+function Readiness({
+  readiness,
+  loading,
+  error,
+}: {
+  readiness: StoreReadiness | undefined;
+  loading: boolean;
+  error: string | null;
+}) {
+  if (loading) return <Skeleton height={96} rounded={radius.md} />;
+  if (error) {
+    return (
+      <Alert tone="danger" testID="store-readiness-error">
+        {error}
+      </Alert>
+    );
+  }
+  if (!readiness) return null;
+  return (
+    <View style={{ gap: spacing.xs }} testID="store-readiness" accessibilityLabel={readiness.ready ? 'Ready to open' : 'Not ready to open'}>
+      <AppText variant="smallStrong">
+        {readiness.ready ? 'Your store is ready to open.' : 'Before your store can open:'}
+      </AppText>
+      {readiness.checks.map((check) => (
+        <Row key={check.key} gap={spacing.sm} align="flex-start">
+          <View
+            style={[
+              styles.tick,
+              check.ok ? { backgroundColor: colors.success, borderColor: colors.success } : null,
+            ]}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          >
+            {check.ok ? (
+              <AppText variant="caption" color={colors.onPrimary} style={{ fontWeight: '700' }}>
+                ✓
+              </AppText>
+            ) : null}
+          </View>
+          <AppText
+            variant="small"
+            color={check.ok ? colors.inkSoft : colors.ink}
+            style={{ flex: 1 }}
+            accessibilityLabel={`${check.ok ? 'Done' : 'To do'}: ${check.label}`}
+            testID={`store-readiness-${check.key}`}
+          >
+            {check.label}
+          </AppText>
+        </Row>
+      ))}
+    </View>
+  );
+}
+
+/** SaaS S6a. The way into the store page's design (shown while the builder is on). */
+function DesignCard() {
+  const router = useRouter();
+  return (
+    <Card style={{ gap: spacing.sm }} testID="store-design-card">
+      <AppText variant="heading" accessibilityRole="header">
+        Store design
+      </AppText>
+      <AppText variant="small" color={colors.muted}>
+        Choose a theme, colours and corners for your store page. Shoppers see changes once you publish them.
+      </AppText>
+      <Button
+        title="Edit design"
+        variant="secondary"
+        onPress={() => router.push('/vendor/store-design' as never)}
+        testID="store-design-link"
       />
     </Card>
   );
@@ -721,6 +817,15 @@ function ImageSlot({ kind, store }: { kind: StoreMediaKind; store: MyStore }) {
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.md, gap: spacing.md, paddingBottom: spacing.xxl },
+  tick: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   preview: {
     height: 112,
     borderRadius: radius.md,

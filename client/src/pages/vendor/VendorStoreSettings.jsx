@@ -35,8 +35,10 @@ import {
   useReplaceStoreImage,
   useSaveStore,
   useSetStoreSlug,
+  useStoreReadiness,
   useStoreSlugCheck,
 } from '@/features/stores/useMyStore';
+import { useFeatureOn } from '@/features/platform/usePlatformFeatures';
 
 /**
  * ==========================================================================
@@ -149,9 +151,11 @@ export function VendorStoreSettings() {
 }
 
 function StoreWorkspace({ store }) {
+  const builderOn = useFeatureOn('storeBuilder');
   return (
     <>
       <VisibilityCard store={store} />
+      {builderOn && <DesignCard />}
       <AddressCard store={store} />
       <DetailsForm store={store} />
       <ImagesCard store={store} />
@@ -174,6 +178,9 @@ function VisibilityCard({ store }) {
   const publish = usePublishStore();
   const pause = usePauseStore();
   const [confirming, setConfirming] = useState(null);
+  const closed = ['DRAFT', 'PAUSED'].includes(store.status);
+  const readiness = useStoreReadiness({ enabled: closed });
+  const ready = readiness.data?.ready === true;
   const copy = STATUS_COPY[store.status] ?? STATUS_COPY.DRAFT;
   const failure = publish.error ?? pause.error;
   const action = confirming === 'publish' ? publish : pause;
@@ -202,9 +209,10 @@ function VisibilityCard({ store }) {
             <Alert tone="danger">{failure.message}</Alert>
           </div>
         )}
+        {closed && <Readiness query={readiness} />}
         <div className="flex flex-wrap items-center gap-2">
-          {canPublish && ['DRAFT', 'PAUSED'].includes(store.status) && (
-            <Button onClick={() => setConfirming('publish')} data-testid="store-publish">
+          {canPublish && closed && (
+            <Button onClick={() => setConfirming('publish')} disabled={!ready} data-testid="store-publish">
               {store.status === 'PAUSED' ? 'Reopen store' : 'Publish store'}
             </Button>
           )}
@@ -232,6 +240,69 @@ function VisibilityCard({ store }) {
         isLoading={action.isPending}
         onCancel={() => setConfirming(null)}
         onConfirm={() => action.mutate(undefined, { onSettled: () => setConfirming(null) })}
+      />
+    </Card>
+  );
+}
+
+/**
+ * SaaS S6a. What the store still needs before it opens, as the server checks
+ * it. Publishing stays off until every item is ticked.
+ */
+function Readiness({ query }) {
+  if (query.isPending) return <Skeleton className="h-24 w-full rounded-xl" />;
+  if (query.isError) {
+    return (
+      <div data-testid="store-readiness-error">
+        <Alert tone="danger">{query.error.message}</Alert>
+      </div>
+    );
+  }
+  const { ready, checks } = query.data;
+  return (
+    <div data-testid="store-readiness" data-ready={ready} className="flex flex-col gap-2">
+      <p className="text-sm font-semibold text-ink">
+        {ready ? 'Your store is ready to open.' : 'Before your store can open:'}
+      </p>
+      <ul className="flex flex-col gap-1">
+        {checks.map((check) => (
+          <li
+            key={check.key}
+            data-testid={`store-readiness-${check.key}`}
+            data-ok={check.ok}
+            className={`flex items-center gap-2 text-sm ${check.ok ? 'text-ink-soft' : 'text-ink'}`}
+          >
+            <span
+              aria-hidden="true"
+              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
+                check.ok ? 'bg-success text-white' : 'border border-border-strong text-muted'
+              }`}
+            >
+              {check.ok ? '✓' : ''}
+            </span>
+            <span>
+              <span className="sr-only">{check.ok ? 'Done: ' : 'To do: '}</span>
+              {check.label}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** SaaS S6a. The way into the store page's design (shown while the builder is on). */
+function DesignCard() {
+  return (
+    <Card data-testid="store-design-card">
+      <Card.Header
+        title="Store design"
+        description="Choose a theme, colours and corners for your store page. Shoppers see changes once you publish them."
+        action={
+          <Link to="/vendor/store/design" data-testid="store-design-link">
+            <Button variant="secondary">Edit design</Button>
+          </Link>
+        }
       />
     </Card>
   );

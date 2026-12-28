@@ -5,6 +5,7 @@ import {
   STORE_STATUS,
   STORE_STATUS_VALUES,
 } from '../constants/stores.js';
+import { storeConfigSchema } from './storeConfig.schema.js';
 
 /**
  * ==========================================================================
@@ -25,9 +26,15 @@ import {
  * store's address changes only through `slugRequest`, which an administrator
  * approves (S5).
  *
- * WHAT IS NOT HERE YET: the published snapshot, theme, sections and pages (S4
- * and S6), and membership (S12). `strict: 'throw'` means none of them can be
- * written by accident before then.
+ * THE DESIGN (S6a). `design.draft` is what the seller edits; `design.published`
+ * is what shoppers see, copied from the draft only when the seller publishes
+ * (each publish is kept in StoreRevision, for rolling back). Name, contact and
+ * pictures are NOT part of the design: they are the store's identity, shown
+ * as soon as they are saved, as before.
+ *
+ * WHAT IS NOT HERE YET: sections, navigation and pages (S6b, S6c), and
+ * membership (S12). `strict: 'throw'` means none of them can be written by
+ * accident before then.
  */
 
 const { Schema } = mongoose;
@@ -144,6 +151,25 @@ const storeSchema = new Schema(
     },
     publishedAt: { type: Date, default: null },
     pausedAt: { type: Date, default: null },
+
+    /** S6a. The store page's design: what the seller edits, and what shoppers see. */
+    design: {
+      type: new Schema(
+        {
+          draft: { type: storeConfigSchema, default: () => ({}) },
+          published: { type: storeConfigSchema, default: null },
+          /** How many times the design has been published; 0 = never. */
+          version: { type: Number, default: 0, min: 0 },
+          publishedAt: { type: Date, default: null },
+          publishedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+          draftUpdatedAt: { type: Date, default: null },
+          /** The revision the draft was restored from, until it is edited or published. */
+          restoredFrom: { type: Number, default: null },
+        },
+        { _id: false, strict: 'throw' },
+      ),
+      default: () => ({}),
+    },
 
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
   },

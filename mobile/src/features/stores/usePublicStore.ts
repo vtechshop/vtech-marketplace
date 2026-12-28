@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import type { ProductDTO } from '../../api/types';
+import type { StoreTheme } from './storeTheme';
 
 /**
  * SaaS S4a. A published store, as shoppers see it — the website's
@@ -27,6 +28,8 @@ export interface PublicStore {
     banner: { url: string; alt: string | null } | null;
   };
   publishedAt: string | null;
+  /** SaaS S6a. The PUBLISHED theme, or null (none, or the store builder is off). */
+  theme?: StoreTheme | null;
 }
 
 export const STORE_SORTS = [

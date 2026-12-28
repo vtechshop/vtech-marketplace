@@ -11,8 +11,10 @@ import {
   checkSlugQuerySchema,
   mediaBodySchema,
   mediaKindParamsSchema,
+  revisionParamsSchema,
   setSlugSchema,
   slugRequestSchema,
+  themeBodySchema,
   updateStoreSchema,
 } from './vendorStore.validation.js';
 
@@ -25,6 +27,10 @@ import {
  *
  * Nothing here is public. A store is seen by shoppers only once its owner
  * publishes it (S4a), at /api/v1/stores/:slug.
+ *
+ * S6a. /design (the store page's look: draft, publish, versions) also needs
+ * the `storeBuilder` switch; while it is off those routes answer 403
+ * FEATURE_DISABLED and the store keeps the marketplace's look.
  */
 
 const router = Router();
@@ -62,6 +68,8 @@ router.post(
 router.delete('/slug-request', authorize(PERMISSIONS.STORE_MANAGE), controller.withdrawSlugRequest);
 
 // SaaS S4a. Open the store to shoppers, or pause it. No body.
+// S6a. Opening needs every readiness check to pass; /readiness lists them.
+router.get('/readiness', authorize(PERMISSIONS.STORE_READ_OWN), controller.getReadiness);
 router.post('/publish', authorize(PERMISSIONS.STORE_PUBLISH), controller.publishStore);
 router.post('/pause', authorize(PERMISSIONS.STORE_PUBLISH), controller.pauseStore);
 
@@ -80,5 +88,33 @@ router.delete(
   validate({ params: mediaKindParamsSchema }),
   controller.removeMedia,
 );
+
+// SaaS S6a. The store page's design.
+const design = Router();
+design.use(requireFeature(FEATURES.STORE_BUILDER));
+design.get('/', authorize(PERMISSIONS.STORE_READ_OWN), controller.getDesign);
+design.put(
+  '/theme',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: themeBodySchema }),
+  controller.saveTheme,
+);
+// Resolves a theme WITHOUT saving it, for the editor's live preview.
+design.post(
+  '/theme/preview',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: themeBodySchema }),
+  controller.previewTheme,
+);
+design.post('/publish', authorize(PERMISSIONS.STORE_PUBLISH), controller.publishDesign);
+design.post('/discard', authorize(PERMISSIONS.STORE_MANAGE), controller.discardDesign);
+design.get('/revisions', authorize(PERMISSIONS.STORE_READ_OWN), controller.listRevisions);
+design.post(
+  '/revisions/:version/restore',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ params: revisionParamsSchema }),
+  controller.restoreRevision,
+);
+router.use('/design', design);
 
 export default router;

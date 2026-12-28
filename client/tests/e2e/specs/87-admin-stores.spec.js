@@ -1,4 +1,5 @@
 import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
+import { readyVendorStore } from '../storeReady.mjs';
 
 /**
  * ==========================================================================
@@ -44,6 +45,8 @@ async function openVendorStore(request) {
   const vendor = await token(request, 'vendor');
   const store = (await (await request.get(`${API}/vendor/store`, { headers: bearer(vendor) })).json()).data.store;
   if (store.status !== 'PUBLISHED') {
+    // S6a. A store opens only when ready (logo, contact email, a product on sale).
+    await readyVendorStore(request, vendor);
     const response = await request.post(`${API}/vendor/store/publish`, { headers: bearer(vendor), data: {} });
     expect(response.ok(), await response.text()).toBe(true);
   }

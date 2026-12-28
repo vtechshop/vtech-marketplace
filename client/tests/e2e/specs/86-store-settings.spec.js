@@ -1,4 +1,5 @@
 import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.mjs';
+import { readyVendorStore } from '../storeReady.mjs';
 
 /**
  * ==========================================================================
@@ -15,6 +16,8 @@ import { test, expect, settled, ACCOUNTS, PASSWORD, API_URL } from '../fixtures.
  *     the address is checked while typing and can be changed
  *   a seller publishes the store; a signed-out shopper sees it at
  *     /store/<slug> with its products; pausing closes it ("not found")
+ *   S6a. Publishing waits for the readiness checklist (logo, contact email,
+ *     a product on sale...): the button stays off until every item is ticked
  *   an unknown address shows "Store not found"
  *   a customer cannot open the page
  *
@@ -144,6 +147,21 @@ test('a seller publishes their store, shoppers see it, and pausing closes it', a
   const path = (await page.getByTestId('store-path').textContent()).trim();
   const storeName = await page.getByTestId('store-name').inputValue();
 
+  // S6a. The checklist: publishing stays off until every item is ticked.
+  const checklist = page.getByTestId('store-readiness');
+  await expect(checklist).toBeVisible();
+  await expect(checklist.locator('li')).toHaveCount(6);
+  await expect(page.getByTestId('store-readiness-publishedProduct')).toHaveAttribute('data-ok', 'true');
+  if ((await checklist.getAttribute('data-ready')) === 'false') {
+    await expect(page.getByTestId('store-publish')).toBeDisabled();
+  }
+  await readyVendorStore(request, await token(request, 'vendor'));
+  await page.reload();
+  await settled(page);
+  await expect(page.getByTestId('store-readiness')).toHaveAttribute('data-ready', 'true');
+  await expect(page.getByTestId('store-readiness-logo')).toHaveAttribute('data-ok', 'true');
+  await expect(page.getByTestId('store-readiness-contactEmail')).toHaveAttribute('data-ok', 'true');
+
   // Publish, confirmed first.
   await page.getByTestId('store-publish').click();
   const dialog = page.getByRole('dialog');
@@ -207,6 +225,9 @@ test('the store directory: only with both switches, lists the open store, finds 
   await settled(page);
   const storeName = await page.getByTestId('store-name').inputValue();
   if ((await page.getByTestId('store-visibility-status').textContent()).trim() !== 'Open') {
+    await readyVendorStore(request, await token(request, 'vendor'));
+    await page.reload();
+    await settled(page);
     await page.getByTestId('store-publish').click();
     await page.getByRole('dialog').getByRole('button', { name: /^(Publish|Reopen)/ }).click();
     await expect(page.getByTestId('store-visibility-status')).toHaveText('Open');

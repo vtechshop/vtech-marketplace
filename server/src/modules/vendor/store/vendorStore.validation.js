@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { field, optionalFields, rules } from '../../shared/fields.validation.js';
 import { STORE_LIMITS, STORE_MEDIA_KINDS } from '../../../constants/stores.js';
+import {
+  HEX_COLOR_PATTERN,
+  STORE_HEADING_FONTS,
+  STORE_RADIUS_NAMES,
+  STORE_THEME_PRESET_NAMES,
+} from '../../../constants/storeThemes.js';
 
 /**
  * SaaS S3. What a seller may change about their store's draft. Strict: a
@@ -64,4 +70,29 @@ export const mediaKindParamsSchema = z.object({ kind: z.enum(STORE_MEDIA_KINDS) 
 /** Sent with a banner upload (multipart field). */
 export const mediaBodySchema = z
   .object({ alt: z.string().trim().max(STORE_LIMITS.bannerAltMax).optional() })
+  .strict();
+
+/**
+ * S6a. The draft theme. Every field but the preset is optional: left out or
+ * null means the preset's own. Colours are `#rrggbb` only; readability is
+ * checked by the service, which answers 422 THEME_NOT_READABLE.
+ */
+const hexColor = z
+  .string()
+  .trim()
+  .regex(HEX_COLOR_PATTERN, 'Use a colour like #1a7f5a')
+  .transform((value) => value.toLowerCase());
+
+export const themeBodySchema = z
+  .object({
+    preset: z.enum(STORE_THEME_PRESET_NAMES),
+    brand: hexColor.nullable().optional(),
+    accent: hexColor.nullable().optional(),
+    headingFont: z.enum(STORE_HEADING_FONTS).nullable().optional(),
+    radius: z.enum(STORE_RADIUS_NAMES).nullable().optional(),
+  })
+  .strict();
+
+export const revisionParamsSchema = z
+  .object({ version: z.coerce.number().int().min(1).max(1_000_000) })
   .strict();

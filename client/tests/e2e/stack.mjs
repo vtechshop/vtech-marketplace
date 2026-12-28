@@ -124,10 +124,11 @@ export function apiEnvironment(mongoUri) {
     // It approves nothing here: auto-approval needs a Gemini review, and this
     // stack never runs Gemini. A value already set in the shell wins.
     AI_AUTO_APPROVE_ALLOWED: process.env.AI_AUTO_APPROVE_ALLOWED ?? 'true',
-    // SaaS S3/S4b. Lets the `stores` and `storeDirectory` switches be turned
-    // on here, so the store screens can be driven (spec 86). They stay OFF
-    // until a spec turns them on; production ignores FEATURE_PREVIEW entirely.
-    FEATURE_PREVIEW: 'stores,storeDirectory',
+    // SaaS S3/S4b/S6a. Lets the `stores`, `storeDirectory` and `storeBuilder`
+    // switches be turned on here, so the store screens can be driven (specs
+    // 86-88). They stay OFF until a spec turns them on; production ignores
+    // FEATURE_PREVIEW entirely.
+    FEATURE_PREVIEW: 'stores,storeDirectory,storeBuilder',
   };
 }
 

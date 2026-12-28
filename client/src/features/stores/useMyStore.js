@@ -14,6 +14,7 @@ import { ENDPOINTS } from '@/api/endpoints';
 export const myStoreKeys = {
   mine: ['vendor', 'store'],
   slugCheck: (slug) => ['vendor', 'store', 'slug-check', slug],
+  readiness: ['vendor', 'store', 'readiness'],
 };
 
 export function useMyStore({ enabled = true } = {}) {
@@ -31,7 +32,26 @@ function useStoreWrite(mutationFn) {
   return useMutation({
     mutationFn,
     retry: 0,
-    onSuccess: (data) => queryClient.setQueryData(myStoreKeys.mine, data.store),
+    onSuccess: (data) => {
+      queryClient.setQueryData(myStoreKeys.mine, data.store);
+      // S6a. A change to the store can change what it still needs to open.
+      queryClient.invalidateQueries({ queryKey: myStoreKeys.readiness });
+    },
+  });
+}
+
+/**
+ * SaaS S6a. What the store still needs before it can open:
+ * `{ ready, checks: [{ key, label, ok }] }`. Publishing is refused (409
+ * STORE_NOT_READY) until every check passes.
+ */
+export function useStoreReadiness({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: myStoreKeys.readiness,
+    queryFn: async () => (await api.get(ENDPOINTS.vendor.store.readiness)).readiness,
+    enabled,
+    staleTime: 0,
+    retry: 0,
   });
 }
 

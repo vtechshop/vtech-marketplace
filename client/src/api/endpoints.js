@@ -245,6 +245,17 @@ export const ENDPOINTS = Object.freeze({
       pause: '/vendor/store/pause',
       // S5. A live store asks an administrator for a new address (DELETE withdraws).
       slugRequest: '/vendor/store/slug-request',
+      // S6a. What the store still needs before it opens; its page design.
+      readiness: '/vendor/store/readiness',
+      design: {
+        root: '/vendor/store/design',
+        theme: '/vendor/store/design/theme',
+        preview: '/vendor/store/design/theme/preview',
+        publish: '/vendor/store/design/publish',
+        discard: '/vendor/store/design/discard',
+        revisions: '/vendor/store/design/revisions',
+        restore: (version) => `/vendor/store/design/revisions/${version}/restore`,
+      },
     },
 
     // Phase I — the supplier's advertising desk.

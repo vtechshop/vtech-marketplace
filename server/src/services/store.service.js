@@ -10,6 +10,7 @@ import {
 import SellerProfile from '../models/SellerProfile.js';
 import { checkSlugRules, normalizeSlug, numberedSlug, slugFromName, slugKey } from './storeSlug.js';
 import { hiddenSellerIds, isSellerSellable } from './sellerVisibility.service.js';
+import { searchProducts } from './search.service.js';
 import escapeRegex from '../utils/escapeRegex.js';
 import { recordAudit } from './auditLog.service.js';
 import {
@@ -355,12 +356,60 @@ export async function removeMedia(sellerId, kind, { actorId = null, req } = {}) 
 }
 
 /* ========================================================================== *
+ * SaaS S6a: what a store needs before it opens
+ * ========================================================================== */
+
+/**
+ * The checks, in the order the settings screen lists them. `label` is what
+ * the seller reads beside a tick or a cross.
+ *
+ * Checked every time the store is opened (first publish, and reopening after
+ * a pause), so a store never opens without them. Subscription entitlement
+ * joins this list with S7; enforcement is off until then.
+ */
+export const READINESS_CHECKS = Object.freeze([
+  { key: 'sellerApproved', label: 'Your seller account is approved' },
+  { key: 'name', label: 'Your store has a name' },
+  { key: 'slug', label: 'Your store has a valid address' },
+  { key: 'logo', label: 'Your store has a logo' },
+  { key: 'contactEmail', label: 'Your store has a contact email' },
+  { key: 'publishedProduct', label: 'At least one of your products is on sale' },
+]);
+
+/**
+ * Is the store ready to open? "On sale" means what the store page itself
+ * would show: the same search, narrowed to this seller (published, retail,
+ * seller approved).
+ */
+export async function publishReadiness(sellerId, { store = null } = {}) {
+  const current = store ?? (await storeFor(sellerId));
+  const [sellable, products] = await Promise.all([
+    isSellerSellable(sellerId),
+    searchProducts({ sellerId, page: 1, limit: 1 }),
+  ]);
+  const name = String(current.name ?? '').trim();
+  const passed = {
+    sellerApproved: sellable,
+    name: name.length >= STORE_LIMITS.nameMin,
+    slug: checkSlugRules(current.slug).ok,
+    logo: Boolean(current.branding?.logo?.url),
+    contactEmail: Boolean(current.contact?.email),
+    publishedProduct: (products?.total ?? 0) > 0,
+  };
+  const checks = READINESS_CHECKS.map(({ key, label }) => ({ key, label, ok: passed[key] }));
+  return { ready: checks.every((check) => check.ok), checks };
+}
+
+/* ========================================================================== *
  * SaaS S4a: opening the store to shoppers
  * ========================================================================== */
 
 /**
  * Open the store to shoppers. From DRAFT or PAUSED; a SUSPENDED store only an
  * administrator can reopen (S5). Publishing again is a no-op.
+ *
+ * S6a. Refused (409 STORE_NOT_READY, each missing item in `errors`) until
+ * every readiness check passes.
  *
  * Once PUBLISHED the address is locked (`slugEditable`): shoppers may already
  * have the link.
@@ -375,6 +424,16 @@ export async function publish(sellerId, { actorId = null, req } = {}) {
         code: 'STORE_SUSPENDED',
       },
     );
+  }
+
+  const readiness = await publishReadiness(sellerId, { store });
+  if (!readiness.ready) {
+    throw ApiError.conflict('Your store is not ready to open yet.', {
+      code: 'STORE_NOT_READY',
+      errors: readiness.checks
+        .filter((check) => !check.ok)
+        .map((check) => ({ field: check.key, message: check.label })),
+    });
   }
 
   const before = store.status;
@@ -458,8 +517,11 @@ export async function findPublicBySlug(input) {
 /**
  * What a shopper sees. Only what the seller chose to show: the address only
  * with `showAddress`, never storage ids, never the seller's account or status.
+ *
+ * S6a. `theme` is the PUBLISHED design's resolved theme, or null (no design
+ * published, or the `storeBuilder` switch is off): the caller decides.
  */
-export function toPublicJSON(store) {
+export function toPublicJSON(store, { theme = null } = {}) {
   const contact = store.contact ?? {};
   const address = contact.showAddress
     ? {
@@ -486,6 +548,7 @@ export function toPublicJSON(store) {
         : null,
     },
     publishedAt: store.publishedAt ?? null,
+    theme,
   };
 }
 
@@ -839,6 +902,7 @@ export async function decideSlugRequest(
 }
 
 export const storeService = Object.freeze({
+  publishReadiness,
   requestSlug,
   withdrawSlugRequest,
   toAdminJSON,

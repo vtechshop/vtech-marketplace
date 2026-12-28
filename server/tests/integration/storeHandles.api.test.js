@@ -42,6 +42,7 @@ const { makeSeller, makeProduct, b2cConfig } = await import('../helpers/factorie
 const { ROLES } = await import('../../src/constants/roles.js');
 const { CHANNELS, PRODUCT_STATUS, SELLER_STATUS } = await import('../../src/constants/status.js');
 const { toMinor } = await import('../../src/utils/money.js');
+const { withStoreReady, READY_LOGO } = await import('../helpers/stores.js');
 const { default: User } = await import('../../src/models/User.js');
 const { default: Product } = await import('../../src/models/Product.js');
 const { default: ProductHandle } = await import('../../src/models/ProductHandle.js');
@@ -95,7 +96,10 @@ async function seller(businessName) {
 
 async function openStore(owner) {
   const store = (await authed(owner.token).get(VENDOR_STORE)).body.data.store;
-  await authed(owner.token).post(`${VENDOR_STORE}/publish`).send({}).expect(200);
+  // S6a. With the readiness checks satisfied (tests/helpers/stores.js).
+  await withStoreReady(owner.seller, () =>
+    authed(owner.token).post(`${VENDOR_STORE}/publish`).send({}).expect(200),
+  );
   return store;
 }
 
@@ -365,7 +369,8 @@ describe('GET /stores (the directory)', () => {
       path: '/store/anbu-fresh',
       name: 'Anbu Fresh',
       description: '',
-      logo: null,
+      // S6a. Every open store has a logo (a readiness check).
+      logo: { url: READY_LOGO.url },
     });
     expect(all.body.meta.pagination.total).toBe(2);
 
