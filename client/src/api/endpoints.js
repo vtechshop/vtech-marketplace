@@ -243,6 +243,8 @@ export const ENDPOINTS = Object.freeze({
       media: (kind) => `/vendor/store/media/${kind}`,
       publish: '/vendor/store/publish',
       pause: '/vendor/store/pause',
+      // S5. A live store asks an administrator for a new address (DELETE withdraws).
+      slugRequest: '/vendor/store/slug-request',
     },
 
     // Phase I — the supplier's advertising desk.
@@ -451,6 +453,12 @@ export const ENDPOINTS = Object.freeze({
     // SaaS S2. The platform feature switches; one switch per PATCH.
     features: '/admin/features',
     featureByKey: (key) => `/admin/features/${encodeURIComponent(key)}`,
+    // SaaS S5. Sellers' stores: list, one store, suspend, address requests.
+    stores: '/admin/stores',
+    storeById: (id) => `/admin/stores/${id}`,
+    suspendStore: (id) => `/admin/stores/${id}/suspend`,
+    unsuspendStore: (id) => `/admin/stores/${id}/unsuspend`,
+    storeSlugDecision: (id) => `/admin/stores/${id}/slug-request/decision`,
 
     // --- Phase K — settlement, payouts, reconciliation. ---
     settlements: '/admin/settlements',

@@ -49,6 +49,14 @@ export const updateStoreSchema = z
 /** The address, checked again on the server whatever the screen said. */
 export const setSlugSchema = z.object({ slug: z.string().trim().min(1).max(80) }).strict();
 
+/** S5. Ask to change a live store's address, with an optional note for the administrator. */
+export const slugRequestSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(80),
+    note: z.string().trim().max(STORE_LIMITS.slugRequestNoteMax).optional(),
+  })
+  .strict();
+
 export const checkSlugQuerySchema = z.object({ slug: z.string().trim().min(1).max(80) }).strict();
 
 export const mediaKindParamsSchema = z.object({ kind: z.enum(STORE_MEDIA_KINDS) }).strict();

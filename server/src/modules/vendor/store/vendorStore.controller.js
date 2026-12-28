@@ -72,3 +72,21 @@ export const publishStore = asyncHandler(async (req, res) =>
 export const pauseStore = asyncHandler(async (req, res) =>
   reply(res, 'Store paused', await storeService.pause(req.sellerId, context(req))),
 );
+
+/** POST /vendor/store/slug-request { slug, note? } — a live store asks for a new address (S5). */
+export const requestSlug = asyncHandler(async (req, res) =>
+  reply(
+    res,
+    'Address change requested',
+    await storeService.requestSlug(req.sellerId, req.validated.body, context(req)),
+  ),
+);
+
+/** DELETE /vendor/store/slug-request — withdraw a pending request, or dismiss a rejected one (S5). */
+export const withdrawSlugRequest = asyncHandler(async (req, res) =>
+  reply(
+    res,
+    'Address request cleared',
+    await storeService.withdrawSlugRequest(req.sellerId, context(req)),
+  ),
+);

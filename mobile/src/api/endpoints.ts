@@ -214,6 +214,8 @@ export const ENDPOINTS = {
       media: (kind: 'logo' | 'banner') => `/vendor/store/media/${kind}`,
       publish: '/vendor/store/publish',
       pause: '/vendor/store/pause',
+      // S5. A live store asks an administrator for a new address (DELETE withdraws).
+      slugRequest: '/vendor/store/slug-request',
     },
     // Billing & Invoice Details — the signed-in seller's own; no id in the path.
     billing: '/vendor/billing',

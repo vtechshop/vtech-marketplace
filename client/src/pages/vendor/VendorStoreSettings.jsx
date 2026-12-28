@@ -27,6 +27,8 @@ import {
 import { validateForm } from '@/lib/validateForm';
 import {
   useMyStore,
+  useRequestStoreSlug,
+  useWithdrawStoreSlugRequest,
   usePauseStore,
   usePublishStore,
   useRemoveStoreImage,
@@ -188,6 +190,13 @@ function VisibilityCard({ store }) {
         }
       />
       <Card.Body className="flex flex-col gap-3">
+        {store.status === 'SUSPENDED' && store.suspension && (
+          <div data-testid="store-suspension">
+            <Alert tone="danger" title="Reason given">
+              {store.suspension.reason}
+            </Alert>
+          </div>
+        )}
         {failure && (
           <div data-testid="store-visibility-error">
             <Alert tone="danger">{failure.message}</Alert>
@@ -341,8 +350,142 @@ function AddressCard({ store }) {
             </div>
           </form>
         )}
+        {!store.slugEditable && store.status !== 'SUSPENDED' && <SlugRequest store={store} />}
       </Card.Body>
     </Card>
+  );
+}
+
+/**
+ * SaaS S5. A live store's address changes only with an administrator's
+ * approval: the seller asks here, sees the request waiting (and can withdraw
+ * it), or sees why it was turned down. The address is checked while typing,
+ * and again by the server when asked and when approved.
+ */
+function SlugRequest({ store }) {
+  const request = store.slugRequest;
+  const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
+  const ask = useRequestStoreSlug();
+  const withdraw = useWithdrawStoreSlugRequest();
+  const typed = value.trim().toLowerCase();
+  const debounced = useDebouncedValue(typed, 400);
+  const formatOk = SLUG_FORMAT.test(typed) && !typed.includes('--');
+  const check = useStoreSlugCheck(debounced, {
+    enabled: Boolean(typed) && typed !== store.slug && formatOk && debounced === typed,
+  });
+
+  if (request?.status === 'PENDING') {
+    return (
+      <div className="mt-4 flex flex-col gap-3 border-t border-border-subtle pt-4" data-testid="store-slug-request">
+        <p className="text-sm text-ink">
+          You asked to change it to <strong data-testid="store-slug-request-slug">/store/{request.slug}</strong>. An
+          administrator will decide.
+        </p>
+        {withdraw.isError && <Alert tone="danger">{withdraw.error.message}</Alert>}
+        <div>
+          <Button
+            variant="secondary"
+            size="sm"
+            isLoading={withdraw.isPending}
+            onClick={() => withdraw.mutate()}
+            data-testid="store-slug-request-withdraw"
+          >
+            Withdraw request
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  let status = null;
+  if (typed) {
+    if (typed === store.slug) status = { tone: 'danger', text: 'That is already your address.' };
+    else if (!formatOk) {
+      status = {
+        tone: 'danger',
+        text: `Use ${STORE_LIMITS.slugMin} to ${STORE_LIMITS.slugMax} lowercase letters, numbers and single hyphens.`,
+      };
+    } else if (check.isFetching || debounced !== typed) status = { tone: 'muted', text: 'Checking…' };
+    else if (check.data?.available) status = { tone: 'success', text: 'Available' };
+    else if (check.data) status = { tone: 'danger', text: check.data.message };
+  }
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!formatOk || typed === store.slug || ask.isPending) return;
+    ask.mutate({ slug: typed, note: note.trim() }, { onSuccess: () => setValue('') });
+  };
+
+  return (
+    <div className="mt-4 flex flex-col gap-3 border-t border-border-subtle pt-4">
+      {request?.status === 'REJECTED' && (
+        <div data-testid="store-slug-request-rejected">
+          <Alert tone="warning" title={`Your request for /store/${request.slug} was not approved`}>
+            {request.reason}{' '}
+            <button
+              type="button"
+              className="font-semibold underline"
+              onClick={() => withdraw.mutate()}
+              data-testid="store-slug-request-dismiss"
+            >
+              Dismiss
+            </button>
+          </Alert>
+        </div>
+      )}
+      <form className="flex flex-col gap-3" onSubmit={submit} noValidate data-testid="store-slug-request-form">
+        <Input
+          label="Ask for a new address"
+          name="requestedSlug"
+          value={value}
+          onChange={(event) => {
+            ask.reset();
+            setValue(event.target.value);
+          }}
+          maxLength={STORE_LIMITS.slugMax}
+          autoCapitalize="none"
+          autoComplete="off"
+          spellCheck={false}
+          data-testid="store-slug-request-input"
+        />
+        {status && (
+          <p
+            role="status"
+            data-testid="store-slug-request-check"
+            className={`text-sm ${
+              status.tone === 'success' ? 'text-success' : status.tone === 'danger' ? 'text-danger' : 'text-muted'
+            }`}
+          >
+            {status.text}
+          </p>
+        )}
+        <Input
+          label="Why (optional, for the administrator)"
+          name="requestNote"
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+          maxLength={300}
+          data-testid="store-slug-request-note"
+        />
+        {ask.isError && (
+          <div data-testid="store-slug-request-error">
+            <Alert tone="danger">{ask.error.message}</Alert>
+          </div>
+        )}
+        <div>
+          <Button
+            type="submit"
+            variant="secondary"
+            isLoading={ask.isPending}
+            disabled={!formatOk || typed === store.slug || check.data?.available === false}
+            data-testid="store-slug-request-submit"
+          >
+            Ask for this address
+          </Button>
+        </div>
+      </form>
+    </div>
   );
 }
 

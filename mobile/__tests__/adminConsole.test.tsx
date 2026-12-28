@@ -163,7 +163,9 @@ describe('the overview band', () => {
     expect(screen.getByText('Payouts failed 1')).toBeTruthy();
     expect(screen.getByTestId('admin-refresh')).toBeTruthy();
 
-    expect(server.requests).toEqual(['/admin/dashboard']);
+    // One console request. The public feature switches are read too (SaaS S5:
+    // the Stores link shows only while `stores` is on); that is not the console's.
+    expect(server.requests.filter((path) => path !== '/platform/features')).toEqual(['/admin/dashboard']);
   });
 });
 

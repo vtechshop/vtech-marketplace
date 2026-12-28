@@ -232,6 +232,16 @@ export const audit = Object.freeze({
     skip: (req) => String(req.validated?.params?.userId ?? req.params?.userId) === String(req.auth?.userId),
     summarise: (req) => ({ subjectUser: req.validated?.params?.userId ?? req.params?.userId }),
   }),
+
+  /** SaaS S5. One store: its contact details, including an address the seller may keep hidden. */
+  storeDetail: auditAccess({
+    scope: S.RECORD,
+    resourceType: 'Store',
+    idParam: 'storeId',
+    permission: P.STORE_READ_ANY,
+    categories: [C.CONTACT_DETAILS, C.POSTAL_ADDRESS],
+    summarise: (_req, body) => ({ subjectSeller: data(body).store?.seller?.id }),
+  }),
 });
 
 export default audit;

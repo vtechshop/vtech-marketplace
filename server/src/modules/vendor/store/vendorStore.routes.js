@@ -12,6 +12,7 @@ import {
   mediaBodySchema,
   mediaKindParamsSchema,
   setSlugSchema,
+  slugRequestSchema,
   updateStoreSchema,
 } from './vendorStore.validation.js';
 
@@ -50,6 +51,15 @@ router.put(
   validate({ body: setSlugSchema }),
   controller.setSlug,
 );
+
+// SaaS S5. A live store's address changes only with an administrator's approval.
+router.post(
+  '/slug-request',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: slugRequestSchema }),
+  controller.requestSlug,
+);
+router.delete('/slug-request', authorize(PERMISSIONS.STORE_MANAGE), controller.withdrawSlugRequest);
 
 // SaaS S4a. Open the store to shoppers, or pause it. No body.
 router.post('/publish', authorize(PERMISSIONS.STORE_PUBLISH), controller.publishStore);

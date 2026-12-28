@@ -183,6 +183,10 @@ export const PERMISSIONS = Object.freeze({
   STORE_MANAGE: 'store:manage',
   /** SaaS S4a. Open the store to shoppers, or pause it. */
   STORE_PUBLISH: 'store:publish',
+  // SaaS S5. Administrators: every store, suspend, address requests.
+  STORE_READ_ANY: 'store:read:any',
+  STORE_MODERATE: 'store:moderate',
+  STORE_SLUG_APPROVE: 'store:slug:approve',
 });
 
 /** Where each role lands after signing in. */

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Button } from '@/components/ui/Button';
 import { Alert } from '@/components/ui/Alert';
@@ -41,6 +41,14 @@ export function StorePage() {
   const { slug = '' } = useParams();
   const store = usePublicStore(slug);
   useDocumentTitle(store.data?.name ?? 'Store');
+  const navigate = useNavigate();
+  const { search } = useLocation();
+  const current = store.data?.slug;
+
+  // S5. An address the store gave up still finds it: move to the current one.
+  useEffect(() => {
+    if (current && current !== slug) navigate(`/store/${encodeURIComponent(current)}${search}`, { replace: true });
+  }, [current, slug, search, navigate]);
 
   if (store.isPending) {
     return (

@@ -19,18 +19,22 @@ import { StoreNotFound } from '@/pages/StorePage';
  * page then shows the usual product page, with a way back to the store. Cart
  * and checkout are the marketplace's own.
  *
- * Opened by id while a handle exists, the address is swapped for the handle
- * one, so a shared link is always the readable one.
+ * Opened by id while a handle exists, or by an address the store gave up (S5),
+ * the address is swapped for the current, readable one.
  */
 export function StoreProductPage() {
   const { slug = '', ref = '' } = useParams();
   const navigate = useNavigate();
   const found = usePublicStoreProduct(slug, ref);
   const handle = found.data?.handle;
+  const current = found.data?.store?.slug;
 
+  // The readable address: the store's current one (S5), and the handle when there is one.
   useEffect(() => {
-    if (handle && handle !== ref) navigate(storeProductPath(slug, handle), { replace: true });
-  }, [handle, ref, slug, navigate]);
+    if (!current) return;
+    const target = handle ?? ref;
+    if (current !== slug || target !== ref) navigate(storeProductPath(current, target), { replace: true });
+  }, [current, handle, ref, slug, navigate]);
 
   if (found.isPending) return <PageLoader label="Loading product…" />;
 

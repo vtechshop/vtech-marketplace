@@ -145,6 +145,8 @@ const AdminBusinessBuyers = lazy(() => import('@/pages/admin/AdminBusinessBuyers
 const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const AdminFeatureControls = lazy(() => import('@/pages/admin/AdminFeatureControls'));
+const AdminStores = lazy(() => import('@/pages/admin/AdminStores'));
+const AdminStoreDetail = lazy(() => import('@/pages/admin/AdminStoreDetail'));
 const AdminOrders = lazy(() =>
   import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminOrders })),
 );
@@ -703,6 +705,14 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
             children: [{ path: 'admin/features', element: withSuspense(AdminFeatureControls) }],
+          },
+          // SaaS S5. Sellers' stores. The API also needs the `stores` switch.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.STORE_READ_ANY]} />,
+            children: [
+              { path: 'admin/stores', element: withSuspense(AdminStores) },
+              { path: 'admin/stores/:storeId', element: withSuspense(AdminStoreDetail) },
+            ],
           },
 
           /**

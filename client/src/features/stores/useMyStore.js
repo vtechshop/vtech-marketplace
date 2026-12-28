@@ -54,6 +54,14 @@ export const useReplaceStoreImage = () =>
 export const usePublishStore = () => useStoreWrite(() => api.post(ENDPOINTS.vendor.store.publish, {}));
 export const usePauseStore = () => useStoreWrite(() => api.post(ENDPOINTS.vendor.store.pause, {}));
 
+/** SaaS S5. A live store asks an administrator for a new address: `{ slug, note? }`. */
+export const useRequestStoreSlug = () =>
+  useStoreWrite(({ slug, note }) => api.post(ENDPOINTS.vendor.store.slugRequest, note ? { slug, note } : { slug }));
+
+/** SaaS S5. Withdraw a pending request, or dismiss a rejected one. */
+export const useWithdrawStoreSlugRequest = () =>
+  useStoreWrite(() => api.delete(ENDPOINTS.vendor.store.slugRequest));
+
 export const useRemoveStoreImage = () =>
   useStoreWrite((kind) => api.delete(ENDPOINTS.vendor.store.media(kind)));
 

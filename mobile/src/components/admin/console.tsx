@@ -8,9 +8,10 @@ import {
   ADMIN_SECTIONS,
   type AdminGroupKey,
   type AdminSection,
-  can,
+  sectionShown,
 } from '../../features/admin/permissions';
 import { AppText, Sheet, colors, radius, spacing } from '../../ui';
+import { usePlatformFeatures } from '../../features/platform/usePlatformFeatures';
 import { ProfileIcon } from '../profile';
 
 /**
@@ -34,12 +35,19 @@ export interface ConsoleGroup {
   sections: AdminSection[];
 }
 
-/** The groups this account may open something in, each with only its permitted sections. */
-export function consoleGroups(user: SessionUser | null | undefined): ConsoleGroup[] {
+/**
+ * The groups this account may open something in, each with only its permitted
+ * sections. `features` (the platform switches) hides a section whose switch is
+ * off (SaaS S5); unknown counts as off.
+ */
+export function consoleGroups(
+  user: SessionUser | null | undefined,
+  features?: Record<string, boolean>,
+): ConsoleGroup[] {
   return ADMIN_GROUPS.filter((group) => group.key !== 'overview')
     .map((group) => ({
       ...group,
-      sections: ADMIN_SECTIONS.filter((section) => section.group === group.key && can(user, section.permission)),
+      sections: ADMIN_SECTIONS.filter((section) => section.group === group.key && sectionShown(user, section, features)),
     }))
     .filter((group) => group.sections.length > 0);
 }
@@ -57,6 +65,7 @@ const DETAIL_OF: Record<string, string> = {
   product: '/admin/products',
   replacement: '/admin/replacements',
   seller: '/admin/sellers',
+  store: '/admin/stores',
 };
 
 export function sectionForPath(pathname: string): string | null {
@@ -186,9 +195,10 @@ export function AdminConsoleButton() {
   const router = useRouter();
   const pathname = usePathname();
   const { user } = useAuth();
+  const { data: features } = usePlatformFeatures();
   const [open, setOpen] = useState(false);
 
-  const groups = consoleGroups(user);
+  const groups = consoleGroups(user, features);
   if (pathname === '/admin' || groups.length === 0) return null;
 
   const current = sectionForPath(pathname);

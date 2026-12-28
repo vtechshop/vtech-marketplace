@@ -3,6 +3,7 @@ import { NavLink, useLocation } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/features/auth/useAuth';
 import { ADMIN_GROUPS, ADMIN_ICON_PATHS, ADMIN_SECTIONS } from './adminSections';
+import { usePlatformFeatures } from '@/features/platform/usePlatformFeatures';
 
 /**
  * The console's own navigation.
@@ -28,7 +29,10 @@ import { ADMIN_GROUPS, ADMIN_ICON_PATHS, ADMIN_SECTIONS } from './adminSections'
  */
 export function AdminNav({ variant }) {
   const { hasPermission } = useAuth();
-  const visible = ADMIN_SECTIONS.filter((section) => hasPermission(section.permission));
+  const { data: features } = usePlatformFeatures();
+  const visible = ADMIN_SECTIONS.filter(
+    (section) => hasPermission(section.permission) && (!section.feature || features?.[section.feature] === true),
+  );
 
   if (visible.length === 0) return null;
 

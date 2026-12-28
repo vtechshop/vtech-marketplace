@@ -10,6 +10,7 @@ import { useAdminDashboard } from '../../src/features/admin/core/useAdminCore';
 import type { AdminSummary } from '../../src/features/admin/core/types';
 import { adminOverview } from '../../src/features/admin/core/overview';
 import { ADMIN_SECTIONS, PERMISSIONS, can } from '../../src/features/admin/permissions';
+import { usePlatformFeatures } from '../../src/features/platform/usePlatformFeatures';
 import { formatMoney } from '../../src/lib/money';
 import { accountTypeLabel } from '../../src/lib/accountType';
 import {
@@ -1206,7 +1207,8 @@ function Console() {
   const summary = dashboard.data;
   // One reading of the summary, shared with the admin's Profile (`features/admin/core/overview.ts`).
   const overview = summary ? adminOverview(summary, reach) : null;
-  const groups = consoleGroups(user);
+  const { data: features } = usePlatformFeatures();
+  const groups = consoleGroups(user, features);
 
   return (
     <AdminScroll

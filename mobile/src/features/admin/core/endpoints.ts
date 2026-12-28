@@ -72,4 +72,10 @@ export const ADMIN_ENDPOINTS = {
   // SaaS S2. The platform feature switches; one switch per PATCH.
   features: '/admin/features',
   featureByKey: (key: string) => `/admin/features/${encodeURIComponent(key)}`,
+  // SaaS S5. Sellers' stores: list, one store, suspend, address requests.
+  stores: '/admin/stores',
+  storeById: (id: string) => `/admin/stores/${id}`,
+  suspendStore: (id: string) => `/admin/stores/${id}/suspend`,
+  unsuspendStore: (id: string) => `/admin/stores/${id}/unsuspend`,
+  storeSlugDecision: (id: string) => `/admin/stores/${id}/slug-request/decision`,
 } as const;
