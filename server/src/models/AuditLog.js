@@ -236,6 +236,12 @@ export const AUDIT_ACTIONS = Object.freeze({
   // SaaS S4a. The seller opens or closes their store to shoppers.
   STORE_PUBLISHED: 'STORE_PUBLISHED',
   STORE_PAUSED: 'STORE_PAUSED',
+  // SaaS S5. Administrators suspend stores and decide address requests.
+  STORE_SUSPENDED: 'STORE_SUSPENDED',
+  STORE_UNSUSPENDED: 'STORE_UNSUSPENDED',
+  STORE_SLUG_REQUESTED: 'STORE_SLUG_REQUESTED',
+  STORE_SLUG_REQUEST_WITHDRAWN: 'STORE_SLUG_REQUEST_WITHDRAWN',
+  STORE_SLUG_DECIDED: 'STORE_SLUG_DECIDED',
 
   // Settlement and payout (Phase K)
   SETTLEMENT_RECORDED: 'SETTLEMENT_RECORDED',

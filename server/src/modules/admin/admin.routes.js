@@ -38,6 +38,15 @@ import * as adminUsers from './users/adminUsers.controller.js';
 import * as adminOps from './operations/adminOperations.controller.js';
 import * as adminSettings from './settings/adminSettings.controller.js';
 import * as adminFeatures from './settings/adminFeatures.controller.js';
+import * as adminStores from './stores/adminStores.controller.js';
+import {
+  listStoresQuerySchema,
+  moderationBodySchema,
+  slugDecisionBodySchema,
+  storeIdParamsSchema,
+} from './stores/adminStores.validation.js';
+import { FEATURES } from '../../constants/featureSwitches.js';
+import { requireFeature } from '../../services/featureSwitches.service.js';
 import { featureKeyParamsSchema, setFeatureBodySchema } from './settings/adminFeatures.validation.js';
 import * as invoices from '../invoices/invoices.controller.js';
 import { orderInvoiceParamsSchema, pdfQuerySchema } from '../invoices/invoices.validation.js';
@@ -1387,6 +1396,52 @@ features.patch(
 );
 
 router.use('/features', features);
+
+/* ========================================================================== *
+ * Sellers' stores (SaaS S5): list, one store, suspend, address requests.
+ * Only while the `stores` switch is on, like everything about stores.
+ * ========================================================================== */
+
+const stores = Router();
+stores.use(requireFeature(FEATURES.STORES));
+
+stores.get(
+  '/',
+  authorize(PERMISSIONS.STORE_READ_ANY),
+  validate({ query: listStoresQuerySchema }),
+  adminStores.listStores,
+);
+
+stores.get(
+  '/:storeId',
+  authorize(PERMISSIONS.STORE_READ_ANY),
+  validate({ params: storeIdParamsSchema }),
+  audit.storeDetail,
+  adminStores.getStore,
+);
+
+stores.post(
+  '/:storeId/suspend',
+  authorize(PERMISSIONS.STORE_MODERATE),
+  validate({ params: storeIdParamsSchema, body: moderationBodySchema }),
+  adminStores.suspendStore,
+);
+
+stores.post(
+  '/:storeId/unsuspend',
+  authorize(PERMISSIONS.STORE_MODERATE),
+  validate({ params: storeIdParamsSchema, body: moderationBodySchema }),
+  adminStores.unsuspendStore,
+);
+
+stores.post(
+  '/:storeId/slug-request/decision',
+  authorize(PERMISSIONS.STORE_SLUG_APPROVE),
+  validate({ params: storeIdParamsSchema, body: slugDecisionBodySchema }),
+  adminStores.decideSlugRequest,
+);
+
+router.use('/stores', stores);
 
 /**
  * The administrator's OWN inbox.

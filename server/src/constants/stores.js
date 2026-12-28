@@ -33,6 +33,10 @@ export const STORE_LIMITS = Object.freeze({
   stateMax: 100,
   pincodeMax: 10,
   bannerAltMax: 120,
+  /** S5. A seller's note with an address request, and an administrator's reason. */
+  slugRequestNoteMax: 300,
+  moderationReasonMin: 5,
+  moderationReasonMax: 500,
 });
 
 /**
@@ -103,6 +107,19 @@ export const SLUG_PROBLEMS = Object.freeze({
   TAKEN: 'SLUG_TAKEN',
   LOCKED: 'SLUG_LOCKED',
 });
+
+/**
+ * S5. A request to change a live store's address. PENDING until an
+ * administrator decides; REJECTED stays (with the reason) until the seller
+ * asks again or dismisses it. An approved request is cleared: the address
+ * itself changes.
+ */
+export const SLUG_REQUEST_STATUS = Object.freeze({
+  PENDING: 'PENDING',
+  REJECTED: 'REJECTED',
+});
+
+export const SLUG_REQUEST_STATUS_VALUES = Object.freeze(Object.values(SLUG_REQUEST_STATUS));
 
 /** The two pictures a store has in S3. */
 export const STORE_MEDIA_KINDS = Object.freeze(['logo', 'banner']);

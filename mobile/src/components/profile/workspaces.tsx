@@ -6,7 +6,8 @@ import { AppText, Badge, Button, Skeleton, colors, radius, spacing } from '../..
 import { formatMoney } from '../../lib/money';
 import { useAdminDashboard } from '../../features/admin/core/useAdminCore';
 import { adminOverview } from '../../features/admin/core/overview';
-import { ADMIN_GROUPS, ADMIN_SECTIONS, can } from '../../features/admin/permissions';
+import { ADMIN_GROUPS, ADMIN_SECTIONS, can, sectionShown } from '../../features/admin/permissions';
+import { usePlatformFeatures } from '../../features/platform/usePlatformFeatures';
 import {
   SELLER_STATUS_TONE,
   sellerStatusLabel,
@@ -75,6 +76,7 @@ const QUICK_ICONS: Record<string, IconName> = {
 
 export function AdminWorkspace({ user, primary, open }: { user: SessionUser; primary: boolean; open: Open }) {
   const dashboard = useAdminDashboard();
+  const { data: features } = usePlatformFeatures();
   const [expanded, setExpanded] = useState<string>('marketplace');
 
   /** The route, if this account may open it — the console's own rule. */
@@ -249,7 +251,7 @@ export function AdminWorkspace({ user, primary, open }: { user: SessionUser; pri
           <ListGroup>
             {ADMIN_GROUPS.filter((group) => group.key !== 'overview').map((group, groupIndex, all) => {
               const sections = ADMIN_SECTIONS.filter(
-                (section) => section.group === group.key && can(user, section.permission),
+                (section) => section.group === group.key && sectionShown(user, section, features),
               );
               // A group whose screens are all closed to this account does not appear.
               if (sections.length === 0) return null;

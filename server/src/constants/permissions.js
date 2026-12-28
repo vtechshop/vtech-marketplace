@@ -226,6 +226,11 @@ export const PERMISSIONS = Object.freeze({
   STORE_MANAGE: 'store:manage',
   /** SaaS S4a. Open the store to shoppers, or pause it. */
   STORE_PUBLISH: 'store:publish',
+  /* SaaS S5. Administrators: see every store, suspend or unsuspend one, and
+   * decide requests to change a live store's address. */
+  STORE_READ_ANY: 'store:read:any',
+  STORE_MODERATE: 'store:moderate',
+  STORE_SLUG_APPROVE: 'store:slug:approve',
 
   /* ---------------------------------------------------------------------- *
    * Phase K — settlement and payout.

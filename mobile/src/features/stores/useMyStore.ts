@@ -37,6 +37,17 @@ export interface MyStore {
   slugEditable: boolean;
   publishedAt: string | null;
   pausedAt: string | null;
+  /** SaaS S5. A request to change a live store's address, if any. */
+  slugRequest?: {
+    slug: string;
+    note: string;
+    status: 'PENDING' | 'REJECTED';
+    requestedAt: string;
+    decidedAt: string | null;
+    reason: string | null;
+  } | null;
+  /** SaaS S5. Why the marketplace suspended the store (only while SUSPENDED). */
+  suspension?: { reason: string; at: string } | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -124,6 +135,18 @@ export function usePublishStore() {
 
 export function usePauseStore() {
   return useStoreWrite(() => api.post<StoreReply>(ENDPOINTS.vendor.store.pause, {}));
+}
+
+/** SaaS S5. A live store asks an administrator for a new address. */
+export function useRequestStoreSlug() {
+  return useStoreWrite(({ slug, note }: { slug: string; note?: string }) =>
+    api.post<StoreReply>(ENDPOINTS.vendor.store.slugRequest, note ? { slug, note } : { slug }),
+  );
+}
+
+/** SaaS S5. Withdraw a pending request, or dismiss a rejected one. */
+export function useWithdrawStoreSlugRequest() {
+  return useStoreWrite(() => api.delete<StoreReply>(ENDPOINTS.vendor.store.slugRequest));
 }
 
 export function useRemoveStoreImage() {

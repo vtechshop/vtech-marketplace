@@ -11,6 +11,10 @@ import { PERMISSIONS } from '@/constants/roles';
  * `group` files each screen under a heading in the console navigation, so
  * twenty links read as six areas. It gates nothing and changes no
  * destination; a group whose links are all hidden simply does not appear.
+ *
+ * `feature` (optional) names a platform feature switch that must be on for
+ * the link to show (`usePlatformFeatures`). The server refuses the screen's
+ * endpoints while it is off, whatever is shown.
  */
 
 /** The headings, in the order the navigation shows them. */
@@ -103,6 +107,14 @@ export const ADMIN_SECTIONS = [
     permission: PERMISSIONS.NOTIFICATION_TEMPLATE_MANAGE,
   },
   { to: '/admin/audit', label: 'Audit', group: 'operations', permission: PERMISSIONS.AUDIT_LOG_READ },
+  // SaaS S5. Sellers' stores. Only while the platform's `stores` switch is on (`feature`).
+  {
+    to: '/admin/stores',
+    label: 'Stores',
+    group: 'platform',
+    permission: PERMISSIONS.STORE_READ_ANY,
+    feature: 'stores',
+  },
   // SaaS S2. Read on PLATFORM_SETTINGS_READ; changing a switch needs PLATFORM_FEATURES_MANAGE.
   {
     to: '/admin/features',
@@ -144,6 +156,7 @@ export const ADMIN_ICON_PATHS = {
   '/admin/notification-delivery': 'M4 6h16v12H4zM4 7l8 6 8-6',
   '/admin/notification-templates': 'M6 3h9l4 4v14H6zM14 3v5h5M9 13h7M9 17h5',
   '/admin/audit': 'M9 4h6M9 4a2 2 0 0 0-2 2H5v15h14V6h-2a2 2 0 0 0-2-2M9 12l2 2 4-4',
+  '/admin/stores': 'M4 9h16l-1-4H5zM5 9v10h14V9M10 19v-4h4v4',
   '/admin/features': 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
   '/admin/settings': 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM4 12h2M18 12h2M12 4v2M12 18v2M6.3 6.3l1.4 1.4M16.3 16.3l1.4 1.4M6.3 17.7l1.4-1.4M16.3 7.7l1.4-1.4',
   check: 'm5 12 4.5 4.5L19 7',

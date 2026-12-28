@@ -1,7 +1,13 @@
 import crypto from 'node:crypto';
 import Store from '../models/Store.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
-import { SLUG_PROBLEMS, STORE_LIMITS, STORE_STATUS } from '../constants/stores.js';
+import {
+  SLUG_PROBLEMS,
+  SLUG_REQUEST_STATUS,
+  STORE_LIMITS,
+  STORE_STATUS,
+} from '../constants/stores.js';
+import SellerProfile from '../models/SellerProfile.js';
 import { checkSlugRules, normalizeSlug, numberedSlug, slugFromName, slugKey } from './storeSlug.js';
 import { hiddenSellerIds, isSellerSellable } from './sellerVisibility.service.js';
 import escapeRegex from '../utils/escapeRegex.js';
@@ -66,6 +72,21 @@ export function toOwnerJSON(store) {
     // A DRAFT store's address may change freely; after that it needs an
     // administrator (S5), because shoppers may already have the link.
     slugEditable: store.status === STORE_STATUS.DRAFT,
+    // S5. The address request, if any, and why the store was suspended.
+    slugRequest: store.slugRequest
+      ? {
+          slug: store.slugRequest.slug,
+          note: store.slugRequest.note ?? '',
+          status: store.slugRequest.status,
+          requestedAt: store.slugRequest.requestedAt,
+          decidedAt: store.slugRequest.decidedAt ?? null,
+          reason: store.slugRequest.reason ?? null,
+        }
+      : null,
+    suspension:
+      store.status === STORE_STATUS.SUSPENDED && store.suspension
+        ? { reason: store.suspension.reason, at: store.suspension.at }
+        : null,
     createdAt: store.createdAt,
     updatedAt: store.updatedAt,
   };
@@ -213,7 +234,7 @@ export async function checkSlug(sellerId, input) {
   return { slug: rules.slug, available: true };
 }
 
-/** Change the address. DRAFT stores only; afterwards it needs an administrator (S5). */
+/** Change the address. DRAFT stores only; afterwards it needs an administrator (S5, `requestSlug`). */
 export async function setSlug(sellerId, input, { actorId = null, req } = {}) {
   const store = await storeFor(sellerId);
 
@@ -412,12 +433,23 @@ export async function pause(sellerId, { actorId = null, req } = {}) {
  * Null for every reason alike (no such address, not PUBLISHED, seller not
  * APPROVED), so the caller answers one identical 404 and a store's status
  * never leaks. Fails closed: if the seller cannot be checked, it is hidden.
+ *
+ * S5. An address the store gave up (an approved change) still finds it: the
+ * store comes back with its CURRENT slug, and the page moves to that address.
+ * Nobody else can take an old address (`keyTaken`), so it cannot lead astray.
  */
 export async function findPublicBySlug(input) {
   const slug = normalizeSlug(input);
   if (!slug || slug.length > STORE_LIMITS.slugMax) return null;
 
-  const store = await Store.findOne({ slug, status: STORE_STATUS.PUBLISHED }).lean();
+  let store = await Store.findOne({ slug, status: STORE_STATUS.PUBLISHED }).lean();
+  if (!store) {
+    const moved = await Store.findOne({
+      'slugHistory.key': slugKey(slug),
+      status: STORE_STATUS.PUBLISHED,
+    }).lean();
+    if (moved?.slugHistory?.some((entry) => entry.slug === slug)) store = moved;
+  }
   if (!store) return null;
   if (!(await isSellerSellable(store.seller))) return null;
   return store;
@@ -498,7 +530,323 @@ export async function listPublic({ q, sort = 'newest', page = 1, limit = 24 } = 
   return { items: items.map(toDirectoryJSON), total, page, limit };
 }
 
+/* ========================================================================== *
+ * SaaS S5: changing a live store's address (seller side)
+ * ========================================================================== */
+
+/**
+ * Ask to change a live store's address. A DRAFT store changes it directly
+ * (`setSlug`); a SUSPENDED store cannot ask. The address is checked now and
+ * again when an administrator approves. A new request replaces the last one.
+ */
+export async function requestSlug(
+  sellerId,
+  { slug: input, note = '' } = {},
+  { actorId = null, req } = {},
+) {
+  const store = await storeFor(sellerId);
+  if (store.status === STORE_STATUS.DRAFT) {
+    throw ApiError.conflict('Your store is not live yet: change its address directly.', {
+      code: 'STORE_NOT_LIVE',
+    });
+  }
+  if (store.status === STORE_STATUS.SUSPENDED) {
+    throw ApiError.conflict(
+      'Your store has been suspended by the marketplace. Please contact support.',
+      { code: 'STORE_SUSPENDED' },
+    );
+  }
+
+  const check = await checkSlug(sellerId, input);
+  if (check.current) {
+    throw ApiError.conflict('That is already your store’s address.', { code: 'SLUG_UNCHANGED' });
+  }
+  if (!check.available) throw ApiError.conflict(check.message, { code: check.problem });
+
+  const replaced =
+    store.slugRequest?.status === SLUG_REQUEST_STATUS.PENDING ? store.slugRequest.slug : null;
+  store.slugRequest = {
+    slug: check.slug,
+    key: slugKey(check.slug),
+    note: note ?? '',
+    status: SLUG_REQUEST_STATUS.PENDING,
+    requestedAt: new Date(),
+    requestedBy: actorId,
+  };
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_SLUG_REQUESTED,
+    resourceId: store._id,
+    message: `Asked to change the store address from /store/${store.slug} to /store/${check.slug}`,
+    before: { requested: replaced },
+    after: { requested: check.slug },
+  });
+  return store;
+}
+
+/** Withdraw a pending request, or dismiss a rejected one. Nothing to do is not an error. */
+export async function withdrawSlugRequest(sellerId, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  const previous = store.slugRequest;
+  if (!previous) return store;
+
+  store.slugRequest = null;
+  await store.save();
+  if (previous.status === SLUG_REQUEST_STATUS.PENDING) {
+    await audit({
+      req,
+      actor: actorId,
+      seller: sellerId,
+      action: AUDIT_ACTIONS.STORE_SLUG_REQUEST_WITHDRAWN,
+      resourceId: store._id,
+      message: `Withdrew the request to change the store address to /store/${previous.slug}`,
+      before: { requested: previous.slug },
+      after: { requested: null },
+    });
+  }
+  return store;
+}
+
+/* ========================================================================== *
+ * SaaS S5: administrators
+ * ========================================================================== */
+
+/** What an administrator sees: the owner's view, the seller, and the history. */
+export function toAdminJSON(store) {
+  const seller =
+    store.seller && typeof store.seller === 'object' && store.seller._id ? store.seller : null;
+  return {
+    ...toOwnerJSON(store),
+    seller: seller
+      ? {
+          id: seller._id.toString(),
+          businessName: seller.businessName ?? null,
+          status: seller.status ?? null,
+        }
+      : { id: String(store.seller), businessName: null, status: null },
+    suspension: store.suspension
+      ? {
+          reason: store.suspension.reason,
+          at: store.suspension.at,
+          by: store.suspension.by ? String(store.suspension.by) : null,
+        }
+      : null,
+    slugHistory: (store.slugHistory ?? []).map((entry) => ({
+      slug: entry.slug,
+      changedAt: entry.changedAt,
+    })),
+  };
+}
+
+/** A row of the administrators' list: no contact details. */
+function toAdminRow(store) {
+  const full = toAdminJSON(store);
+  return {
+    id: full.id,
+    slug: full.slug,
+    path: full.path,
+    name: full.name,
+    status: full.status,
+    seller: full.seller,
+    slugRequest: full.slugRequest,
+    publishedAt: full.publishedAt,
+    updatedAt: full.updatedAt,
+  };
+}
+
+async function storeById(storeId) {
+  const store = await Store.findById(storeId);
+  if (!store) throw ApiError.notFound('Store not found', { code: 'STORE_NOT_FOUND' });
+  return store;
+}
+
+const withSeller = (store) =>
+  store.populate({ path: 'seller', select: 'businessName status', model: SellerProfile });
+
+/**
+ * Every store, newest change first; with `slugRequest=PENDING`, the requests
+ * waiting for a decision, oldest first. Searches name and address.
+ */
+export async function listForAdmin({ q, status, slugRequest, page = 1, limit = 25 } = {}) {
+  const filter = {};
+  if (status) filter.status = status;
+  if (slugRequest) filter['slugRequest.status'] = slugRequest;
+  const term = String(q ?? '').trim();
+  if (term) {
+    const pattern = new RegExp(escapeRegex(term), 'i');
+    filter.$or = [{ name: pattern }, { slug: pattern }];
+  }
+  const order =
+    slugRequest === SLUG_REQUEST_STATUS.PENDING
+      ? { 'slugRequest.requestedAt': 1, _id: 1 }
+      : { updatedAt: -1, _id: -1 };
+
+  const [items, total, pendingSlugRequests] = await Promise.all([
+    Store.find(filter)
+      .sort(order)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .populate({ path: 'seller', select: 'businessName status', model: SellerProfile }),
+    Store.countDocuments(filter),
+    Store.countDocuments({ 'slugRequest.status': SLUG_REQUEST_STATUS.PENDING }),
+  ]);
+  return { items: items.map(toAdminRow), total, page, limit, pendingSlugRequests };
+}
+
+export async function getForAdmin(storeId) {
+  return withSeller(await storeById(storeId));
+}
+
+/**
+ * Take a store offline. Overrides the seller: they cannot reopen it. Products,
+ * orders and every setting are kept; unsuspending brings it back.
+ */
+export async function suspend(storeId, { reason }, { actorId = null, req } = {}) {
+  const store = await storeById(storeId);
+  if (store.status === STORE_STATUS.SUSPENDED) {
+    throw ApiError.conflict('This store is already suspended.', {
+      code: 'STORE_ALREADY_SUSPENDED',
+    });
+  }
+  const before = store.status;
+  store.status = STORE_STATUS.SUSPENDED;
+  store.suspension = { reason, by: actorId, at: new Date() };
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: store.seller,
+    action: AUDIT_ACTIONS.STORE_SUSPENDED,
+    resourceId: store._id,
+    message: `Store /store/${store.slug} suspended: ${reason}`,
+    before: { status: before },
+    after: { status: store.status },
+  });
+  return withSeller(store);
+}
+
+/**
+ * Lift a suspension. The store does not reopen by itself: it comes back
+ * PAUSED if it had been open before (DRAFT if never), and the seller reopens it.
+ */
+export async function unsuspend(storeId, { reason }, { actorId = null, req } = {}) {
+  const store = await storeById(storeId);
+  if (store.status !== STORE_STATUS.SUSPENDED) {
+    throw ApiError.conflict('This store is not suspended.', { code: 'STORE_NOT_SUSPENDED' });
+  }
+  store.status = store.publishedAt ? STORE_STATUS.PAUSED : STORE_STATUS.DRAFT;
+  if (store.status === STORE_STATUS.PAUSED) store.pausedAt = new Date();
+  store.suspension = null;
+  await store.save();
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: store.seller,
+    action: AUDIT_ACTIONS.STORE_UNSUSPENDED,
+    resourceId: store._id,
+    message: `Store /store/${store.slug} unsuspended: ${reason}`,
+    before: { status: STORE_STATUS.SUSPENDED },
+    after: { status: store.status },
+  });
+  return withSeller(store);
+}
+
+/**
+ * Approve or reject a pending address request. Approving checks the address
+ * again (it may have been taken since), keeps the old one in `slugHistory` so
+ * old links still find the store, and clears the request. Rejecting needs a
+ * reason, which the seller sees.
+ */
+export async function decideSlugRequest(
+  storeId,
+  { decision, reason = null },
+  { actorId = null, req } = {},
+) {
+  const store = await storeById(storeId);
+  const request = store.slugRequest;
+  if (request?.status !== SLUG_REQUEST_STATUS.PENDING) {
+    throw ApiError.conflict('There is no address request waiting for a decision.', {
+      code: 'NO_SLUG_REQUEST',
+    });
+  }
+
+  if (decision === 'REJECTED') {
+    store.slugRequest.status = SLUG_REQUEST_STATUS.REJECTED;
+    store.slugRequest.decidedAt = new Date();
+    store.slugRequest.decidedBy = actorId;
+    store.slugRequest.reason = reason;
+    await store.save();
+    await audit({
+      req,
+      actor: actorId,
+      seller: store.seller,
+      action: AUDIT_ACTIONS.STORE_SLUG_DECIDED,
+      resourceId: store._id,
+      message: `Rejected the request to change /store/${store.slug} to /store/${request.slug}: ${reason}`,
+      before: { requested: request.slug },
+      after: { decision: 'REJECTED' },
+    });
+    return withSeller(store);
+  }
+
+  const rules = checkSlugRules(request.slug);
+  if (!rules.ok) throw ApiError.conflict(rules.message, { code: rules.problem });
+  const key = slugKey(rules.slug);
+  if (await keyTaken(key, { exceptStoreId: store._id })) {
+    throw ApiError.conflict(
+      'That address, or one that looks just like it, has been taken since the request. Reject it instead.',
+      { code: SLUG_PROBLEMS.TAKEN },
+    );
+  }
+
+  const before = store.slug;
+  const now = new Date();
+  store.slugHistory = [
+    ...(store.slugHistory ?? []).filter((entry) => entry.key !== key),
+    { slug: before, key: store.slugKey, changedAt: now, changedBy: actorId },
+  ];
+  store.slug = rules.slug;
+  store.slugKey = key;
+  store.slugRequest = null;
+  try {
+    await store.save();
+  } catch (error) {
+    if (isDuplicate(error)) {
+      throw ApiError.conflict('That address was just taken. Reject the request instead.', {
+        code: SLUG_PROBLEMS.TAKEN,
+      });
+    }
+    throw error;
+  }
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: store.seller,
+    action: AUDIT_ACTIONS.STORE_SLUG_DECIDED,
+    resourceId: store._id,
+    message: `Approved: store address changed from /store/${before} to /store/${store.slug}`,
+    before: { slug: before },
+    after: { slug: store.slug, decision: 'APPROVED' },
+  });
+  return withSeller(store);
+}
+
 export const storeService = Object.freeze({
+  requestSlug,
+  withdrawSlugRequest,
+  toAdminJSON,
+  listForAdmin,
+  getForAdmin,
+  suspend,
+  unsuspend,
+  decideSlugRequest,
   toOwnerJSON,
   toDirectoryJSON,
   listPublic,

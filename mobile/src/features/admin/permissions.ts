@@ -53,6 +53,10 @@ export const PERMISSIONS = {
   PLATFORM_SETTINGS_MANAGE: 'platform:settings:manage',
   /** SaaS S2. Turn platform features on and off (Feature controls). */
   PLATFORM_FEATURES_MANAGE: 'platform:features:manage',
+  /** SaaS S5. Every store, suspend, address requests. */
+  STORE_READ_ANY: 'store:read:any',
+  STORE_MODERATE: 'store:moderate',
+  STORE_SLUG_APPROVE: 'store:slug:approve',
   SETTLEMENT_READ_ANY: 'settlement:read:any',
   PAYOUT_READ_ANY: 'payout:read:any',
   RECONCILIATION_MANAGE: 'reconciliation:manage',
@@ -105,6 +109,20 @@ export interface AdminSection {
   group: AdminGroupKey;
   /** What the screen's first request requires, and so what offers the link. */
   permission: string;
+  /**
+   * A platform feature switch that must be on for the link to show (SaaS S5),
+   * as on the website. The server refuses the screen's requests while it is off.
+   */
+  feature?: string;
+}
+
+/** Is this section offered: its permission, and its feature switch if it has one? */
+export function sectionShown(
+  user: Parameters<typeof can>[0],
+  section: AdminSection,
+  features: Record<string, boolean> | undefined,
+): boolean {
+  return can(user, section.permission) && (!section.feature || features?.[section.feature] === true);
 }
 
 /**
@@ -141,6 +159,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   { to: '/admin/notification-templates', label: 'Templates', group: 'operations', permission: PERMISSIONS.NOTIFICATION_TEMPLATE_MANAGE },
   { to: '/admin/audit', label: 'Audit', group: 'operations', permission: PERMISSIONS.AUDIT_LOG_READ },
   // SaaS S2. Read on PLATFORM_SETTINGS_READ; changing a switch needs PLATFORM_FEATURES_MANAGE.
+  // SaaS S5. Only while the platform's `stores` switch is on.
+  { to: '/admin/stores', label: 'Stores', group: 'platform', permission: PERMISSIONS.STORE_READ_ANY, feature: 'stores' },
   { to: '/admin/features', label: 'Feature controls', group: 'platform', permission: PERMISSIONS.PLATFORM_SETTINGS_READ },
   { to: '/admin/settings', label: 'Settings', group: 'system', permission: PERMISSIONS.PLATFORM_SETTINGS_READ },
 ];

@@ -1,5 +1,10 @@
 import mongoose from 'mongoose';
-import { STORE_LIMITS, STORE_STATUS, STORE_STATUS_VALUES } from '../constants/stores.js';
+import {
+  SLUG_REQUEST_STATUS_VALUES,
+  STORE_LIMITS,
+  STORE_STATUS,
+  STORE_STATUS_VALUES,
+} from '../constants/stores.js';
 
 /**
  * ==========================================================================
@@ -16,7 +21,9 @@ import { STORE_LIMITS, STORE_STATUS, STORE_STATUS_VALUES } from '../constants/st
  * THE ADDRESS. `slug` is unique, and so is `slugKey`, its look-alike-folded
  * form (services/storeSlug.js), so two stores cannot have addresses a person
  * would confuse. `slugHistory` keeps addresses a PUBLISHED store gave up (S5),
- * so they keep redirecting and nobody else can take them for a while.
+ * so they keep leading to the store and nobody else can take them. A live
+ * store's address changes only through `slugRequest`, which an administrator
+ * approves (S5).
  *
  * WHAT IS NOT HERE YET: the published snapshot, theme, sections and pages (S4
  * and S6), and membership (S12). `strict: 'throw'` means none of them can be
@@ -53,6 +60,38 @@ const storeSchema = new Schema(
         ),
       ],
       default: [],
+    },
+
+    /**
+     * S5. A live store's address can change only with an administrator's
+     * approval. One request at a time; null when there is none.
+     */
+    slugRequest: {
+      type: new Schema(
+        {
+          slug: { type: String, required: true },
+          key: { type: String, required: true },
+          note: {
+            type: String,
+            trim: true,
+            maxlength: STORE_LIMITS.slugRequestNoteMax,
+            default: '',
+          },
+          status: { type: String, enum: SLUG_REQUEST_STATUS_VALUES, required: true },
+          requestedAt: { type: Date, required: true },
+          requestedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+          decidedAt: { type: Date, default: null },
+          decidedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+          reason: {
+            type: String,
+            trim: true,
+            maxlength: STORE_LIMITS.moderationReasonMax,
+            default: null,
+          },
+        },
+        { _id: false, strict: 'throw' },
+      ),
+      default: null,
     },
 
     name: {

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FlatList, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ProductCard } from '../../src/components/ProductCard';
@@ -46,6 +46,13 @@ export default function StoreScreen() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const store = usePublicStore(slug);
   const error = store.error as { status?: number; message: string } | null;
+  const router = useRouter();
+  const current = store.data?.slug;
+
+  // S5. An address the store gave up still finds it: move to the current one.
+  useEffect(() => {
+    if (current && current !== slug) router.replace(`/store/${encodeURIComponent(current)}` as never);
+  }, [current, slug, router]);
 
   return (
     <View style={styles.page}>
