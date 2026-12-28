@@ -226,6 +226,12 @@ export const ENDPOINTS = {
         discard: '/vendor/store/design/discard',
         revisions: '/vendor/store/design/revisions',
         restore: (version: number) => `/vendor/store/design/revisions/${version}/restore`,
+        // S6b. Home page sections, their pictures, the owner's draft preview, collections.
+        sections: '/vendor/store/design/sections',
+        images: '/vendor/store/design/images',
+        draftPreview: '/vendor/store/design/preview',
+        collections: '/vendor/store/design/collections',
+        collection: (id: string) => `/vendor/store/design/collections/${id}`,
       },
     },
     // Billing & Invoice Details — the signed-in seller's own; no id in the path.

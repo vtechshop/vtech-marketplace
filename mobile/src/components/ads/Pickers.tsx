@@ -111,7 +111,8 @@ export function ProductPicker({
 }: {
   /** The chosen product's id, or '' for none. */
   value: string;
-  onChange: (productId: string | null) => void;
+  /** The product picked is passed too (SaaS S6b: a list can show its name). */
+  onChange: (productId: string | null, product?: PickedProduct) => void;
   label?: string;
   channel?: 'B2C' | 'B2B';
   /** For pickers where a draft would be a dead end — a campaign, say. */
@@ -191,7 +192,7 @@ export function ProductPicker({
                   setSelected(product);
                   setTerm('');
                   setOpen(false);
-                  onChange(product.id);
+                  onChange(product.id, product);
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={product.name}

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/api/client';
+import apiClient, { api } from '@/api/client';
 import { ENDPOINTS } from '@/api/endpoints';
 
 /**
@@ -16,6 +16,9 @@ export const storeDesignKeys = {
   revisions: ['vendor', 'store', 'design', 'revisions'],
   preview: (theme) => ['vendor', 'store', 'design', 'preview', theme],
 };
+
+/** S6b. The owner's draft preview. */
+export const storePreviewKey = ['vendor', 'store', 'design', 'draft-preview'];
 
 export function useStoreDesign({ enabled = true } = {}) {
   return useQuery({
@@ -49,8 +52,14 @@ function useDesignWrite(mutationFn) {
     mutationFn,
     retry: 0,
     onSuccess: (data) => {
-      queryClient.setQueryData(storeDesignKeys.design, (current) => ({ ...(current ?? {}), design: data.design }));
+      queryClient.setQueryData(storeDesignKeys.design, (current) => ({
+        ...(current ?? {}),
+        design: data.design,
+        // S6b. The names of products the sections name.
+        ...(data.references && { references: data.references }),
+      }));
       queryClient.invalidateQueries({ queryKey: storeDesignKeys.revisions });
+      queryClient.invalidateQueries({ queryKey: storePreviewKey });
     },
   });
 }
@@ -70,3 +79,83 @@ export function useStoreRevisions({ enabled = true } = {}) {
     retry: 0,
   });
 }
+
+/* ========================================================================== *
+ * SaaS S6b: home page sections, their pictures, the preview, collections
+ * ========================================================================== */
+
+/** Save the draft's sections: the whole list, in order. Answers `{ design }`. */
+export const useSaveStoreSections = () =>
+  useDesignWrite((sections) => api.put(ENDPOINTS.vendor.store.design.sections, { sections }));
+
+/** Upload a picture for a section: answers `{ publicId, url }`. */
+export function useUploadSectionImage() {
+  return useMutation({
+    retry: 0,
+    mutationFn: async (file) => {
+      const form = new FormData();
+      form.append('file', file);
+      const response = await apiClient.post(ENDPOINTS.vendor.store.design.images, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      return response.data?.data?.image;
+    },
+  });
+}
+
+
+/** The owner's draft, drawn as shoppers would see it: `{ store, sections, status, hasUnpublishedChanges }`. */
+export function useStoreDraftPreview({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: storePreviewKey,
+    queryFn: async () => (await api.get(ENDPOINTS.vendor.store.design.draftPreview)).preview,
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: (count, error) => error?.status !== 403 && count < 2,
+  });
+}
+
+export const storeCollectionKeys = {
+  all: ['vendor', 'store', 'collections'],
+  one: (id) => ['vendor', 'store', 'collections', id],
+};
+
+export function useStoreCollections({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: storeCollectionKeys.all,
+    queryFn: async () => (await api.get(ENDPOINTS.vendor.store.design.collections)).collections,
+    enabled,
+    staleTime: 0,
+    retry: (count, error) => error?.status !== 403 && count < 2,
+  });
+}
+
+export function useStoreCollection(id) {
+  return useQuery({
+    queryKey: storeCollectionKeys.one(id),
+    queryFn: async () => (await api.get(ENDPOINTS.vendor.store.design.collection(id))).collection,
+    enabled: Boolean(id),
+    staleTime: 0,
+    retry: 0,
+  });
+}
+
+function useCollectionWrite(mutationFn) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    retry: 0,
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: storeCollectionKeys.all });
+      if (data?.collection) queryClient.setQueryData(storeCollectionKeys.one(data.collection.id), data.collection);
+    },
+  });
+}
+
+export const useCreateStoreCollection = () =>
+  useCollectionWrite((body) => api.post(ENDPOINTS.vendor.store.design.collections, body));
+export const useUpdateStoreCollection = () =>
+  useCollectionWrite(({ id, ...body }) => api.patch(ENDPOINTS.vendor.store.design.collection(id), body));
+export const useDeleteStoreCollection = () =>
+  useCollectionWrite((id) => api.delete(ENDPOINTS.vendor.store.design.collection(id)));

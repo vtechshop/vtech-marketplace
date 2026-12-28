@@ -88,6 +88,7 @@ const formatDate = (value: string | null) =>
   value ? new Date(value).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
 
 export default function StoreDesignScreen() {
+  const router = useRouter();
   const query = useStoreDesign();
   const error = query.error as { code?: string; message: string } | null;
   const disabled = query.isError && error?.code === 'FEATURE_DISABLED';
@@ -109,6 +110,27 @@ export default function StoreDesignScreen() {
             <AppText variant="small" color={colors.muted}>
               Choose how your store page looks. Shoppers see your changes only after you publish them.
             </AppText>
+            {/* S6b. The home page's sections, and the whole draft previewed. */}
+            <Row gap={spacing.md} style={{ flexWrap: 'wrap' }}>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-sections' as never)}
+                testID="design-sections-link"
+              >
+                Home page sections
+              </AppText>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-preview' as never)}
+                testID="design-preview-link"
+              >
+                Preview your draft
+              </AppText>
+            </Row>
           </View>
           {query.isSuccess ? <PublishState design={query.data.design} /> : null}
         </Row>

@@ -134,6 +134,8 @@ export function Button({
   size = 'md',
   accessibilityHint,
   testID,
+  tint,
+  rounded,
 }: {
   title: string;
   onPress: () => void;
@@ -149,6 +151,14 @@ export function Button({
   size?: 'md' | 'sm';
   accessibilityHint?: string;
   testID?: string;
+  /**
+   * SaaS S6b. A store's own colours for this button (its brand, the deeper
+   * shade when pressed, the text the server checked is readable on it), and
+   * its corners. Only a store's screens pass them; everywhere else the
+   * marketplace's look is kept.
+   */
+  tint?: { bg: string; pressed: string; fg: string };
+  rounded?: number;
 }) {
   // A loading button is disabled. Otherwise a double tap submits twice, which
   // on a checkout screen means two orders.
@@ -167,7 +177,7 @@ export function Button({
     ghost: { bg: 'transparent', pressed: colors.surfaceSunken, fg: colors.ink },
     danger: { bg: colors.danger, pressed: colors.danger, fg: colors.onPrimary },
   };
-  const tone = palette[variant];
+  const tone = tint ? { ...palette[variant], ...tint } : palette[variant];
 
   return (
     <Pressable
@@ -190,6 +200,7 @@ export function Button({
           paddingHorizontal: size === 'sm' ? spacing.sm : fullWidth ? spacing.lg : spacing.xl,
         },
         size === 'sm' && { minHeight: controlCompact },
+        rounded !== undefined && { borderRadius: rounded },
       ]}
     >
       {loading ? (
@@ -493,10 +504,13 @@ export function Badge({
   label,
   tone = 'neutral',
   testID,
+  tint,
 }: {
   label: string;
   tone?: BadgeTone;
   testID?: string;
+  /** SaaS S6b. A store's own colours (its accent, and the text checked readable on it). */
+  tint?: { bg: string; fg: string };
 }) {
   const tones: Record<BadgeTone, { bg: string; fg: string; border: string }> = {
     neutral: { bg: colors.surfaceSunken, fg: colors.muted, border: colors.border },
@@ -509,7 +523,7 @@ export function Badge({
     accent: { bg: colors.accent, fg: colors.onAccent, border: colors.accent },
     sponsored: { bg: colors.sponsoredSurface, fg: colors.sponsored, border: colors.sponsoredBorder },
   };
-  const t = tones[tone];
+  const t = tint ? { ...tint, border: tint.bg } : tones[tone];
 
   const shouting = /[A-Z]/.test(label) && label === label.toUpperCase();
 

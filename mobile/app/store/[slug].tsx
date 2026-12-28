@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { FlatList, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { FlatList, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { ProductCard } from '../../src/components/ProductCard';
 import { ProductQuickView } from '../../src/components/ProductQuickView';
-import { SizedImage } from '../../src/components/SizedImage';
 import type { ProductDTO } from '../../src/api/types';
 import { StoreThemeProvider, useStoreLook } from '../../src/features/stores/storeTheme';
+import { StoreSections } from '../../src/features/stores/StoreSections';
+import { StoreHeader } from '../../src/features/stores/StoreHeader';
 import {
   STORE_SORTS,
   usePublicStore,
@@ -41,8 +42,13 @@ import {
  *
  * S6a. Drawn in the store's PUBLISHED theme when it has one (the API sends it
  * only while the store builder is switched on): the header band, heading
- * typeface, links, selected sort and corners. Product cards are the
- * marketplace's shared ones and keep its look.
+ * typeface, links, selected sort and corners.
+ *
+ * S6b. Above the products, the store's PUBLISHED home page sections (sent
+ * only while the builder is on). Product cards and the quick view take the
+ * store's theme too (ProductCard, ProductQuickView), and the quick view's
+ * "View details" stays inside the store. A section's search link arrives
+ * here as `?q=`, which fills the store's search.
  */
 
 const LIST_PADDING = spacing.md;
@@ -114,10 +120,13 @@ function StoreFront({ store }: { store: PublicStore }) {
   const look = useStoreLook();
   const { width } = useWindowDimensions();
   const cardWidth = Math.floor((width - LIST_PADDING * 2 - GRID_GAP) / 2);
-  const [term, setTerm] = useState('');
-  const [q, setQ] = useState('');
+  const params = useLocalSearchParams<{ q?: string }>();
+  const initialQ = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : '';
+  const [term, setTerm] = useState(initialQ);
+  const [q, setQ] = useState(initialQ);
   const [sort, setSort] = useState<StoreSort>('newest');
-  const [quickView, setQuickView] = useState<ProductDTO | null>(null);
+  const [quickView, setQuickView] = useState<{ product: ProductDTO; ref: string } | null>(null);
+  const openQuickView = (product: ProductDTO, handle?: string) => setQuickView({ product, ref: handle ?? product.id });
   const products = usePublicStoreProducts(store.slug, { q, sort });
   const items = products.data?.pages.flatMap((page) => page.products) ?? [];
   const total = products.data?.pages[0]?.total ?? 0;
@@ -125,6 +134,7 @@ function StoreFront({ store }: { store: PublicStore }) {
   const header = (
     <View style={{ gap: spacing.md, marginBottom: spacing.md }}>
       <StoreHeader store={store} />
+      <StoreSections sections={store.sections} slug={store.slug} onQuickView={openQuickView} width={width - LIST_PADDING * 2} />
       <View style={{ gap: spacing.sm }}>
         <Input
           label={`Search ${store.name}`}
@@ -191,108 +201,23 @@ function StoreFront({ store }: { store: PublicStore }) {
         ListFooterComponent={products.isFetchingNextPage ? <Loading label="Loading more products…" /> : null}
         renderItem={({ item }) => (
           <View style={{ width: cardWidth }} testID="store-public-product">
-            <ProductCard product={item} onQuickView={setQuickView} />
+            <ProductCard product={item} onQuickView={openQuickView} />
           </View>
         )}
         testID="store-public-products"
       />
-      <ProductQuickView product={quickView} onClose={() => setQuickView(null)} />
+      <ProductQuickView
+        product={quickView?.product ?? null}
+        onClose={() => setQuickView(null)}
+        detailsHref={
+          quickView ? `/store/${encodeURIComponent(store.slug)}/products/${encodeURIComponent(quickView.ref)}` : undefined
+        }
+      />
     </>
-  );
-}
-
-function StoreHeader({ store }: { store: PublicStore }) {
-  const look = useStoreLook();
-  const { contact, branding } = store;
-  const address = contact.address
-    ? [contact.address.line, contact.address.city, contact.address.state, contact.address.pincode].filter(Boolean).join(', ')
-    : null;
-
-  return (
-    <View
-      style={[
-        { gap: spacing.md },
-        look.themed ? { backgroundColor: look.brandSurface, borderRadius: look.radius.panel, padding: spacing.md } : null,
-      ]}
-      testID="store-public"
-      accessibilityHint={look.themed ? `${look.preset} theme` : undefined}
-    >
-      {branding.banner ? (
-        <SizedImage
-          uri={branding.banner.url}
-          screenFraction={1}
-          style={[styles.banner, { borderRadius: look.radius.card }]}
-          contentFit="cover"
-          accessibilityLabel={branding.banner.alt ?? undefined}
-          testID="store-public-banner"
-        />
-      ) : null}
-      <View style={{ flexDirection: 'row', gap: spacing.md, alignItems: 'flex-start' }}>
-        {branding.logo ? (
-          <SizedImage
-            uri={branding.logo.url}
-            displayWidth={64}
-            style={[styles.logo, { borderRadius: look.radius.control }]}
-            contentFit="contain"
-            testID="store-public-logo"
-          />
-        ) : null}
-        <View style={{ flex: 1, gap: spacing.xs }}>
-          <AppText variant="title" accessibilityRole="header" style={{ fontFamily: look.headingFont }} testID="store-public-name">
-            {store.name}
-          </AppText>
-          {store.description ? (
-            <AppText variant="small" color={colors.muted} testID="store-public-description">
-              {store.description}
-            </AppText>
-          ) : null}
-        </View>
-      </View>
-      {contact.phone || contact.email || address ? (
-        <View style={{ gap: spacing.xs }} testID="store-public-contact">
-          {contact.phone ? (
-            <AppText
-              variant="smallStrong"
-              color={look.brand}
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(`tel:${contact.phone}`)}
-              testID="store-public-phone"
-            >
-              {contact.phone}
-            </AppText>
-          ) : null}
-          {contact.email ? (
-            <AppText
-              variant="smallStrong"
-              color={look.brand}
-              accessibilityRole="link"
-              onPress={() => void Linking.openURL(`mailto:${contact.email}`)}
-              testID="store-public-email"
-            >
-              {contact.email}
-            </AppText>
-          ) : null}
-          {address ? (
-            <AppText variant="small" color={colors.inkSoft}>
-              {address}
-            </AppText>
-          ) : null}
-        </View>
-      ) : null}
-    </View>
   );
 }
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   content: { padding: spacing.md, gap: spacing.md },
-  banner: { width: '100%', aspectRatio: 3, borderRadius: radius.lg, backgroundColor: colors.surfaceSunken },
-  logo: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
 });

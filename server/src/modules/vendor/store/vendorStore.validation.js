@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { field, optionalFields, rules } from '../../shared/fields.validation.js';
 import { STORE_LIMITS, STORE_MEDIA_KINDS } from '../../../constants/stores.js';
+import { STORE_COLLECTION_LIMITS } from '../../../constants/storeSections.js';
 import {
   HEX_COLOR_PATTERN,
   STORE_HEADING_FONTS,
@@ -96,3 +97,59 @@ export const themeBodySchema = z
 export const revisionParamsSchema = z
   .object({ version: z.coerce.number().int().min(1).max(1_000_000) })
   .strict();
+
+/** S6b. The home page's sections: the schema lives with the section rules. */
+export { sectionsBodySchema } from '../../../services/storeSections.js';
+
+const objectId = z
+  .string()
+  .regex(/^[0-9a-fA-F]{24}$/, 'Invalid id')
+  .transform((value) => value.toLowerCase());
+
+const collectionText = (label, { max, min = 1, required, multiline = false }) =>
+  z.union([z.string(), z.null()]).transform((raw, ctx) => {
+    const { value, error } = rules.checkText(raw ?? '', { label, min, max, required, multiline });
+    if (error) {
+      ctx.addIssue({ code: 'custom', message: error });
+      return z.NEVER;
+    }
+    return value ?? '';
+  });
+
+const collectionFields = {
+  title: collectionText('Collection name', {
+    min: STORE_COLLECTION_LIMITS.titleMin,
+    max: STORE_COLLECTION_LIMITS.titleMax,
+    required: true,
+  }),
+  description: collectionText('Description', {
+    max: STORE_COLLECTION_LIMITS.descriptionMax,
+    required: false,
+    multiline: true,
+  }),
+  productIds: z
+    .array(objectId)
+    .max(
+      STORE_COLLECTION_LIMITS.productsMax,
+      `A collection holds at most ${STORE_COLLECTION_LIMITS.productsMax} products`,
+    ),
+};
+
+/** S6b. A new hand-picked collection. The products are checked to be the seller's own. */
+export const createCollectionSchema = z
+  .object({
+    title: collectionFields.title,
+    description: collectionFields.description.optional(),
+    productIds: collectionFields.productIds.default([]),
+  })
+  .strict();
+
+export const updateCollectionSchema = z
+  .object({
+    title: collectionFields.title.optional(),
+    description: collectionFields.description.optional(),
+    productIds: collectionFields.productIds.optional(),
+  })
+  .strict();
+
+export const collectionParamsSchema = z.object({ id: objectId }).strict();

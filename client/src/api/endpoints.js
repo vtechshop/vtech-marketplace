@@ -255,6 +255,13 @@ export const ENDPOINTS = Object.freeze({
         discard: '/vendor/store/design/discard',
         revisions: '/vendor/store/design/revisions',
         restore: (version) => `/vendor/store/design/revisions/${version}/restore`,
+        // S6b. The home page's sections, pictures for them, the owner's draft
+        // preview, and hand-picked collections.
+        sections: '/vendor/store/design/sections',
+        images: '/vendor/store/design/images',
+        draftPreview: '/vendor/store/design/preview',
+        collections: '/vendor/store/design/collections',
+        collection: (id) => `/vendor/store/design/collections/${id}`,
       },
     },
 

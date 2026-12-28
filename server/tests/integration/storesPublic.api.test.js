@@ -224,6 +224,8 @@ describe('GET /stores/:slug', () => {
       publishedAt: expect.any(String),
       // S6a. No design published (and the builder switch is off): the marketplace look.
       theme: null,
+      // S6b: no published home page sections (and the store builder is off).
+      sections: null,
     });
     const body = JSON.stringify(res.body);
     for (const secret of ['12 Market Road', owner.seller.id, 'publicId', 'status', 'slugKey']) {

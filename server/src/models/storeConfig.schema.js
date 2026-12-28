@@ -6,13 +6,18 @@ import {
   STORE_RADIUS_NAMES,
   STORE_THEME_PRESET_NAMES,
 } from '../constants/storeThemes.js';
+import { STORE_SECTIONS_MAX, STORE_SECTION_TYPES } from '../constants/storeSections.js';
 
 /**
  * SaaS S6a. A store page's design, as stored: the draft a seller edits, the
  * copy shoppers see, and every published revision use this one shape.
  *
- * Only the theme in S6a. Sections, navigation and pages arrive in S6b and
- * S6c; `strict: 'throw'` refuses them until then. Never HTML, never a URL.
+ * S6a: the theme. S6b: the home page's sections. Navigation and pages arrive
+ * in S6c; `strict: 'throw'` refuses them until then. Never HTML, never a URL.
+ *
+ * A section's `settings` differ by type, so they are stored as given: they
+ * are ALWAYS the output of the server's own validation
+ * (services/storeSections.js), on every save, publish and restore.
  */
 
 const { Schema } = mongoose;
@@ -42,9 +47,33 @@ export const storeThemeSchema = new Schema(
   { _id: false, strict: 'throw' },
 );
 
+export const storeSectionSchema = new Schema(
+  {
+    id: { type: String, required: true },
+    type: { type: String, enum: STORE_SECTION_TYPES, required: true },
+    settings: { type: Schema.Types.Mixed, required: true },
+  },
+  { _id: false, strict: 'throw', minimize: false },
+);
+
+export const storeHomepageSchema = new Schema(
+  {
+    sections: {
+      type: [storeSectionSchema],
+      default: [],
+      validate: {
+        validator: (value) => value.length <= STORE_SECTIONS_MAX,
+        message: `A home page has at most ${STORE_SECTIONS_MAX} sections`,
+      },
+    },
+  },
+  { _id: false, strict: 'throw' },
+);
+
 export const storeConfigSchema = new Schema(
   {
     theme: { type: storeThemeSchema, default: () => ({}) },
+    homepage: { type: storeHomepageSchema, default: () => ({}) },
   },
   { _id: false, strict: 'throw' },
 );

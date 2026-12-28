@@ -104,3 +104,18 @@ export function StoreThemeProvider({ theme, children }: { theme: StoreTheme | nu
 }
 
 export const useStoreLook = () => useContext(StoreThemeContext);
+
+/**
+ * SaaS S6b. A main button in the store's colours: its brand, the deeper shade
+ * when pressed, the text the server checked is readable on it, and its
+ * corners. Nothing outside a themed store, so the button keeps the
+ * marketplace's look. The website gets the same from the CSS variables its
+ * StoreThemeProvider sets, which its Add to cart and quick view inherit.
+ */
+export function brandButton(look: StoreLook): { tint?: { bg: string; pressed: string; fg: string }; rounded?: number } {
+  if (!look.themed) return {};
+  return { tint: { bg: look.brand, pressed: look.brandDeep, fg: look.onBrand }, rounded: look.radius.control };
+}
+
+/** The store's accent for a chip (the discount), or nothing outside a themed store. */
+export const accentChip = (look: StoreLook) => (look.themed ? { bg: look.accent, fg: look.onAccent } : undefined);

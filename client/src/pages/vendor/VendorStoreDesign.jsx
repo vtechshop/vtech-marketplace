@@ -84,6 +84,15 @@ export function VendorStoreDesign() {
           <p className="mt-1 max-w-2xl text-sm text-muted">
             Choose how your store page looks. Shoppers see your changes only after you publish them.
           </p>
+          {/* S6b. The home page's sections, and the whole draft previewed. */}
+          <p className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm font-semibold">
+            <Link to="/vendor/store/sections" className="text-brand-700" data-testid="design-sections-link">
+              Home page sections
+            </Link>
+            <Link to="/vendor/store/preview" className="text-brand-700" data-testid="design-preview-link">
+              Preview your draft
+            </Link>
+          </p>
         </div>
         {query.isSuccess && <PublishState design={query.data.design} />}
       </header>

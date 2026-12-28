@@ -300,7 +300,8 @@ describe('parity with the website and the server', () => {
   it('draws the same parts as the website', () => {
     const webPage = read('client/src/pages/StorePage.jsx');
     const webSettings = read('client/src/pages/vendor/VendorStoreSettings.jsx');
-    const mobilePage = read('mobile/app/store/[slug].tsx');
+    // S6b. The header moved to a shared component (the owner's preview draws it too).
+    const mobilePage = read('mobile/app/store/[slug].tsx') + read('mobile/src/features/stores/StoreHeader.tsx');
     const mobileSettings = read('mobile/app/vendor/store.tsx');
     for (const id of [
       'store-public',
