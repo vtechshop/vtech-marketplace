@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { DesignRemovedNotice } from '../../src/features/stores/DesignRemovedNotice';
 import { StoreLinkField } from '../../src/features/stores/StoreLinkField';
 import {
   usePublishStoreDesign,
@@ -83,6 +84,7 @@ export default function StoreNavigationScreen() {
             {error?.message}
           </Alert>
         ) : null}
+        {query.isSuccess ? <DesignRemovedNotice design={query.data.design} /> : null}
         {query.isSuccess ? <Workspace design={query.data.design} references={query.data.references?.products ?? {}} /> : null}
       </ScrollView>
     </View>

@@ -35,6 +35,8 @@ export function AdminStores() {
   const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const status = params.get('status') ?? '';
+  // S6d. Stores whose design shoppers see; stores whose design was removed.
+  const design = params.get('design') ?? '';
   const requests = params.get('view') === 'requests';
   const page = Math.max(1, Number(params.get('page')) || 1);
   const [draft, setDraft] = useState(q);
@@ -43,6 +45,7 @@ export function AdminStores() {
     q,
     status: requests ? '' : status,
     slugRequest: requests ? 'PENDING' : '',
+    design: requests ? '' : design,
     page,
     limit: PAGE_SIZE,
   });
@@ -133,6 +136,19 @@ export function AdminStores() {
             ))}
           </select>
         )}
+        {!requests && (
+          <select
+            value={design}
+            onChange={(event) => setParam({ design: event.target.value, page: 1 })}
+            aria-label="Design"
+            data-testid="admin-stores-design"
+            className="rounded-xl border border-border bg-surface px-3 py-2 text-sm"
+          >
+            <option value="">Any design</option>
+            <option value="published">Design published</option>
+            <option value="removed">Design removed</option>
+          </select>
+        )}
       </div>
 
       {stores.isError && (
@@ -172,6 +188,7 @@ export function AdminStores() {
                         <span className="font-semibold">{store.name}</span>
                         <Badge tone={tone}>{label}</Badge>
                         {store.slugRequest?.status === 'PENDING' && <Badge tone="warning">Address request</Badge>}
+                        {store.design?.removed && <Badge tone="danger">Design removed</Badge>}
                       </span>
                       <span className="text-sm text-muted">
                         {store.path}

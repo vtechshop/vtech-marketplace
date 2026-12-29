@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { DesignRemovedNotice } from '../../src/features/stores/DesignRemovedNotice';
 import { RichText } from '../../src/features/stores/StoreSections';
 import {
   usePublishStoreDesign,
@@ -60,6 +61,7 @@ export default function StorePagesScreen() {
             {error?.message}
           </Alert>
         ) : null}
+        {query.isSuccess ? <DesignRemovedNotice design={query.data.design} /> : null}
         {query.isSuccess ? <AboutWorkspace design={query.data.design} /> : null}
       </ScrollView>
     </View>

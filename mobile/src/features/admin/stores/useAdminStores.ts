@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tansta
 import { api } from '../../../api/client';
 import { ADMIN_ENDPOINTS } from '../core/endpoints';
 import type { MyStore } from '../../stores/useMyStore';
+import type { DesignReferences, DraftPreview, StoreCollection, StoreDesign } from '../../stores/useStoreDesign';
 
 /**
  * SaaS S5. Administrators and sellers' stores — the website's
@@ -21,6 +22,8 @@ export interface AdminStoreRow {
   slugRequest: MyStore['slugRequest'];
   publishedAt: string | null;
   updatedAt: string;
+  /** S6d. Whether shoppers see a design, and whether an administrator removed one. */
+  design?: { published: boolean; version: number; removed: boolean };
 }
 
 export interface AdminStore extends Omit<MyStore, 'suspension'> {
@@ -33,6 +36,8 @@ export interface AdminStoresParams {
   q?: string;
   status?: StoreStatus | '';
   slugRequest?: 'PENDING' | '';
+  /** S6d. */
+  design?: 'published' | 'removed' | '';
   page?: number;
   limit?: number;
 }
@@ -41,6 +46,10 @@ export const adminStoreKeys = {
   all: ['admin', 'stores'] as const,
   list: (params: AdminStoresParams) => ['admin', 'stores', 'list', params] as const,
   one: (id: string) => ['admin', 'stores', 'one', id] as const,
+  // S6d. Under `all`, so every store action refetches them.
+  design: (id: string) => ['admin', 'stores', 'design', id] as const,
+  preview: (id: string, view: AdminDesignView, version: number | null) =>
+    ['admin', 'stores', 'design', id, 'preview', view, version] as const,
 };
 
 /** Same words as the website and the seller's screen. */
@@ -112,3 +121,62 @@ export const useDecideSlugRequest = () =>
         reason ? { decision, reason } : { decision },
       ),
   );
+
+/* ---------------------------------------------------------------- S6d design */
+
+export type AdminDesignView = 'published' | 'draft' | 'revision';
+
+export interface AdminStoreDesign {
+  store: { id: string; slug: string; name: string; status: StoreStatus };
+  design: StoreDesign;
+  references: DesignReferences;
+  revisions: { version: number; publishedAt: string; restoredFrom: number | null; live: boolean }[];
+  collections: StoreCollection[];
+  imageCount: number;
+}
+
+export interface AdminDesignPreview extends Omit<DraftPreview, 'hasUnpublishedChanges'> {
+  view: AdminDesignView;
+  version: number | null;
+  removal: StoreDesign['removal'];
+}
+
+/** A store's design for administrators — the website's useAdminStoreDesign. Read-only. */
+export function useAdminStoreDesign(storeId: string | undefined, { enabled = true }: { enabled?: boolean } = {}) {
+  return useQuery({
+    queryKey: adminStoreKeys.design(storeId ?? ''),
+    queryFn: ({ signal }) => api.get<AdminStoreDesign>(ADMIN_ENDPOINTS.storeDesign(storeId as string), { signal }),
+    enabled: Boolean(storeId) && enabled,
+    retry: false,
+  });
+}
+
+/** One design drawn as shoppers would see it. */
+export function useAdminStoreDesignPreview(
+  storeId: string | undefined,
+  { view = 'published', version = null }: { view?: AdminDesignView; version?: number | null } = {},
+) {
+  return useQuery({
+    queryKey: adminStoreKeys.preview(storeId ?? '', view, version),
+    queryFn: async ({ signal }) =>
+      (
+        await api.get<{ preview: AdminDesignPreview }>(ADMIN_ENDPOINTS.storeDesignPreview(storeId as string), {
+          params: view === 'revision' ? { view, version } : { view },
+          signal,
+        })
+      ).preview,
+    enabled: Boolean(storeId) && (view !== 'revision' || Boolean(version)),
+    retry: false,
+  });
+}
+
+/** Take the published design down. The seller is told in the app. */
+export function useRemoveStoreDesign() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ storeId, reason }: { storeId: string; reason: string }) =>
+      api.post<{ store: AdminStore; design: StoreDesign }>(ADMIN_ENDPOINTS.removeStoreDesign(storeId), { reason }),
+    retry: 0,
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: adminStoreKeys.all }),
+  });
+}

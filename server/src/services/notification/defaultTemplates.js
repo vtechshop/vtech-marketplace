@@ -83,6 +83,10 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     '{{businessName}} can sell again. Everything is back where you left it.',
     'Your seller account is active again',
   ),
+  STORE_DESIGN_REMOVED: inApp(
+    'Your store design was removed',
+    'An administrator removed your store design: {{reason}} Shoppers see the standard store look until you publish a design again.',
+  ),
 
   /* --- Catalogue -------------------------------------------------------- */
   CATEGORY_APPROVED: inApp(

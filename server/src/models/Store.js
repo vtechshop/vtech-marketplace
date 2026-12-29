@@ -165,6 +165,23 @@ const storeSchema = new Schema(
           draftUpdatedAt: { type: Date, default: null },
           /** The revision the draft was restored from, until it is edited or published. */
           restoredFrom: { type: Number, default: null },
+          /**
+           * S6d. An administrator took the published design down: shoppers see
+           * the marketplace's look. Cleared when the seller publishes again.
+           */
+          removal: {
+            type: new Schema(
+              {
+                reason: { type: String, trim: true, maxlength: 500, required: true },
+                by: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+                at: { type: Date, required: true },
+                /** The version that was live when it was removed. */
+                version: { type: Number, default: null },
+              },
+              { _id: false, strict: 'throw' },
+            ),
+            default: null,
+          },
         },
         { _id: false, strict: 'throw' },
       ),

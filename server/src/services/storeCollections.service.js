@@ -351,6 +351,8 @@ export async function deleteCollection(sellerId, collectionId, { actorId = null,
  * the caller answers both with the same "not found".
  */
 export async function findPublicCollection(store, ref) {
+  // S6d. While an administrator's removal of the design stands, no collection pages.
+  if (store?.design?.removal?.at) return null;
   const value = String(ref ?? '')
     .trim()
     .toLowerCase();

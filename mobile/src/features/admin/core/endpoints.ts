@@ -78,4 +78,8 @@ export const ADMIN_ENDPOINTS = {
   suspendStore: (id: string) => `/admin/stores/${id}/suspend`,
   unsuspendStore: (id: string) => `/admin/stores/${id}/unsuspend`,
   storeSlugDecision: (id: string) => `/admin/stores/${id}/slug-request/decision`,
+  // SaaS S6d. A store's design (its draft too), drawn as shoppers see it, and taking it down.
+  storeDesign: (id: string) => `/admin/stores/${id}/design`,
+  storeDesignPreview: (id: string) => `/admin/stores/${id}/design/preview`,
+  removeStoreDesign: (id: string) => `/admin/stores/${id}/design/remove`,
 } as const;

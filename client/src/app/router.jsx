@@ -159,6 +159,7 @@ const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const AdminFeatureControls = lazy(() => import('@/pages/admin/AdminFeatureControls'));
 const AdminStores = lazy(() => import('@/pages/admin/AdminStores'));
 const AdminStoreDetail = lazy(() => import('@/pages/admin/AdminStoreDetail'));
+const AdminStoreDesignPreview = lazy(() => import('@/pages/admin/AdminStoreDesignPreview'));
 const AdminOrders = lazy(() =>
   import('@/pages/admin/AdminOperations').then((m) => ({ default: m.AdminOrders })),
 );
@@ -736,6 +737,7 @@ export const router = createBrowserRouter([
             children: [
               { path: 'admin/stores', element: withSuspense(AdminStores) },
               { path: 'admin/stores/:storeId', element: withSuspense(AdminStoreDetail) },
+              { path: 'admin/stores/:storeId/design', element: withSuspense(AdminStoreDesignPreview) },
             ],
           },
 

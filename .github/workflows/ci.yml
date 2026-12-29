@@ -34,10 +34,11 @@ jobs:
   backend:
     name: Backend
     runs-on: ubuntu-latest
-    # The suite is ~1,280 tests against a real replica set and takes roughly
-    # fifteen minutes. The default six-hour cap would let a hang burn a runner
-    # all afternoon; thirty minutes is generous and still bounded.
-    timeout-minutes: 30
+    # The suite is now ~4,500 tests against a real replica set and takes close
+    # to thirty minutes on a hosted runner. 30 minutes cancelled passing runs
+    # before the last files; 60 leaves room to grow and still stops a hang well
+    # short of the default six-hour cap.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4

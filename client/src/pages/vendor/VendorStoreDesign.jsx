@@ -25,6 +25,7 @@ import {
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { HEADING_FONT_LABELS, RADIUS_LABELS } from '@/features/stores/storeTheme';
 import { cn } from '@/lib/cn';
+import { DesignRemovedNotice } from '@/features/stores/DesignRemovedNotice';
 
 /**
  * ==========================================================================
@@ -130,6 +131,7 @@ export function VendorStoreDesign() {
         </div>
       )}
 
+      {query.isSuccess && <DesignRemovedNotice design={query.data.design} />}
       {query.isSuccess && (
         <DesignWorkspace
           design={query.data.design}

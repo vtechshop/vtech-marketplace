@@ -30,6 +30,7 @@ import {
   settingsPayload,
 } from '@/features/stores/sectionCatalog';
 import { cn } from '@/lib/cn';
+import { DesignRemovedNotice } from '@/features/stores/DesignRemovedNotice';
 
 /**
  * ==========================================================================
@@ -99,6 +100,7 @@ export function VendorStoreSections() {
         </div>
       )}
 
+      {query.isSuccess && <DesignRemovedNotice design={query.data.design} />}
       {query.isSuccess && (
         <SectionsWorkspace design={query.data.design} references={query.data.references?.products ?? {}} />
       )}

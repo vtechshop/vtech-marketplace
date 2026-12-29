@@ -71,6 +71,8 @@ const WEB_TO_APP: [RegExp, string][] = [
   [/^\/vendor\/replacements$/, '/vendor/replacements'],
   [/^\/vendor\/ad-auctions$/, '/vendor/ad-auctions'],
   [/^\/vendor\/ad-bookings$/, '/vendor/ad-bookings'],
+  // SaaS S6d. An administrator removed the store's published design.
+  [/^\/vendor\/store\/design$/, '/vendor/store-design'],
 
   // Affiliate
   [/^\/affiliate$/, '/affiliate'],

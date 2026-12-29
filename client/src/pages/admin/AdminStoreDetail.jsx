@@ -18,6 +18,8 @@ import {
   useUnsuspendStore,
 } from '@/features/admin/useAdminStores';
 import { REASON_MAX, REASON_MIN, formatDay, statusOf } from '@/features/admin/storeStatus';
+import { AdminStoreDesignCard } from '@/features/admin/AdminStoreDesignCard';
+import { useFeatureOn } from '@/features/platform/usePlatformFeatures';
 
 /**
  * ==========================================================================
@@ -36,6 +38,9 @@ import { REASON_MAX, REASON_MIN, formatDay, statusOf } from '@/features/admin/st
  *
  * Each is confirmed first, and the page shows the server's answer. Buttons
  * follow the permissions; the server checks them again.
+ *
+ * S6d. While the store builder is on, the store's design too
+ * (AdminStoreDesignCard): read it, see it as shoppers do, remove it.
  */
 
 const ACTIONS = {
@@ -84,6 +89,7 @@ export function AdminStoreDetail() {
   const { storeId } = useParams();
   const { hasPermission } = useAuth();
   const store = useAdminStore(storeId);
+  const builderOn = useFeatureOn('storeBuilder');
   useDocumentTitle(store.data?.name ?? 'Store');
 
   const suspend = useSuspendStore();
@@ -248,6 +254,8 @@ export function AdminStoreDetail() {
             </dl>
           </Card.Body>
         </Card>
+
+        {builderOn && <AdminStoreDesignCard storeId={storeId} canModerate={canModerate} />}
       </div>
 
       <Modal
