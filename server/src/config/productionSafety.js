@@ -427,6 +427,36 @@ export function inspectConfiguration(config) {
     }
   }
 
+  if (config.PAYMENT_PROVIDER === 'cashfree') {
+    if (!config.CASHFREE_CLIENT_ID || !config.CASHFREE_CLIENT_SECRET) {
+      fatal.push('PAYMENT_PROVIDER=cashfree requires CASHFREE_CLIENT_ID and CASHFREE_CLIENT_SECRET.');
+    }
+
+    /**
+     * Cashfree's sandbox in production: the same silent, fail-open danger as a
+     * Razorpay test key. Checkout opens and payments "succeed" with no money
+     * moving.
+     */
+    if (config.CASHFREE_ENVIRONMENT !== 'production') {
+      fatal.push(
+        'CASHFREE_ENVIRONMENT is "sandbox" in production. Sandbox payments move no money, so orders ' +
+          'would be confirmed without being paid for. Set CASHFREE_ENVIRONMENT=production with live keys.',
+      );
+    }
+
+    /**
+     * Product payments must be split to vendors (Cashfree Easy Split) so the
+     * platform never receives or holds a vendor's sale money. Until the order
+     * splits are wired, a live Cashfree payment would settle the WHOLE amount
+     * to the platform. Remove this once `order_splits` are sent for every
+     * product order.
+     */
+    fatal.push(
+      'PAYMENT_PROVIDER=cashfree is not ready for production: Easy Split vendor splits are not wired ' +
+        'yet, so customer payments for products would settle entirely to the platform account.',
+    );
+  }
+
   if (config.PAYOUT_PROVIDER === 'razorpayx') {
     if (!config.PAYOUT_KEY_ID || !config.PAYOUT_KEY_SECRET) {
       fatal.push(
@@ -453,7 +483,8 @@ export function inspectConfiguration(config) {
    * to distinguish the gateway's "payment succeeded" from anyone else's. Orders
    * would be marked paid by whoever sends the request.
    */
-  if (config.PAYMENT_PROVIDER !== 'mock' && !config.PAYMENT_WEBHOOK_SECRET) {
+  // Cashfree signs callbacks with its client secret, required above.
+  if (config.PAYMENT_PROVIDER !== 'mock' && config.PAYMENT_PROVIDER !== 'cashfree' && !config.PAYMENT_WEBHOOK_SECRET) {
     fatal.push(
       'PAYMENT_WEBHOOK_SECRET is required when PAYMENT_PROVIDER is a live gateway. ' +
         'Without it, gateway callbacks cannot be authenticated and any caller could mark an order paid.',

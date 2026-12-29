@@ -633,7 +633,10 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   // --- Step 2: the gateway. No transaction is open here. -------------------
   let opened;
   try {
-    opened = await provider.createPayment({ payment, order });
+    // The buyer's own contact details, for gateways that require them on the
+    // order (Cashfree's customer_details). Server records only.
+    const customer = await User.findById(payment.customer).select('firstName lastName email phone').lean();
+    opened = await provider.createPayment({ payment, order, customer });
   } catch (error) {
     logger.error('Payment provider failed to open an attempt', {
       failure: FAILURE.PAYMENT,
@@ -649,6 +652,9 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
       source: 'SYSTEM',
     });
 
+    // Something the customer can fix (a provider's own 4xx, such as a missing
+    // phone number) is passed on as it is; anything else is an outage.
+    if (error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500) throw error;
     throw ApiError.serviceUnavailable('The payment provider is not responding. Please try again.');
   }
 
@@ -656,6 +662,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   payment.providerPaymentId = opened.providerPaymentId ?? null;
   payment.providerOrderId = opened.providerOrderId ?? null;
   payment.redirectUrl = opened.redirectUrl ?? null;
+  payment.providerSessionId = opened.providerSessionId ?? null;
   if (opened.expiresAt) payment.expiresAt = opened.expiresAt;
   transition(payment, PAYMENT_TXN_STATUS.PENDING, { note: 'Opened at gateway', source: 'SYSTEM' });
   await payment.save();
@@ -1403,6 +1410,13 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
   }
 
   const event = provider.parseWebhookEvent({ body, headers });
+
+  // A signed callback about something this service does not act on (a
+  // gateway's settlement or vendor notices). Acknowledged, so the gateway stops
+  // retrying, and nothing changes.
+  if (event?.ignored === true) {
+    return { processed: false, reason: 'IGNORED_EVENT' };
+  }
 
   if (!event.providerPaymentId || !event.status) {
     throw ApiError.badRequest('Webhook payload is missing a payment reference or status');

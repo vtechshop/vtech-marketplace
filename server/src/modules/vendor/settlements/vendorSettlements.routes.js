@@ -10,7 +10,9 @@ import {
   payoutIdSchema,
   requestPayoutSchema,
   upsertPayoutProfileSchema,
+  easySplitSubmitSchema,
 } from '../../shared/settlement.validation.js';
+import { easySplitLimiter } from '../../../middleware/rateLimiter.js';
 
 /**
  * /api/v1/vendor/settlements and /api/v1/vendor/payouts
@@ -99,6 +101,28 @@ router
     validate({ body: upsertPayoutProfileSchema }),
     controller.setDestination,
   );
+
+/*
+ * Cashfree Easy Split vendor onboarding. Declared before `/payouts/:payoutId`
+ * so "easy-split" is never read as a payout id. Approved sellers only
+ * (requireSellerContext above).
+ */
+router
+  .route('/payouts/easy-split')
+  .get(authorize(PERMISSIONS.PAYOUT_READ_OWN), controller.getEasySplit)
+  .post(
+    authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+    easySplitLimiter,
+    validate({ body: easySplitSubmitSchema }),
+    controller.submitEasySplit,
+  );
+
+router.post(
+  '/payouts/easy-split/refresh',
+  authorize(PERMISSIONS.PAYOUT_REQUEST_OWN),
+  easySplitLimiter,
+  controller.refreshEasySplit,
+);
 
 /* -------------------------------------------------------------------------- *
  * Payouts

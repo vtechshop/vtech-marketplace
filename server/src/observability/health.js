@@ -109,7 +109,10 @@ export function providerHealth() {
       ...rail('payment', env.PAYMENT_PROVIDER, env.paymentLive),
       // Whether callbacks can be authenticated at all — a live gateway without
       // a shared secret cannot confirm a single order.
-      webhookSecret: env.PAYMENT_WEBHOOK_SECRET ? 'configured' : 'missing',
+      // Cashfree signs callbacks with its client secret instead.
+      webhookSecret: (env.PAYMENT_PROVIDER === 'cashfree' ? env.CASHFREE_CLIENT_SECRET : env.PAYMENT_WEBHOOK_SECRET)
+        ? 'configured'
+        : 'missing',
     },
     payout: rail('payout', env.PAYOUT_PROVIDER, env.PAYOUT_PROVIDER !== 'mock'),
     email: {

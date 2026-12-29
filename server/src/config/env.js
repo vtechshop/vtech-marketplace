@@ -164,6 +164,23 @@ const envSchema = z.object({
   // Standard Checkout's `name`). Public, and sent to the client with the
   // checkout details; never a credential.
   PAYMENT_CHECKOUT_NAME: z.string().trim().min(1).max(100).default('Marketplace'),
+  // Cashfree Payment Gateway (PAYMENT_PROVIDER=cashfree). Its own names rather
+  // than PAYMENT_KEY_*, so a deployment moving off Razorpay cannot send one
+  // gateway's key to the other. Cashfree signs its webhooks with the client
+  // SECRET, so this provider needs no PAYMENT_WEBHOOK_SECRET. Optional in the
+  // schema for the same reason as the Razorpay keys; productionSafety makes
+  // their absence a boot failure when cashfree is selected.
+  CASHFREE_CLIENT_ID: z.string().min(8).optional(),
+  CASHFREE_CLIENT_SECRET: z.string().min(16).optional(),
+  // Which Cashfree environment the keys belong to. `sandbox` moves no money;
+  // productionSafety refuses it in production.
+  CASHFREE_ENVIRONMENT: z.enum(['sandbox', 'production']).default('sandbox'),
+  // The `x-api-version` sent on every call. Pinned, because a version changes
+  // response shapes; move it only together with a sandbox run.
+  CASHFREE_API_VERSION: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'CASHFREE_API_VERSION must be a YYYY-MM-DD version')
+    .default('2025-01-01'),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
   /**
@@ -457,7 +474,11 @@ const env = Object.freeze({
   isDevelopment: parsed.data.NODE_ENV === 'development',
   isTest: parsed.data.NODE_ENV === 'test',
   // True once a real (non-mock) gateway is configured with its secret.
-  paymentLive: parsed.data.PAYMENT_PROVIDER !== 'mock' && Boolean(parsed.data.PAYMENT_WEBHOOK_SECRET),
+  // Cashfree authenticates callbacks with its client secret, not a separate one.
+  paymentLive:
+    parsed.data.PAYMENT_PROVIDER === 'cashfree'
+      ? Boolean(parsed.data.CASHFREE_CLIENT_ID && parsed.data.CASHFREE_CLIENT_SECRET)
+      : parsed.data.PAYMENT_PROVIDER !== 'mock' && Boolean(parsed.data.PAYMENT_WEBHOOK_SECRET),
   /**
    * The retry backoff, parsed once. Minutes, in order; the last value repeats.
    * Parsed here rather than in the service so a malformed value is a boot

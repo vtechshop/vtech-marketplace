@@ -3,6 +3,7 @@ import ApiError from '../../../utils/ApiError.js';
 import { assertProviderShape } from '../provider.contract.js';
 import mockProvider from './mock.provider.js';
 import razorpayProvider from './razorpay.provider.js';
+import cashfreeProvider from './cashfree.provider.js';
 
 /**
  * The provider registry.
@@ -38,7 +39,7 @@ import razorpayProvider from './razorpay.provider.js';
  */
 
 const REGISTRY = new Map(
-  [mockProvider, razorpayProvider].map((provider) => [
+  [mockProvider, razorpayProvider, cashfreeProvider].map((provider) => [
     provider.name,
     assertProviderShape(provider),
   ]),

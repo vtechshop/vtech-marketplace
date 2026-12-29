@@ -138,6 +138,20 @@ export const reverseGeocodeLimiter = rateLimit({
 });
 
 /**
+ * Cashfree Easy Split vendor submissions and status checks.
+ *
+ * Each one is a call to Cashfree on the seller's behalf, and a submission
+ * carries a bank account number: a tight per-seller limit keeps a stuck form
+ * or a script from hammering the gateway (or guessing accounts).
+ */
+export const easySplitLimiter = rateLimit({
+  ...baseOptions,
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  keyGenerator: (req) => (req.auth?.userId ? `user:${req.auth.userId}` : ipKeyGenerator(req.ip)),
+});
+
+/**
  * Sponsored ad event reports (Phase I).
  *
  * Higher than the webhook limiter because a browsing session legitimately

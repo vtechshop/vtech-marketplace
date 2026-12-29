@@ -3,6 +3,7 @@ import { sendSuccess, sendPaginated, sendCreated } from '../../../utils/ApiRespo
 import settlementService from '../../../services/settlement.service.js';
 import payoutService from '../../../services/payout.service.js';
 import payoutProfileService from '../../../services/payoutProfile.service.js';
+import easySplitVendorService from '../../../services/easySplitVendor.service.js';
 import SellerBalance from '../../../models/SellerBalance.js';
 import { payoutsConfigured } from '../../../services/payout/providers/index.js';
 import { PAYEE_TYPE } from '../../../constants/status.js';
@@ -311,5 +312,38 @@ export const reviewDestination = asyncHandler(async (req, res) => {
     // The same masked shape the owner sees. An administrator investigating a
     // payout has no more need for a bank account number than anybody else.
     data: { destination: profile.toSafeJSON() },
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Cashfree Easy Split vendor registrations
+ * -------------------------------------------------------------------------- */
+
+/** GET /admin/payouts/easy-split/vendors — masked registrations, newest change first. */
+export const listEasySplitVendors = asyncHandler(async (req, res) => {
+  const { status, page, limit } = req.validated.query;
+  const result = await easySplitVendorService.listForAdmin({ status, page, limit });
+  return sendPaginated(res, {
+    items: result.items.map((record) => ({
+      ...record.toAdminJSON(),
+      sellerName: record.seller?.businessName ?? null,
+    })),
+    page: result.page,
+    limit: result.limit,
+    total: result.total,
+    message: 'Easy Split vendors fetched',
+    meta: { enabled: easySplitVendorService.isEnabled() },
+  });
+});
+
+/** POST /admin/payouts/easy-split/vendors/:sellerId/refresh — re-read from Cashfree. */
+export const refreshEasySplitVendor = asyncHandler(async (req, res) => {
+  const { record, checked } = await easySplitVendorService.refreshForAdmin(req.validated.params.sellerId, {
+    actorId: req.auth.userId,
+    req,
+  });
+  return sendSuccess(res, {
+    message: checked ? 'Status updated' : 'Cashfree could not be checked right now',
+    data: { easySplit: record.toAdminJSON(), checked },
   });
 });

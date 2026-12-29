@@ -25,11 +25,16 @@
  * supportsMethod(method): boolean
  *   PAYMENT_METHOD value in, yes/no out.
  *
- * createPayment({ payment, order }) -> Promise<{
- *   providerPaymentId, providerOrderId?, redirectUrl?, expiresAt?, status?
+ * createPayment({ payment, order, customer? }) -> Promise<{
+ *   providerPaymentId, providerOrderId?, providerSessionId?, redirectUrl?,
+ *   expiresAt?, status?
  * }>
  *   Opens an attempt at the gateway. MAY be slow: it is a network call to a
  *   third party and is deliberately made OUTSIDE any database transaction.
+ *   `customer` is the buyer's own record (name, email, phone), for gateways
+ *   that require contact details on the order. `providerSessionId` is a
+ *   gateway checkout session (Cashfree's payment_session_id), stored on the
+ *   Payment and given back to `checkoutParams`.
  *
  * verifyPayment({ payment, providerPayload }) -> Promise<{
  *   verified, rejected?, status, reference?, amount?, currency?, failure? }>
@@ -57,6 +62,8 @@
  *   eventId, eventType, providerPaymentId, status, reference?, amount?,
  *   currency?, failure? }
  *   Normalises a callback into the vocabulary this system uses.
+ *   `{ ignored: true }` instead says the callback is signed but about nothing
+ *   this service acts on (a settlement notice); it is acknowledged and dropped.
  *
  * refund({ payment, amount, reason, idempotencyKey }) -> Promise<{
  *   providerRefundId, status }>

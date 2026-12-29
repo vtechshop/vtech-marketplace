@@ -174,6 +174,35 @@ describe('production configuration safety', () => {
       expect(fatalText(config)).toMatch(/TEST-mode key/);
     });
 
+    describe('cashfree', () => {
+      const cashfree = (overrides = {}) => ({
+        ...safeProduction(),
+        PAYMENT_PROVIDER: 'cashfree',
+        PAYMENT_WEBHOOK_SECRET: undefined,
+        CASHFREE_CLIENT_ID: 'cf-live-client-id',
+        CASHFREE_CLIENT_SECRET: 'cf-live-client-secret-value',
+        CASHFREE_ENVIRONMENT: 'production',
+        ...overrides,
+      });
+
+      it.each([['CASHFREE_CLIENT_ID'], ['CASHFREE_CLIENT_SECRET']])('refuses cashfree without %s', (variable) => {
+        expect(fatalText(cashfree({ [variable]: undefined }))).toMatch(new RegExp(variable));
+      });
+
+      it('refuses the Cashfree sandbox in production', () => {
+        expect(fatalText(cashfree({ CASHFREE_ENVIRONMENT: 'sandbox' }))).toMatch(/CASHFREE_ENVIRONMENT is "sandbox"/);
+      });
+
+      it('does not ask for PAYMENT_WEBHOOK_SECRET (Cashfree signs with the client secret)', () => {
+        expect(fatalText(cashfree())).not.toMatch(/PAYMENT_WEBHOOK_SECRET/);
+      });
+
+      /** Rule: the platform must never receive a vendor's sale money. */
+      it('refuses production until Easy Split vendor splits are wired', () => {
+        expect(fatalText(cashfree())).toMatch(/Easy Split vendor splits are not wired/);
+      });
+    });
+
     it('accepts the live key it already had', () => {
       expect(fatalText(safeProduction())).not.toMatch(/TEST-mode key/);
     });

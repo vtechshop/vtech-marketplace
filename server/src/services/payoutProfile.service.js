@@ -78,7 +78,8 @@ function fingerprintSecret() {
   return fingerprintSecret.ephemeral;
 }
 
-function fingerprintOf(accountNumber, ifsc) {
+/** Exported for Easy Split vendor onboarding, which must match the same accounts. */
+export function fingerprintOf(accountNumber, ifsc) {
   return crypto
     .createHmac('sha256', fingerprintSecret())
     .update(`${String(ifsc).toUpperCase()}:${String(accountNumber)}`)

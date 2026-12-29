@@ -169,3 +169,22 @@ export const reviewPayoutProfileSchema = z.object({
 export const sweepSchema = z.object({
   limit: z.coerce.number().int().min(1).max(2000).default(500),
 });
+
+/* -------------------------------------------------------------------------- *
+ * Cashfree Easy Split vendor onboarding
+ * -------------------------------------------------------------------------- */
+
+/**
+ * The seller's submission is the same bank form as a payout destination: the
+ * account number typed twice, an IFSC. Everything else (name, PAN, GSTIN,
+ * contact) comes from the reviewed registration, never from this request.
+ */
+export const easySplitSubmitSchema = upsertPayoutProfileSchema;
+
+export const easySplitSellerIdSchema = z.object({ sellerId: objectId });
+
+export const listEasySplitVendorsSchema = z.object({
+  status: z.enum(['NOT_SUBMITTED', 'PENDING', 'ACTIVE', 'REJECTED', 'FAILED']).optional(),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});

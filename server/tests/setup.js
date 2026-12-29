@@ -114,6 +114,8 @@ process.env.PAYMENT_KEY_ID = process.env.PAYMENT_KEY_ID ?? 'rzp_test_abcdefgh';
 process.env.PAYMENT_KEY_SECRET = process.env.PAYMENT_KEY_SECRET ?? 'razorpay-test-secret-value';
 process.env.PAYMENT_WEBHOOK_SECRET =
   process.env.PAYMENT_WEBHOOK_SECRET ?? 'razorpay-webhook-secret-value';
+process.env.CASHFREE_CLIENT_ID = process.env.CASHFREE_CLIENT_ID ?? 'cf-test-client-id';
+process.env.CASHFREE_CLIENT_SECRET = process.env.CASHFREE_CLIENT_SECRET ?? 'cashfree-test-client-secret';
 process.env.PAYOUT_KEY_ID = process.env.PAYOUT_KEY_ID ?? 'rzpx_test_abcdefgh';
 process.env.PAYOUT_KEY_SECRET = process.env.PAYOUT_KEY_SECRET ?? 'razorpayx-test-secret-value';
 process.env.PAYOUT_ACCOUNT_NUMBER = process.env.PAYOUT_ACCOUNT_NUMBER ?? '2323230000000001';

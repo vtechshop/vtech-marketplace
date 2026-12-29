@@ -3,6 +3,7 @@ import { sendSuccess, sendPaginated, sendCreated } from '../../../utils/ApiRespo
 import settlementService from '../../../services/settlement.service.js';
 import payoutService from '../../../services/payout.service.js';
 import payoutProfileService from '../../../services/payoutProfile.service.js';
+import easySplitVendorService from '../../../services/easySplitVendor.service.js';
 import platformSettingsService from '../../../services/platformSettings.service.js';
 import { PAYEE_TYPE, CHANNELS } from '../../../constants/status.js';
 import { REPLACEMENT_WINDOW_DAYS } from '../../../domain/replacementWindow.js';
@@ -231,5 +232,50 @@ export const setDestination = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: 'Payout destination saved',
     data: { destination: destination.toSafeJSON() },
+  });
+});
+
+/* -------------------------------------------------------------------------- *
+ * Cashfree Easy Split vendor onboarding
+ * -------------------------------------------------------------------------- */
+
+/** GET /vendor/payouts/easy-split — the seller's registration, masked. */
+export const getEasySplit = asyncHandler(async (req, res) => {
+  const record = await easySplitVendorService.getForSeller(req.seller._id);
+  return sendSuccess(res, {
+    message: 'Easy Split registration fetched',
+    data: { easySplit: record.toSafeJSON(), enabled: easySplitVendorService.isEnabled() },
+  });
+});
+
+/**
+ * POST /vendor/payouts/easy-split — submit (or resubmit) to Cashfree.
+ *
+ * The account number goes to Cashfree and nowhere else; the response carries
+ * only the masked form.
+ */
+export const submitEasySplit = asyncHandler(async (req, res) => {
+  const { accountHolderName, accountNumber, ifsc } = req.validated.body;
+  const record = await easySplitVendorService.submit({
+    seller: req.seller,
+    accountHolderName,
+    accountNumber,
+    ifsc,
+    actorId: req.auth.userId,
+    req,
+  });
+  return sendSuccess(res, { message: 'Details sent to Cashfree', data: { easySplit: record.toSafeJSON() } });
+});
+
+/** POST /vendor/payouts/easy-split/refresh — ask Cashfree for the latest status. */
+export const refreshEasySplit = asyncHandler(async (req, res) => {
+  const { record, checked } = await easySplitVendorService.refresh(req.seller._id, {
+    source: 'SELLER',
+    actorId: req.auth.userId,
+    req,
+  });
+  return sendSuccess(res, {
+    message: checked ? 'Status updated' : 'Cashfree could not be checked right now',
+    data: { easySplit: record.toSafeJSON(), checked },
   });
 });

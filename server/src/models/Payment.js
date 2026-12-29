@@ -91,6 +91,13 @@ const paymentSchema = new Schema(
     providerPaymentId: { type: String, default: null, trim: true },
     /** Some gateways issue an "order"/intent id distinct from the payment id. */
     providerOrderId: { type: String, default: null, trim: true },
+    /**
+     * A gateway's checkout session for this attempt (Cashfree's
+     * `payment_session_id`), which its browser SDK needs to open. Not a
+     * credential: it opens checkout for this one order, at this order's amount.
+     * Given only to the paying customer, through `checkoutParams`.
+     */
+    providerSessionId: { type: String, default: null, trim: true },
 
     method: { type: String, enum: PAYMENT_METHOD_VALUES, required: true },
 

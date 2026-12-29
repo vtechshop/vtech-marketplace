@@ -141,6 +141,8 @@ import {
   reconcileSchema,
   reviewPayoutProfileSchema,
   sweepSchema,
+  listEasySplitVendorsSchema,
+  easySplitSellerIdSchema,
 } from '../shared/settlement.validation.js';
 import {
   listAdminNotificationsSchema,
@@ -1163,6 +1165,25 @@ payouts.post(
   authorize(PERMISSIONS.PAYOUT_MANAGE),
   validate({ params: profileIdSchema, body: reviewPayoutProfileSchema }),
   adminSettlements.reviewDestination,
+);
+
+/*
+ * Cashfree Easy Split vendor registrations. Also before `/:payoutId`.
+ * Read with PAYOUT_READ_ANY; a status re-check calls Cashfree, so it needs
+ * PAYOUT_MANAGE.
+ */
+payouts.get(
+  '/easy-split/vendors',
+  authorize(PERMISSIONS.PAYOUT_READ_ANY),
+  validate({ query: listEasySplitVendorsSchema }),
+  adminSettlements.listEasySplitVendors,
+);
+
+payouts.post(
+  '/easy-split/vendors/:sellerId/refresh',
+  authorize(PERMISSIONS.PAYOUT_MANAGE),
+  validate({ params: easySplitSellerIdSchema }),
+  adminSettlements.refreshEasySplitVendor,
 );
 
 // Initiating a payout on somebody's behalf. Same service, same claim, same

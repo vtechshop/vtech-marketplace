@@ -3,6 +3,7 @@ import { webhookLimiter } from '../../middleware/rateLimiter.js';
 import asyncHandler from '../../utils/asyncHandler.js';
 import { sendSuccess } from '../../utils/ApiResponse.js';
 import paymentService from '../../services/payment.service.js';
+import easySplitVendorService from '../../services/easySplitVendor.service.js';
 import logger from '../../config/logger.js';
 
 /**
@@ -43,6 +44,20 @@ router.post(
   '/webhook/:provider',
   webhookLimiter,
   asyncHandler(async (req, res) => {
+    /*
+     * Cashfree sends every callback to one URL. A vendor status change is about
+     * Easy Split onboarding, not a payment, and goes there (signature checked
+     * there too). Every other callback is unchanged.
+     */
+    if (req.params.provider === 'cashfree' && req.body?.type === 'VENDOR_STATUS_UPDATE') {
+      const vendorResult = await easySplitVendorService.handleStatusWebhook({
+        rawBody: req.rawBody,
+        headers: req.headers,
+        body: req.body,
+      });
+      return sendSuccess(res, { message: 'Webhook received', data: vendorResult });
+    }
+
     const result = await paymentService.handleWebhook({
       providerName: req.params.provider,
       rawBody: req.rawBody,
