@@ -483,6 +483,10 @@ export const ENDPOINTS = Object.freeze({
     suspendStore: (id) => `/admin/stores/${id}/suspend`,
     unsuspendStore: (id) => `/admin/stores/${id}/unsuspend`,
     storeSlugDecision: (id) => `/admin/stores/${id}/slug-request/decision`,
+    // SaaS S6d. A store's design (its draft too), drawn as shoppers see it, and taking it down.
+    storeDesign: (id) => `/admin/stores/${id}/design`,
+    storeDesignPreview: (id) => `/admin/stores/${id}/design/preview`,
+    removeStoreDesign: (id) => `/admin/stores/${id}/design/remove`,
 
     // --- Phase K — settlement, payouts, reconciliation. ---
     settlements: '/admin/settlements',

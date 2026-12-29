@@ -12,6 +12,9 @@ export const adminStoreKeys = {
   all: ['admin', 'stores'],
   list: (params) => ['admin', 'stores', 'list', params],
   one: (id) => ['admin', 'stores', 'one', id],
+  // S6d. Under `all`, so every store action refetches them.
+  design: (id) => ['admin', 'stores', 'design', id],
+  preview: (id, view, version) => ['admin', 'stores', 'design', id, 'preview', view, version ?? null],
 };
 
 export function useAdminStores(params) {
@@ -62,3 +65,39 @@ export const useDecideSlugRequest = () =>
   useStoreAction(({ storeId, decision, reason }) =>
     api.post(ENDPOINTS.admin.storeSlugDecision(storeId), reason ? { decision, reason } : { decision }),
   );
+
+/* ---------------------------------------------------------------- S6d design */
+
+/** A store's design for administrators: published, draft, revisions, collections. Read-only. */
+export function useAdminStoreDesign(storeId, { enabled = true } = {}) {
+  return useQuery({
+    queryKey: adminStoreKeys.design(storeId),
+    queryFn: () => api.get(ENDPOINTS.admin.storeDesign(storeId)),
+    enabled: Boolean(storeId) && enabled,
+    retry: false,
+  });
+}
+
+/** One design drawn as shoppers would see it: `view` published | draft | revision (with `version`). */
+export function useAdminStoreDesignPreview(storeId, { view = 'published', version = null } = {}) {
+  return useQuery({
+    queryKey: adminStoreKeys.preview(storeId, view, version),
+    queryFn: async () =>
+      (
+        await api.get(ENDPOINTS.admin.storeDesignPreview(storeId), {
+          params: view === 'revision' ? { view, version } : { view },
+        })
+      ).preview,
+    enabled: Boolean(storeId) && (view !== 'revision' || Boolean(version)),
+    retry: false,
+  });
+}
+
+/** `{ storeId, reason }`: take the published design down. The seller is told in the app. */
+export function useRemoveStoreDesign() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ storeId, reason }) => api.post(ENDPOINTS.admin.removeStoreDesign(storeId), { reason }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: adminStoreKeys.all }),
+  });
+}

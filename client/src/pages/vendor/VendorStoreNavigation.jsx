@@ -11,6 +11,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { StoreLinkField } from '@/features/stores/StoreLinkField';
 import { usePublishStoreDesign, useSaveStoreNavigation, useStoreDesign } from '@/features/stores/useStoreDesign';
 import { NAVIGATION_LIMITS as L } from '@/features/stores/sectionCatalog';
+import { DesignRemovedNotice } from '@/features/stores/DesignRemovedNotice';
 
 /**
  * ==========================================================================
@@ -83,6 +84,7 @@ export function VendorStoreNavigation() {
           </button>
         </Alert>
       )}
+      {query.isSuccess && <DesignRemovedNotice design={query.data.design} />}
       {query.isSuccess && <MenusWorkspace design={query.data.design} references={query.data.references?.products ?? {}} />}
     </Container>
   );

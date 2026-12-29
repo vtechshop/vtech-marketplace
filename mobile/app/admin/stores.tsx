@@ -33,11 +33,14 @@ function Stores() {
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<StoreStatus | ''>('');
   const [requests, setRequests] = useState(false);
+  // S6d. Stores whose design shoppers see; stores whose design was removed.
+  const [design, setDesign] = useState<'' | 'published' | 'removed'>('');
   const [page, setPage] = useState(1);
   const query = useAdminStores({
     q,
     status: requests ? '' : status,
     slugRequest: requests ? 'PENDING' : '',
+    design: requests ? '' : design,
     page,
     limit: 20,
   });
@@ -104,6 +107,29 @@ function Stores() {
           ))}
         </ScrollView>
       ) : null}
+      {!requests ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: spacing.sm }}>
+          {(
+            [
+              ['', 'Any design'],
+              ['published', 'Design published'],
+              ['removed', 'Design removed'],
+            ] as const
+          ).map(([value, text]) => (
+            <Chip
+              key={value || 'any'}
+              label={text}
+              selected={design === value}
+              onPress={() => {
+                setDesign(value);
+                setPage(1);
+              }}
+              compact
+              testID={`admin-stores-design-${value || 'any'}`}
+            />
+          ))}
+        </ScrollView>
+      ) : null}
 
       <ListStatus
         query={query}
@@ -128,6 +154,7 @@ function Stores() {
               <AppText variant="bodyStrong">{store.name}</AppText>
               <Badge label={label} tone={tone} />
               {asking ? <Badge label="Address request" tone="warning" /> : null}
+              {store.design?.removed ? <Badge label="Design removed" tone="danger" /> : null}
             </Row>
             <AppText variant="caption" color={colors.muted}>
               {store.path}

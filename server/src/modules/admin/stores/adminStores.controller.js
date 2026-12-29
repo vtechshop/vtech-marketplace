@@ -1,6 +1,7 @@
 import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendPaginated, sendSuccess } from '../../../utils/ApiResponse.js';
 import storeService from '../../../services/store.service.js';
+import storeDesignService from '../../../services/storeDesign.service.js';
 
 /**
  * SaaS S5. Administrators and sellers' stores: the list, one store, suspend
@@ -64,3 +65,40 @@ export const decideSlugRequest = asyncHandler(async (req, res) =>
     ),
   ),
 );
+
+/** S6d. GET /admin/stores/:storeId/design: the design, its draft, revisions and collections. */
+export const getStoreDesign = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Store design',
+    data: await storeDesignService.designForAdmin(req.validated.params.storeId),
+  }),
+);
+
+/** S6d. GET /admin/stores/:storeId/design/preview?view&version: drawn as shoppers would see it. */
+export const previewStoreDesign = asyncHandler(async (req, res) =>
+  sendSuccess(res, {
+    message: 'Store design preview',
+    data: {
+      preview: await storeDesignService.previewForAdmin(
+        req.validated.params.storeId,
+        req.validated.query,
+      ),
+    },
+  }),
+);
+
+/** S6d. POST /admin/stores/:storeId/design/remove { reason }: take the published design down. */
+export const removeStoreDesign = asyncHandler(async (req, res) => {
+  const store = await storeDesignService.removeDesign(
+    req.validated.params.storeId,
+    req.validated.body,
+    context(req),
+  );
+  return sendSuccess(res, {
+    message: 'Store design removed',
+    data: {
+      store: storeService.toAdminJSON(store),
+      design: storeDesignService.toDesignJSON(store),
+    },
+  });
+});

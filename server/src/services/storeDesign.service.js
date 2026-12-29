@@ -1,6 +1,8 @@
 import Store from '../models/Store.js';
 import StoreRevision from '../models/StoreRevision.js';
 import StoreImage from '../models/StoreImage.js';
+import StoreCollection from '../models/StoreCollection.js';
+import SellerProfile from '../models/SellerProfile.js';
 import Product from '../models/Product.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { STORE_STATUS } from '../constants/stores.js';
@@ -19,6 +21,9 @@ import {
   withSectionIds,
 } from './storeSections.js';
 import { toPublicJSON } from './store.service.js';
+import { toCollectionJSON } from './storeCollections.service.js';
+import notificationService from './notification.service.js';
+import { RECIPIENT_TYPE } from '../constants/notifications.js';
 import { recordAudit } from './auditLog.service.js';
 import { uploadAsset, deleteAsset, FOLDERS, VISIBILITY } from '../config/storage.js';
 import withTransaction from '../utils/withTransaction.js';
@@ -48,6 +53,13 @@ import logger from '../config/logger.js';
  * see it once published, through `previewForOwner`. It is reached only by the
  * signed-in owner's own routes (no link, no token, nothing public), so a
  * draft never leaks.
+ *
+ * ADMINISTRATORS (S6d). `designForAdmin` and `previewForAdmin` let them read
+ * any store's design, its draft and its kept revisions, read-only (the routes
+ * audit every read). `removeDesign` takes the PUBLISHED design down with a
+ * reason: shoppers see the marketplace's look, the seller's draft is kept, the
+ * seller is told in the app, and may publish again. Administrators never edit
+ * a design.
  */
 
 const audit = (entry) =>
@@ -102,6 +114,10 @@ async function storeFor(sellerId) {
   return store;
 }
 
+/** S6d. A removal as the seller sees it: why and when, not who. */
+const removalForSeller = (removal) =>
+  removal?.at ? { reason: removal.reason, at: removal.at, version: removal.version ?? null } : null;
+
 /** What the design editor shows. */
 export function toDesignJSON(store) {
   const design = store.design ?? {};
@@ -120,6 +136,7 @@ export function toDesignJSON(store) {
       published: published ? resolveTheme(published.theme) : null,
     },
     canPublish: store.status !== STORE_STATUS.SUSPENDED,
+    removal: removalForSeller(design.removal),
   };
 }
 
@@ -407,19 +424,29 @@ function shopperTheme(theme) {
 export async function previewForOwner(sellerId) {
   const store = await storeFor(sellerId);
   const draft = plainConfig(store.design?.draft);
-  const pages = pageAvailability(store, draft.pages);
   return {
-    store: toPublicJSON(store, {
-      theme: shopperTheme(draft.theme),
-      navigation: await renderNavigation(store, draft.navigation, { pages }),
-    }),
-    sections: await renderSections(store, draft.homepage.sections, { pages }),
-    // S6c. The draft About page, as its page would show it.
-    about: renderAbout(draft.pages),
+    ...(await renderForShopper(store, draft)),
     status: store.status,
     hasUnpublishedChanges: store.design?.published
       ? !sameConfig(draft, store.design.published)
       : true,
+  };
+}
+
+/**
+ * A config drawn exactly as shoppers would see it, were it published: the
+ * theme, the menus, the sections and (S6c) the About page.
+ */
+async function renderForShopper(store, config) {
+  const plain = plainConfig(config);
+  const pages = pageAvailability(store, plain.pages);
+  return {
+    store: toPublicJSON(store, {
+      theme: shopperTheme(plain.theme),
+      navigation: await renderNavigation(store, plain.navigation, { pages }),
+    }),
+    sections: await renderSections(store, plain.homepage.sections, { pages }),
+    about: renderAbout(plain.pages),
   };
 }
 
@@ -505,6 +532,8 @@ export async function publishDesign(sellerId, { actorId = null, req } = {}) {
               'design.publishedAt': now,
               'design.publishedBy': actorId,
               'design.restoredFrom': null,
+              // S6d. Publishing again ends an administrator's removal.
+              'design.removal': null,
             },
           },
           { session },
@@ -582,7 +611,8 @@ export async function listRevisions(sellerId) {
     .sort({ version: -1 })
     .limit(STORE_REVISIONS_KEPT)
     .lean();
-  const currentVersion = store.design?.version ?? 0;
+  // S6d. Nothing is live while an administrator's removal stands.
+  const currentVersion = store.design?.published ? (store.design?.version ?? 0) : 0;
   return revisions.map((revision) => toRevisionJSON(revision, { currentVersion }));
 }
 
@@ -661,6 +691,174 @@ export function publicPages(store, { builderOn }) {
   return plainConfig(store.design?.published ?? {}).pages;
 }
 
+/* ========================================================================== *
+ * Administrators (S6d): read any store's design; take a published one down
+ * ========================================================================== */
+
+async function storeById(storeId) {
+  const store = await Store.findById(storeId);
+  if (!store) throw ApiError.notFound('Store not found', { code: 'STORE_NOT_FOUND' });
+  return store;
+}
+
+/** A removal as administrators see it: who, too. */
+const removalForAdmin = (removal) =>
+  removal?.at
+    ? {
+        reason: removal.reason,
+        at: removal.at,
+        by: removal.by ? String(removal.by) : null,
+        version: removal.version ?? null,
+      }
+    : null;
+
+/**
+ * Everything about one store's design, for the admin console: the draft and
+ * published configs (as the editor sees them), the products they name, the
+ * kept revisions (without their configs: `previewForAdmin` draws one), the
+ * collections and how many pictures were uploaded. Read-only.
+ */
+export async function designForAdmin(storeId) {
+  const store = await storeById(storeId);
+  const [references, revisions, collections, imageCount] = await Promise.all([
+    designReferences(store),
+    StoreRevision.find({ store: store._id })
+      .sort({ version: -1 })
+      .limit(STORE_REVISIONS_KEPT)
+      .select('version publishedAt restoredFrom')
+      .lean(),
+    StoreCollection.find({ seller: store.seller }).sort({ updatedAt: -1, _id: -1 }),
+    StoreImage.countDocuments({ store: store._id }),
+  ]);
+  const live = store.design?.published ? (store.design?.version ?? 0) : 0;
+  return {
+    store: { id: store._id.toString(), slug: store.slug, name: store.name, status: store.status },
+    design: { ...toDesignJSON(store), removal: removalForAdmin(store.design?.removal) },
+    references,
+    revisions: revisions.map((revision) => ({
+      version: revision.version,
+      publishedAt: revision.publishedAt,
+      restoredFrom: revision.restoredFrom ?? null,
+      live: revision.version === live,
+    })),
+    collections: await Promise.all(
+      collections.map((row) => toCollectionJSON(row, { withProducts: false })),
+    ),
+    imageCount,
+  };
+}
+
+export const ADMIN_PREVIEW_VIEWS = Object.freeze(['published', 'draft', 'revision']);
+
+/**
+ * One of a store's designs drawn as shoppers would see it: the published one,
+ * the seller's draft, or a kept revision. Read-only; works whatever the
+ * store's status.
+ */
+export async function previewForAdmin(storeId, { view = 'published', version = null } = {}) {
+  const store = await storeById(storeId);
+  let config;
+  let shown = null;
+  if (view === 'draft') {
+    config = store.design?.draft;
+  } else if (view === 'revision') {
+    const revision = await StoreRevision.findOne({ store: store._id, version }).lean();
+    if (!revision) {
+      throw ApiError.notFound('That version is not kept any more.', {
+        code: 'REVISION_NOT_FOUND',
+      });
+    }
+    config = revision.config;
+    shown = revision.version;
+  } else {
+    if (!store.design?.published) {
+      throw ApiError.notFound('This store has no published design.', {
+        code: 'DESIGN_NOT_PUBLISHED',
+      });
+    }
+    config = store.design.published;
+    shown = store.design.version ?? null;
+  }
+  return {
+    ...(await renderForShopper(store, config)),
+    view,
+    version: shown,
+    status: store.status,
+    removal: removalForAdmin(store.design?.removal),
+  };
+}
+
+/**
+ * Take a store's PUBLISHED design down. Shoppers see the marketplace's look
+ * (no theme, no sections, the default menus with the policy links, no About
+ * page, no collection pages); the seller's draft, revisions and collections
+ * are kept, and publishing again ends the removal. The seller is told in the
+ * app (owner's decision: in-app only, the reason as given).
+ */
+export async function removeDesign(storeId, { reason }, { actorId = null, req } = {}) {
+  const store = await storeById(storeId);
+  if (!store.design?.published) {
+    throw ApiError.conflict('This store has no published design to remove.', {
+      code: 'DESIGN_NOT_PUBLISHED',
+    });
+  }
+  const version = store.design.version ?? 0;
+  const at = new Date();
+  const updated = await Store.updateOne(
+    { _id: store._id, 'design.version': version, 'design.published': { $ne: null } },
+    {
+      $set: {
+        'design.published': null,
+        'design.publishedAt': null,
+        'design.publishedBy': null,
+        'design.removal': { reason, by: actorId, at, version },
+      },
+    },
+  );
+  if (updated.matchedCount !== 1) {
+    throw ApiError.conflict('The design changed just now. Reload and try again.', {
+      code: 'DESIGN_VERSION_CONFLICT',
+    });
+  }
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: store.seller,
+    action: AUDIT_ACTIONS.STORE_DESIGN_REMOVED,
+    resourceId: store._id,
+    message: `Store design version ${version} of /store/${store.slug} removed: ${reason}`,
+    before: { published: true, version },
+    after: { published: false, version },
+  });
+
+  try {
+    const profile = await SellerProfile.findById(store.seller).select('user').lean();
+    const result = await notificationService.create({
+      type: 'STORE_DESIGN_REMOVED',
+      recipientId: profile?.user ? String(profile.user) : null,
+      recipientType: RECIPIENT_TYPE.VENDOR,
+      scope: 'storeDesignRemoval',
+      scopeId: `${store._id}:${version}:${at.getTime()}`,
+      sourceEvent: 'store.design_removed',
+      data: { storeName: store.name, reason },
+    });
+    if (!result.created && result.reason !== 'SUPPRESSED') {
+      logger.warn('The seller was not told about a design removal', {
+        storeId: String(store._id),
+        reason: result.reason,
+      });
+    }
+  } catch (error) {
+    logger.error('Could not tell the seller about a design removal', {
+      storeId: String(store._id),
+      message: error.message,
+    });
+  }
+
+  return storeById(storeId);
+}
+
 export const storeDesignService = Object.freeze({
   toDesignJSON,
   themes,
@@ -682,6 +880,9 @@ export const storeDesignService = Object.freeze({
   savePages,
   publicNavigation,
   publicPages,
+  designForAdmin,
+  previewForAdmin,
+  removeDesign,
 });
 
 export default storeDesignService;

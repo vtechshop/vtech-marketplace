@@ -10,6 +10,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { usePublishStoreDesign, useSaveStorePages, useStoreDesign } from '@/features/stores/useStoreDesign';
 import { NAVIGATION_LIMITS as L } from '@/features/stores/sectionCatalog';
 import { RichText } from '@/features/stores/RichText';
+import { DesignRemovedNotice } from '@/features/stores/DesignRemovedNotice';
 
 /**
  * ==========================================================================
@@ -61,6 +62,7 @@ export function VendorStorePages() {
           {query.error.message}
         </Alert>
       )}
+      {query.isSuccess && <DesignRemovedNotice design={query.data.design} />}
       {query.isSuccess && <AboutWorkspace design={query.data.design} />}
     </Container>
   );

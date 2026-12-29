@@ -288,6 +288,17 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['businessName'],
     link: () => '/vendor/dashboard',
   },
+  /**
+   * SaaS S6d. An administrator took a store's published design down. In-app
+   * only (owner's decision, 2026-12-29); the seller may publish again.
+   */
+  STORE_DESIGN_REMOVED: {
+    category: C.SELLER,
+    audience: R.VENDOR,
+    channels: [IN_APP],
+    variables: ['storeName', 'reason'],
+    link: () => '/vendor/store/design',
+  },
 
   /* --- Catalogue -------------------------------------------------------- */
   PRODUCT_APPROVED: {

@@ -54,6 +54,8 @@ export interface StoreDesign {
   hasUnpublishedChanges: boolean;
   resolved: { draft: ResolvedTheme; published: ResolvedTheme | null };
   canPublish: boolean;
+  /** S6d. An administrator took the published design down; cleared by publishing again. */
+  removal?: { reason: string; at: string; version: number | null; by?: string | null } | null;
 }
 
 export interface ThemeChoice {

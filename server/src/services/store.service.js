@@ -724,6 +724,12 @@ function toAdminRow(store) {
     slugRequest: full.slugRequest,
     publishedAt: full.publishedAt,
     updatedAt: full.updatedAt,
+    // S6d. Whether shoppers see a design, and whether an administrator removed one.
+    design: {
+      published: Boolean(store.design?.published),
+      version: store.design?.version ?? 0,
+      removed: Boolean(store.design?.removal?.at),
+    },
   };
 }
 
@@ -740,10 +746,13 @@ const withSeller = (store) =>
  * Every store, newest change first; with `slugRequest=PENDING`, the requests
  * waiting for a decision, oldest first. Searches name and address.
  */
-export async function listForAdmin({ q, status, slugRequest, page = 1, limit = 25 } = {}) {
+export async function listForAdmin({ q, status, slugRequest, design, page = 1, limit = 25 } = {}) {
   const filter = {};
   if (status) filter.status = status;
   if (slugRequest) filter['slugRequest.status'] = slugRequest;
+  // S6d. Stores whose design shoppers see; stores whose design an administrator removed.
+  if (design === 'published') filter['design.published'] = { $ne: null };
+  if (design === 'removed') filter['design.removal.at'] = { $exists: true };
   const term = String(q ?? '').trim();
   if (term) {
     const pattern = new RegExp(escapeRegex(term), 'i');
