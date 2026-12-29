@@ -11,6 +11,7 @@ import { LISTING_GRID as GRID } from '@/features/catalog/listing';
 import { storeProductPath, usePublicStore, usePublicStoreProducts } from '@/features/stores/usePublicStore';
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { StoreSections } from '@/features/stores/StoreSections';
+import { StoreFooter, StoreMenu } from '@/features/stores/StoreNav';
 import { sizedImageProps } from '@/lib/imageSize';
 import { cn } from '@/lib/cn';
 
@@ -36,6 +37,11 @@ import { cn } from '@/lib/cn';
  * (again only while the builder is on), then all its products, as before.
  * The quick view, from either, wears the store's theme and leads to the
  * store's own product address.
+ *
+ * S6c. The store's header menu sits under its name and its footer (its own
+ * links, then the platform's policy pages) at the bottom, on every store
+ * page. `view="catalog"` is /store/:slug/products: every product, without
+ * the home page sections (the "All products" menu link).
  */
 
 const SORTS = [
@@ -47,18 +53,19 @@ const SORTS = [
 ];
 const PAGE_SIZE = 24;
 
-export function StorePage() {
+export function StorePage({ view = 'home' }) {
   const { slug = '' } = useParams();
   const store = usePublicStore(slug);
-  useDocumentTitle(store.data?.name ?? 'Store');
+  useDocumentTitle(store.data?.name ? (view === 'catalog' ? `All products · ${store.data.name}` : store.data.name) : 'Store');
   const navigate = useNavigate();
   const { search } = useLocation();
   const current = store.data?.slug;
+  const suffix = view === 'catalog' ? '/products' : '';
 
   // S5. An address the store gave up still finds it: move to the current one.
   useEffect(() => {
-    if (current && current !== slug) navigate(`/store/${encodeURIComponent(current)}${search}`, { replace: true });
-  }, [current, slug, search, navigate]);
+    if (current && current !== slug) navigate(`/store/${encodeURIComponent(current)}${suffix}${search}`, { replace: true });
+  }, [current, slug, suffix, search, navigate]);
 
   if (store.isPending) {
     return (
@@ -89,7 +96,12 @@ export function StorePage() {
     );
   }
 
-  return <StoreFront store={store.data} />;
+  return <StoreFront store={store.data} view={view} />;
+}
+
+/** S6c. /store/:slug/products: every product of the store. */
+export function StoreCatalogPage() {
+  return <StorePage view="catalog" />;
 }
 
 export function StoreNotFound() {
@@ -112,17 +124,22 @@ export function StoreNotFound() {
   );
 }
 
-function StoreFront({ store }) {
+function StoreFront({ store, view }) {
   const [quickView, setQuickView] = useState(null);
   const openQuickView = (product, handle) =>
     setQuickView({ product, href: storeProductPath(store.slug, handle ?? product.id) });
+  const catalog = view === 'catalog';
 
   return (
     <StoreThemeProvider theme={store.theme} data-testid="store-theme">
       <Container className="flex flex-col gap-8 py-6 sm:py-8">
-        <StoreHeader store={store} />
-        <StoreSections sections={store.sections} slug={store.slug} onQuickView={openQuickView} />
-        <StoreProducts store={store} onQuickView={openQuickView} />
+        <div className="flex flex-col gap-4">
+          <StoreHeader store={store} compact={catalog} />
+          <StoreMenu navigation={store.navigation} />
+        </div>
+        {!catalog && <StoreSections sections={store.sections} slug={store.slug} onQuickView={openQuickView} />}
+        <StoreProducts store={store} onQuickView={openQuickView} title={catalog ? 'All products' : 'Products'} />
+        <StoreFooter navigation={store.navigation} storeName={store.name} />
       </Container>
       {quickView && (
         <QuickView product={quickView.product} detailsHref={quickView.href} onClose={() => setQuickView(null)} />
@@ -131,9 +148,35 @@ function StoreFront({ store }) {
   );
 }
 
-export function StoreHeader({ store }) {
+/**
+ * The store's name and picture. `compact` (S6c, the store's inner pages): just
+ * the logo and the name, leading back to the store's home.
+ */
+export function StoreHeader({ store, compact = false, preview = false }) {
   const [bannerFailed, setBannerFailed] = useState(false);
   const { contact, branding } = store;
+  if (compact) {
+    const name = (
+      <span className="flex items-center gap-3">
+        {branding.logo && (
+          <img
+            {...sizedImageProps(branding.logo.url, { sizes: '48px', fallbackWidth: 96 })}
+            alt=""
+            className="size-11 shrink-0 rounded-xl border border-border-subtle bg-surface object-contain"
+            data-testid="store-public-logo"
+          />
+        )}
+        <span className="font-display text-xl font-semibold tracking-tight text-ink" data-testid="store-public-name">
+          {store.name}
+        </span>
+      </span>
+    );
+    return (
+      <header data-testid="store-public" data-compact="true">
+        {preview ? name : <Link to={store.path}>{name}</Link>}
+      </header>
+    );
+  }
   const address = contact.address
     ? [contact.address.line, contact.address.city, contact.address.state, contact.address.pincode]
         .filter(Boolean)
@@ -199,7 +242,7 @@ export function StoreHeader({ store }) {
   );
 }
 
-function StoreProducts({ store, onQuickView }) {
+export function StoreProducts({ store, onQuickView, title = 'Products' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const q = searchParams.get('q') ?? '';
   const sort = SORTS.some(([value]) => value === searchParams.get('sort')) ? searchParams.get('sort') : 'newest';
@@ -227,7 +270,7 @@ function StoreProducts({ store, onQuickView }) {
     <section aria-labelledby="store-products-heading" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 id="store-products-heading" className="text-lg font-semibold text-ink">
-          Products
+          {title}
           {pagination && (
             <span className="ml-2 text-sm font-normal text-muted" data-testid="store-public-count">
               {pagination.total} {pagination.total === 1 ? 'product' : 'products'}

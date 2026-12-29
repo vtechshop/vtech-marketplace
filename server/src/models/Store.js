@@ -32,9 +32,9 @@ import { storeConfigSchema } from './storeConfig.schema.js';
  * pictures are NOT part of the design: they are the store's identity, shown
  * as soon as they are saved, as before.
  *
- * WHAT IS NOT HERE YET: sections, navigation and pages (S6b, S6c), and
- * membership (S12). `strict: 'throw'` means none of them can be written by
- * accident before then.
+ * Sections (S6b), menus and the About page (S6c) are part of the design.
+ * WHAT IS NOT HERE YET: membership (S12). `strict: 'throw'` means it cannot be
+ * written by accident before then.
  */
 
 const { Schema } = mongoose;

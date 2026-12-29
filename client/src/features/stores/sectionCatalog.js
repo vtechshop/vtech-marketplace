@@ -33,7 +33,28 @@ export const SECTION_LIMITS = {
   faqAnswerMax: 600,
 };
 
-export const COLLECTION_LIMITS = { titleMin: 2, titleMax: 60, descriptionMax: 300, productsMax: 50, perStore: 20 };
+export const COLLECTION_LIMITS = { titleMin: 2, titleMax: 60, descriptionMax: 300, productsMax: 50, perStore: 20, handleMax: 60 };
+
+/** S6c. What a collection holds: products the seller picks, or a whole category. */
+export const COLLECTION_KINDS = [
+  { value: 'MANUAL', label: 'Products I pick' },
+  { value: 'CATEGORY', label: 'Everything in a category' },
+];
+
+/**
+ * S6c. A collection's web address: lowercase letters, numbers and single
+ * hyphens (the server checks again, and that no other collection has it).
+ */
+export const HANDLE_PATTERN = /^[a-z0-9](?:[a-z0-9]|-(?!-)){0,58}[a-z0-9]$|^[a-z0-9]$/;
+
+/** S6c. The header and footer menus, and the About page. */
+export const NAVIGATION_LIMITS = { headerMax: 8, footerMax: 12, labelMax: 30, aboutHeadingMax: 80, aboutBodyMax: 5000 };
+
+/** S6c. The store's own pages a link can lead to. */
+export const PAGE_OPTIONS = [
+  { value: 'about', label: 'About' },
+  { value: 'contact', label: 'Contact' },
+];
 
 /** The library, in the order the editor lists it. */
 export const SECTION_TYPES = [
@@ -66,9 +87,31 @@ export const GRID_SOURCES = [
 export const LINK_KINDS = [
   { value: '', label: 'No link' },
   { value: 'storeHome', label: 'Your store’s home page' },
+  { value: 'catalog', label: 'All your products' },
   { value: 'product', label: 'One of your products' },
+  { value: 'collection', label: 'One of your collections' },
+  { value: 'page', label: 'Your About or Contact page' },
   { value: 'storeSearch', label: 'A search in your store' },
 ];
+
+/** S6c. A link of this kind with nothing chosen yet (null for "No link"). */
+export function emptyLink(kind) {
+  switch (kind) {
+    case 'storeHome':
+    case 'catalog':
+      return { kind };
+    case 'product':
+      return { kind, productId: '' };
+    case 'collection':
+      return { kind, collectionId: '' };
+    case 'page':
+      return { kind, page: 'about' };
+    case 'storeSearch':
+      return { kind, q: '' };
+    default:
+      return null;
+  }
+}
 
 /** What a newly added section starts with. */
 export function newSettings(type) {

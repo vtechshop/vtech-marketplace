@@ -159,7 +159,21 @@ function ProductsSection({ section, slug, onQuickView, carousel = false }) {
   const preview = useContext(PreviewContext);
   return (
     <div>
-      {section.title && <SectionTitle>{section.title}</SectionTitle>}
+      {(section.title || section.collection?.href) && (
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4">
+          {section.title ? <SectionTitle>{section.title}</SectionTitle> : <span />}
+          {/* S6c. A featured collection leads to its own page. */}
+          {section.collection?.href && (
+            <StoreLink
+              link={section.collection}
+              className="mb-4 text-sm font-semibold text-brand-700 hover:text-brand-800"
+              data-testid="store-section-view-all"
+            >
+              View all <span aria-hidden="true">→</span>
+            </StoreLink>
+          )}
+        </div>
+      )}
       {section.description && <p className="-mt-2 mb-4 max-w-2xl text-sm text-muted">{section.description}</p>}
       <ul
         className={

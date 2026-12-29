@@ -226,6 +226,8 @@ describe('GET /stores/:slug', () => {
       theme: null,
       // S6b: no published home page sections (and the store builder is off).
       sections: null,
+      // S6c. No menus while the store builder is off.
+      navigation: null,
     });
     const body = JSON.stringify(res.body);
     for (const secret of ['12 Market Road', owner.seller.id, 'publicId', 'status', 'slugKey']) {

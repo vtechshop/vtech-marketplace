@@ -314,6 +314,12 @@ function DesignCard() {
         <Link to="/vendor/store/collections" className="text-brand-700" data-testid="store-collections-link">
           Collections
         </Link>
+        <Link to="/vendor/store/navigation" className="text-brand-700" data-testid="store-navigation-link">
+          Menus
+        </Link>
+        <Link to="/vendor/store/pages" className="text-brand-700" data-testid="store-pages-link">
+          About page
+        </Link>
         <Link to="/vendor/store/preview" className="text-brand-700" data-testid="store-preview-link">
           Preview your draft
         </Link>

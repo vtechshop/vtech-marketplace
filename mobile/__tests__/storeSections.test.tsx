@@ -466,6 +466,9 @@ describe('Collections', () => {
       expect(writes().find((request) => request.path === '/vendor/store/design/collections')?.body).toEqual({
         title: 'Summer fruit',
         description: '',
+        // S6c: what it shows, and whether shoppers see it.
+        kind: 'MANUAL',
+        visible: true,
         productIds: ['p5'],
       }),
     );

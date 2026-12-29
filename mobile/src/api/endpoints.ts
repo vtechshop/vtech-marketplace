@@ -83,6 +83,9 @@ export const ENDPOINTS = {
     // S4b. One product by its store handle (or id); the directory (own switch).
     product: (slug: string, ref: string) => `/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(ref)}`,
     directory: '/stores',
+    // S6c. A collection's page (by handle, or id), and the About and Contact pages.
+    collection: (slug: string, ref: string) => `/stores/${encodeURIComponent(slug)}/collections/${encodeURIComponent(ref)}`,
+    page: (slug: string, page: string) => `/stores/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`,
   },
 
   /** "Ask AI": signed-in customers' support assistant — the website's too. */
@@ -232,6 +235,9 @@ export const ENDPOINTS = {
         draftPreview: '/vendor/store/design/preview',
         collections: '/vendor/store/design/collections',
         collection: (id: string) => `/vendor/store/design/collections/${id}`,
+        // S6c. The header and footer menus, and the About page.
+        navigation: '/vendor/store/design/navigation',
+        pages: '/vendor/store/design/pages',
       },
     },
     // Billing & Invoice Details — the signed-in seller's own; no id in the path.

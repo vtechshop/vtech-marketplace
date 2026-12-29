@@ -9,7 +9,12 @@ import { STORE_SECTION_IMAGES_MAX } from '../constants/storeSections.js';
 import { normalizeTheme, presetCatalogue, resolveTheme, themeProblems } from './storeTheme.js';
 import {
   checkReferences,
+  pageAvailability,
+  parseStoredNavigation,
+  parseStoredPages,
   parseStoredSections,
+  renderAbout,
+  renderNavigation,
   renderSections,
   withSectionIds,
 } from './storeSections.js';
@@ -36,8 +41,8 @@ import logger from '../config/logger.js';
  * one seller can never read or restore another's.
  *
  * S6a: the theme. S6b: the home page's sections (services/storeSections.js),
- * through the same draft, publish and revision cycle. S6c adds navigation and
- * pages to it.
+ * through the same draft, publish and revision cycle. S6c: the header and
+ * footer menus and the About page, through the same cycle again.
  *
  * PREVIEW (S6b). The owner sees their DRAFT drawn exactly as shoppers would
  * see it once published, through `previewForOwner`. It is reached only by the
@@ -61,11 +66,28 @@ const plainSections = (sections) =>
     settings: JSON.parse(JSON.stringify(section.settings ?? {})),
   }));
 
+/** S6c. Stored menus as plain data (always the server's own validated output). */
+const plainMenu = (items) =>
+  (items ?? []).map((item) => ({
+    label: item.label,
+    link: JSON.parse(JSON.stringify(item.link ?? {})),
+  }));
+
+const plainPages = (pages) => {
+  const about = pages?.about;
+  return { about: about?.body ? { heading: about.heading ?? null, body: about.body } : null };
+};
+
 /** A stored config as plain data, every field present. */
 export function plainConfig(config) {
   return {
     theme: normalizeTheme(config?.theme ?? {}),
     homepage: { sections: plainSections(config?.homepage?.sections) },
+    navigation: {
+      header: plainMenu(config?.navigation?.header),
+      footer: plainMenu(config?.navigation?.footer),
+    },
+    pages: plainPages(config?.pages),
   };
 }
 
@@ -107,12 +129,15 @@ export function toDesignJSON(store) {
  */
 export async function designReferences(store) {
   const ids = new Set();
+  const addLink = (link) => link?.kind === 'product' && ids.add(String(link.productId));
   for (const config of [store.design?.draft, store.design?.published]) {
-    for (const { type, settings } of plainConfig(config).homepage.sections) {
+    const plain = plainConfig(config);
+    for (const { type, settings } of plain.homepage.sections) {
       if (type === 'productGrid') settings.productIds?.forEach((id) => ids.add(String(id)));
-      const links = [settings.cta?.link, settings.link];
-      links.forEach((link) => link?.kind === 'product' && ids.add(String(link.productId)));
+      [settings.cta?.link, settings.link].forEach(addLink);
     }
+    // S6c. Products the menus link to.
+    [...plain.navigation.header, ...plain.navigation.footer].forEach((item) => addLink(item.link));
   }
   if (ids.size === 0) return { products: {} };
   const rows = await Product.find({ _id: { $in: [...ids] }, seller: store.seller })
@@ -194,6 +219,91 @@ async function checkedSections(store, sections, { message }) {
     throw new ApiError(422, message, { code: 'SECTIONS_INVALID', errors: checked.errors });
   }
   return checked.sections;
+}
+
+/** 422 with every problem, field paths as the editor sends them. */
+function invalid(code, message, issues) {
+  return new ApiError(422, message, {
+    code,
+    errors: issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })),
+  });
+}
+
+/**
+ * S6c. Menus through the schema and the ownership checks (every product and
+ * collection a link names must be the store's own), or 422 NAVIGATION_INVALID.
+ */
+async function checkedNavigation(store, navigation, { message }) {
+  const parsed = parseStoredNavigation(navigation);
+  if (!parsed.success) throw invalid('NAVIGATION_INVALID', message, parsed.error.issues);
+  const checked = await checkReferences(store, [], { navigation: parsed.data });
+  if (checked.errors.length) {
+    throw new ApiError(422, message, { code: 'NAVIGATION_INVALID', errors: checked.errors });
+  }
+  return { header: parsed.data.header, footer: parsed.data.footer };
+}
+
+function checkedPages(pages, { message }) {
+  const parsed = parseStoredPages(pages);
+  if (!parsed.success) throw invalid('PAGES_INVALID', message, parsed.error.issues);
+  return plainPages(parsed.data);
+}
+
+/** Write `part` of the draft, keeping the rest. */
+async function saveDraftPart(store, part) {
+  store.design.draft = { ...plainConfig(store.design?.draft), ...part };
+  store.design.draftUpdatedAt = new Date();
+  store.design.restoredFrom = null;
+  store.markModified('design.draft');
+  await store.save();
+  return store;
+}
+
+/**
+ * S6c. Save the header and footer menus to the draft (each the whole list, in
+ * order). Shoppers see them once the seller publishes.
+ */
+export async function saveNavigation(sellerId, input, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  const navigation = await checkedNavigation(store, input, {
+    message: 'Some menu links need attention.',
+  });
+  const before = plainConfig(store.design?.draft).navigation;
+  await saveDraftPart(store, { navigation });
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_DESIGN_UPDATED,
+    resourceId: store._id,
+    message: `Store menus draft saved (header ${navigation.header.length}, footer ${navigation.footer.length} links)`,
+    before: { header: before.header.length, footer: before.footer.length },
+    after: { header: navigation.header.length, footer: navigation.footer.length },
+  });
+  return store;
+}
+
+/** S6c. Save the About page to the draft (null removes it). */
+export async function savePages(sellerId, input, { actorId = null, req } = {}) {
+  const store = await storeFor(sellerId);
+  const pages = checkedPages(input, { message: 'The page needs attention.' });
+  const hadAbout = Boolean(plainConfig(store.design?.draft).pages.about);
+  await saveDraftPart(store, { pages });
+
+  await audit({
+    req,
+    actor: actorId,
+    seller: sellerId,
+    action: AUDIT_ACTIONS.STORE_DESIGN_UPDATED,
+    resourceId: store._id,
+    message: pages.about
+      ? 'Store About page draft saved'
+      : 'Store About page removed from the draft',
+    before: { about: hadAbout },
+    after: { about: Boolean(pages.about) },
+  });
+  return store;
 }
 
 /**
@@ -297,9 +407,15 @@ function shopperTheme(theme) {
 export async function previewForOwner(sellerId) {
   const store = await storeFor(sellerId);
   const draft = plainConfig(store.design?.draft);
+  const pages = pageAvailability(store, draft.pages);
   return {
-    store: toPublicJSON(store, { theme: shopperTheme(draft.theme) }),
-    sections: await renderSections(store, draft.homepage.sections),
+    store: toPublicJSON(store, {
+      theme: shopperTheme(draft.theme),
+      navigation: await renderNavigation(store, draft.navigation, { pages }),
+    }),
+    sections: await renderSections(store, draft.homepage.sections, { pages }),
+    // S6c. The draft About page, as its page would show it.
+    about: renderAbout(draft.pages),
     status: store.status,
     hasUnpublishedChanges: store.design?.published
       ? !sameConfig(draft, store.design.published)
@@ -343,6 +459,13 @@ export async function publishDesign(sellerId, { actorId = null, req } = {}) {
   // picture they name may have gone since the draft was saved.
   draft.homepage.sections = await checkedSections(store, draft.homepage.sections, {
     message: 'Some sections need attention before you publish.',
+  });
+  // S6c. The menus and the About page, checked again too.
+  draft.navigation = await checkedNavigation(store, draft.navigation, {
+    message: 'Some menu links need attention before you publish.',
+  });
+  draft.pages = checkedPages(draft.pages, {
+    message: 'The About page needs attention before you publish.',
   });
   if (store.design?.published && sameConfig(draft, store.design.published)) return store;
 
@@ -510,7 +633,32 @@ export function publicTheme(store, { builderOn }) {
  */
 export async function publicSections(store, { builderOn }) {
   if (!builderOn || !store?.design?.published) return null;
-  return renderSections(store, plainConfig(store.design.published).homepage.sections);
+  const published = plainConfig(store.design.published);
+  return renderSections(store, published.homepage.sections, {
+    pages: pageAvailability(store, published.pages),
+  });
+}
+
+/**
+ * S6c. The PUBLISHED menus, drawn for shoppers, while `storeBuilder` is on
+ * (the default menus, with the platform's policy links, until a design is
+ * published). Otherwise null: the store page keeps its S4 look, with no menus.
+ */
+export async function publicNavigation(store, { builderOn }) {
+  if (!builderOn || !store) return null;
+  const published = plainConfig(store.design?.published ?? {});
+  return renderNavigation(store, published.navigation, {
+    pages: pageAvailability(store, published.pages),
+  });
+}
+
+/**
+ * S6c. The PUBLISHED pages for shoppers, while `storeBuilder` is on (no About
+ * page until a design with one is published); null when the builder is off.
+ */
+export function publicPages(store, { builderOn }) {
+  if (!builderOn || !store) return null;
+  return plainConfig(store.design?.published ?? {}).pages;
 }
 
 export const storeDesignService = Object.freeze({
@@ -530,6 +678,10 @@ export const storeDesignService = Object.freeze({
   uploadSectionImage,
   previewForOwner,
   publicSections,
+  saveNavigation,
+  savePages,
+  publicNavigation,
+  publicPages,
 });
 
 export default storeDesignService;

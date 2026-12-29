@@ -4,7 +4,8 @@ import { Stack, useRouter } from 'expo-router';
 import { ProductQuickView } from '../../src/components/ProductQuickView';
 import type { ProductDTO } from '../../src/api/types';
 import { StoreHeader } from '../../src/features/stores/StoreHeader';
-import { StoreSections } from '../../src/features/stores/StoreSections';
+import { StoreFooter, StoreMenu } from '../../src/features/stores/StoreNav';
+import { RichText, StoreSections } from '../../src/features/stores/StoreSections';
 import { StoreThemeProvider } from '../../src/features/stores/storeTheme';
 import { useStoreDraftPreview } from '../../src/features/stores/useStoreDesign';
 import { Alert, AppText, Button, Skeleton, colors, radius, spacing } from '../../src/ui';
@@ -50,6 +51,14 @@ export default function StorePreviewScreen() {
           onPress={() => router.push('/vendor/store-sections' as never)}
           testID="store-preview-edit"
         />
+        <Button
+          title="Edit menus"
+          size="sm"
+          variant="ghost"
+          fullWidth={false}
+          onPress={() => router.push('/vendor/store-navigation' as never)}
+          testID="store-preview-edit-menus"
+        />
       </View>
       <ScrollView
         contentContainerStyle={styles.content}
@@ -71,6 +80,7 @@ export default function StorePreviewScreen() {
           <StoreThemeProvider theme={preview.data.store.theme}>
             <View style={{ gap: spacing.lg }}>
               <StoreHeader store={preview.data.store} />
+              <StoreMenu navigation={preview.data.store.navigation} preview />
               {preview.data.sections.length ? (
                 <StoreSections
                   sections={preview.data.sections}
@@ -87,6 +97,16 @@ export default function StorePreviewScreen() {
               <AppText variant="caption" color={colors.muted}>
                 On your live page, all your products on sale are listed below these sections.
               </AppText>
+              {preview.data.about ? (
+                <View style={styles.about} testID="store-preview-about">
+                  <AppText variant="caption" color={colors.muted}>
+                    Your About page
+                  </AppText>
+                  <AppText variant="heading">{preview.data.about.heading ?? 'About us'}</AppText>
+                  <RichText text={preview.data.about.body} />
+                </View>
+              ) : null}
+              <StoreFooter navigation={preview.data.store.navigation} storeName={preview.data.store.name} preview />
             </View>
             <ProductQuickView product={quickView} onClose={() => setQuickView(null)} />
           </StoreThemeProvider>
@@ -106,4 +126,5 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.warningBorder,
   },
   content: { padding: PADDING, gap: spacing.md, paddingBottom: spacing.xxl },
+  about: { gap: spacing.sm, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.border, borderRadius: radius.md, padding: spacing.md },
 });

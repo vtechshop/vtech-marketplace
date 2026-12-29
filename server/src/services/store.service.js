@@ -524,7 +524,7 @@ export async function findPublicBySlug(input) {
  * S6b. `sections` is the published home page, drawn (storeSections.js), or
  * null: the page then shows the store's products as before.
  */
-export function toPublicJSON(store, { theme = null, sections = null } = {}) {
+export function toPublicJSON(store, { theme = null, sections = null, navigation = null } = {}) {
   const contact = store.contact ?? {};
   const address = contact.showAddress
     ? {
@@ -553,6 +553,8 @@ export function toPublicJSON(store, { theme = null, sections = null } = {}) {
     publishedAt: store.publishedAt ?? null,
     theme,
     sections,
+    // S6c. The header and footer menus (null while the store builder is off).
+    navigation,
   };
 }
 

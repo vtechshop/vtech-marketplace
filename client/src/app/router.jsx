@@ -50,6 +50,10 @@ const ProductList = lazy(() => import('@/pages/ProductList'));
 const Categories = lazy(() => import('@/pages/Categories'));
 const StorePage = lazy(() => import('@/pages/StorePage'));
 const StoreProductPage = lazy(() => import('@/pages/StoreProductPage'));
+// SaaS S6c. A store's every product, its collections, and its About and Contact pages.
+const StoreCatalogPage = lazy(() => import('@/pages/StorePage').then((module) => ({ default: module.StoreCatalogPage })));
+const StoreCollectionPage = lazy(() => import('@/pages/StoreCollectionPage'));
+const StoreInfoPage = lazy(() => import('@/pages/StoreInfoPage'));
 const StoresDirectory = lazy(() => import('@/pages/StoresDirectory'));
 const ProductDetail = lazy(() => import('@/pages/ProductDetail'));
 const Cart = lazy(() => import('@/pages/Cart'));
@@ -109,6 +113,9 @@ const VendorStoreDesign = lazy(() => import('@/pages/vendor/VendorStoreDesign'))
 const VendorStoreSections = lazy(() => import('@/pages/vendor/VendorStoreSections'));
 const VendorStoreCollections = lazy(() => import('@/pages/vendor/VendorStoreCollections'));
 const VendorStorePreview = lazy(() => import('@/pages/vendor/VendorStorePreview'));
+// SaaS S6c. The store's header and footer menus, and its About page.
+const VendorStoreNavigation = lazy(() => import('@/pages/vendor/VendorStoreNavigation'));
+const VendorStorePages = lazy(() => import('@/pages/vendor/VendorStorePages'));
 const VendorProducts = lazy(() => import('@/pages/vendor/VendorProducts'));
 const VendorProductEditor = lazy(() => import('@/pages/vendor/VendorProductEditor'));
 const VendorInventory = lazy(() => import('@/pages/vendor/VendorInventory'));
@@ -194,7 +201,10 @@ export const router = createBrowserRouter([
       // SaaS S4a. A seller's published store. Public; the API decides what is shown.
       { path: 'store/:slug', element: withSuspense(StorePage) },
       // S4b. A store's product by its handle, and the store directory (own switch).
+      { path: 'store/:slug/products', element: withSuspense(StoreCatalogPage) },
       { path: 'store/:slug/products/:ref', element: withSuspense(StoreProductPage) },
+      { path: 'store/:slug/collections/:ref', element: withSuspense(StoreCollectionPage) },
+      { path: 'store/:slug/pages/:page', element: withSuspense(StoreInfoPage) },
       { path: 'stores', element: withSuspense(StoresDirectory) },
       { path: 'forbidden', element: withSuspense(Forbidden) },
       // Legal pages are read before an account exists, so they are never behind one.
@@ -333,6 +343,8 @@ export const router = createBrowserRouter([
                   { path: 'vendor/store/sections', element: withSuspense(VendorStoreSections) },
                   { path: 'vendor/store/collections', element: withSuspense(VendorStoreCollections) },
                   { path: 'vendor/store/preview', element: withSuspense(VendorStorePreview) },
+                  { path: 'vendor/store/navigation', element: withSuspense(VendorStoreNavigation) },
+                  { path: 'vendor/store/pages', element: withSuspense(VendorStorePages) },
                 ],
               },
             ],

@@ -26,17 +26,23 @@ export type TrustBadgeKey = 'freeDelivery' | 'replacement' | 'cashOnDelivery';
 export type GridSource = 'newest' | 'category' | 'manual';
 
 /** A link as the seller sets it (by id), and as shoppers get it (resolved). */
+export type StorePageKey = 'about' | 'contact';
 export type SectionLink =
   | { kind: 'storeHome' }
+  | { kind: 'catalog' }
   | { kind: 'product'; productId: string }
-  | { kind: 'storeSearch'; q: string };
+  | { kind: 'storeSearch'; q: string }
+  | { kind: 'collection'; collectionId: string }
+  | { kind: 'page'; page: StorePageKey };
 export interface ResolvedLink {
-  kind: 'storeHome' | 'product' | 'storeSearch';
+  kind: SectionLink['kind'];
   href: string;
-  /** product: its store handle (or id). */
+  /** product or collection: its store handle (or id). */
   ref?: string;
   /** storeSearch: the words. */
   q?: string;
+  /** page: which one. */
+  page?: StorePageKey;
 }
 
 export interface SectionImage {
@@ -72,7 +78,26 @@ export const SECTION_LIMITS = {
   faqAnswerMax: 600,
 } as const;
 
-export const COLLECTION_LIMITS = { titleMin: 2, titleMax: 60, descriptionMax: 300, productsMax: 50, perStore: 20 } as const;
+export const COLLECTION_LIMITS = { titleMin: 2, titleMax: 60, descriptionMax: 300, productsMax: 50, perStore: 20, handleMax: 60 } as const;
+
+/** S6c. What a collection holds: products the seller picks, or a whole category. */
+export type CollectionKind = 'MANUAL' | 'CATEGORY';
+export const COLLECTION_KINDS: { value: CollectionKind; label: string }[] = [
+  { value: 'MANUAL', label: 'Products I pick' },
+  { value: 'CATEGORY', label: 'Everything in a category' },
+];
+
+/** S6c. A collection's web address: lowercase letters, numbers, single hyphens (the server checks again). */
+export const HANDLE_PATTERN = /^[a-z0-9](?:[a-z0-9]|-(?!-)){0,58}[a-z0-9]$|^[a-z0-9]$/;
+
+/** S6c. The header and footer menus, and the About page (the website's NAVIGATION_LIMITS). */
+export const NAVIGATION_LIMITS = { headerMax: 8, footerMax: 12, labelMax: 30, aboutHeadingMax: 80, aboutBodyMax: 5000 } as const;
+
+/** S6c. The store's own pages a link can lead to. */
+export const PAGE_OPTIONS: { value: StorePageKey; label: string }[] = [
+  { value: 'about', label: 'About' },
+  { value: 'contact', label: 'Contact' },
+];
 
 export const SECTION_TYPES: { type: SectionType; label: string; description: string }[] = [
   { type: 'hero', label: 'Hero', description: 'A big heading, a picture and a button at the top of your page.' },
@@ -107,9 +132,32 @@ export const GRID_SOURCES: { value: GridSource; label: string }[] = [
 export const LINK_KINDS: { value: '' | SectionLink['kind']; label: string }[] = [
   { value: '', label: 'No link' },
   { value: 'storeHome', label: 'Store home' },
+  { value: 'catalog', label: 'All products' },
   { value: 'product', label: 'A product' },
+  { value: 'collection', label: 'A collection' },
+  { value: 'page', label: 'About or Contact' },
   { value: 'storeSearch', label: 'A search' },
 ];
+
+/** S6c. A link of this kind with nothing chosen yet (null for "No link"). The website's `emptyLink`. */
+export function emptyLink(kind: '' | SectionLink['kind']): SectionLink | null {
+  switch (kind) {
+    case 'storeHome':
+      return { kind: 'storeHome' };
+    case 'catalog':
+      return { kind: 'catalog' };
+    case 'product':
+      return { kind: 'product', productId: '' };
+    case 'collection':
+      return { kind: 'collection', collectionId: '' };
+    case 'page':
+      return { kind: 'page', page: 'about' };
+    case 'storeSearch':
+      return { kind: 'storeSearch', q: '' };
+    default:
+      return null;
+  }
+}
 
 /** What a newly added section starts with. */
 export function newSettings(type: SectionType): Record<string, any> {

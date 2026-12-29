@@ -10,6 +10,7 @@ import { Skeleton } from '@/components/ui/Skeleton';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ProductPicker } from '@/features/vendor/ProductPicker';
+import { StoreLinkField } from '@/features/stores/StoreLinkField';
 import { useCategories } from '@/features/vendor/useVendorProducts';
 import {
   usePublishStoreDesign,
@@ -20,7 +21,6 @@ import {
 } from '@/features/stores/useStoreDesign';
 import {
   GRID_SOURCES,
-  LINK_KINDS,
   SECTION_LABELS,
   SECTION_LIMITS as L,
   SECTION_TYPES,
@@ -430,7 +430,7 @@ function SectionForm({ section, onChange, productNames, rememberName }) {
               data-testid="field-cta-label"
             />
             {s.cta && (
-              <LinkField
+              <StoreLinkField
                 link={s.cta.link}
                 required
                 onChange={(link) => set({ cta: { ...s.cta, link } })}
@@ -486,7 +486,7 @@ function SectionForm({ section, onChange, productNames, rememberName }) {
       return (
         <>
           <ImageField label="Picture" image={s.image} onChange={(image) => set({ image })} withAlt />
-          <LinkField link={s.link} onChange={(link) => set({ link })} productNames={productNames} rememberName={rememberName} />
+          <StoreLinkField link={s.link} onChange={(link) => set({ link })} productNames={productNames} rememberName={rememberName} />
         </>
       );
     case 'testimonials':
@@ -669,49 +669,6 @@ const swap = (list, a, b) => {
   [next[a], next[b]] = [next[b], next[a]];
   return next;
 };
-
-function LinkField({ link, onChange, productNames, rememberName, required = false }) {
-  const kind = link?.kind ?? '';
-  const kinds = required ? LINK_KINDS.filter((entry) => entry.value) : LINK_KINDS;
-  return (
-    <div className="flex flex-col gap-3">
-      <Select
-        label="Link to"
-        value={kind}
-        onChange={(e) => {
-          const next = e.target.value;
-          if (!next) onChange(null);
-          else if (next === 'storeHome') onChange({ kind: 'storeHome' });
-          else if (next === 'product') onChange({ kind: 'product', productId: '' });
-          else onChange({ kind: 'storeSearch', q: '' });
-        }}
-        options={kinds}
-        data-testid="field-link-kind"
-      />
-      {kind === 'product' && (
-        <ProductPicker
-          label="Product"
-          channel="B2C"
-          value={link.productId ? (productNames[link.productId]?.name ?? link.productId) : undefined}
-          onChange={(id, product) => {
-            rememberName(id, product);
-            onChange({ kind: 'product', productId: id ?? '' });
-          }}
-        />
-      )}
-      {kind === 'storeSearch' && (
-        <Input
-          label="Search words"
-          value={link.q}
-          maxLength={L.searchTermMax}
-          onChange={(e) => onChange({ kind: 'storeSearch', q: e.target.value })}
-          hint="Opens your store’s search with these words."
-          data-testid="field-link-q"
-        />
-      )}
-    </div>
-  );
-}
 
 function ImageField({ label, image, onChange, withAlt = true }) {
   const upload = useUploadSectionImage();

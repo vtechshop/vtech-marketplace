@@ -12,6 +12,8 @@ import {
   collectionParamsSchema,
   createCollectionSchema,
   sectionsBodySchema,
+  navigationBodySchema,
+  pagesBodySchema,
   updateCollectionSchema,
   mediaBodySchema,
   mediaKindParamsSchema,
@@ -138,10 +140,23 @@ design.post(
   verifyImageContent,
   controller.uploadSectionImage,
 );
+// SaaS S6c. The header and footer menus, and the About page.
+design.put(
+  '/navigation',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: navigationBodySchema }),
+  controller.saveNavigation,
+);
+design.put(
+  '/pages',
+  authorize(PERMISSIONS.STORE_MANAGE),
+  validate({ body: pagesBodySchema }),
+  controller.savePages,
+);
 // The DRAFT drawn as shoppers would see it. The owner's own, by token.
 design.get('/preview', authorize(PERMISSIONS.STORE_READ_OWN), controller.previewDesign);
 
-// SaaS S6b. Hand-picked collections, for the Featured collection section.
+// SaaS S6b. Collections, for the Featured collection section (S6c: and their own pages).
 design.get('/collections', authorize(PERMISSIONS.STORE_READ_OWN), controller.listCollections);
 design.post(
   '/collections',
