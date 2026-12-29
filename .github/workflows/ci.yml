@@ -151,11 +151,12 @@ jobs:
   e2e:
     name: Browser E2E
     runs-on: ubuntu-latest
-    # The suite runs serially (one worker, one seeded database): 262 tests took
-    # about 31 minutes on a hosted runner, behind well under a minute of setup
-    # and stack boot. 30 minutes cancelled passing runs before the last specs;
-    # 75 leaves room for the suite to grow and for a cache-miss browser download.
-    timeout-minutes: 75
+    # The suite runs serially (one worker, one seeded database). It has grown to
+    # about 69 minutes on a hosted runner (PR #48), so 75 no longer left room for
+    # a slow runner or a cache-miss browser download. 30 minutes cancelled
+    # passing runs before the last specs; 120 leaves room to grow and still stops
+    # a hang well short of the default six-hour cap.
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v4
