@@ -83,6 +83,7 @@ function Section({ section, slug, onQuickView, width }: SectionProps) {
           slug={slug}
           onQuickView={onQuickView}
           width={width}
+          viewAll={section.collection ?? null}
         />
       );
     case 'productGrid':
@@ -239,6 +240,7 @@ function ProductsSection({
   slug,
   onQuickView,
   width,
+  viewAll = null,
 }: {
   title: string | null;
   description?: string | null;
@@ -248,7 +250,10 @@ function ProductsSection({
   slug: string;
   onQuickView?: (product: ProductDTO, handle?: string) => void;
   width: number;
+  /** S6c. A featured collection leads to its own page. */
+  viewAll?: { ref: string; href: string } | null;
 }) {
+  const look = useStoreLook();
   const preview = useContext(PreviewContext);
   const router = useRouter();
   const { width: screen } = useWindowDimensions();
@@ -271,6 +276,13 @@ function ProductsSection({
   return (
     <View testID="store-section-products">
       {title ? <SectionTitle>{title}</SectionTitle> : null}
+      {viewAll ? (
+        <StoreLink link={{ kind: 'collection', href: viewAll.href, ref: viewAll.ref }} testID="store-section-view-all" label="View all">
+          <AppText variant="smallStrong" color={look.brand} style={{ marginBottom: spacing.sm }}>
+            View all →
+          </AppText>
+        </StoreLink>
+      ) : null}
       {description ? (
         <AppText variant="small" color={colors.muted} style={{ marginBottom: spacing.sm }}>
           {description}

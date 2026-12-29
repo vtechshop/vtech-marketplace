@@ -1,5 +1,6 @@
 import React from 'react';
-import { Linking, StyleSheet, View } from 'react-native';
+import { Linking, Pressable, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SizedImage } from '../../components/SizedImage';
 import { AppText, colors, radius, spacing } from '../../ui';
 import { useStoreLook } from './storeTheme';
@@ -10,10 +11,38 @@ import type { PublicStore } from './usePublicStore';
  * the seller chose to show, in the store's theme. Shared by the store screen
  * (app/store/[slug].tsx) and the owner's draft preview (S6b), so the preview
  * is drawn exactly as the live page is.
+ *
+ * S6c. `compact` (the store's inner screens: a collection, About, Contact,
+ * every product): just the logo and name, leading back to the store's home.
  */
-export function StoreHeader({ store }: { store: PublicStore }) {
+export function StoreHeader({ store, compact = false }: { store: PublicStore; compact?: boolean }) {
   const look = useStoreLook();
+  const router = useRouter();
   const { contact, branding } = store;
+  if (compact) {
+    return (
+      <Pressable
+        onPress={() => router.push(`/store/${encodeURIComponent(store.slug)}` as never)}
+        accessibilityRole="link"
+        accessibilityLabel={`${store.name}, store home`}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.md }}
+        testID="store-public"
+      >
+        {branding.logo ? (
+          <SizedImage
+            uri={branding.logo.url}
+            displayWidth={44}
+            style={[styles.logo, { width: 44, height: 44, borderRadius: look.radius.control }]}
+            contentFit="contain"
+            testID="store-public-logo"
+          />
+        ) : null}
+        <AppText variant="heading" style={{ fontFamily: look.headingFont, flex: 1 }} testID="store-public-name">
+          {store.name}
+        </AppText>
+      </Pressable>
+    );
+  }
   const address = contact.address
     ? [contact.address.line, contact.address.city, contact.address.state, contact.address.pincode].filter(Boolean).join(', ')
     : null;

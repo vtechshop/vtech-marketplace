@@ -3,6 +3,9 @@ import { validate } from '../../middleware/validate.js';
 import { searchLimiter } from '../../middleware/rateLimiter.js';
 import * as controller from './stores.controller.js';
 import {
+  storeCollectionParamsSchema,
+  storeCollectionQuerySchema,
+  storePageParamsSchema,
   storeDirectoryQuerySchema,
   storeProductParamsSchema,
   storeProductsQuerySchema,
@@ -38,5 +41,13 @@ router.get(
   validate({ params: storeProductParamsSchema }),
   controller.getProduct,
 );
+// SaaS S6c. A collection's page, and the store's About and Contact pages.
+router.get(
+  '/:slug/collections/:ref',
+  searchLimiter,
+  validate({ params: storeCollectionParamsSchema, query: storeCollectionQuerySchema }),
+  controller.getCollection,
+);
+router.get('/:slug/pages/:page', validate({ params: storePageParamsSchema }), controller.getPage);
 
 export default router;

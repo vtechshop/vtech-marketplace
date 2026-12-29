@@ -303,8 +303,21 @@ export async function resolveCategoryScope(categoryId) {
  * Starts from the buyer visibility filter — channel, sellable status, and no
  * suspended sellers — and only narrows.
  */
-async function buildFilter({ query, categoryIds, brand, sellerId }) {
+async function buildFilter({ query, categoryIds, brand, sellerId, productIds }) {
   const filter = await productService.buildBuyerVisibilityFilter({ channel: CHANNEL });
+
+  /**
+   * SaaS S6c. Only these products (a store collection's picks). Server-side
+   * callers only: the public search schema is strict and has no such field.
+   * It only narrows; every visibility rule above still applies.
+   */
+  if (Array.isArray(productIds)) {
+    filter._id = {
+      $in: productIds
+        .filter((id) => mongoose.isValidObjectId(id))
+        .map((id) => new mongoose.Types.ObjectId(String(id))),
+    };
+  }
 
   if (categoryIds?.length) {
     filter.category = { $in: categoryIds };
@@ -364,6 +377,7 @@ export async function searchProducts({
   category,
   brand,
   sellerId,
+  productIds,
   minPrice,
   maxPrice,
   inStockOnly = false,
@@ -385,6 +399,7 @@ export async function searchProducts({
     categoryIds: scope?.ids,
     brand,
     sellerId,
+    productIds,
   });
 
   const pipeline = [

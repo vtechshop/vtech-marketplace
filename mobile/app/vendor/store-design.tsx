@@ -125,6 +125,24 @@ export default function StoreDesignScreen() {
                 variant="smallStrong"
                 color={colors.primary}
                 accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-navigation' as never)}
+                testID="design-navigation-link"
+              >
+                Menus
+              </AppText>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-pages' as never)}
+                testID="design-pages-link"
+              >
+                About page
+              </AppText>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
                 onPress={() => router.push('/vendor/store-preview' as never)}
                 testID="design-preview-link"
               >

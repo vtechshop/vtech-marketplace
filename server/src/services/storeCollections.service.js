@@ -1,9 +1,12 @@
 import Store from '../models/Store.js';
 import StoreCollection from '../models/StoreCollection.js';
 import Product from '../models/Product.js';
+import Category from '../models/Category.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
-import { STORE_COLLECTION_LIMITS } from '../constants/storeSections.js';
+import { STORE_COLLECTION_KINDS, STORE_COLLECTION_LIMITS } from '../constants/storeSections.js';
 import { recordAudit } from './auditLog.service.js';
+import { handleFromTitle, isValidHandle, uniqueHandle } from './storeCollectionHandles.js';
+import { searchProducts } from './search.service.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 
@@ -18,8 +21,13 @@ import logger from '../config/logger.js';
  * seller can never read, change or use another's collection, and no product
  * of another seller can be put in one.
  *
- * A collection used by a section (draft or published) cannot be deleted:
- * the seller removes it from their page first.
+ * A collection used by a section or a menu link (draft or published) cannot
+ * be deleted: the seller removes it from their page first.
+ *
+ * S6c. Every collection has a handle, its web address, unique in the store:
+ * made from the title unless the seller chooses one. A CATEGORY collection
+ * names one active platform category and holds no picked products. A hidden
+ * collection is kept but shown nowhere.
  */
 
 const audit = (entry) =>
@@ -38,6 +46,64 @@ async function storeFor(sellerId) {
 
 const notFound = () =>
   ApiError.notFound('That collection does not exist.', { code: 'COLLECTION_NOT_FOUND' });
+
+const { MANUAL, CATEGORY } = STORE_COLLECTION_KINDS;
+
+/** The store's other handles. */
+async function takenHandles(sellerId, exceptId = null) {
+  const rows = await StoreCollection.find({
+    seller: sellerId,
+    handle: { $type: 'string' },
+    ...(exceptId && { _id: { $ne: exceptId } }),
+  })
+    .select('handle')
+    .lean();
+  return new Set(rows.map((row) => row.handle));
+}
+
+const handleTaken = () =>
+  ApiError.validation('Another collection already uses this web address.', [
+    { field: 'body.handle', message: 'Another collection already uses this web address.' },
+  ]);
+
+/**
+ * The handle to store: the one the seller chose (refused if badly formed or
+ * another collection has it), or one made from the title.
+ */
+async function chooseHandle(sellerId, { handle, title }, exceptId = null) {
+  const taken = await takenHandles(sellerId, exceptId);
+  if (handle) {
+    if (!isValidHandle(handle)) {
+      throw ApiError.validation('That web address cannot be used.', [
+        {
+          field: 'body.handle',
+          message: 'Use lowercase letters, numbers and single hyphens.',
+        },
+      ]);
+    }
+    if (taken.has(handle)) throw handleTaken();
+    return handle;
+  }
+  return uniqueHandle(handleFromTitle(title), taken);
+}
+
+/** A category a collection may follow: one that exists and is active. */
+async function activeCategory(categoryId) {
+  const category = categoryId
+    ? await Category.findOne({ _id: categoryId, isActive: { $ne: false } })
+        .select('_id')
+        .lean()
+    : null;
+  if (!category) {
+    throw ApiError.validation('Choose a category.', [
+      { field: 'body.categoryId', message: 'That category is not available.' },
+    ]);
+  }
+  return category._id;
+}
+
+/** A duplicate handle written at the same moment by another request. */
+const isDuplicateHandle = (error) => error?.code === 11000 && /handle/.test(error.message ?? '');
 
 async function collectionFor(sellerId, collectionId) {
   const collection = await StoreCollection.findOne({ _id: collectionId, seller: sellerId });
@@ -73,6 +139,10 @@ async function ownProducts(sellerId, productIds) {
 /** What the editor shows: the collection, with its products' names and pictures. */
 export async function toCollectionJSON(collection, { withProducts = true } = {}) {
   const ids = (collection.products ?? []).map(String);
+  const kind = collection.kind ?? MANUAL;
+  const category = collection.category
+    ? await Category.findById(collection.category).select('name isActive').lean()
+    : null;
   let products = [];
   if (withProducts && ids.length) {
     const rows = await Product.find({ _id: { $in: ids }, seller: collection.seller })
@@ -91,6 +161,14 @@ export async function toCollectionJSON(collection, { withProducts = true } = {})
   }
   return {
     id: String(collection._id),
+    // S6c. Its web address: the handle (or the id, before migration 040).
+    handle: collection.handle ?? null,
+    ref: collection.handle || String(collection._id),
+    kind,
+    category: category
+      ? { id: String(category._id), name: category.name, active: category.isActive !== false }
+      : null,
+    visible: collection.visible !== false,
     title: collection.title,
     description: collection.description ?? '',
     productIds: ids,
@@ -121,15 +199,28 @@ export async function createCollection(sellerId, input, { actorId = null, req } 
       { code: 'COLLECTIONS_FULL' },
     );
   }
-  const products = await ownProducts(sellerId, input.productIds);
-  const collection = await StoreCollection.create({
-    store: store._id,
-    seller: sellerId,
-    title: input.title,
-    description: input.description ?? '',
-    products,
-    createdBy: actorId,
-  });
+  const kind = input.kind ?? MANUAL;
+  const category = kind === CATEGORY ? await activeCategory(input.categoryId) : null;
+  const products = kind === MANUAL ? await ownProducts(sellerId, input.productIds) : [];
+  const handle = await chooseHandle(sellerId, input);
+  let collection;
+  try {
+    collection = await StoreCollection.create({
+      store: store._id,
+      seller: sellerId,
+      handle,
+      kind,
+      category,
+      visible: input.visible ?? true,
+      title: input.title,
+      description: input.description ?? '',
+      products,
+      createdBy: actorId,
+    });
+  } catch (error) {
+    if (isDuplicateHandle(error)) throw handleTaken();
+    throw error;
+  }
 
   await audit({
     req,
@@ -137,8 +228,11 @@ export async function createCollection(sellerId, input, { actorId = null, req } 
     seller: sellerId,
     action: AUDIT_ACTIONS.STORE_COLLECTION_CREATED,
     resourceId: collection._id,
-    message: `Store collection "${collection.title}" created with ${products.length} products`,
-    after: { title: collection.title, products: products.length },
+    message:
+      kind === CATEGORY
+        ? `Store collection "${collection.title}" created from a category`
+        : `Store collection "${collection.title}" created with ${products.length} products`,
+    after: { title: collection.title, handle, kind, products: products.length },
   });
   return collection;
 }
@@ -150,14 +244,48 @@ export async function updateCollection(
   { actorId = null, req } = {},
 ) {
   const collection = await collectionFor(sellerId, collectionId);
-  const before = { title: collection.title, products: collection.products.length };
+  const summary = () => ({
+    title: collection.title,
+    handle: collection.handle ?? null,
+    kind: collection.kind ?? MANUAL,
+    visible: collection.visible !== false,
+    products: collection.products.length,
+  });
+  const before = summary();
 
   if (input.title !== undefined) collection.title = input.title;
   if (input.description !== undefined) collection.description = input.description ?? '';
-  if (input.productIds !== undefined) {
-    collection.products = await ownProducts(sellerId, input.productIds);
+  if (input.visible !== undefined) collection.visible = input.visible;
+  // A handle changes only when the seller asks (a title change keeps the address).
+  if (input.handle !== undefined && input.handle !== collection.handle) {
+    collection.handle = await chooseHandle(
+      sellerId,
+      { handle: input.handle, title: collection.title },
+      collection._id,
+    );
+  } else if (!collection.handle) {
+    collection.handle = await chooseHandle(sellerId, { title: collection.title }, collection._id);
   }
-  await collection.save();
+
+  const kind = input.kind ?? collection.kind ?? MANUAL;
+  if (kind === CATEGORY) {
+    if (input.categoryId !== undefined || collection.kind !== CATEGORY || !collection.category) {
+      collection.category = await activeCategory(input.categoryId ?? collection.category);
+    }
+    collection.products = [];
+  } else {
+    collection.category = null;
+    if (input.productIds !== undefined) {
+      collection.products = await ownProducts(sellerId, input.productIds);
+    }
+  }
+  collection.kind = kind;
+  try {
+    await collection.save();
+  } catch (error) {
+    if (isDuplicateHandle(error)) throw handleTaken();
+    throw error;
+  }
 
   await audit({
     req,
@@ -167,18 +295,24 @@ export async function updateCollection(
     resourceId: collection._id,
     message: `Store collection "${collection.title}" updated`,
     before,
-    after: { title: collection.title, products: collection.products.length },
+    after: summary(),
   });
   return collection;
 }
 
-/** Is a section (draft or published) using this collection? */
+/** Is a section or a menu link (draft or published) using this collection? */
 function inUse(store, collectionId) {
+  const id = String(collectionId);
+  const linksHere = (link) => link?.kind === 'collection' && String(link.collectionId) === id;
   const uses = (config) =>
     (config?.homepage?.sections ?? []).some(
-      (section) =>
-        section.type === 'featuredCollection' &&
-        String(section.settings?.collectionId) === String(collectionId),
+      ({ type, settings }) =>
+        (type === 'featuredCollection' && String(settings?.collectionId) === id) ||
+        linksHere(settings?.cta?.link) ||
+        linksHere(settings?.link),
+    ) ||
+    [...(config?.navigation?.header ?? []), ...(config?.navigation?.footer ?? [])].some((item) =>
+      linksHere(item.link),
     );
   return uses(store.design?.draft) || uses(store.design?.published);
 }
@@ -190,7 +324,7 @@ export async function deleteCollection(sellerId, collectionId, { actorId = null,
   ]);
   if (inUse(store, collection._id)) {
     throw ApiError.conflict(
-      'This collection is on your store page. Remove its section, and publish, before deleting it.',
+      'This collection is on your store page or in a menu. Remove it there, and publish, before deleting it.',
       { code: 'COLLECTION_IN_USE' },
     );
   }
@@ -207,7 +341,80 @@ export async function deleteCollection(sellerId, collectionId, { actorId = null,
   });
 }
 
+/* ========================================================================== *
+ * S6c. Collection pages, as shoppers see them
+ * ========================================================================== */
+
+/**
+ * A store's collection by its handle, or by its id (collections made before
+ * migration 040 have no handle). Null when there is none, or it is hidden:
+ * the caller answers both with the same "not found".
+ */
+export async function findPublicCollection(store, ref) {
+  const value = String(ref ?? '')
+    .trim()
+    .toLowerCase();
+  if (!value) return null;
+  const or = [{ handle: value }];
+  if (/^[0-9a-f]{24}$/.test(value)) or.push({ _id: value });
+  const collection = await StoreCollection.findOne({ seller: store.seller, $or: or }).lean();
+  if (!collection || collection.visible === false) return null;
+  return collection;
+}
+
+/** How a collection page is sorted when the shopper has not chosen. */
+export const defaultCollectionSort = (collection) =>
+  (collection.kind ?? MANUAL) === CATEGORY ? 'newest' : 'featured';
+
+/**
+ * A page of a collection's products, by the shoppers' rules (on sale, retail,
+ * seller approved), through the store's own search. A hand-picked collection
+ * sorted `featured` keeps the seller's order; a category collection has no
+ * order of its own, so `featured` means newest.
+ */
+export async function publicCollectionProducts(store, collection, { sort, page = 1, limit = 24 }) {
+  const sellerId = store.seller;
+  if ((collection.kind ?? MANUAL) === CATEGORY) {
+    if (!collection.category) return { items: [], total: 0, page, limit, sort };
+    const result = await searchProducts({
+      sellerId,
+      category: String(collection.category),
+      sort: sort === 'featured' ? 'newest' : sort,
+      page,
+      limit,
+    });
+    return { items: result.items, total: result.total, page, limit, sort: result.sort };
+  }
+
+  const ids = (collection.products ?? []).map(String);
+  if (ids.length === 0) return { items: [], total: 0, page, limit, sort };
+  if (sort === 'featured') {
+    // At most `productsMax` picks: all of them, then the page, in the seller's order.
+    const all = await searchProducts({
+      sellerId,
+      productIds: ids,
+      sort: 'newest',
+      page: 1,
+      limit: STORE_COLLECTION_LIMITS.productsMax,
+    });
+    const byId = new Map(all.items.map((item) => [item.id, item]));
+    const ordered = ids.map((id) => byId.get(id)).filter(Boolean);
+    return {
+      items: ordered.slice((page - 1) * limit, page * limit),
+      total: ordered.length,
+      page,
+      limit,
+      sort: 'featured',
+    };
+  }
+  const result = await searchProducts({ sellerId, productIds: ids, sort, page, limit });
+  return { items: result.items, total: result.total, page, limit, sort: result.sort };
+}
+
 export const storeCollectionsService = Object.freeze({
+  findPublicCollection,
+  defaultCollectionSort,
+  publicCollectionProducts,
   toCollectionJSON,
   listCollections,
   getCollection,

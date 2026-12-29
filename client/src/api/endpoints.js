@@ -212,6 +212,9 @@ export const ENDPOINTS = Object.freeze({
     // S4b. One product by its store handle (or id); the directory (own switch).
     product: (slug, ref) => `/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(ref)}`,
     directory: '/stores',
+    // S6c. A collection's page (by handle, or id), and the About and Contact pages.
+    collection: (slug, ref) => `/stores/${encodeURIComponent(slug)}/collections/${encodeURIComponent(ref)}`,
+    page: (slug, page) => `/stores/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`,
   },
 
   affiliate: {
@@ -262,6 +265,9 @@ export const ENDPOINTS = Object.freeze({
         draftPreview: '/vendor/store/design/preview',
         collections: '/vendor/store/design/collections',
         collection: (id) => `/vendor/store/design/collections/${id}`,
+        // S6c. The header and footer menus, and the About page.
+        navigation: '/vendor/store/design/navigation',
+        pages: '/vendor/store/design/pages',
       },
     },
 

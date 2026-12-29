@@ -56,6 +56,11 @@ async function freshVendorStore(request) {
   }
   const cleared = await request.put(`${API}/vendor/store/design/sections`, { headers, data: { sections: [] } });
   expect(cleared.ok(), await cleared.text()).toBe(true);
+  // S6c. Menus can link to collections too: clear them (and the About page) first.
+  const menus = await request.put(`${API}/vendor/store/design/navigation`, { headers, data: { header: [], footer: [] } });
+  expect(menus.ok(), await menus.text()).toBe(true);
+  const pages = await request.put(`${API}/vendor/store/design/pages`, { headers, data: { about: null } });
+  expect(pages.ok(), await pages.text()).toBe(true);
   const published = await request.post(`${API}/vendor/store/design/publish`, { headers, data: {} });
   expect(published.ok(), await published.text()).toBe(true);
   const listed = await request.get(`${API}/vendor/store/design/collections`, { headers });

@@ -89,6 +89,13 @@ export function VendorStoreDesign() {
             <Link to="/vendor/store/sections" className="text-brand-700" data-testid="design-sections-link">
               Home page sections
             </Link>
+            {/* S6c. The menus and the About page. */}
+            <Link to="/vendor/store/navigation" className="text-brand-700" data-testid="design-navigation-link">
+              Menus
+            </Link>
+            <Link to="/vendor/store/pages" className="text-brand-700" data-testid="design-pages-link">
+              About page
+            </Link>
             <Link to="/vendor/store/preview" className="text-brand-700" data-testid="design-preview-link">
               Preview your draft
             </Link>

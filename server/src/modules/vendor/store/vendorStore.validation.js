@@ -1,7 +1,10 @@
 import { z } from 'zod';
 import { field, optionalFields, rules } from '../../shared/fields.validation.js';
 import { STORE_LIMITS, STORE_MEDIA_KINDS } from '../../../constants/stores.js';
-import { STORE_COLLECTION_LIMITS } from '../../../constants/storeSections.js';
+import {
+  STORE_COLLECTION_KIND_VALUES,
+  STORE_COLLECTION_LIMITS,
+} from '../../../constants/storeSections.js';
 import {
   HEX_COLOR_PATTERN,
   STORE_HEADING_FONTS,
@@ -101,6 +104,9 @@ export const revisionParamsSchema = z
 /** S6b. The home page's sections: the schema lives with the section rules. */
 export { sectionsBodySchema } from '../../../services/storeSections.js';
 
+/** S6c. The header and footer menus, and the About page: with the section rules too. */
+export { navigationBodySchema, pagesBodySchema } from '../../../services/storeSections.js';
+
 const objectId = z
   .string()
   .regex(/^[0-9a-fA-F]{24}$/, 'Invalid id')
@@ -133,23 +139,58 @@ const collectionFields = {
       STORE_COLLECTION_LIMITS.productsMax,
       `A collection holds at most ${STORE_COLLECTION_LIMITS.productsMax} products`,
     ),
+  // S6c. The web address; the service checks its form and that no other collection has it.
+  handle: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(1, 'Enter a web address')
+    .max(STORE_COLLECTION_LIMITS.handleMax),
+  kind: z.enum(STORE_COLLECTION_KIND_VALUES),
+  categoryId: objectId,
+  visible: z.boolean(),
 };
 
-/** S6b. A new hand-picked collection. The products are checked to be the seller's own. */
+/** A category collection follows its category: it takes no picked products. */
+const noPickedProductsForCategory = (value, ctx) => {
+  if (value.kind === 'CATEGORY' && value.productIds?.length) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['productIds'],
+      message: 'A category collection shows the category, not picked products',
+    });
+  }
+};
+
+/**
+ * S6b. A new collection. The products are checked to be the seller's own.
+ * S6c. Or a category collection (`kind: CATEGORY` with a `categoryId`), a
+ * chosen handle, and hidden from the start (`visible: false`).
+ */
 export const createCollectionSchema = z
   .object({
     title: collectionFields.title,
     description: collectionFields.description.optional(),
     productIds: collectionFields.productIds.default([]),
+    handle: collectionFields.handle.optional(),
+    kind: collectionFields.kind.optional(),
+    categoryId: collectionFields.categoryId.optional(),
+    visible: collectionFields.visible.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(noPickedProductsForCategory);
 
 export const updateCollectionSchema = z
   .object({
     title: collectionFields.title.optional(),
     description: collectionFields.description.optional(),
     productIds: collectionFields.productIds.optional(),
+    handle: collectionFields.handle.optional(),
+    kind: collectionFields.kind.optional(),
+    categoryId: collectionFields.categoryId.optional(),
+    visible: collectionFields.visible.optional(),
   })
-  .strict();
+  .strict()
+  .superRefine(noPickedProductsForCategory);
 
 export const collectionParamsSchema = z.object({ id: objectId }).strict();

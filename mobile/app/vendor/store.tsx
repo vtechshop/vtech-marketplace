@@ -356,6 +356,18 @@ function DesignCard() {
         testID="store-collections-link"
       />
       <Button
+        title="Menus"
+        variant="ghost"
+        onPress={() => router.push('/vendor/store-navigation' as never)}
+        testID="store-navigation-link"
+      />
+      <Button
+        title="About page"
+        variant="ghost"
+        onPress={() => router.push('/vendor/store-pages' as never)}
+        testID="store-pages-link"
+      />
+      <Button
         title="Preview your draft"
         variant="ghost"
         onPress={() => router.push('/vendor/store-preview' as never)}

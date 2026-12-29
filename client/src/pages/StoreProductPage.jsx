@@ -7,6 +7,7 @@ import { PageLoader } from '@/components/feedback/PageLoader';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { storeProductPath, usePublicStoreProduct } from '@/features/stores/usePublicStore';
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
+import { StoreFooter, StoreMenu } from '@/features/stores/StoreNav';
 import { ProductDetail } from '@/pages/ProductDetail';
 import { StoreNotFound } from '@/pages/StorePage';
 
@@ -60,15 +61,22 @@ export function StoreProductPage() {
   // S6a. The store's published theme, as on its home page.
   return (
     <StoreThemeProvider theme={store.theme} data-testid="store-theme">
-      <Container className="pt-4">
+      <Container className="flex flex-col gap-3 pt-4">
         <p className="text-sm text-muted" data-testid="store-product-store">
           Sold by{' '}
           <Link to={store.path} className="font-semibold" data-testid="store-product-store-link">
             {store.name}
           </Link>
         </p>
+        {/* S6c. The store's menu and footer, as on its other pages. */}
+        <StoreMenu navigation={store.navigation} />
       </Container>
       <ProductDetail productId={product.id} />
+      {store.navigation && (
+        <Container className="pb-8">
+          <StoreFooter navigation={store.navigation} storeName={store.name} />
+        </Container>
+      )}
     </StoreThemeProvider>
   );
 }

@@ -6,17 +6,21 @@ import {
   STORE_RADIUS_NAMES,
   STORE_THEME_PRESET_NAMES,
 } from '../constants/storeThemes.js';
-import { STORE_SECTIONS_MAX, STORE_SECTION_TYPES } from '../constants/storeSections.js';
+import {
+  STORE_NAVIGATION_LIMITS,
+  STORE_SECTIONS_MAX,
+  STORE_SECTION_TYPES,
+} from '../constants/storeSections.js';
 
 /**
  * SaaS S6a. A store page's design, as stored: the draft a seller edits, the
  * copy shoppers see, and every published revision use this one shape.
  *
- * S6a: the theme. S6b: the home page's sections. Navigation and pages arrive
- * in S6c; `strict: 'throw'` refuses them until then. Never HTML, never a URL.
+ * S6a: the theme. S6b: the home page's sections. S6c: the header and footer
+ * menus, and the About page. Never HTML, never a URL.
  *
- * A section's `settings` differ by type, so they are stored as given: they
- * are ALWAYS the output of the server's own validation
+ * A section's `settings` and a menu item's `link` differ by type, so they are
+ * stored as given: they are ALWAYS the output of the server's own validation
  * (services/storeSections.js), on every save, publish and restore.
  */
 
@@ -70,10 +74,49 @@ export const storeHomepageSchema = new Schema(
   { _id: false, strict: 'throw' },
 );
 
+/** S6c. One menu item: its words and a typed link (services/storeSections.js). */
+export const storeNavItemSchema = new Schema(
+  {
+    label: { type: String, required: true, maxlength: STORE_NAVIGATION_LIMITS.labelMax },
+    link: { type: Schema.Types.Mixed, required: true },
+  },
+  { _id: false, strict: 'throw', minimize: false },
+);
+
+const capped = (max, what) => ({
+  type: [storeNavItemSchema],
+  default: [],
+  validate: { validator: (value) => value.length <= max, message: `At most ${max} ${what}` },
+});
+
+export const storeNavigationSchema = new Schema(
+  {
+    header: capped(STORE_NAVIGATION_LIMITS.headerMax, 'header links'),
+    footer: capped(STORE_NAVIGATION_LIMITS.footerMax, 'footer links'),
+  },
+  { _id: false, strict: 'throw' },
+);
+
+/** S6c. The About page. Plain text with the same small formatting as a Rich text section. */
+export const storeAboutSchema = new Schema(
+  {
+    heading: { type: String, maxlength: STORE_NAVIGATION_LIMITS.aboutHeadingMax, default: null },
+    body: { type: String, required: true, maxlength: STORE_NAVIGATION_LIMITS.aboutBodyMax },
+  },
+  { _id: false, strict: 'throw' },
+);
+
+export const storePagesSchema = new Schema(
+  { about: { type: storeAboutSchema, default: null } },
+  { _id: false, strict: 'throw' },
+);
+
 export const storeConfigSchema = new Schema(
   {
     theme: { type: storeThemeSchema, default: () => ({}) },
     homepage: { type: storeHomepageSchema, default: () => ({}) },
+    navigation: { type: storeNavigationSchema, default: () => ({}) },
+    pages: { type: storePagesSchema, default: () => ({}) },
   },
   { _id: false, strict: 'throw' },
 );
