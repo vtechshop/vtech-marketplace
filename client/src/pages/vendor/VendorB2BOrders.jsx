@@ -14,6 +14,9 @@ import { useB2BOrders } from '@/features/b2b/useFulfillment';
 import { statusLabel, statusTone } from '@/features/orders/orderStatus';
 import { cn } from '@/lib/cn';
 import { DeliveryPartnerAction, DeliveryPartnerDialog } from '@/features/vendor/DeliveryPartner';
+import { buttonClassName } from '@/components/ui/buttonStyles';
+import { useAuth } from '@/features/auth/useAuth';
+import { PERMISSIONS } from '@/constants/roles';
 
 /**
  * The supplier's fulfilment queue.
@@ -103,6 +106,15 @@ export function VendorB2BOrders() {
     }
   };
 
+  /**
+   * "Bank Details" is a shortcut, not a second form: the payout destination is
+   * one per seller, for retail and wholesale alike, and lives on Earnings
+   * (/vendor/settlements) with its masking, verification and cooling-off. Shown
+   * only to whoever that page admits (SETTLEMENT_READ_OWN, as its route).
+   */
+  const { hasPermission } = useAuth();
+  const canSeeEarnings = hasPermission(PERMISSIONS.SETTLEMENT_READ_OWN);
+
   const [status, setStatus] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -129,7 +141,18 @@ export function VendorB2BOrders() {
               : 'Orders from accepted quotations. Payment is verified before an order reaches you.'}
           </p>
         </div>
-        <DeliveryPartnerAction onOpen={() => setPartnerOpen(true)} />
+        <div className="flex flex-wrap items-center gap-2">
+          {canSeeEarnings && (
+            <Link
+              to="/vendor/settlements#get-paid"
+              className={buttonClassName({ variant: 'secondary' })}
+              data-testid="bank-details-shortcut"
+            >
+              Bank Details
+            </Link>
+          )}
+          <DeliveryPartnerAction onOpen={() => setPartnerOpen(true)} />
+        </div>
       </header>
 
       <DeliveryPartnerDialog open={partnerOpen} onClose={closePartner} />

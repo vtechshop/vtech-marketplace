@@ -9,6 +9,7 @@ import { Modal } from '@/components/ui/Modal';
 import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useScrollToHash } from '@/hooks/useScrollToHash';
 import { formatMoney, formatRate } from '@/lib/money';
 import {
   useSellerBalance,
@@ -265,6 +266,9 @@ export function VendorSettlements() {
   const payouts = useSellerPayouts({ page: 1, limit: 10 });
   const requestPayout = useRequestSellerPayout();
 
+  // "Bank Details" on the Orders page links to #get-paid; land on that card once it exists.
+  useScrollToHash('get-paid', balanceQuery.isSuccess);
+
   if (balanceQuery.isPending) {
     return (
       <Container>
@@ -387,7 +391,12 @@ export function VendorSettlements() {
       )}
 
       {/* --- Payout --------------------------------------------------------- */}
-      <Card>
+      <Card
+        id="get-paid"
+        tabIndex={-1}
+        className="scroll-mt-24 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
+        data-testid="get-paid"
+      >
         <Card.Header title="Get paid" />
         <Card.Body className="flex flex-col gap-3">
           {destination ? (
