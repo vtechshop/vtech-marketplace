@@ -365,6 +365,9 @@ export const ENDPOINTS = Object.freeze({
     payouts: '/vendor/payouts',
     payoutById: (id) => `/vendor/payouts/${id}`,
     payoutDestination: '/vendor/payouts/destination',
+    // Cashfree Easy Split vendor onboarding: status, submit, re-check.
+    easySplit: '/vendor/payouts/easy-split',
+    easySplitRefresh: '/vendor/payouts/easy-split/refresh',
 
     // Phase M — typeahead for forms that used to want a raw ObjectId. The
     // picker lists only what this vendor owns; it authorises nothing.

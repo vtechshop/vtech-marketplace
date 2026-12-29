@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { EmptyState } from '@/components/feedback/EmptyState';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useScrollToHash } from '@/hooks/useScrollToHash';
+import { EasySplitOnboarding } from '@/features/settlement/EasySplitOnboarding';
 import { formatMoney, formatRate } from '@/lib/money';
 import {
   useSellerBalance,
@@ -440,6 +441,9 @@ export function VendorSettlements() {
           )}
 
           {requestPayout.isError && <Alert tone="danger">{requestPayout.error.message}</Alert>}
+
+          {/* Cashfree Easy Split registration; renders nothing where Easy Split is off. */}
+          <EasySplitOnboarding />
         </Card.Body>
         <Card.Footer>
           <Button disabled={!canRequest} onClick={openPayout}>

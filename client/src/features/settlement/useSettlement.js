@@ -44,6 +44,7 @@ export const settlementKeys = {
   payouts: (params) => ['settlement', 'payouts', params],
   payout: (id) => ['settlement', 'payout', id],
   destination: () => ['settlement', 'destination'],
+  easySplit: () => ['settlement', 'easySplit'],
   affiliateBalance: () => ['settlement', 'affiliate', 'balance'],
   affiliatePayouts: (params) => ['settlement', 'affiliate', 'payouts', params],
   affiliateDestination: () => ['settlement', 'affiliate', 'destination'],
@@ -141,6 +142,42 @@ export const useRequestSellerPayout = () =>
  */
 export const useSetSellerDestination = () =>
   useFinancialMutation((details) => api.put(ENDPOINTS.vendor.payoutDestination, details));
+
+/**
+ * Cashfree Easy Split vendor onboarding.
+ *
+ * `{ easySplit, enabled }`: the masked registration, and whether this
+ * deployment uses Easy Split at all (it does not on Razorpay). The account
+ * number is sent once by `useSubmitSellerEasySplit` and never comes back.
+ */
+export function useSellerEasySplit() {
+  return useQuery({
+    queryKey: settlementKeys.easySplit(),
+    queryFn: () => api.get(ENDPOINTS.vendor.easySplit),
+  });
+}
+
+/** Both answers carry the new masked record; it replaces the cached one. */
+function useEasySplitMutation(mutationFn) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn,
+    retry: 0,
+    onSuccess: (data) =>
+      queryClient.setQueryData(settlementKeys.easySplit(), (current) => ({
+        ...current,
+        easySplit: data.easySplit,
+      })),
+    // A refusal (already submitted elsewhere, say) means our copy is stale.
+    onError: () => queryClient.invalidateQueries({ queryKey: settlementKeys.easySplit() }),
+  });
+}
+
+export const useSubmitSellerEasySplit = () =>
+  useEasySplitMutation((details) => api.post(ENDPOINTS.vendor.easySplit, details));
+
+export const useRefreshSellerEasySplit = () =>
+  useEasySplitMutation(() => api.post(ENDPOINTS.vendor.easySplitRefresh, {}));
 
 /* -------------------------------------------------------------------------- *
  * Affiliate
