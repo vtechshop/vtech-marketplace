@@ -207,7 +207,8 @@ beforeEach(async () => {
 
 describe('placing a multi-seller cart', () => {
   it('is refused, writing nothing, when the switch is off — even for a client that can split', async () => {
-    flags.preview = [];
+    const off = await authed(admin.token).patch('/api/v1/admin/features/multiSellerCheckout').send({ enabled: false });
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
     platformSettingsService.invalidate();
     const alice = await vendorAccount();
     const bob = await vendorAccount();

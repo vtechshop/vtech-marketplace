@@ -6,6 +6,7 @@ import platformSettingsService from './platformSettings.service.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 import env from '../config/env.js';
+import Migration from '../models/Migration.js';
 
 /**
  * ==========================================================================
@@ -94,6 +95,22 @@ export async function setFeature(key, enabled, { actorId, req } = {}) {
     throw ApiError.conflict(`${entry.label} is not available yet, so it cannot be switched on.`, {
       code: 'FEATURE_NOT_AVAILABLE',
     });
+  }
+
+  /**
+   * A switch whose feature depends on a migration (indexes that its safety
+   * relies on) cannot be turned on in production before that migration has
+   * been applied there. Turning it OFF is always allowed. Elsewhere, test and
+   * development databases build their indexes on boot (`autoIndex`).
+   */
+  if (enabled === true && entry.requiresMigration && env.isProduction) {
+    const applied = await Migration.exists({ name: entry.requiresMigration });
+    if (!applied) {
+      throw ApiError.conflict(
+        `${entry.label} cannot be switched on until migration ${entry.requiresMigration} has been run.`,
+        { code: 'FEATURE_MIGRATION_PENDING' },
+      );
+    }
   }
 
   const settings = await PlatformSetting.current();

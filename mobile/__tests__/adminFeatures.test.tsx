@@ -50,7 +50,7 @@ const SWITCHES = [
   ['subscriptionPurchase', 'Subscription purchase', false, false],
   ['subscriptions.enforced', 'Subscription enforcement', false, false],
   ['storeStaff', 'Store staff', false, false],
-  ['multiSellerCheckout', 'Multi-seller checkout', false, false],
+  ['multiSellerCheckout', 'Multi-seller checkout', false, true],
   ['sponsorAds', 'Sponsor Ads', true, true],
   ['askAi', 'Ask AI', true, true],
 ] as const;
