@@ -13,15 +13,18 @@ import { BUSINESS, expectNothingInvented, expectOperatorContact } from '../legal
 
 const SECTIONS = [
   'Introduction',
+  'How the Marketplace and Payments Work',
   'Information We Collect',
   'Information You Provide',
   'Information Collected Through Use of the Platform',
   'How We Use Information',
-  'Orders, Payments and Transactions',
+  'Order and Transaction Information',
+  'Payment Information',
+  'Shipping and Delivery Information',
   'B2B and Marketplace Information',
   'Vendor and Affiliate Information',
   'Product Media and Uploaded Documents',
-  'Communications and Notifications',
+  'Support, Communications and Notifications',
   'Cookies and Similar Technologies',
   'Sharing of Information',
   'Service Providers / Third Parties',
@@ -63,7 +66,7 @@ test.describe('the Privacy Policy page', () => {
 
     const headings = await main(page).locator('article h2').allTextContents();
     expect(headings.map((text) => text.replace(/^\s*\d+\.\s*/, '').trim())).toEqual(SECTIONS);
-    // Numbered 1 to 20, in order.
+    // Numbered from 1, in order.
     expect(headings.map((text) => Number(text.match(/^\s*(\d+)\./)?.[1]))).toEqual(
       SECTIONS.map((_, index) => index + 1),
     );
@@ -158,6 +161,43 @@ test.describe('the Privacy Policy page', () => {
     expect(text).toContain('sets no advertising cookies and no analytics cookies');
     expect(text).toContain('the platform does not store them');
     expect(text).toContain('does not currently offer a way to delete your account yourself');
+  });
+
+  /**
+   * THE MARKETPLACE AND PAYMENT MODEL, as the owner set it (30 December 2026):
+   * no product-sale commission, vendor revenue from the annual platform fee,
+   * product payments through the payment provider, refunds borne by the vendor
+   * — and none of the claims the owner ruled out.
+   */
+  test('states the marketplace and payment model, and none of the claims it rules out', async ({ page }) => {
+    await page.goto('/privacy');
+    await settled(page);
+    const model = main(page).locator('article section#marketplace-model');
+    const operator = BUSINESS.operatorName;
+
+    for (const statement of [
+      `${operator} does not charge a product-sale commission to vendors`,
+      `${operator}’s revenue from vendors is based on the applicable annual platform fee.`,
+      'Product payments are processed through the applicable payment provider.',
+      'For marketplace orders involving multiple vendors, the payment provider may allocate the relevant amounts to the respective vendors',
+      'Product refunds are handled and financially borne by the relevant vendor, subject to applicable law and the payment provider’s settlement/refund rules.',
+      `To the maximum extent permitted by applicable law, ${operator} acts as a marketplace/platform and does not assume the vendor’s contractual responsibility for the sale, quality, fulfilment, delivery, return or refund of vendor products.`,
+      'Nothing in this Privacy Policy removes any rights or protections that you have under applicable law and that cannot legally be excluded.',
+    ]) {
+      await expect(model).toContainText(statement);
+    }
+    await expect(model.getByRole('link', { name: 'Refund Policy' })).toHaveAttribute('href', '/refund-policy');
+    await expect(main(page).locator('section#payment-information')).toContainText(
+      'Payment processing is performed by third-party payment providers, and is subject to their own terms and privacy policies.',
+    );
+
+    const text = (await main(page).innerText()).toLowerCase();
+    expect(text).not.toMatch(/\b\d+ ?% (commission|of (the )?(goods|sale|order))/);
+    expect(text).not.toContain('guarantees every vendor refund');
+    expect(text).not.toMatch(/receives all (customer )?(product )?payments/);
+    expect(text).not.toMatch(/(we are|the platform is|vtech is) responsible for (vendor )?(delivery|product quality)/);
+    expect(text).not.toContain('from its own funds');
+    page.expectClean();
   });
 
   for (const width of WIDTHS) {
