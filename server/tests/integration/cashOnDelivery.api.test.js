@@ -427,11 +427,12 @@ describe('recording the cash', () => {
 
     await authed(seller.token).post(vendorCollect(orderId));
 
-    // Collection ran the same pipeline, once.
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBeGreaterThan(0);
-    const count = await SettlementLedgerEntry.countDocuments({ order: orderId });
-    await settlementService.recordEarningsForOrder(orderId);
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(count);
+    // Collection ran the same pipeline. The seller holds the cash and, with no
+    // product commission and no affiliate, owes nothing: nothing is written,
+    // and running it again writes nothing either.
+    const after = await settlementService.recordEarningsForOrder(orderId);
+    expect(after).toMatchObject({ created: false, reason: 'NOTHING_OWED' });
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(0);
   });
 });
 

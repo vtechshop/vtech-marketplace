@@ -69,7 +69,9 @@ const VENDOR_B2B = '/api/v1/vendor/b2b';
 const ADDRESSES = '/api/v1/customer/addresses';
 const PAYMENTS = '/api/v1/customer/payments';
 
-const FEE_BP = 1000; // 10%
+const FEE_BP = 1000; // 10% — the stored setting, which no longer decides anything
+/** What a product sale is actually charged: nothing (platformSettings.feeBasisPointsForChannel). */
+const PRODUCT_FEE_BP = 0;
 
 /* ========================================================================== *
  * Fixtures
@@ -296,10 +298,31 @@ describe('an order that was paid while nobody was listening', () => {
     expect(result.unrepaired).toBe(0);
   });
 
-  it('a referral that has since lapsed is not overridden: reported, not repaired', async () => {
+  /**
+   * LOCKED AT PAYMENT. The commission was decided when the payment opened, so
+   * a referral retired afterwards does not take it away: the sweep writes the
+   * commission the lost event would have written.
+   */
+  it('a referral that lapsed after the payment opened still earns the locked commission', async () => {
     const { buyer } = await referredBuyer();
-    const { orderId } = await order({ upTo: 'paid', buyer, before: { paid: lose.commission } });
-    // The referral's own sweep has retired it since the order was placed.
+    const { orderId, paymentId } = await order({ upTo: 'paid', buyer, before: { paid: lose.commission } });
+    await Referral.updateOne({ customer: buyer.user.id }, { $set: { status: REFERRAL_STATUS.EXPIRED } });
+
+    const result = await sweep();
+
+    const payment = await Payment.findById(paymentId);
+    expect(payment.affiliateCommission?.amount).toBeGreaterThan(0);
+    const commission = await Commission.findOne({ order: orderId });
+    expect(commission?.amount).toBe(payment.affiliateCommission.amount);
+    expect(result.repairs['commission.created']).toBe(1);
+    expect(result.unrepaired).toBe(0);
+  });
+
+  /** A payment opened before the lock existed keeps the old rule: reported, not repaired. */
+  it('a lapsed referral on an unlocked (older) payment is not overridden: reported, not repaired', async () => {
+    const { buyer } = await referredBuyer();
+    const { orderId, paymentId } = await order({ upTo: 'paid', buyer, before: { paid: lose.commission } });
+    await Payment.updateOne({ _id: paymentId }, { $set: { affiliateCommission: null, affiliateLockedAt: null } });
     await Referral.updateOne({ customer: buyer.user.id }, { $set: { status: REFERRAL_STATUS.EXPIRED } });
 
     const result = await sweep();
@@ -323,13 +346,13 @@ describe('an order that was delivered while nobody was listening', () => {
     const result = await sweep();
 
     expect(result.repairs['settlement.recorded']).toBe(1);
-    const fee = applyRate(gross, FEE_BP);
+    const fee = applyRate(gross, PRODUCT_FEE_BP);
     const earning = await SettlementLedgerEntry.findOne({ order: orderId, type: 'SELLER_EARNING' });
     const platformFee = await SettlementLedgerEntry.findOne({ order: orderId, type: 'PLATFORM_FEE' });
     expect(earning.amount).toBe(gross);
     expect(earning.direction).toBe('CREDIT');
-    expect(platformFee.amount).toBe(fee);
-    expect(platformFee.direction).toBe('DEBIT');
+    // No commission on a product sale.
+    expect(platformFee).toBeNull();
     expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - fee);
     await expectNoDrift(supplier.seller._id);
   });
@@ -367,7 +390,8 @@ describe('an order that was delivered while nobody was listening', () => {
     expect(result.repaired).toBe(1);
     expect(result.repairs).toMatchObject({ 'commission.created': 1, 'commission.approved': 1, 'settlement.recorded': 1 });
     expect((await Commission.findOne({ order: orderId })).status).toBe(COMMISSION_STATUS.APPROVED);
-    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - applyRate(gross, FEE_BP));
+    // No product commission; the seller funds the affiliate's.
+    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - (await Commission.findOne({ order: orderId })).amount);
   });
 
   it('an order that has moved past DELIVERED is not forced: reported, not repaired', async () => {
@@ -423,7 +447,7 @@ describe('an order with two sellers', () => {
     vi.restoreAllMocks();
 
     const firstBefore = await SettlementLedgerEntry.find({ order: orderId, seller: supplier.seller._id }).lean();
-    expect(firstBefore).toHaveLength(2);
+    expect(firstBefore).toHaveLength(1);
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: second.seller._id })).toBe(0);
 
     const result = await sweep();
@@ -431,9 +455,9 @@ describe('an order with two sellers', () => {
     expect(result.repairs['settlement.recorded']).toBe(1);
     const firstAfter = await SettlementLedgerEntry.find({ order: orderId, seller: supplier.seller._id }).lean();
     expect(firstAfter.map((entry) => String(entry._id)).sort()).toEqual(firstBefore.map((entry) => String(entry._id)).sort());
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: second.seller._id })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: second.seller._id })).toBe(1);
 
-    const net = lineSubtotal - applyRate(lineSubtotal, FEE_BP);
+    const net = lineSubtotal - applyRate(lineSubtotal, PRODUCT_FEE_BP);
     expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(net);
     expect((await SellerBalance.findOne({ seller: second.seller._id })).payable).toBe(net);
     await expectNoDrift(supplier.seller._id);
@@ -457,7 +481,7 @@ describe('an order with two sellers', () => {
 
     expect(first.failed).toBe(1);
     expect(first.failedOrders).toEqual([{ orderId: String(orderId), steps: ['settlement.earnings'] }]);
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: other })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: other })).toBe(1);
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: failing })).toBe(0);
 
     vi.restoreAllMocks();
@@ -465,8 +489,8 @@ describe('an order with two sellers', () => {
 
     expect(second_.failed).toBe(0);
     expect(second_.repairs['settlement.recorded']).toBe(1);
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: failing })).toBe(2);
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: other })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: failing })).toBe(1);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, seller: other })).toBe(1);
   });
 
   it('one order failing does not stop the next order being repaired', async () => {
@@ -488,10 +512,18 @@ describe('an order with two sellers', () => {
     expect(result.failedOrders).toHaveLength(1);
     expect(result.failedOrders[0].orderId).toBe(String(broken.orderId));
     expect(result.failedOrders[0].steps).toContain('commission.approve');
-    // The failing steps did not stop that order's settlement, nor the next order's.
-    expect(result.failedOrders[0].steps).not.toContain('settlement.earnings');
-    expect(await SettlementLedgerEntry.countDocuments({ order: broken.orderId })).toBe(2);
-    expect(await SettlementLedgerEntry.countDocuments({ order: fine.orderId })).toBe(2);
+    /**
+     * Settlement reads the commission too (the seller funds the affiliate's
+     * share), so an order whose commission cannot be read is not settled on a
+     * guess: its settlement waits for the next run. The next ORDER is not held up.
+     */
+    expect(result.failedOrders[0].steps).toContain('settlement.earnings');
+    expect(await SettlementLedgerEntry.countDocuments({ order: broken.orderId })).toBe(0);
+    expect(await SettlementLedgerEntry.countDocuments({ order: fine.orderId })).toBe(1);
+
+    vi.restoreAllMocks();
+    await sweep();
+    expect(await SettlementLedgerEntry.countDocuments({ order: broken.orderId })).toBe(1);
   });
 });
 
@@ -576,7 +608,7 @@ describe('an order cancelled or refunded while nobody was listening', () => {
   it('REFUNDED in part: the settlement gives back the same proportion', async () => {
     const admin = await adminAccount();
     const { orderId, paymentId, amount, supplier, gross } = await order();
-    const net = gross - applyRate(gross, FEE_BP);
+    const net = gross - applyRate(gross, PRODUCT_FEE_BP);
     expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(net);
 
     lose.both();
@@ -667,14 +699,15 @@ describe('running the sweep more than once', () => {
     expect(results.every((result) => result.failed === 0)).toBe(true);
     expect(await Commission.countDocuments({ order: orderId })).toBe(1);
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId, type: 'SELLER_EARNING' })).toBe(1);
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, type: 'PLATFORM_FEE' })).toBe(1);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, type: 'PLATFORM_FEE' })).toBe(0);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId, type: 'AFFILIATE_DEDUCTION' })).toBe(1);
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId, type: 'SELLER_REVERSAL' })).toBe(1);
 
     const commission = await Commission.findOne({ order: orderId });
     expect(commission.reversals).toHaveLength(1);
     expect(commission.reversedAmount).toBeLessThan(commission.amount);
 
-    const net = gross - applyRate(gross, FEE_BP);
+    const net = gross - commission.amount;
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
     expect(balance.payable).toBeGreaterThan(net * 0.45);
     expect(balance.payable).toBeLessThan(net * 0.55);
@@ -696,7 +729,8 @@ describe('running the sweep more than once', () => {
 
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(2);
     expect((await Commission.findOne({ order: orderId })).statusHistory.filter((entry) => entry.status === 'APPROVED')).toHaveLength(1);
-    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - applyRate(gross, FEE_BP));
+    // The earning and the seller-funded affiliate deduction.
+    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - (await Commission.findOne({ order: orderId })).amount);
     await expectNoDrift(supplier.seller._id);
   });
 
@@ -752,7 +786,7 @@ describe('a handler that threw while the event was being processed', () => {
     const result = await sweep();
 
     expect(result.repairs['settlement.recorded']).toBe(1);
-    expect(await SettlementLedgerEntry.countDocuments({ order: context.orderId })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: context.orderId })).toBe(1);
     expect(realRecord).toBe(settlementService.recordEarningsForOrder);
   });
 });
@@ -797,7 +831,7 @@ describe('before money becomes payable', () => {
 
     await settlementService.releaseDueEntries({});
 
-    const net = gross - applyRate(gross, FEE_BP);
+    const net = gross - applyRate(gross, PRODUCT_FEE_BP);
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
     expect(balance.held).toBe(0);
     expect(balance.payable).toBeGreaterThan(net * 0.45);
@@ -814,8 +848,8 @@ describe('before money becomes payable', () => {
 
     const result = await settlementService.releaseDueEntries({});
 
-    expect(result.withheld).toBe(2);
-    expect(result.released).toBe(2);
+    expect(result.withheld).toBe(1);
+    expect(result.released).toBe(1);
     const stuck = await SettlementLedgerEntry.find({ order: orphan.orderId });
     expect(stuck.every((entry) => entry.state === LEDGER_STATE.HELD)).toBe(true);
     expect((await SellerBalance.findOne({ seller: orphan.supplier.seller._id })).payable).toBe(0);
@@ -839,7 +873,7 @@ describe('before money becomes payable', () => {
     const result = await settlementService.releaseDueEntries({});
 
     expect(result.released).toBe(0);
-    expect(result.withheld).toBe(2);
+    expect(result.withheld).toBe(1);
     expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(0);
 
     // And once the reversal can be written, it is, and nothing is owed.
@@ -908,7 +942,8 @@ describe('before money becomes payable', () => {
 
     expect(released).toMatchObject({ released: 2, withheld: 0 });
     expect(promoted).toMatchObject({ promoted: 1, withheld: 0 });
-    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - applyRate(gross, FEE_BP));
+    // The earning and the seller-funded affiliate deduction.
+    expect((await SellerBalance.findOne({ seller: supplier.seller._id })).payable).toBe(gross - (await Commission.findOne({ order: orderId })).amount);
     expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(2);
     expect((await Commission.findOne({ order: orderId })).reversedAmount).toBe(0);
   });
@@ -928,7 +963,7 @@ describe('how much one run looks at', () => {
     }
     const settled = async () => {
       const counts = await Promise.all(orders.map((entry) => SettlementLedgerEntry.countDocuments({ order: entry.orderId })));
-      return counts.filter((count) => count === 2).length;
+      return counts.filter((count) => count === 1).length;
     };
 
     // No `after`: the sweep keeps its own place between runs, as the scheduler uses it.
@@ -960,12 +995,12 @@ describe('how much one run looks at', () => {
     const result = await sweep({ lookbackDays: 30 });
 
     expect(result.examined).toBe(1);
-    expect(await SettlementLedgerEntry.countDocuments({ order: recent.orderId })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: recent.orderId })).toBe(1);
     expect(await SettlementLedgerEntry.countDocuments({ order: old.orderId })).toBe(0);
 
     // A wider window reaches it.
     await sweep({ lookbackDays: 60 });
-    expect(await SettlementLedgerEntry.countDocuments({ order: old.orderId })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: old.orderId })).toBe(1);
   });
 
   it('does not examine an order that has not been paid for', async () => {

@@ -53,7 +53,9 @@ const ADDRESSES = '/api/v1/customer/addresses';
 const PAYMENTS = '/api/v1/customer/payments';
 
 /** Everything in this suite runs at a known fee and a zero hold unless stated. */
-const FEE_BP = 1000; // 10%
+const FEE_BP = 1000; // 10% — the stored setting, which no longer decides anything
+/** The commission actually charged on a product sale: none (platformSettings.feeBasisPointsForChannel). */
+const PRODUCT_FEE_BP = 0;
 
 const BANK = {
   accountHolderName: 'Test Traders Pvt Ltd',
@@ -324,37 +326,33 @@ describe('fee arithmetic', () => {
  * ========================================================================== */
 
 describe('settlement on delivery', () => {
-  it('credits the seller net and debits the platform fee', async () => {
+  it('credits the seller the whole goods amount and charges no product commission', async () => {
     const { orderId, supplier, gross } = await deliveredOrder();
 
     const entries = await SettlementLedgerEntry.find({ order: orderId }).sort({ type: 1 });
-    expect(entries).toHaveLength(2);
+    // One row: the earning. No PLATFORM_FEE, because the rate is 0.
+    expect(entries).toHaveLength(1);
 
     const earning = entries.find((entry) => entry.type === 'SELLER_EARNING');
-    const fee = entries.find((entry) => entry.type === 'PLATFORM_FEE');
+    expect(entries.find((entry) => entry.type === 'PLATFORM_FEE')).toBeUndefined();
 
     expect(earning.direction).toBe('CREDIT');
     expect(earning.amount).toBe(gross);
-    expect(fee.direction).toBe('DEBIT');
-    expect(fee.amount).toBe(applyRate(gross, FEE_BP));
+    expect(earning.feeBasisPoints).toBe(0);
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
-  it('snapshots the fee rate, so changing it is not retroactive', async () => {
-    const { orderId, supplier, gross } = await deliveredOrder();
-    const before = await SettlementLedgerEntry.findOne({ order: orderId, type: 'PLATFORM_FEE' });
-
+  it('ignores a stored platform fee setting: no product sale is ever charged one', async () => {
     await setTerms({ platformFeeBasisPoints: 5000 });
+    const { orderId, supplier, gross } = await deliveredOrder();
 
-    const after = await SettlementLedgerEntry.findOne({ order: orderId, type: 'PLATFORM_FEE' });
-    expect(after.amount).toBe(before.amount);
-    expect(after.amount).toBe(applyRate(gross, FEE_BP));
+    expect(await SettlementLedgerEntry.findOne({ order: orderId, type: 'PLATFORM_FEE' })).toBeNull();
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
   });
 
   /**
@@ -434,11 +432,11 @@ describe('settlement on delivery', () => {
     );
 
     const swept = await settlementService.releaseDueEntries({});
-    expect(swept.released).toBe(2);
+    expect(swept.released).toBe(1);
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
     expect(balance.held).toBe(0);
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 });
@@ -473,10 +471,10 @@ describe('settlement idempotency', () => {
 
     for (const result of results) expect(result.status).toBe('fulfilled');
 
-    expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(2);
+    expect(await SettlementLedgerEntry.countDocuments({ order: orderId })).toBe(1);
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 });
@@ -508,12 +506,12 @@ describe('refund reversal', () => {
     expect(reversal).not.toBeNull();
     expect(reversal.direction).toBe('DEBIT');
 
-    // The platform gives its fee back too — no commission on goods that returned.
+    // There was no fee, so there is no fee to give back.
     const feeBack = await SettlementLedgerEntry.findOne({
       order: orderId,
       type: 'PLATFORM_FEE_REVERSAL',
     });
-    expect(feeBack).not.toBeNull();
+    expect(feeBack).toBeNull();
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -524,7 +522,7 @@ describe('refund reversal', () => {
 
     await refund(admin, paymentId, Math.floor(payment.amount / 2), 'refund-half-001');
 
-    const net = gross - applyRate(gross, FEE_BP);
+    const net = gross - applyRate(gross, PRODUCT_FEE_BP);
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
 
     // Roughly half, allowing for the paise that rounding moves either way.
@@ -608,7 +606,7 @@ describe('seller payout', () => {
 
   it('pays the payable balance and marks the entries PAID', async () => {
     const { supplier, gross } = await payableSeller();
-    const expected = gross - applyRate(gross, FEE_BP);
+    const expected = gross - applyRate(gross, PRODUCT_FEE_BP);
 
     const response = await authed(supplier.token)
       .post(`${VENDOR}/payouts`)
@@ -622,7 +620,7 @@ describe('seller payout', () => {
     expect(payout.providerReference).toBeTruthy();
 
     const entries = await SettlementLedgerEntry.find({ payout: payout._id });
-    expect(entries).toHaveLength(2);
+    expect(entries).toHaveLength(1);
     for (const entry of entries) expect(entry.state).toBe(LEDGER_STATE.PAID);
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
@@ -654,7 +652,7 @@ describe('seller payout', () => {
   /** THE concurrency test. Ten racers, one balance. */
   it('TEN concurrent payout requests pay exactly once', async () => {
     const { supplier, gross } = await payableSeller();
-    const expected = gross - applyRate(gross, FEE_BP);
+    const expected = gross - applyRate(gross, PRODUCT_FEE_BP);
 
     const results = await Promise.allSettled(
       Array.from({ length: 10 }, (_, index) =>
@@ -697,7 +695,7 @@ describe('seller payout', () => {
 
     const total = (await Payout.find({ seller: supplier.seller._id, status: PAYOUT_STATUS.PAID }))
       .reduce((sum, payout) => sum + payout.amount, 0);
-    expect(total).toBe(gross - applyRate(gross, FEE_BP));
+    expect(total).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -750,7 +748,7 @@ describe('seller payout', () => {
 
     expect(response.status).toBe(201);
     // The server's figure, not the attacker's.
-    expect(response.body.data.payout.amount).toBe(gross - applyRate(gross, FEE_BP));
+    expect(response.body.data.payout.amount).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
 
     const payout = await Payout.findById(response.body.data.payout.id);
     expect(payout.seller.toString()).toBe(supplier.seller.id);
@@ -767,7 +765,7 @@ describe('payout failure and recovery', () => {
     // The mock fails deterministically on this account holder name.
     await withDestination(supplier.token, { holderName: 'PAYOUTFAIL Traders' });
 
-    const expected = gross - applyRate(gross, FEE_BP);
+    const expected = gross - applyRate(gross, PRODUCT_FEE_BP);
 
     const response = await authed(supplier.token)
       .post(`${VENDOR}/payouts`)
@@ -807,7 +805,7 @@ describe('payout failure and recovery', () => {
     expect(retry.status).toBe(201);
     const payout = await Payout.findById(retry.body.data.payout.id);
     expect(payout.status).toBe(PAYOUT_STATUS.PAID);
-    expect(payout.amount).toBe(gross - applyRate(gross, FEE_BP));
+    expect(payout.amount).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -861,7 +859,7 @@ describe('payout failure and recovery', () => {
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
     expect(balance.processing).toBe(0);
-    expect(balance.lifetimePaid).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.lifetimePaid).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -883,7 +881,7 @@ describe('payout failure and recovery', () => {
     }
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    const expected = gross - applyRate(gross, FEE_BP);
+    const expected = gross - applyRate(gross, PRODUCT_FEE_BP);
 
     // Paid at most once, whatever the retry count.
     expect(balance.lifetimePaid).toBeLessThanOrEqual(expected);
@@ -1071,7 +1069,7 @@ describe('financial records cannot be rewritten', () => {
     }
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
   });
 
   it('refuses to edit a ledger entry at the model level', async () => {
@@ -1457,10 +1455,10 @@ describe('payout eligibility', () => {
 
     // THE money is untouched. Suspension pauses collection, never earnings.
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
 
     const entries = await SettlementLedgerEntry.countDocuments({ seller: supplier.seller._id });
-    expect(entries).toBe(2);
+    expect(entries).toBe(1);
   });
 
   /**
@@ -1505,7 +1503,7 @@ describe('payout eligibility', () => {
       .send({ payeeType: 'SELLER', sellerId: supplier.seller.id, idempotencyKey: 'admin-susp-0001' });
 
     expect(response.status).toBe(201);
-    expect(response.body.data.payout.amount).toBe(gross - applyRate(gross, FEE_BP));
+    expect(response.body.data.payout.amount).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
   });
 
   it('refuses an admin payout to a suspended seller when the policy does not', async () => {
@@ -1527,7 +1525,7 @@ describe('payout eligibility', () => {
 
     // The earnings are still there, untouched.
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.payable).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.payable).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
   });
 
   it('honours the switch closing seller payout requests', async () => {
@@ -1556,8 +1554,8 @@ describe('admin settlement surface', () => {
     expect(response.status).toBe(200);
 
     const { settlement, payouts } = response.body.data;
-    expect(settlement.seller.payable).toBeGreaterThanOrEqual(gross - applyRate(gross, FEE_BP));
-    expect(settlement.platform.feesEarned).toBeGreaterThanOrEqual(applyRate(gross, FEE_BP));
+    expect(settlement.seller.payable).toBeGreaterThanOrEqual(gross - applyRate(gross, PRODUCT_FEE_BP));
+    expect(settlement.platform.feesEarned).toBeGreaterThanOrEqual(applyRate(gross, PRODUCT_FEE_BP));
     expect(payouts).toHaveProperty('SELLER');
     expect(payouts).toHaveProperty('AFFILIATE');
     expect(response.body.data).toHaveProperty('payoutsConfigured');
@@ -1580,7 +1578,7 @@ describe('admin settlement surface', () => {
     const payout = await Payout.findById(response.body.data.payout.id);
     expect(payout.status).toBe(PAYOUT_STATUS.PAID);
     expect(payout.initiatedByAdmin).toBe(true);
-    expect(payout.amount).toBe(gross - applyRate(gross, FEE_BP));
+    expect(payout.amount).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -1607,7 +1605,7 @@ describe('admin settlement surface', () => {
     expect(await Payout.countDocuments({ seller: supplier.seller._id })).toBe(1);
 
     const balance = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(balance.lifetimePaid).toBe(gross - applyRate(gross, FEE_BP));
+    expect(balance.lifetimePaid).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
     await assertLedgerMatchesCache(supplier.seller._id);
   });
 
@@ -1648,7 +1646,7 @@ describe('admin settlement surface', () => {
     const first = await authed(admin.token).post(`${ADMIN}/settlements/sweep`).send({ limit: 100 });
     const second = await authed(admin.token).post(`${ADMIN}/settlements/sweep`).send({ limit: 100 });
 
-    expect(first.body.data.result.released).toBe(2);
+    expect(first.body.data.result.released).toBe(1);
     expect(second.body.data.result.released).toBe(0);
     await assertLedgerMatchesCache(supplier.seller._id);
   });
@@ -1696,7 +1694,7 @@ describe('financial invariants', () => {
     const { supplier, gross } = await deliveredOrder();
     await withDestination(supplier.token);
 
-    const payable = gross - applyRate(gross, FEE_BP);
+    const payable = gross - applyRate(gross, PRODUCT_FEE_BP);
     const response = await authed(supplier.token)
       .post(`${VENDOR}/payouts`)
       .send({ idempotencyKey: 'never-exceeds-1' });
@@ -1746,7 +1744,7 @@ describe('financial invariants', () => {
     await authed(supplier.token).post(`${VENDOR}/payouts`).send({ idempotencyKey: 'debt-payout-01' });
 
     const paid = await SellerBalance.findOne({ seller: supplier.seller._id });
-    expect(paid.lifetimePaid).toBe(gross - applyRate(gross, FEE_BP));
+    expect(paid.lifetimePaid).toBe(gross - applyRate(gross, PRODUCT_FEE_BP));
 
     await authed(admin.token)
       .post(`${ADMIN}/payments/${paymentId}/refund`)
@@ -1803,7 +1801,7 @@ describe('seller reporting', () => {
     expect(response.status).toBe(200);
 
     const { balance, terms } = response.body.data;
-    const fee = applyRate(gross, FEE_BP);
+    const fee = applyRate(gross, PRODUCT_FEE_BP);
 
     expect(balance.payable).toBe(gross - fee);
     expect(balance.available).toBe(gross - fee);
@@ -1811,8 +1809,8 @@ describe('seller reporting', () => {
     expect(balance.lifetime.fees).toBe(fee);
     expect(balance.lifetime.net).toBe(gross - fee);
 
-    // The terms are stated where the money is.
-    expect(terms.platformFeeBasisPoints).toBe(FEE_BP);
+    // The terms are stated where the money is: no commission on product sales.
+    expect(terms.platformFeeBasisPoints).toBe(PRODUCT_FEE_BP);
     expect(terms).toHaveProperty('holdDays');
     expect(terms).toHaveProperty('minimumPayoutAmount');
   });
@@ -1822,7 +1820,7 @@ describe('seller reporting', () => {
 
     const response = await authed(supplier.token).get(`${VENDOR}/settlements`);
     expect(response.status).toBe(200);
-    expect(response.body.data.length).toBe(2);
+    expect(response.body.data.length).toBe(1);
 
     for (const row of response.body.data) {
       expect(row).toHaveProperty('orderNumber');

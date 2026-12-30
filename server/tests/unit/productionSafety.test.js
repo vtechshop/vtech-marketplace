@@ -198,8 +198,8 @@ describe('production configuration safety', () => {
       });
 
       /** Rule: the platform must never receive a vendor's sale money. */
-      it('refuses production until Easy Split vendor splits are wired', () => {
-        expect(fatalText(cashfree())).toMatch(/Easy Split vendor splits are not wired/);
+      it('refuses production until Easy Split has been verified in the sandbox', () => {
+        expect(fatalText(cashfree())).toMatch(/not been verified against the Cashfree sandbox/);
       });
     });
 

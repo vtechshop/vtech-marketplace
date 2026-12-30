@@ -575,6 +575,15 @@ export const LEDGER_ENTRY_TYPE = Object.freeze({
    * saying "recoverable debt".
    */
   AD_SPEND: 'AD_SPEND',
+  /**
+   * The affiliate commission on a sale, funded by its seller. A DEBIT, like
+   * PLATFORM_FEE: the platform pays the affiliate and recovers it from the
+   * seller's proceeds (or, for seller-held cash on delivery, from the seller's
+   * balance). Not platform revenue — the platform takes no product commission.
+   */
+  AFFILIATE_DEDUCTION: 'AFFILIATE_DEDUCTION',
+  /** The affiliate deduction on goods that came back, returned to the seller. */
+  AFFILIATE_DEDUCTION_REVERSAL: 'AFFILIATE_DEDUCTION_REVERSAL',
 });
 
 export const LEDGER_DIRECTION = Object.freeze({

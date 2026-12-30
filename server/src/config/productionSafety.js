@@ -445,15 +445,16 @@ export function inspectConfiguration(config) {
     }
 
     /**
-     * Product payments must be split to vendors (Cashfree Easy Split) so the
-     * platform never receives or holds a vendor's sale money. Until the order
-     * splits are wired, a live Cashfree payment would settle the WHOLE amount
-     * to the platform. Remove this once `order_splits` are sent for every
-     * product order.
+     * Product payments are split to vendors (Cashfree Easy Split,
+     * services/easySplitOrder.service.js) so the platform never receives or
+     * holds a vendor's sale money. The splits are wired but have not been run
+     * against the Cashfree sandbox, vendor-borne gateway charges are an account
+     * setting not yet confirmed, and the web and mobile apps cannot open a
+     * Cashfree checkout yet. Remove this once all three are done.
      */
     fatal.push(
-      'PAYMENT_PROVIDER=cashfree is not ready for production: Easy Split vendor splits are not wired ' +
-        'yet, so customer payments for products would settle entirely to the platform account.',
+      'PAYMENT_PROVIDER=cashfree is not ready for production: Easy Split order splits have not been ' +
+        'verified against the Cashfree sandbox and the apps cannot open a Cashfree checkout yet.',
     );
   }
 

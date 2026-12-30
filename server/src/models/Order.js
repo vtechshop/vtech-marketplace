@@ -136,6 +136,24 @@ const orderSchema = new Schema(
       discountTotal: moneyField({ required: true, default: 0 }),
       grandTotal: moneyField({ required: true }),
     },
+    /**
+     * Each seller's delivery charge as priced at checkout; sums to
+     * `totals.deliveryTotal`. Read by the Cashfree Easy Split plan, which pays
+     * each seller their own delivery charge. Absent on orders placed before it
+     * existed and on wholesale orders (one seller, who has the whole charge).
+     */
+    deliveryBySeller: {
+      type: [
+        new Schema(
+          {
+            seller: { type: Schema.Types.ObjectId, ref: 'SellerProfile', required: true },
+            amount: moneyField({ required: true }),
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
     currency: { type: String, default: 'INR' },
 
     status: {

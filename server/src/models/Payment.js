@@ -68,10 +68,84 @@ const refundSchema = new Schema(
     /** Supplied by the caller so a retried refund request cannot pay twice. */
     idempotencyKey: { type: String, required: true },
     requestedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    /**
+     * Easy Split payments only: how much of this refund each vendor funds
+     * (sent to Cashfree as `refund_splits`), and how much the platform funds
+     * (its retained affiliate share). Sums to `amount`. Absent otherwise.
+     */
+    splits: {
+      type: [
+        new Schema(
+          {
+            seller: { type: Schema.Types.ObjectId, ref: 'SellerProfile', required: true },
+            cashfreeVendorId: { type: String, required: true },
+            amount: moneyField({ required: true }),
+          },
+          { _id: false },
+        ),
+      ],
+      default: undefined,
+    },
+    platformAmount: moneyField(),
     createdAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },
   },
   { _id: true },
+);
+
+/**
+ * One vendor's share of an Easy Split payment, and how it was reached. Every
+ * figure is integer paise:
+ *   amount = goods − discount + tax + delivery − affiliateDeduction
+ */
+const splitVendorSchema = new Schema(
+  {
+    seller: { type: Schema.Types.ObjectId, ref: 'SellerProfile', required: true },
+    cashfreeVendorId: { type: String, required: true },
+    goods: moneyField({ required: true }),
+    discount: moneyField({ required: true, default: 0 }),
+    tax: moneyField({ required: true, default: 0 }),
+    delivery: moneyField({ required: true, default: 0 }),
+    affiliateDeduction: moneyField({ required: true, default: 0 }),
+    amount: moneyField({ required: true }),
+  },
+  { _id: false },
+);
+
+/**
+ * The Cashfree Easy Split plan this attempt was opened with
+ * (services/easySplit/splitPlan.js). Computed on the server from the order,
+ * the vendors' Easy Split registrations and the affiliate attribution, never
+ * from a request. Its presence is what tells settlement that Cashfree, not the
+ * platform's ledger, pays the sellers of this payment.
+ */
+const splitSchema = new Schema(
+  {
+    version: { type: Number, required: true },
+    settledBy: { type: String, enum: ['CASHFREE_EASY_SPLIT'], required: true },
+    /** Always 0: the platform takes no commission on product sales. */
+    productCommission: moneyField({ required: true, default: 0 }),
+    /** Retained by the platform: the affiliate commission it pays on. */
+    platformAmount: moneyField({ required: true, default: 0 }),
+    affiliate: {
+      type: new Schema(
+        {
+          affiliate: { type: Schema.Types.ObjectId, ref: 'AffiliateProfile', required: true },
+          rateBasisPoints: { type: Number, required: true, min: 0, max: 10_000 },
+          basisAmount: moneyField({ required: true }),
+          amount: moneyField({ required: true }),
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    vendors: { type: [splitVendorSchema], required: true },
+    total: moneyField({ required: true }),
+    /** sha256 of the plan's figures: what a retry is compared against. */
+    fingerprint: { type: String, required: true },
+    computedAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
 );
 
 const paymentSchema = new Schema(
@@ -150,6 +224,34 @@ const paymentSchema = new Schema(
     refunds: { type: [refundSchema], default: [] },
     /** Sum of COMPLETED refunds. Maintained by the service, never by a client. */
     refundedAmount: moneyField({ required: true, default: 0 }),
+
+    /** Cashfree Easy Split only; null for every other payment. See splitSchema. */
+    split: { type: splitSchema, default: null },
+
+    /**
+     * THE AFFILIATE COMMISSION, LOCKED WHEN THIS ATTEMPT WAS OPENED.
+     *
+     * Decided once, by the existing attribution rules, and never again: the
+     * commission created when this payment succeeds is exactly this, whatever
+     * the affiliate's rate, status or referral becomes later. `null` with
+     * `affiliateLockedAt` set means "no affiliate at payment" — a referral that
+     * appears afterwards earns nothing on this order. Both null: an attempt
+     * opened before the lock existed, which keeps the old behaviour.
+     */
+    affiliateCommission: {
+      type: new Schema(
+        {
+          affiliate: { type: Schema.Types.ObjectId, ref: 'AffiliateProfile', required: true },
+          referral: { type: Schema.Types.ObjectId, ref: 'Referral', required: true },
+          rateBasisPoints: { type: Number, required: true, min: 0, max: 10_000 },
+          basisAmount: moneyField({ required: true }),
+          amount: moneyField({ required: true }),
+        },
+        { _id: false },
+      ),
+      default: null,
+    },
+    affiliateLockedAt: { type: Date, default: null },
 
     /** Where the buyer was sent to pay. Not a secret, and not reusable as one. */
     redirectUrl: { type: String, default: null },
@@ -241,10 +343,35 @@ paymentSchema.methods.toAdminJSON = function toAdminJSON() {
       status: refund.status,
       reason: refund.reason,
       providerRefundId: refund.providerRefundId,
+      splits: refund.splits?.map((part) => ({
+        sellerId: part.seller.toString(),
+        cashfreeVendorId: part.cashfreeVendorId,
+        amount: part.amount,
+      })) ?? null,
+      platformAmount: refund.platformAmount ?? null,
       createdAt: refund.createdAt,
       completedAt: refund.completedAt,
     })),
     refundableAmount: this.refundableAmount,
+    split: this.split
+      ? {
+        settledBy: this.split.settledBy,
+        productCommission: this.split.productCommission,
+        platformAmount: this.split.platformAmount,
+        affiliateCommission: this.split.affiliate?.amount ?? 0,
+        total: this.split.total,
+        vendors: this.split.vendors.map((vendor) => ({
+          sellerId: vendor.seller.toString(),
+          cashfreeVendorId: vendor.cashfreeVendorId,
+          goods: vendor.goods,
+          discount: vendor.discount,
+          tax: vendor.tax,
+          delivery: vendor.delivery,
+          affiliateDeduction: vendor.affiliateDeduction,
+          amount: vendor.amount,
+        })),
+      }
+      : null,
   };
 };
 

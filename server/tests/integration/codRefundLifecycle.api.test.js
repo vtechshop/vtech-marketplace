@@ -17,6 +17,8 @@ import Payment from '../../src/models/Payment.js';
 import Inventory from '../../src/models/Inventory.js';
 import SellerBalance from '../../src/models/SellerBalance.js';
 import SettlementLedgerEntry from '../../src/models/SettlementLedgerEntry.js';
+import Commission from '../../src/models/Commission.js';
+import mongoose from 'mongoose';
 import inventoryService from '../../src/services/inventory.service.js';
 import settlementService from '../../src/services/settlement.service.js';
 import fulfillmentService from '../../src/services/fulfillment.service.js';
@@ -46,6 +48,9 @@ import { toMinor } from '../../src/utils/money.js';
  *      alone and answered `NOT_SETTLED`, so the commission debit survived the
  *      sale being undone: the platform kept its fee on a cancelled order and
  *      the seller went on owing it.
+ *
+ *      (Product sales now carry no commission; the debit a seller-held COD sale
+ *      leaves today is the seller-funded AFFILIATE_DEDUCTION, unwound the same way.)
  *
  * WHAT CASH MEANS HERE. Notes cannot be sent back down a wire, so a COD refund
  * is recorded in two steps: OWED (a PENDING refund, `refundedAmount` untouched)
@@ -109,12 +114,32 @@ async function placedOrder(product) {
   return { ...session, orderId: placed.body.data.order.id };
 }
 
-/** A COD order, confirmed and delivered — ready for the cash to be recorded. */
+/**
+ * A COD order, confirmed and delivered — ready for the cash to be recorded.
+ *
+ * It carries an affiliate commission (as `commission.ensureForOrder` writes
+ * one when an attributed order is paid). There is no product commission, so
+ * the seller-funded affiliate deduction is what a seller who keeps the cash
+ * owes — and what these specs see booked and unwound.
+ */
 async function deliveredCodOrder(product) {
   const placed = await placedOrder(product);
   const confirmed = await authed(placed.token).post(`${ORDERS}/${placed.orderId}/cod`);
   expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
   await Order.updateOne({ _id: placed.orderId }, { $set: { status: ORDER_STATUS.DELIVERED } });
+  const order = await Order.findById(placed.orderId);
+  await Commission.create({
+    affiliate: new mongoose.Types.ObjectId(),
+    referral: new mongoose.Types.ObjectId(),
+    order: order._id,
+    orderNumber: order.orderNumber,
+    channel: order.channel,
+    basisAmount: order.totals.subtotal,
+    rateBasisPoints: 500,
+    amount: Math.round(order.totals.subtotal * 0.05),
+    currency: order.currency,
+    status: 'PENDING',
+  });
   return placed;
 }
 
@@ -180,7 +205,7 @@ beforeEach(async () => {
  * ========================================================================== */
 
 describe('collecting the cash', () => {
-  it('records the seller as the holder, and books only the commission owed', async () => {
+  it('records the seller as the holder, and books only the affiliate deduction owed', async () => {
     const buyer = await deliveredCodOrder(product);
     const collected = await authed(seller.token).post(vendorCollect(buyer.orderId)).send({});
     expect(collected.status, JSON.stringify(collected.body)).toBe(200);
@@ -189,8 +214,8 @@ describe('collecting the cash', () => {
     expect(order.payment.cashHeldBy).toBe('SELLER');
     expect((await paymentOf(buyer.orderId)).status).toBe(PAYMENT_TXN_STATUS.PAID);
 
-    // The seller already holds the proceeds, so only the fee is written.
-    expect(await typesOf(buyer.orderId)).toEqual([LEDGER_ENTRY_TYPE.PLATFORM_FEE]);
+    // The seller already holds the proceeds, so only what they owe is written.
+    expect(await typesOf(buyer.orderId)).toEqual([LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION]);
     expect(await ledgerPosition(buyer.orderId)).toBeLessThan(0);
   });
 
@@ -201,7 +226,7 @@ describe('collecting the cash', () => {
 
     expect((await Order.findById(buyer.orderId)).payment.cashHeldBy).toBe('PLATFORM');
     expect(await typesOf(buyer.orderId)).toEqual([
-      LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+      LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION,
       LEDGER_ENTRY_TYPE.SELLER_EARNING,
     ]);
   });
@@ -283,12 +308,12 @@ describe('unwinding a collected COD sale', () => {
  * ========================================================================== */
 
 describe('the settlement reversal', () => {
-  it('gives back the commission on a seller-held COD sale', async () => {
+  it('gives back the affiliate deduction on a seller-held COD sale', async () => {
     const buyer = await deliveredCodOrder(product);
     await authed(seller.token).post(vendorCollect(buyer.orderId)).send({});
 
     const owed = await ledgerPosition(buyer.orderId);
-    expect(owed).toBeLessThan(0); // the seller owes the fee
+    expect(owed).toBeLessThan(0); // the seller owes the affiliate deduction
 
     // THE REGRESSION: this answered NOT_SETTLED and wrote nothing.
     const reversal = await settlementService.reverseForOrder(buyer.orderId, {
@@ -298,10 +323,10 @@ describe('the settlement reversal', () => {
 
     expect(reversal.changed).toBe(true);
     expect(await typesOf(buyer.orderId)).toEqual([
-      LEDGER_ENTRY_TYPE.PLATFORM_FEE,
-      LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+      LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION,
+      LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
     ]);
-    // The platform keeps no commission on a sale that was undone.
+    // Nothing is owed on a sale that was undone.
     expect(await ledgerPosition(buyer.orderId)).toBe(0);
     expect(await cachedBalance(seller.seller._id)).toBe(0);
   });
@@ -317,8 +342,8 @@ describe('the settlement reversal', () => {
 
     expect(reversal.changed).toBe(true);
     expect(await typesOf(buyer.orderId)).toEqual([
-      LEDGER_ENTRY_TYPE.PLATFORM_FEE,
-      LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+      LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION,
+      LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
       LEDGER_ENTRY_TYPE.SELLER_EARNING,
       LEDGER_ENTRY_TYPE.SELLER_REVERSAL,
     ]);
@@ -330,7 +355,7 @@ describe('the settlement reversal', () => {
     const buyer = await deliveredCodOrder(product);
     await authed(seller.token).post(vendorCollect(buyer.orderId)).send({});
     const before = await rowsOf(buyer.orderId);
-    const feeRow = before.find((r) => r.type === LEDGER_ENTRY_TYPE.PLATFORM_FEE);
+    const feeRow = before.find((r) => r.type === LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION);
 
     await settlementService.reverseForOrder(buyer.orderId, { full: true, reason: 'Order cancelled' });
 
@@ -339,7 +364,7 @@ describe('the settlement reversal', () => {
     expect(sameFeeRow.amount).toBe(feeRow.amount);
     expect(sameFeeRow.direction).toBe(feeRow.direction);
 
-    const credit = after.find((r) => r.type === LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL);
+    const credit = after.find((r) => r.type === LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL);
     expect(credit.direction).toBe(LEDGER_DIRECTION.CREDIT);
     expect(String(credit.reverses)).toBe(String(feeRow._id));
   });
@@ -376,7 +401,7 @@ describe('doing it twice', () => {
     await settlementService.reverseForOrder(buyer.orderId, { full: true, reason: 'thrice' });
 
     const reversals = (await rowsOf(buyer.orderId)).filter(
-      (r) => r.type === LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+      (r) => r.type === LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
     );
     expect(reversals).toHaveLength(1);
     expect(await ledgerPosition(buyer.orderId)).toBe(0);
@@ -415,7 +440,7 @@ describe('doing it twice', () => {
     await authed(seller.token).post(vendorConfirmRefund(buyer.orderId)).send({});
 
     const reversals = (await rowsOf(buyer.orderId)).filter(
-      (r) => r.type === LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+      (r) => r.type === LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
     );
     expect(reversals).toHaveLength(1);
     expect(await ledgerPosition(buyer.orderId)).toBe(0);

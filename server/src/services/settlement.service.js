@@ -3,6 +3,7 @@ import SettlementLedgerEntry from '../models/SettlementLedgerEntry.js';
 import SellerBalance from '../models/SellerBalance.js';
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
+import Commission from '../models/Commission.js';
 import ReplacementRequest from '../models/ReplacementRequest.js';
 import logger from '../config/logger.js';
 import ApiError from '../utils/ApiError.js';
@@ -20,6 +21,7 @@ import {
   releaseBlocked,
 } from '../domain/sellerEarningsRelease.js';
 import {
+  COMMISSION_STATUS,
   LEDGER_DIRECTION,
   LEDGER_ENTRY_TYPE,
   LEDGER_STATE,
@@ -126,6 +128,9 @@ export const referenceKeys = Object.freeze({
     `settlement:order:${orderId}:seller:${sellerId}:reversal:${refundedTotal}`,
   feeReversal: (orderId, sellerId, refundedTotal) =>
     `settlement:order:${orderId}:seller:${sellerId}:fee-reversal:${refundedTotal}`,
+  affiliateDeduction: (orderId, sellerId) => `settlement:order:${orderId}:seller:${sellerId}:affiliate`,
+  affiliateReversal: (orderId, sellerId, refundedTotal) =>
+    `settlement:order:${orderId}:seller:${sellerId}:affiliate-reversal:${refundedTotal}`,
   /**
    * One debit per billable ad event, anchored on the SAME identity the ad
    * domain already treats as unique: `AdEvent`'s `{campaign, eventId}`, where
@@ -211,6 +216,49 @@ export function computeSellerShares(order, feeBasisPoints) {
       feeBasisPoints,
     };
   });
+}
+
+/**
+ * Attach each seller's share of the order's affiliate commission to its share.
+ *
+ * The commission is the one locked when the order was paid (commission
+ * service: it is never recomputed from today's rate or attribution). It is
+ * funded by the order's sellers, divided by goods with `allocate()` so the
+ * parts sum exactly to it. A cancelled commission (the sale was undone before
+ * it was earned) is nothing to deduct.
+ *
+ * A commission missing at this point means its `order.paid` event was lost;
+ * the commission service's own idempotent entry point is asked to create it
+ * first, from the payment's locked figure.
+ */
+async function withAffiliateDeductions(order, shares) {
+  let commission = await Commission.findOne({ order: order._id });
+  if (!commission) {
+    const { default: commissionService } = await import('./commission.service.js');
+    await commissionService.ensureForOrder(order._id).catch((error) => {
+      logger.warn('Commission could not be ensured before settlement', {
+        orderId: String(order._id),
+        message: error.message,
+      });
+    });
+    commission = await Commission.findOne({ order: order._id });
+  }
+
+  const amount =
+    commission && commission.status !== COMMISSION_STATUS.CANCELLED ? commission.amount : 0;
+  const weights = shares.map((share) => share.gross);
+  const parts =
+    amount > 0 && weights.some((weight) => weight > 0)
+      ? allocate(amount, weights)
+      : shares.map(() => 0);
+
+  shares.forEach((share, index) => {
+    // Never more than the seller's own goods after discount.
+    share.affiliateDeduction = Math.min(parts[index], share.feeBase - share.platformFee);
+    share.commissionId = commission?._id ?? null;
+    share.commissionAmount = amount;
+  });
+  return shares;
 }
 
 /* ========================================================================== *
@@ -361,6 +409,22 @@ export async function recordEarningsForOrder(
 
   if (!payment) return { created: false, reason: 'NO_SETTLED_PAYMENT' };
 
+  /**
+   * CASHFREE EASY SPLIT: THE GATEWAY ALREADY PAID THE SELLERS.
+   *
+   * A payment opened with an Easy Split plan (payment.split) was divided by
+   * Cashfree at capture and settled straight to each seller's bank account,
+   * with no platform commission. Recording SELLER_EARNING here would make the
+   * same money payable a second time through a RazorpayX payout, and a
+   * PLATFORM_FEE would charge a commission the platform does not take on these
+   * sales. So the ledger writes nothing for it — no earning, no fee, and so
+   * nothing a payout can claim and nothing a refund needs to reverse
+   * (`reverseForOrder` finds no entries and answers NOT_SETTLED).
+   */
+  if (payment.split?.settledBy) {
+    return { created: false, reason: 'SETTLED_BY_GATEWAY', settledBy: payment.split.settledBy };
+  }
+
   const config = await platformSettingsService.settlementConfig();
 
   /**
@@ -384,28 +448,29 @@ export async function recordEarningsForOrder(
   const shares = computeSellerShares(order, feeBasisPoints);
   if (shares.length === 0) return { created: false, reason: 'NO_LINES' };
 
+  // Each seller's share of the affiliate commission locked at payment.
+  await withAffiliateDeductions(order, shares);
+
   /**
    * CASH ON DELIVERY THAT THE SELLER COLLECTED — THE SELLER ALREADY HAS IT.
    *
    * Everywhere else, the platform captured the customer's money and this
-   * function allocates it: it CREDITS the seller their share (SELLER_EARNING)
-   * and DEBITS the platform's commission (PLATFORM_FEE), and the seller is paid
-   * the difference.
+   * function allocates it: it CREDITS the seller their share (SELLER_EARNING),
+   * DEBITS their share of the affiliate commission (AFFILIATE_DEDUCTION), and
+   * the seller is paid the difference. There is no product commission.
    *
    * When a seller records a COD order's cash as collected, the platform never
    * received that money — the seller did, and kept it. Crediting SELLER_EARNING
-   * would pay them their sale proceeds a second time. So only the commission is
-   * written: the same PLATFORM_FEE, computed by the same `computeSellerShares`,
-   * as a DEBIT. The seller's balance goes down by the fee — money they owe the
-   * platform out of cash already in their hands — and a negative balance is
-   * this ledger's existing representation of a recoverable debt (see
-   * SellerBalance): payouts claim debits too, so it nets against their next
-   * earnings.
+   * would pay them their sale proceeds a second time. So only what the seller
+   * owes is written: the affiliate deduction, as a DEBIT. Their balance goes
+   * down by it — money owed to the platform (which pays the affiliate) out of
+   * cash already in their hands — and a negative balance is this ledger's
+   * existing representation of a recoverable debt (see SellerBalance): payouts
+   * claim debits too, so it nets against their next earnings. With no
+   * affiliate on the order nothing is written at all.
    *
-   * No entry is invented to make this work, and none is removed from the
-   * online path: the fee entry is the genuine commission, and an order whose
-   * cash the PLATFORM holds (recorded by an administrator) settles exactly as a
-   * card or UPI order does.
+   * An order whose cash the PLATFORM holds (recorded by an administrator)
+   * settles exactly as a card or UPI order does.
    *
    * One seller only. A seller cannot hold another seller's proceeds, so
    * collection by a seller is refused on multi-seller orders
@@ -458,6 +523,8 @@ export async function recordEarningsForOrder(
   const initialState = immediatelyPayable ? LEDGER_STATE.PAYABLE : LEDGER_STATE.HELD;
 
   const created = [];
+  // Sellers with nothing to record (seller-held cash, no affiliate commission).
+  let nothingOwed = 0;
   /**
    * One seller's write failing must not leave the others unpaid. Each seller
    * is its own transaction already; a failure is kept and raised once every
@@ -494,11 +561,16 @@ export async function recordEarningsForOrder(
      *
      * The balance cache moves in the same transaction, for the same reason.
      */
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      await withTransaction(
-        async (session) => {
-          const earningEntry = {
+    const affiliateDeduction = share.affiliateDeduction ?? 0;
+    const debits = share.platformFee + affiliateDeduction;
+    const net = sellerHoldsCash ? -debits : share.feeBase - debits;
+
+    const documents = [
+      // Not for seller-held COD cash: they already have the proceeds.
+      ...(sellerHoldsCash
+        ? []
+        : [
+          {
             ...common,
             referenceKey: referenceKeys.earning(order._id, share.sellerId),
             type: LEDGER_ENTRY_TYPE.SELLER_EARNING,
@@ -511,63 +583,90 @@ export async function recordEarningsForOrder(
               // Carried, never credited. See the header.
               taxCollected: share.tax,
             },
-          };
+          },
+        ]),
+      /**
+       * A product commission, were there one, sits on the SELLER's ledger as a
+       * DEBIT. There is none: the rate is 0 on every product sale
+       * (platformSettings.feeBasisPointsForChannel), so no fee row is written.
+       * The branch stays so a rate is still recorded on the entries, and a fee
+       * written by an older order still reverses.
+       */
+      ...(share.platformFee > 0
+        ? [
+          {
+            ...common,
+            referenceKey: referenceKeys.fee(order._id, share.sellerId),
+            type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+            direction: LEDGER_DIRECTION.DEBIT,
+            amount: share.platformFee,
+            metadata: { feeBase: share.feeBase },
+          },
+        ]
+        : []),
+      /**
+       * THE AFFILIATE COMMISSION, FUNDED BY THE SELLER. The platform pays the
+       * affiliate the commission locked when the order was paid; this seller's
+       * share of it (by goods) is recovered here as a DEBIT, netted against
+       * their payout — or, for cash on delivery the seller kept, owed out of
+       * that cash, exactly as a fee used to be.
+       */
+      ...(affiliateDeduction > 0
+        ? [
+          {
+            ...common,
+            referenceKey: referenceKeys.affiliateDeduction(order._id, share.sellerId),
+            type: LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION,
+            direction: LEDGER_DIRECTION.DEBIT,
+            amount: affiliateDeduction,
+            metadata: {
+              commissionId: share.commissionId ?? null,
+              commissionAmount: share.commissionAmount ?? null,
+              ...(sellerHoldsCash && {
+                cashHeldBy: 'SELLER',
+                collectedBySellerAmount: order.totals.grandTotal,
+              }),
+            },
+          },
+        ]
+        : []),
+    ];
 
-          await SettlementLedgerEntry.create(
-            [
-              // Not for seller-held COD cash: they already have the proceeds.
-              ...(sellerHoldsCash ? [] : [earningEntry]),
-              /**
-               * The fee sits on the SELLER's ledger as a DEBIT, not on a
-               * separate platform ledger.
-               *
-               * That is what makes the central invariant hold with no
-               * exceptions: a seller's balance is the signed sum of their own
-               * rows, full stop. Putting the fee elsewhere would mean the
-               * balance was "sum of rows, except these ones", and every future
-               * query would have to remember the exception.
-               *
-               * Platform revenue is still a single query -- by entry TYPE.
-               */
-              {
-                ...common,
-                referenceKey: referenceKeys.fee(order._id, share.sellerId),
-                type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
-                direction: LEDGER_DIRECTION.DEBIT,
-                amount: share.platformFee,
-                metadata: sellerHoldsCash
-                  ? {
-                      feeBase: share.feeBase,
-                      // Why no SELLER_EARNING stands beside this entry.
-                      cashHeldBy: 'SELLER',
-                      collectedBySellerAmount: order.totals.grandTotal,
-                    }
-                  : { feeBase: share.feeBase },
-              },
-            ],
-            { session, ordered: true },
-          );
+    // Seller-held cash with no affiliate commission: the seller has the money
+    // and owes nothing, so there is nothing to record.
+    if (documents.length === 0) {
+      nothingOwed += 1;
+      continue;
+    }
+
+    /**
+     * ALL OF A SELLER'S ROWS, ONE TRANSACTION.
+     *
+     * The seller's credit and any deduction against it are written together or
+     * not at all. Writing the credit and failing on the deduction would leave
+     * the seller owed money they had already agreed to give up.
+     *
+     * The balance cache moves in the same transaction, for the same reason.
+     */
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      await withTransaction(
+        async (session) => {
+          await SettlementLedgerEntry.create(documents, { session, ordered: true });
 
           /**
            * The cache moves by the NET, which is exactly the signed sum of the
-           * two rows just written (+feeBase, -platformFee). That equality is
-           * not a coincidence to be maintained by hand: `recomputeBalance`
-           * derives the same figure from the same rows, and `findBalanceDrift`
-           * asserts the two agree.
+           * rows just written. That equality is not a coincidence to be
+           * maintained by hand: `recomputeBalance` derives the same figure from
+           * the same rows, and `findBalanceDrift` asserts the two agree.
            */
           await applyBalanceDelta(
             sellerId,
-            sellerHoldsCash
-              ? {
-                  // The one row written: the fee, as a debit.
-                  [immediatelyPayable ? 'payable' : 'held']: -share.platformFee,
-                  lifetimeFees: share.platformFee,
-                }
-              : {
-                  [immediatelyPayable ? 'payable' : 'held']: share.net,
-                  lifetimeGross: share.feeBase,
-                  lifetimeFees: share.platformFee,
-                },
+            {
+              [immediatelyPayable ? 'payable' : 'held']: net,
+              ...(sellerHoldsCash ? {} : { lifetimeGross: share.feeBase }),
+              lifetimeFees: share.platformFee,
+            },
             session,
           );
         },
@@ -576,8 +675,9 @@ export async function recordEarningsForOrder(
 
       created.push({
         sellerId: share.sellerId,
-        net: sellerHoldsCash ? -share.platformFee : share.net,
+        net,
         fee: share.platformFee,
+        affiliateDeduction,
         ...(sellerHoldsCash && { cashHeldBy: 'SELLER' }),
       });
     } catch (error) {
@@ -595,6 +695,7 @@ export async function recordEarningsForOrder(
 
   if (created.length === 0) {
     if (failures.length > 0) throw failures[0];
+    if (nothingOwed === shares.length) return { created: false, reason: 'NOTHING_OWED', shares };
     return { created: false, reason: 'ALREADY_SETTLED', shares };
   }
 
@@ -720,6 +821,44 @@ export async function recordAdSpend({
  * ========================================================================== */
 
 /**
+ * How much of a seller-side DEBIT (the platform fee of an older order, or the
+ * seller-funded affiliate deduction) goes back to the seller on this reversal.
+ *
+ * In the same proportion as the goods: with an earning present, THIS
+ * reversal's share of it; with none (seller-held cash on delivery), the
+ * refunded fraction of the order, which for a cancellation is all of it.
+ *
+ * Cumulative and capped. Earlier reversals of the same debit are counted, so a
+ * cancellation (key `…:full`) followed by a refund (key `…:<refundedTotal>`)
+ * cannot hand the same deduction back twice under two keys.
+ */
+async function deductionReversalDelta({
+  order,
+  sellerId,
+  entry,
+  reversalType,
+  earning,
+  originalNet,
+  sellerDelta,
+  fractionBp,
+}) {
+  if (!entry) return 0;
+
+  const prior = await SettlementLedgerEntry.aggregate([
+    { $match: { order: order._id, seller: sellerId, type: reversalType } },
+    { $group: { _id: null, total: { $sum: '$amount' } } },
+  ]);
+  const alreadyReversed = prior[0]?.total ?? 0;
+
+  const target =
+    earning && originalNet > 0
+      ? alreadyReversed + applyRate(entry.amount, Math.round((sellerDelta * 10_000) / originalNet))
+      : applyRate(entry.amount, fractionBp);
+
+  return Math.max(0, Math.min(target - alreadyReversed, entry.amount - alreadyReversed));
+}
+
+/**
  * Reverse settlement when money goes back to the customer.
  *
  * NOTHING HISTORICAL IS MUTATED. A reversal is a NEW pair of entries — a DEBIT
@@ -763,9 +902,10 @@ export async function reverseForOrder(
 
   // What did this order originally settle to? Read from the ledger, not
   // recomputed — recomputing could use a fee rate that has since changed.
-  const [earnings, fees] = await Promise.all([
+  const [earnings, fees, affiliateDeductions] = await Promise.all([
     SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.SELLER_EARNING }),
     SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.PLATFORM_FEE }),
+    SettlementLedgerEntry.find({ order: order._id, type: LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION }),
   ]);
 
   /**
@@ -787,15 +927,15 @@ export async function reverseForOrder(
    */
   const positions = new Map();
 
-  for (const earning of earnings) {
-    positions.set(String(earning.seller), { seller: earning.seller, earning, fee: null });
-  }
-  for (const fee of fees) {
-    const key = String(fee.seller);
-    const existing = positions.get(key);
-    if (existing) existing.fee = fee;
-    else positions.set(key, { seller: fee.seller, earning: null, fee });
-  }
+  const positionFor = (seller) => {
+    const key = String(seller);
+    if (!positions.has(key)) positions.set(key, { seller, earning: null, fee: null, affiliate: null });
+    return positions.get(key);
+  };
+  for (const earning of earnings) positionFor(earning.seller).earning = earning;
+  for (const fee of fees) positionFor(fee.seller).fee = fee;
+  // The seller-funded affiliate deduction, returned in the same proportion.
+  for (const deduction of affiliateDeductions) positionFor(deduction.seller).affiliate = deduction;
 
   if (positions.size === 0) return { changed: false, reason: 'NOT_SETTLED' };
 
@@ -830,7 +970,7 @@ export async function reverseForOrder(
 
   for (const position of positions.values()) {
     const sellerId = position.seller;
-    const { earning, fee: feeEntry } = position;
+    const { earning, fee: feeEntry, affiliate: affiliateEntry } = position;
 
     // Already-reversed total for this seller on this order.
     // eslint-disable-next-line no-await-in-loop
@@ -871,45 +1011,22 @@ export async function reverseForOrder(
      * is no share to take it from, so the refunded fraction of the order is
      * used directly, which for a cancellation is all of it.
      */
-    let feeDelta = 0;
-    if (feeEntry) {
-      /**
-       * How much of the fee has already gone back, on any earlier reversal of
-       * this order.
-       *
-       * The seller side gets its cumulative safety from `alreadyReversed`
-       * capping `delta`. A fee with no earning beside it has no such anchor, so
-       * without this a cancellation (`full`, key `…:full`) followed by a
-       * refund (key `…:<refundedTotal>`) would write two fee reversals under
-       * two different reference keys and hand the commission back twice.
-       */
-      // eslint-disable-next-line no-await-in-loop
-      const priorFeeReversals = await SettlementLedgerEntry.aggregate([
-        {
-          $match: {
-            order: order._id,
-            seller: sellerId,
-            type: LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
-          },
-        },
-        { $group: { _id: null, total: { $sum: '$amount' } } },
-      ]);
-      const alreadyFeeReversed = priorFeeReversals[0]?.total ?? 0;
+    const deductionArgs = { order, sellerId, earning, originalNet, sellerDelta, fractionBp };
+    // eslint-disable-next-line no-await-in-loop
+    const feeDelta = await deductionReversalDelta({
+      ...deductionArgs,
+      entry: feeEntry,
+      reversalType: LEDGER_ENTRY_TYPE.PLATFORM_FEE_REVERSAL,
+    });
+    // eslint-disable-next-line no-await-in-loop
+    const affiliateDelta = await deductionReversalDelta({
+      ...deductionArgs,
+      entry: affiliateEntry,
+      reversalType: LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
+    });
 
-      const feeTarget =
-        earning && originalNet > 0
-          ? alreadyFeeReversed +
-            applyRate(feeEntry.amount, Math.round((sellerDelta * 10_000) / originalNet))
-          : applyRate(feeEntry.amount, fractionBp);
-
-      feeDelta = Math.max(
-        0,
-        Math.min(feeTarget - alreadyFeeReversed, feeEntry.amount - alreadyFeeReversed),
-      );
-    }
-
-    // Nothing left to write for this seller: both sides are already reversed.
-    if (sellerDelta <= 0 && feeDelta <= 0) continue;
+    // Nothing left to write for this seller: every side is already reversed.
+    if (sellerDelta <= 0 && feeDelta <= 0 && affiliateDelta <= 0) continue;
 
     const keySuffix = full ? 'full' : refundedTotal;
 
@@ -922,7 +1039,7 @@ export async function reverseForOrder(
             seller: sellerId,
             order: order._id,
             orderNumber: order.orderNumber,
-            currency: (earning ?? feeEntry).currency,
+            currency: (earning ?? feeEntry ?? affiliateEntry).currency,
             /**
              * A reversal is IMMEDIATELY PAYABLE, whatever state the original is
              * in -- and writing it is the ONLY thing that happens. The original
@@ -969,6 +1086,18 @@ export async function reverseForOrder(
             });
           }
 
+          if (affiliateDelta > 0) {
+            documents.push({
+              ...common,
+              referenceKey: referenceKeys.affiliateReversal(order._id, sellerId, keySuffix),
+              type: LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION_REVERSAL,
+              direction: LEDGER_DIRECTION.CREDIT,
+              amount: affiliateDelta,
+              reverses: affiliateEntry._id,
+              metadata: { reason },
+            });
+          }
+
           await SettlementLedgerEntry.create(documents, { session, ordered: true });
 
           /**
@@ -984,7 +1113,7 @@ export async function reverseForOrder(
           await applyBalanceDelta(
             sellerId,
             {
-              payable: -(sellerDelta - feeDelta),
+              payable: -(sellerDelta - feeDelta - affiliateDelta),
               lifetimeReversed: sellerDelta,
               lifetimeFees: -feeDelta,
             },

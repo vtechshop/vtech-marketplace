@@ -17,6 +17,8 @@ import Payment from '../../src/models/Payment.js';
 import Inventory from '../../src/models/Inventory.js';
 import SellerBalance from '../../src/models/SellerBalance.js';
 import SettlementLedgerEntry from '../../src/models/SettlementLedgerEntry.js';
+import Commission from '../../src/models/Commission.js';
+import mongoose from 'mongoose';
 import inventoryService from '../../src/services/inventory.service.js';
 import settlementService, { computeSellerShares } from '../../src/services/settlement.service.js';
 import platformSettingsService from '../../src/services/platformSettings.service.js';
@@ -175,6 +177,30 @@ async function expectedShare(orderId, sellerId) {
   return computeSellerShares(order, bps).find((share) => share.sellerId === String(sellerId));
 }
 
+/**
+ * An affiliate commission on the order, as `commission.ensureForOrder` writes
+ * one when the order is paid. With no product commission, the affiliate's
+ * commission (funded by the seller) is the only thing a COD sale can leave the
+ * seller owing.
+ */
+async function withCommission(orderId, rateBasisPoints = 500) {
+  const order = await Order.findById(orderId);
+  const amount = Math.round((order.totals.subtotal * rateBasisPoints) / 10_000);
+  await Commission.create({
+    affiliate: new mongoose.Types.ObjectId(),
+    referral: new mongoose.Types.ObjectId(),
+    order: order._id,
+    orderNumber: order.orderNumber,
+    channel: order.channel,
+    basisAmount: order.totals.subtotal,
+    rateBasisPoints,
+    amount,
+    currency: order.currency,
+    status: 'PENDING',
+  });
+  return amount;
+}
+
 let admin;
 let seller;
 let product;
@@ -217,27 +243,40 @@ describe('the seller collects the cash', () => {
     expect((await Payment.findOne({ order: orderId })).status).toBe(PAYMENT_TXN_STATUS.PAID);
   });
 
-  it('records only the platform commission — as a debit the seller owes', async () => {
+  it('records nothing when there is no affiliate: no commission, nothing owed', async () => {
     const { orderId } = await deliveredCodOrder([product]);
     const share = await expectedShare(orderId, seller.seller._id);
-    expect(share.platformFee).toBeGreaterThan(0);
+    expect(share.platformFee).toBe(0);
+
+    await authed(seller.token).post(vendorCollect(orderId));
+
+    expect(await entriesFor(orderId)).toHaveLength(0);
+    expect(await cachedBalance(seller.seller._id)).toBe(0);
+    const replay = await settlementService.recordEarningsForOrder(orderId);
+    expect(replay).toMatchObject({ created: false, reason: 'NOTHING_OWED' });
+  });
+
+  it('records only the affiliate deduction — as a debit the seller owes', async () => {
+    const { orderId } = await deliveredCodOrder([product]);
+    const commission = await withCommission(orderId);
+    expect(commission).toBeGreaterThan(0);
 
     await authed(seller.token).post(vendorCollect(orderId));
 
     const rows = await entriesFor(orderId, seller.seller._id);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+      type: LEDGER_ENTRY_TYPE.AFFILIATE_DEDUCTION,
       direction: LEDGER_DIRECTION.DEBIT,
-      amount: share.platformFee,
+      amount: commission,
     });
-    expect(rows[0].metadata).toMatchObject({ feeBase: share.feeBase, cashHeldBy: 'SELLER' });
+    expect(rows[0].metadata).toMatchObject({ cashHeldBy: 'SELLER', commissionAmount: commission });
     expect(rows[0].metadata.collectedBySellerAmount).toBe((await Order.findById(orderId)).totals.grandTotal);
   });
 
   it('never credits the seller the sale proceeds they already hold', async () => {
     const { orderId } = await deliveredCodOrder([product]);
-    const share = await expectedShare(orderId, seller.seller._id);
+    const commission = await withCommission(orderId);
 
     await authed(seller.token).post(vendorCollect(orderId));
 
@@ -247,25 +286,25 @@ describe('the seller collects the cash', () => {
     });
     expect(earnings, 'the seller was credited cash they already collected').toBe(0);
 
-    // Their position with the platform: they owe exactly the commission.
-    expect(await ledgerBalance(seller.seller._id)).toBe(-share.platformFee);
-    expect(await cachedBalance(seller.seller._id)).toBe(-share.platformFee);
+    // Their position with the platform: they owe exactly the affiliate's commission.
+    expect(await ledgerBalance(seller.seller._id)).toBe(-commission);
+    expect(await cachedBalance(seller.seller._id)).toBe(-commission);
     const balance = await SellerBalance.findOne({ seller: seller.seller._id });
-    expect(balance.lifetimeFees).toBe(share.platformFee);
+    expect(balance.lifetimeFees).toBe(0);
     expect(balance.lifetimeGross).toBe(0);
   });
 
-  it('counts the commission as platform revenue, like any other fee', async () => {
+  it('books no platform revenue on a COD sale', async () => {
     const { orderId } = await deliveredCodOrder([product]);
-    const share = await expectedShare(orderId, seller.seller._id);
+    await withCommission(orderId);
     await authed(seller.token).post(vendorCollect(orderId));
 
     // Platform revenue is "a query by entry TYPE" (constants/status.js).
-    const [revenue] = await SettlementLedgerEntry.aggregate([
-      { $match: { order: new Order({ _id: orderId })._id, type: LEDGER_ENTRY_TYPE.PLATFORM_FEE } },
-      { $group: { _id: null, total: { $sum: '$amount' } } },
-    ]);
-    expect(revenue.total).toBe(share.platformFee);
+    const revenue = await SettlementLedgerEntry.countDocuments({
+      order: orderId,
+      type: LEDGER_ENTRY_TYPE.PLATFORM_FEE,
+    });
+    expect(revenue).toBe(0);
   });
 
   it('refuses a second collection and writes nothing more', async () => {
@@ -282,7 +321,7 @@ describe('the seller collects the cash', () => {
 
   it('settles once however many times settlement runs', async () => {
     const { orderId } = await deliveredCodOrder([product]);
-    const share = await expectedShare(orderId, seller.seller._id);
+    const commission = await withCommission(orderId);
     await authed(seller.token).post(vendorCollect(orderId));
 
     // A direct replay, and the delivery event arriving again.
@@ -291,24 +330,24 @@ describe('the seller collects the cash', () => {
     await emit(DOMAIN_EVENTS.DELIVERED, { orderId });
 
     expect(await entriesFor(orderId)).toHaveLength(1);
-    expect(await cachedBalance(seller.seller._id)).toBe(-share.platformFee);
+    expect(await cachedBalance(seller.seller._id)).toBe(-commission);
 
     // And the cached balance agrees with the rows — no drift.
     const recomputed = await settlementService.recomputeBalance(seller.seller._id);
-    expect(recomputed.held + recomputed.payable).toBe(-share.platformFee);
+    expect(recomputed.held + recomputed.payable).toBe(-commission);
   });
 
-  it('nets the commission owed against the seller\'s next online sale', async () => {
+  it('nets the affiliate deduction owed against the seller\'s next online sale', async () => {
     const cod = await deliveredCodOrder([product]);
-    const codShare = await expectedShare(cod.orderId, seller.seller._id);
+    const owed = await withCommission(cod.orderId);
     await authed(seller.token).post(vendorCollect(cod.orderId));
 
     const online = await deliveredOnlineOrder([product], 'CARD');
     await settlementService.recordEarningsForOrder(online.orderId);
     const onlineShare = await expectedShare(online.orderId, seller.seller._id);
 
-    expect(await cachedBalance(seller.seller._id)).toBe(onlineShare.net - codShare.platformFee);
-    expect(await ledgerBalance(seller.seller._id)).toBe(onlineShare.net - codShare.platformFee);
+    expect(await cachedBalance(seller.seller._id)).toBe(onlineShare.net - owed);
+    expect(await ledgerBalance(seller.seller._id)).toBe(onlineShare.net - owed);
   });
 });
 
@@ -317,7 +356,7 @@ describe('the seller collects the cash', () => {
  * ========================================================================== */
 
 describe('an administrator records the cash — the platform holds it', () => {
-  it('credits the seller their share and debits the commission, as for card', async () => {
+  it('credits the seller their whole share, with no commission, as for card', async () => {
     const { orderId } = await deliveredCodOrder([product]);
     const share = await expectedShare(orderId, seller.seller._id);
 
@@ -326,11 +365,9 @@ describe('an administrator records the cash — the platform holds it', () => {
 
     const rows = await entriesFor(orderId, seller.seller._id);
     const earning = rows.find((row) => row.type === LEDGER_ENTRY_TYPE.SELLER_EARNING);
-    const fee = rows.find((row) => row.type === LEDGER_ENTRY_TYPE.PLATFORM_FEE);
-    expect(rows).toHaveLength(2);
+    expect(rows).toHaveLength(1);
     expect(earning).toMatchObject({ direction: LEDGER_DIRECTION.CREDIT, amount: share.feeBase });
-    expect(fee).toMatchObject({ direction: LEDGER_DIRECTION.DEBIT, amount: share.platformFee });
-    expect(await cachedBalance(seller.seller._id)).toBe(share.net);
+    expect(await cachedBalance(seller.seller._id)).toBe(share.feeBase);
   });
 });
 
@@ -340,7 +377,7 @@ describe('an administrator records the cash — the platform holds it', () => {
 
 describe('card and UPI settle exactly as before', () => {
   for (const method of ['CARD', 'UPI']) {
-    it(`${method}: credits the seller their share and debits the commission`, async () => {
+    it(`${method}: credits the seller their whole share, with no commission`, async () => {
       const { orderId } = await deliveredOnlineOrder([product], method);
       const share = await expectedShare(orderId, seller.seller._id);
 
@@ -348,12 +385,9 @@ describe('card and UPI settle exactly as before', () => {
       expect(result.created).toBe(true);
 
       const rows = await entriesFor(orderId, seller.seller._id);
-      expect(rows.map((row) => [row.type, row.direction, row.amount]).sort()).toEqual(
-        [
-          [LEDGER_ENTRY_TYPE.PLATFORM_FEE, LEDGER_DIRECTION.DEBIT, share.platformFee],
-          [LEDGER_ENTRY_TYPE.SELLER_EARNING, LEDGER_DIRECTION.CREDIT, share.feeBase],
-        ].sort(),
-      );
+      expect(rows.map((row) => [row.type, row.direction, row.amount])).toEqual([
+        [LEDGER_ENTRY_TYPE.SELLER_EARNING, LEDGER_DIRECTION.CREDIT, share.feeBase],
+      ]);
       expect(rows.every((row) => !row.metadata?.cashHeldBy)).toBe(true);
       expect(await cachedBalance(seller.seller._id)).toBe(share.net);
     });

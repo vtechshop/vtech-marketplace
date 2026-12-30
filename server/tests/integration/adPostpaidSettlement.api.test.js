@@ -563,13 +563,13 @@ describe('an advertising debit is history', () => {
  * ========================================================================== */
 
 describe('order settlement still behaves exactly as before', () => {
-  it('still books a seller earning and a platform fee on delivery', async () => {
+  it('still books a seller earning on delivery, with no product commission', async () => {
     const supplier = await sellerAccount();
     await deliveredOrderFor(supplier);
 
     const rows = await SettlementLedgerEntry.find({ seller: supplier.seller._id });
     const types = rows.map((r) => r.type).sort();
-    expect(types).toEqual([LEDGER_ENTRY_TYPE.PLATFORM_FEE, LEDGER_ENTRY_TYPE.SELLER_EARNING]);
+    expect(types).toEqual([LEDGER_ENTRY_TYPE.SELLER_EARNING]);
     expect(await payableOf(supplier.seller._id)).toBeGreaterThan(0);
   });
 

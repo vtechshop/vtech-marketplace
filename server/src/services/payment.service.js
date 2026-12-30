@@ -14,6 +14,9 @@ import { isSharedRetailOrder, sharedOrderPaymentError } from '../domain/singleSe
 import { withTransaction } from '../utils/withTransaction.js';
 import { assertMinor } from '../utils/money.js';
 import { getProvider } from './payment/providers/index.js';
+import easySplitOrder from './easySplitOrder.service.js';
+import { lockForPayment } from './commission.service.js';
+import { syncForPaymentSafely as syncGatewaySettlement } from './gatewaySettlement.service.js';
 import {
   PROVIDER_OUTCOME,
   REFUND_OUTCOME,
@@ -326,7 +329,7 @@ function initiatedRefundTotal(payment) {
  */
 function applyRefundToPayment(
   payment,
-  { amount, reason, status, provider, providerRefundId, idempotencyKey, requestedBy, source },
+  { amount, reason, status, provider, providerRefundId, idempotencyKey, requestedBy, source, allocation },
 ) {
   payment.refunds.push({
     amount,
@@ -337,6 +340,12 @@ function applyRefundToPayment(
     idempotencyKey,
     requestedBy: requestedBy ?? null,
     completedAt: status === 'COMPLETED' ? new Date() : null,
+    // Easy Split only: who funded this refund (vendors, and the platform's
+    // affiliate share). See easySplitOrder.refundAllocationFor.
+    ...(allocation && {
+      splits: allocation.vendors,
+      platformAmount: allocation.platformAmount,
+    }),
   });
 
   payment.refundedAmount = completedRefundTotal(payment);
@@ -350,6 +359,25 @@ function applyRefundToPayment(
   }
 
   return { fullyRefunded, created: payment.refunds[payment.refunds.length - 1] };
+}
+
+/**
+ * The vendor allocation for a refund the gateway reports that we did not ask
+ * for (Easy Split payments only). An allocation that cannot be made — earlier
+ * refunds that disagree with the split — is left out and logged: the refund is
+ * still recorded, and a person reconciles it.
+ */
+function gatewayRefundAllocation(payment, amount) {
+  if (!easySplitOrder.isGatewaySettled(payment)) return undefined;
+  try {
+    return easySplitOrder.refundAllocationFor(payment, amount);
+  } catch (error) {
+    logger.error('Easy Split refund could not be allocated to vendors', {
+      paymentId: payment._id.toString(),
+      message: error.message,
+    });
+    return undefined;
+  }
 }
 
 /* ========================================================================== *
@@ -499,6 +527,44 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   const recovery = await paymentRecovery.decideRetry(order);
   if (!recovery.retryEligible) throw paymentRecovery.retryBlockedError(recovery.retryBlockReason);
 
+  /**
+   * CASHFREE EASY SPLIT: decide who is paid what BEFORE anything is opened.
+   *
+   * Computed here, on the server, from the order snapshot, the sellers' Easy
+   * Split registrations and the affiliate attribution — never from a request.
+   * A seller who is not ACTIVE, or an order that cannot be divided exactly,
+   * refuses the payment (409) with nothing written and nothing opened: a
+   * Cashfree payment without its split would settle the sale to the platform.
+   * Each attempt is its own Cashfree order, so a retry recomputes the plan from
+   * the same inputs and stores it with the new attempt.
+   *
+   * Every other provider gets no plan, and nothing below changes for it.
+   */
+  /**
+   * THE AFFILIATE COMMISSION IS LOCKED HERE, with the attempt, by the existing
+   * attribution rules (commission.lockForPayment). When this attempt succeeds
+   * its commission is exactly this; later rate, status or referral changes do
+   * not touch it. A lookup that fails leaves the attempt unlocked rather than
+   * stopping the payment — except under Easy Split, where the split cannot be
+   * made without knowing what to keep back for the affiliate.
+   */
+  let affiliateCommission = null;
+  let affiliateLocked = true;
+  try {
+    affiliateCommission = await lockForPayment(order);
+  } catch (error) {
+    if (easySplitOrder.requiresSplit(provider.name)) throw error;
+    affiliateLocked = false;
+    logger.error('Affiliate commission could not be locked for a payment attempt', {
+      orderId: order._id.toString(),
+      message: error.message,
+    });
+  }
+
+  const split = easySplitOrder.requiresSplit(provider.name)
+    ? await easySplitOrder.planForOrder(order, { amount, affiliate: affiliateCommission })
+    : null;
+
   const attempt = (await Payment.countDocuments({ order: order._id })) + 1;
   const key = resolveIdempotencyKey(idempotencyKey, { orderId: order._id.toString(), attempt });
 
@@ -598,6 +664,8 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
             idempotencyKey: key,
             attempt,
             expiresAt: attemptExpiresAt,
+            ...(split && { split }),
+            ...(affiliateLocked && { affiliateCommission, affiliateLockedAt: new Date() }),
           },
         ],
         { session },
@@ -636,7 +704,12 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
     // The buyer's own contact details, for gateways that require them on the
     // order (Cashfree's customer_details). Server records only.
     const customer = await User.findById(payment.customer).select('firstName lastName email phone').lean();
-    opened = await provider.createPayment({ payment, order, customer });
+    opened = await provider.createPayment({
+      payment,
+      order,
+      customer,
+      ...(split && { splits: easySplitOrder.providerSplits(split) }),
+    });
   } catch (error) {
     logger.error('Payment provider failed to open an attempt', {
       failure: FAILURE.PAYMENT,
@@ -1034,6 +1107,8 @@ export async function applyOutcome({ paymentId, outcome, reference, failure, sou
      */
     if (applied.status === PAYMENT_TXN_STATUS.PAID) {
       await emit(ORDER_EVENTS.PAID, { orderId: applied.orderId, paymentId });
+      // Easy Split: the vendors' record of the sale Cashfree settles to them.
+      await syncGatewaySettlement(paymentId);
     }
   }
 
@@ -1708,7 +1783,27 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
 
   // The gateway call happens outside the transaction, as everywhere else.
   const provider = getProvider(payment.provider);
-  const providerResult = await provider.refund({ payment, amount: requested, reason, idempotencyKey: key });
+
+  /**
+   * EASY SPLIT: THE VENDORS FUND THE REFUND, IN PROPORTION TO WHAT THEY GOT.
+   * Each vendor's part goes to Cashfree as `refund_splits` (recovered from
+   * that vendor); the platform's part is its affiliate share and is left to
+   * Cashfree to take from the merchant balance. Recorded on the refund entry.
+   */
+  const allocation = easySplitOrder.isGatewaySettled(payment)
+    ? easySplitOrder.refundAllocationFor(payment, requested)
+    : null;
+  const refundSplits = allocation?.vendors.length
+    ? allocation.vendors.map((part) => ({ vendorId: part.cashfreeVendorId, amount: part.amount }))
+    : undefined;
+
+  const providerResult = await provider.refund({
+    payment,
+    amount: requested,
+    reason,
+    idempotencyKey: key,
+    ...(refundSplits && { splits: refundSplits }),
+  });
 
   /**
    * WHAT THE GATEWAY SAID, IN THREE WORDS (provider.contract REFUND_OUTCOME).
@@ -1753,6 +1848,7 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       // Who decided it: an administrator by default; the system for an
       // automatic refund (a paid order whose stock sold out).
       source,
+      allocation,
     });
 
     await fresh.save({ session });
@@ -1847,6 +1943,9 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
       reason,
     });
   }
+
+  // Easy Split: the vendors' settlement record shows the refund.
+  await syncGatewaySettlement(payment._id);
 
   return result;
 }
@@ -2033,6 +2132,9 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
       idempotencyKey,
       requestedBy: null,
       source,
+      // Easy Split: who funded a refund made in Cashfree's own dashboard, by the
+      // same rule as ours (what each vendor still held).
+      allocation: gatewayRefundAllocation(payment, amount),
     });
 
     await payment.save({ session });
@@ -2096,6 +2198,9 @@ export async function recordGatewayRefund({ paymentId, refund, source = 'WEBHOOK
       reason: 'Refunded at the gateway',
     });
   }
+
+  // Easy Split: the vendors' settlement record shows the refund.
+  await syncGatewaySettlement(paymentId);
 
   return result;
 }

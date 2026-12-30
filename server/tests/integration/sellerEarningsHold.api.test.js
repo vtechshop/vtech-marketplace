@@ -305,7 +305,7 @@ describe('recording retail earnings', () => {
     const placed = await deliveredRetailOrder(product);
     const entries = await entriesOf(placed.orderId);
 
-    expect(entries).toHaveLength(2); // earning + fee
+    expect(entries).toHaveLength(1); // the earning: no product commission, no fee row
     expect(allIn(entries, LEDGER_STATE.HELD)).toBe(true);
     const expected = retailReleaseOpensAt(placed.deliveredAt).toISOString();
     for (const entry of entries) expect(entry.releaseAt.toISOString()).toBe(expected);
@@ -419,7 +419,7 @@ describe('releasing retail earnings', () => {
       sellerId: seller.seller._id,
       now: opensAt,
     });
-    expect(at.released).toBe(2);
+    expect(at.released).toBe(1);
     expect(allIn(await entriesOf(placed.orderId), LEDGER_STATE.PAYABLE)).toBe(true);
     await assertLedgerMatchesCache(seller.seller._id);
   });
@@ -443,8 +443,8 @@ describe('releasing retail earnings', () => {
       // eslint-disable-next-line no-await-in-loop
       const run = await settlementService.releaseDueEntries({ now });
       expect(run.released).toBe(0);
-      expect(run.windowHeld).toBe(2);
-      expect(run.withheld).toBe(2);
+      expect(run.windowHeld).toBe(1);
+      expect(run.withheld).toBe(1);
     }
 
     // Not a field moved: amounts, dates, state, version.
@@ -462,7 +462,7 @@ describe('releasing retail earnings', () => {
     }
 
     const after = await settlementService.releaseDueEntries({ now: opensAt });
-    expect(after).toMatchObject({ released: 2, windowHeld: 0 });
+    expect(after).toMatchObject({ released: 1, windowHeld: 0 });
     const released = await entriesOf(placed.orderId);
     expect(allIn(released, LEDGER_STATE.PAYABLE)).toBe(true);
     released.forEach((entry, i) => {
@@ -485,7 +485,7 @@ describe('releasing retail earnings', () => {
       sellerId: seller.seller._id,
       now: early,
     });
-    expect(run).toMatchObject({ released: 2, windowHeld: 0 });
+    expect(run).toMatchObject({ released: 1, windowHeld: 0 });
   });
 
   it('a cancelled order is fully reversed at release, and nothing is left to pay', async () => {
@@ -496,7 +496,7 @@ describe('releasing retail earnings', () => {
 
     await settlementService.releaseDueEntries({ sellerId: seller.seller._id, now: opensAt });
     const entries = await entriesOf(placed.orderId);
-    expect(entries.length).toBeGreaterThan(2);
+    expect(entries.length).toBeGreaterThan(1);
     expect(netOf(entries)).toBe(0);
 
     const balance = await SellerBalance.findOne({ seller: seller.seller._id });
@@ -554,7 +554,7 @@ describe('replacement requests', () => {
     expect(early.released).toBe(0);
 
     const due = await settlementService.releaseDueEntries({ now: opensAt });
-    expect(due.released).toBe(2);
+    expect(due.released).toBe(1);
 
     const after = await entriesOf(placed.orderId);
     // No adjustment entries, and the amounts are the ones written at delivery.
@@ -575,9 +575,9 @@ describe('replacement requests', () => {
       const run = await settlementService.releaseDueEntries({
         now: new Date(retailReleaseOpensAt(placed.deliveredAt).getTime() + DAY),
       });
-      expect(run.examined).toBe(2);
+      expect(run.examined).toBe(1);
       expect(run.released).toBe(0);
-      expect(run.withheld).toBe(2);
+      expect(run.withheld).toBe(1);
     } finally {
       spy.mockRestore();
     }
@@ -635,7 +635,7 @@ describe('existing PAYABLE entries and concurrency', () => {
       settlementService.releaseDueEntries({ now: later }),
       settlementService.releaseDueEntries({ now: later }),
     ]);
-    expect(a.released + b.released).toBe(4);
+    expect(a.released + b.released).toBe(2);
 
     const entries = [...(await entriesOf(one.orderId)), ...(await entriesOf(two.orderId))];
     expect(allIn(entries, LEDGER_STATE.PAYABLE)).toBe(true);
@@ -708,16 +708,16 @@ describe('seller dashboard: hold block and statement', () => {
       {
         reason: 'REPLACEMENT_REQUEST',
         amount: nets.REPLACEMENT_REQUEST,
-        entries: 2,
+        entries: 1,
         nextReleaseAt: null,
       },
       {
         reason: 'REPLACEMENT_WINDOW',
         amount: nets.REPLACEMENT_WINDOW,
-        entries: 2,
+        entries: 1,
         nextReleaseAt: windowAt,
       },
-      { reason: 'HOLD_PERIOD', amount: nets.HOLD_PERIOD, entries: 2, nextReleaseAt: longAt },
+      { reason: 'HOLD_PERIOD', amount: nets.HOLD_PERIOD, entries: 1, nextReleaseAt: longAt },
     ]);
 
     const statement = await authed(seller.token).get(`${VENDOR}/settlements?limit=50`);
@@ -729,7 +729,7 @@ describe('seller dashboard: hold block and statement', () => {
     const expectLine = async (placed, holdReason, expectedReleaseAt) => {
       const number = await numberOf(placed);
       const lines = statement.body.data.filter((item) => item.orderNumber === number);
-      expect(lines).toHaveLength(2);
+      expect(lines).toHaveLength(1);
       for (const line of lines) {
         expect(line).toMatchObject({ state: 'HELD', holdReason, expectedReleaseAt });
         // The existing statement fields are all still there.
@@ -770,7 +770,7 @@ describe('seller dashboard: hold block and statement', () => {
         {
           reason: 'REPLACEMENT_WINDOW',
           amount: net,
-          entries: 2,
+          entries: 1,
           nextReleaseAt: retailReleaseOpensAt(theirs.deliveredAt).toISOString(),
         },
       ],

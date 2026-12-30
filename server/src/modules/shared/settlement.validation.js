@@ -52,6 +52,9 @@ export const listSettlementsSchema = z.object({
   type: z.enum(LEDGER_ENTRY_TYPE_VALUES).optional(),
 });
 
+/** A vendor's Cashfree-settled sales (GatewaySettlement). Pagination only. */
+export const listGatewaySettlementsSchema = z.object({ ...pagination });
+
 export const listAdminSettlementsSchema = z.object({
   ...pagination,
   state: z.enum(LEDGER_STATE_VALUES).optional(),

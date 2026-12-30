@@ -487,14 +487,25 @@ export async function codConfig({ fresh = false } = {}) {
  * @param {string} channel  CHANNELS.B2C | CHANNELS.B2B
  * @returns {number} integer basis points
  */
-export function feeBasisPointsForChannel(config, channel) {
-  const fallback = config.platformFeeBasisPoints;
-
-  const perChannel =
-    channel === CHANNELS.B2B ? config.b2bFeeBasisPoints : channel === CHANNELS.B2C ? config.b2cFeeBasisPoints : null;
-
-  return Number.isInteger(perChannel) ? perChannel : fallback;
+export function feeBasisPointsForChannel(_config, _channel) {
+  /**
+   * NO COMMISSION ON PRODUCT SALES — ON ANY CHANNEL, BY ANY PAYMENT METHOD.
+   *
+   * Business rule: the platform earns nothing from a product sale (online,
+   * cash on delivery, retail or wholesale, one seller or several); its revenue
+   * is the vendors' platform fee and advertising. Every product settlement
+   * reads its rate here, so the rule is enforced in this one place.
+   *
+   * The stored `platformFeeBasisPoints` / per-channel settings are kept (an
+   * older admin screen still writes them) but no longer decide anything; the
+   * channel is still accepted so callers and the ledger's `feeBasisPoints`
+   * keep their shape.
+   */
+  return PRODUCT_COMMISSION_BASIS_POINTS;
 }
+
+/** The platform's commission on any product sale: none. */
+export const PRODUCT_COMMISSION_BASIS_POINTS = 0;
 
 export const platformSettingsService = Object.freeze({
   affiliateRegistrationOpen,

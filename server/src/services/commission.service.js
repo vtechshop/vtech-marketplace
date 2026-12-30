@@ -186,27 +186,39 @@ export async function ensureForOrder(orderId, { req } = {}) {
     return { created: false, reason: 'NOT_PAID' };
   }
 
-  const attribution = await activeAttributionForOrder(order);
-  if (!attribution) return { created: false, reason: 'NOT_ATTRIBUTED' };
+  /**
+   * LOCKED AT PAYMENT. The payment that settled this order carries the
+   * commission decided when it was opened (`Payment.affiliateCommission`, by
+   * `lockForPayment`): that figure and that affiliate are the commission, and
+   * nothing that changed since — the rate, the affiliate's status, the
+   * referral — is consulted again. For a Cashfree Easy Split payment it is also
+   * exactly the amount the split kept back from the vendors.
+   *
+   * A payment opened before the lock existed (or a cash-on-delivery order,
+   * whose payment is recorded at collection) has no lock, and is decided now,
+   * at payment, by the same rules.
+   */
+  const settling = await settlingPaymentFor(order);
+  let referral;
+  let profile;
+  let rateBasisPoints;
+  let basisAmount;
+  let amount;
 
-  const { referral, profile } = attribution;
-
-  // H19: wholesale commission is opt-in per affiliate.
-  if (!profile.eligibleChannels.includes(order.channel)) {
-    return { created: false, reason: 'CHANNEL_NOT_ELIGIBLE' };
+  if (settling?.affiliateLockedAt) {
+    const locked = settling.affiliateCommission;
+    if (!locked || !(locked.amount > 0)) return { created: false, reason: 'NOT_ATTRIBUTED_AT_PAYMENT' };
+    [referral, profile] = await Promise.all([
+      Referral.findById(locked.referral),
+      AffiliateProfile.findById(locked.affiliate),
+    ]);
+    if (!profile || !referral) return { created: false, reason: 'LOCKED_AFFILIATE_MISSING' };
+    ({ rateBasisPoints, basisAmount, amount } = locked);
+  } else {
+    const due = await commissionDueFor(order);
+    if (!due.due) return { created: false, reason: due.reason };
+    ({ referral, profile, rateBasisPoints, basisAmount, amount } = due);
   }
-
-  // H23: SELF-REFERRAL. Checked again here, not only at attribution — an
-  // account can become an affiliate after it was attributed.
-  if (profile.user.toString() === order.user.toString()) {
-    return { created: false, reason: 'SELF_REFERRAL' };
-  }
-
-  const rateBasisPoints = resolveRate(profile, order.channel);
-  const basisAmount = basisFor(order);
-  const amount = calculate(basisAmount, rateBasisPoints);
-
-  if (amount === 0) return { created: false, reason: 'ZERO_COMMISSION' };
 
   let commission;
   try {
@@ -307,6 +319,72 @@ async function activeAttributionForOrder(order) {
   if (!profile || profile.status !== AFFILIATE_STATUS.ACTIVE) return null;
 
   return { referral, profile };
+}
+
+/**
+ * Whether an order earns an affiliate commission, and how much — every rule
+ * `ensureForOrder` applies except "the order is paid".
+ *
+ * Shared with the Cashfree Easy Split plan, which must know the commission
+ * BEFORE the payment (it is deducted from the vendors' shares), so the two
+ * can never disagree about the attribution, the channel, self-referral, the
+ * rate or the basis.
+ *
+ * @returns {Promise<{due: false, reason: string}
+ *   | {due: true, referral, profile, rateBasisPoints, basisAmount, amount}>}
+ */
+export async function commissionDueFor(order) {
+  const attribution = await activeAttributionForOrder(order);
+  if (!attribution) return { due: false, reason: 'NOT_ATTRIBUTED' };
+
+  const { referral, profile } = attribution;
+
+  // H19: wholesale commission is opt-in per affiliate.
+  if (!profile.eligibleChannels.includes(order.channel)) {
+    return { due: false, reason: 'CHANNEL_NOT_ELIGIBLE' };
+  }
+
+  // H23: SELF-REFERRAL. Checked again here, not only at attribution — an
+  // account can become an affiliate after it was attributed.
+  if (profile.user.toString() === order.user.toString()) {
+    return { due: false, reason: 'SELF_REFERRAL' };
+  }
+
+  const rateBasisPoints = resolveRate(profile, order.channel);
+  const basisAmount = basisFor(order);
+  const amount = calculate(basisAmount, rateBasisPoints);
+
+  if (amount === 0) return { due: false, reason: 'ZERO_COMMISSION' };
+
+  return { due: true, referral, profile, rateBasisPoints, basisAmount, amount };
+}
+
+/**
+ * The commission to lock on a payment attempt as it is opened: the figures
+ * `commissionDueFor` decides, or null when none is due. Stored on the Payment
+ * (`affiliateCommission`, `affiliateLockedAt`) and read back by
+ * `ensureForOrder` when that payment succeeds.
+ */
+export async function lockForPayment(order) {
+  const due = await commissionDueFor(order);
+  if (!due.due) return null;
+  return {
+    affiliate: due.profile._id,
+    referral: due.referral._id,
+    rateBasisPoints: due.rateBasisPoints,
+    basisAmount: due.basisAmount,
+    amount: due.amount,
+  };
+}
+
+/** The payment that settled the order: the order's own, else its latest paid one. */
+async function settlingPaymentFor(order) {
+  const settled = ['PAID', 'REFUNDED'];
+  if (order.payment?.paymentId) {
+    const own = await Payment.findById(order.payment.paymentId);
+    if (own && settled.includes(own.status)) return own;
+  }
+  return Payment.findOne({ order: order._id, status: { $in: settled } }).sort({ createdAt: -1 });
 }
 
 /* ========================================================================== *
@@ -637,6 +715,8 @@ export const commissionService = Object.freeze({
   calculate,
   resolveRate,
   ensureForOrder,
+  commissionDueFor,
+  lockForPayment,
   approveForOrder,
   promotePayable,
   reverseForOrder,

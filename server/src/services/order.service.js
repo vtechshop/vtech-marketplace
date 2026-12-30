@@ -204,9 +204,15 @@ export async function priceLines(cartLines) {
   }
 
   let deliveryTotal = 0;
-  for (const group of bySeller.values()) {
+  // Each seller's own charge, kept with the order: under Cashfree Easy Split a
+  // seller is paid their own delivery charge, so it has to stay known per
+  // seller after checkout (services/easySplit/splitPlan.js).
+  const deliveryBySeller = [];
+  for (const [seller, group] of bySeller) {
     const waived = group.threshold != null && group.subtotal >= group.threshold;
-    deliveryTotal = addMoney(deliveryTotal, waived ? 0 : group.charge);
+    const charge = waived ? 0 : group.charge;
+    deliveryTotal = addMoney(deliveryTotal, charge);
+    deliveryBySeller.push({ seller, amount: charge });
   }
 
   const grandTotal = addMoney(subtotal, taxTotal, deliveryTotal);
@@ -217,6 +223,7 @@ export async function priceLines(cartLines) {
   return {
     lines: priced.map(({ _deliveryCharge, _freeDeliveryThreshold, ...line }) => line),
     totals: { subtotal, taxTotal, deliveryTotal, discountTotal: 0, grandTotal },
+    deliveryBySeller,
     sellerCount: bySeller.size,
   };
 }
@@ -321,6 +328,7 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
           shippingAddress,
           billingAddress,
           totals: priced.totals,
+          deliveryBySeller: priced.deliveryBySeller,
           status: ORDER_STATUS.PAYMENT_PENDING,
           paymentStatus: PAYMENT_STATUS.PENDING,
           stockReserved: false,

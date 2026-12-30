@@ -488,8 +488,10 @@ describe('the rest of the order flow is unchanged', () => {
     const after = await Order.findById(orderId);
     expect(after.status).toBe(ORDER_STATUS.DELIVERED);
     expect(after.paymentStatus).toBe(PAYMENT_STATUS.VERIFIED);
-    // Commission and the seller's earning are written by the existing settlement.
+    // The existing settlement ran: the seller kept the cash and, with no
+    // product commission and no affiliate, owes nothing — so it wrote nothing.
     const ledger = await SettlementLedgerEntry.find({ order: orderId }).lean();
-    expect(ledger.map((entry) => entry.type)).toEqual(expect.arrayContaining(['PLATFORM_FEE']));
+    expect(ledger.map((entry) => entry.type)).not.toContain('PLATFORM_FEE');
+    expect(ledger).toHaveLength(0);
   });
 });

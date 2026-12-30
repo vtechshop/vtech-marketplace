@@ -5,6 +5,7 @@ import { requireSellerContext } from '../../../middleware/sellerContext.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorSettlements.controller.js';
 import {
+  listGatewaySettlementsSchema,
   listSettlementsSchema,
   listPayoutsSchema,
   payoutIdSchema,
@@ -75,6 +76,18 @@ router.get(
   authorize(PERMISSIONS.SETTLEMENT_READ_OWN),
   validate({ query: listSettlementsSchema }),
   controller.listSettlements,
+);
+
+/*
+ * Sales Cashfree Easy Split settled straight to the seller's bank account.
+ * Kept apart from the ledger statement above: none of it is in the payout
+ * balance (models/GatewaySettlement.js).
+ */
+router.get(
+  '/settlements/gateway',
+  authorize(PERMISSIONS.SETTLEMENT_READ_OWN),
+  validate({ query: listGatewaySettlementsSchema }),
+  controller.listGatewaySettlements,
 );
 
 // `history` as an alias of the statement, because that is what the seller-facing

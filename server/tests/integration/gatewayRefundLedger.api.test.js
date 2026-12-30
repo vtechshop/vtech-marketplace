@@ -198,14 +198,14 @@ function refundEvent(payment, { amount, refundId, eventId }) {
  * ========================================================================== */
 
 describe('a paid, delivered sale', () => {
-  it('books the seller earning and the platform fee', async () => {
+  it('books the seller earning, and no product commission', async () => {
     const { supplier, orderId } = await settledOrder();
 
     const earning = await totalOf(orderId, 'SELLER_EARNING');
     const fee = await totalOf(orderId, 'PLATFORM_FEE');
 
     expect(earning).toBeGreaterThan(0);
-    expect(fee).toBeGreaterThan(0);
+    expect(fee).toBe(0);
 
     expect(await netBalanceOf(supplier.seller._id)).toBeGreaterThan(0);
   });

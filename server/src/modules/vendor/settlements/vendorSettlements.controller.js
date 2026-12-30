@@ -4,6 +4,7 @@ import settlementService from '../../../services/settlement.service.js';
 import payoutService from '../../../services/payout.service.js';
 import payoutProfileService from '../../../services/payoutProfile.service.js';
 import easySplitVendorService from '../../../services/easySplitVendor.service.js';
+import gatewaySettlementService from '../../../services/gatewaySettlement.service.js';
 import platformSettingsService from '../../../services/platformSettings.service.js';
 import { PAYEE_TYPE, CHANNELS } from '../../../constants/status.js';
 import { REPLACEMENT_WINDOW_DAYS } from '../../../domain/replacementWindow.js';
@@ -82,7 +83,8 @@ export const getBalance = asyncHandler(async (req, res) => {
          * no split is configured these are equal, which is the honest picture
          * of a platform that charges one rate.
          */
-        platformFeeBasisPoints: config.platformFeeBasisPoints,
+        // No commission on product sales (platformSettings.feeBasisPointsForChannel).
+        platformFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config),
         b2cFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2C),
         b2bFeeBasisPoints: platformSettingsService.feeBasisPointsForChannel(config, CHANNELS.B2B),
         holdDays: config.sellerHoldDays,
@@ -277,5 +279,23 @@ export const refreshEasySplit = asyncHandler(async (req, res) => {
   return sendSuccess(res, {
     message: checked ? 'Status updated' : 'Cashfree could not be checked right now',
     data: { easySplit: record.toSafeJSON(), checked },
+  });
+});
+
+/**
+ * GET /vendor/settlements/gateway — sales Cashfree settled to this seller
+ * directly: goods, tax, delivery, affiliate deduction, refunds and the net,
+ * per sale, with totals. Not part of the payout balance.
+ */
+export const listGatewaySettlements = asyncHandler(async (req, res) => {
+  const { page, limit } = req.validated.query;
+  const result = await gatewaySettlementService.listForSeller(req.seller._id, { page, limit });
+  return sendPaginated(res, {
+    items: result.items.map((record) => record.toSellerJSON()),
+    page: result.page,
+    limit: result.limit,
+    total: result.total,
+    message: 'Cashfree-settled sales fetched',
+    meta: { totals: result.totals },
   });
 });

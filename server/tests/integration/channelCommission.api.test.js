@@ -31,9 +31,11 @@ import { CHANNELS } from '../../src/constants/status.js';
  * order was created, from the buyer's own capability. It can never come from a
  * request field, and no payload a client can send may change it.
  *
- * And the compatibility rule, which is what makes this safe to deploy onto a
- * running platform: with no override configured, every order settles at
- * exactly the rate it settled at before.
+ * SUPERSEDED BY THE ZERO-COMMISSION RULE. The platform now takes no
+ * commission on any product sale, on either channel and by any payment method
+ * (platformSettings.feeBasisPointsForChannel). The per-channel settings can
+ * still be stored, but they no longer decide anything; these specs now pin
+ * that down: whatever is configured, and whatever a client sends, the rate is 0.
  */
 
 beforeEach(async () => {
@@ -52,57 +54,21 @@ async function configure(settlement) {
  * The resolver
  * ========================================================================== */
 
-describe('the rate is chosen from the channel', () => {
-  it('uses the B2C rate for a retail sale and the B2B rate for a wholesale one', async () => {
-    const config = await configure({
-      platformFeeBasisPoints: 1000,
-      b2cFeeBasisPoints: 1200,
-      b2bFeeBasisPoints: 400,
-    });
-
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2C)).toBe(1200);
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(400);
-  });
-
-  /**
-   * THE COMPATIBILITY GUARANTEE.
-   *
-   * An existing deployment has neither override set. Every order must keep
-   * settling at the rate it settled at yesterday, with nothing migrated.
-   */
-  it('falls back to the platform rate when no split is configured', async () => {
-    const config = await configure({ platformFeeBasisPoints: 1000 });
-
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2C)).toBe(1000);
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(1000);
-  });
-
-  it('lets one channel be overridden while the other inherits', async () => {
-    const config = await configure({ platformFeeBasisPoints: 1000, b2bFeeBasisPoints: 400 });
-
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2C)).toBe(1000);
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(400);
-  });
-
-  /**
-   * Zero is a rate, not an absence. A platform running a promotional
-   * zero-commission month on wholesale must not silently be charged 10%.
-   */
-  it('honours a zero rate rather than treating it as unset', async () => {
-    const config = await configure({ platformFeeBasisPoints: 1000, b2bFeeBasisPoints: 0 });
-
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(0);
-  });
-
-  /**
-   * A settlement that refuses to run because somebody added a channel is a
-   * seller who does not get paid. Falling back is the recoverable answer, and
-   * the ledger records which rate was used either way.
-   */
-  it('falls back for a channel it has never heard of', async () => {
-    const config = await configure({ platformFeeBasisPoints: 1000, b2cFeeBasisPoints: 1200 });
-
-    expect(feeBasisPointsForChannel(config, 'MARKETPLACE')).toBe(1000);
+describe('the rate is 0 on every channel', () => {
+  it('ignores every configured rate, on both channels and an unknown one', async () => {
+    const configs = [
+      { platformFeeBasisPoints: 1000, b2cFeeBasisPoints: 1200, b2bFeeBasisPoints: 400 },
+      { platformFeeBasisPoints: 1000 },
+      { platformFeeBasisPoints: 1000, b2bFeeBasisPoints: 0 },
+      { platformFeeBasisPoints: 10_000 },
+    ];
+    for (const settlement of configs) {
+      // eslint-disable-next-line no-await-in-loop
+      const config = await configure(settlement);
+      expect(feeBasisPointsForChannel(config, CHANNELS.B2C)).toBe(0);
+      expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(0);
+      expect(feeBasisPointsForChannel(config, 'MARKETPLACE')).toBe(0);
+    }
   });
 });
 
@@ -262,77 +228,40 @@ describe('a settled order is charged its own channel rate', () => {
     const fee = entries.find((e) => e.type === 'PLATFORM_FEE');
 
     expect(earning, 'no SELLER_EARNING row').toBeTruthy();
-    expect(fee, 'no PLATFORM_FEE row').toBeTruthy();
+    // No commission on a product sale, so no fee row at all.
+    expect(fee, 'a PLATFORM_FEE row was written').toBeUndefined();
 
     return {
-      feeBasisPoints: fee.feeBasisPoints ?? earning.feeBasisPoints,
+      feeBasisPoints: earning.feeBasisPoints,
       gross: earning.grossAmount,
       feeBase: earning.amount,
-      feeAmount: fee.amount,
-      net: earning.amount - fee.amount,
+      feeAmount: 0,
+      net: earning.amount,
     };
   }
 
-  it('charges the B2C rate on a retail order', async () => {
+  it('charges nothing on a retail order, whatever is configured', async () => {
     await configure({ platformFeeBasisPoints: 1000, b2cFeeBasisPoints: 1200, b2bFeeBasisPoints: 400 });
 
     const { order } = await paidDeliveredOrder(CHANNELS.B2C);
     const entry = await settledFee(order._id);
 
-    expect(entry.feeBasisPoints).toBe(1200);
+    expect(entry.feeBasisPoints).toBe(0);
+    expect(entry.net).toBe(entry.feeBase);
   });
 
-  it('charges the B2B rate on a wholesale order', async () => {
+  it('charges nothing on a wholesale order, whatever is configured', async () => {
     await configure({ platformFeeBasisPoints: 1000, b2cFeeBasisPoints: 1200, b2bFeeBasisPoints: 400 });
 
     const { order } = await paidDeliveredOrder(CHANNELS.B2B);
     const entry = await settledFee(order._id);
 
-    expect(entry.feeBasisPoints).toBe(400);
+    expect(entry.feeBasisPoints).toBe(0);
   });
 
   /**
-   * THE DEFECT, STATED AS A TEST.
-   *
-   * Same seller, same amount, different channel. Before the fix both settled at
-   * 1000 basis points and these two numbers were equal.
-   */
-  it('produces a different fee for the same money on a different channel', async () => {
-    await configure({ platformFeeBasisPoints: 1000, b2cFeeBasisPoints: 1200, b2bFeeBasisPoints: 400 });
-
-    const retail = await paidDeliveredOrder(CHANNELS.B2C);
-    const wholesale = await paidDeliveredOrder(CHANNELS.B2B);
-
-    const retailEntry = await settledFee(retail.order._id);
-    const wholesaleEntry = await settledFee(wholesale.order._id);
-
-    expect(retailEntry.feeBasisPoints).toBe(1200);
-    expect(wholesaleEntry.feeBasisPoints).toBe(400);
-    expect(
-      retailEntry.feeBasisPoints,
-      'both channels were still charged the same rate',
-    ).not.toBe(wholesaleEntry.feeBasisPoints);
-  });
-
-  /**
-   * THE COMPATIBILITY GUARANTEE, THROUGH THE REAL SERVICE.
-   *
-   * A platform that has configured no split must settle exactly as it did
-   * before — this is what makes the change safe to deploy without a migration.
-   */
-  it('settles at the platform rate when no split is configured', async () => {
-    await configure({ platformFeeBasisPoints: 1000 });
-
-    const retail = await paidDeliveredOrder(CHANNELS.B2C);
-    const wholesale = await paidDeliveredOrder(CHANNELS.B2B);
-
-    expect((await settledFee(retail.order._id)).feeBasisPoints).toBe(1000);
-    expect((await settledFee(wholesale.order._id)).feeBasisPoints).toBe(1000);
-  });
-
-  /**
-   * The seller's money is still computed the same way. A rate change must not
-   * quietly alter how gross, tax or net are derived.
+   * The seller's money is still computed the same way: gross, ex-tax, with the
+   * whole of it credited.
    */
   it('leaves the seller earning arithmetic unchanged', async () => {
     await configure({ platformFeeBasisPoints: 1000, b2bFeeBasisPoints: 400 });
@@ -342,10 +271,8 @@ describe('a settled order is charged its own channel rate', () => {
 
     expect(entry.gross).toBe(100_000);
     expect(entry.feeBase).toBe(100_000);
-    expect(entry.feeAmount).toBe(4_000);
-    expect(entry.net).toBe(96_000);
-    // The signed sum of the two rows IS the net. Not a coincidence to maintain.
-    expect(entry.net + entry.feeAmount).toBe(entry.feeBase);
+    expect(entry.feeAmount).toBe(0);
+    expect(entry.net).toBe(100_000);
   });
 });
 
@@ -381,8 +308,8 @@ describe('no client payload can change the commission', () => {
 
     const shares = computeSellerShares(order, feeBasisPointsForChannel(config, order.channel));
 
-    expect(shares[0].feeBasisPoints).toBe(1200);
-    expect(shares[0].platformFee).toBe(12_000);
+    expect(shares[0].feeBasisPoints).toBe(0);
+    expect(shares[0].platformFee).toBe(0);
   });
 
   /**
@@ -415,7 +342,9 @@ describe('no client payload can change the commission', () => {
 
     platformSettingsService.invalidate();
     const config = await platformSettingsService.settlementConfig({ fresh: true });
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(400);
+    // Stored, but not charged: product sales carry no commission.
+    expect(config.b2bFeeBasisPoints).toBe(400);
+    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(0);
 
     // 12.5 is a percentage, not basis points. Integers only.
     const bad = await authed(token)
@@ -446,6 +375,7 @@ describe('no client payload can change the commission', () => {
 
     platformSettingsService.invalidate();
     const config = await platformSettingsService.settlementConfig({ fresh: true });
-    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(1000);
+    expect(config.b2bFeeBasisPoints).toBeNull();
+    expect(feeBasisPointsForChannel(config, CHANNELS.B2B)).toBe(0);
   });
 });
