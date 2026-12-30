@@ -97,14 +97,17 @@ test('placing an order refreshes the order and the cart, and never re-asks for t
   await expect(page.locator(`#main-content a[href="/orders/${orderId}"]`).first()).toBeVisible();
 
   // Opening checkout again prices the cart as it is now: empty, and said so.
-  // That 400 is the page doing its job, so it is judged separately below.
+  // That 400 is the page doing its job, so it is judged separately below. The
+  // summary may carry a query (`?splitBySeller=true`, multi-seller checkout).
   await page.goto('/checkout');
   await settled(page);
   await expect(page.getByText(/your cart is empty/i).first()).toBeVisible();
 
   expect(page.consoleErrors, page.consoleErrors.join('\n')).toEqual([]);
   expect(
-    page.networkFailures.filter((line) => !/^GET \S+\/api\/v1\/customer\/orders\/checkout-summary — HTTP 400$/.test(line)),
+    page.networkFailures.filter(
+      (line) => !/^GET \S+\/api\/v1\/customer\/orders\/checkout-summary(\?\S*)? — HTTP 400$/.test(line),
+    ),
     'unexpected failed API calls',
   ).toEqual([]);
   expect(
