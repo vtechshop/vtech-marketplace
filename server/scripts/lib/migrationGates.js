@@ -38,6 +38,10 @@ export const OWNER_GATED_MIGRATIONS = Object.freeze({
     'SaaS S6c: gives collections made before S6c a handle (writes only storecollections.handle) ' +
     "and builds its unique index. Run with the owner's go-ahead, after 039, before the " +
     'storeBuilder feature switch is turned on.',
+  '041-checkout-group-indexes':
+    'Multi-seller checkout: builds the checkoutgroups and paymentgroups indexes and one partial ' +
+    "orders index (writes no data). Run with the owner's go-ahead, before the multiSellerCheckout " +
+    'feature switch is turned on.',
 });
 
 /** `--allow=a,b --allow=c` → Set {a, b, c}. Anything else is ignored. */

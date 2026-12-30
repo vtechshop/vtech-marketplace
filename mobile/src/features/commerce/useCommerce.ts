@@ -6,6 +6,7 @@ import { ATTEMPT_PAGE_SIZE } from '../payments/razorpayRetry';
 import type {
   AddressDTO,
   CartDTO,
+  CheckoutView,
   OrderDetail,
   OrderDTO,
   OrderTotals,
@@ -45,6 +46,10 @@ export const commerceKeys = {
   payment: (id: string) => ['payment', id] as const,
   orderPayments: (orderId: string) => ['payment', 'order', orderId] as const,
   paymentOptions: (orderId: string) => ['payment', 'options', orderId] as const,
+  // Under `orders`, so everything that refreshes the orders refreshes a checkout too.
+  checkout: (id: string) => ['orders', 'checkout', id] as const,
+  checkoutPayments: (id: string) => ['orders', 'checkout', id, 'payments'] as const,
+  checkoutPaymentOptions: (id: string) => ['orders', 'checkout', id, 'options'] as const,
 };
 
 /* ========================================================================== *
@@ -248,6 +253,20 @@ export interface CheckoutSummary {
   /** `MULTI_SELLER_CART` when the cart spans sellers and cannot be placed; otherwise null. */
   blockedReason?: 'MULTI_SELLER_CART' | null;
   canPlaceOrder: boolean;
+  /**
+   * True when this cart, spanning sellers, WILL be placed as one order per
+   * seller and paid once (the platform allows it and the app asked to split).
+   */
+  multiSellerCheckout?: boolean;
+  /** Each seller's own order, as it will be placed. */
+  sellerGroups?: { sellerGroup: number; itemCount: number; totals: OrderTotals }[];
+}
+
+/** What placing the cart answers: one order, or a checkout of several. */
+export interface PlacedCart {
+  order: OrderDTO | null;
+  checkout?: CheckoutView['checkout'];
+  orders?: OrderDTO[];
 }
 
 /**
@@ -260,8 +279,16 @@ export interface CheckoutSummary {
 export function useCheckoutSummary() {
   return useQuery({
     queryKey: commerceKeys.checkoutSummary,
+    /**
+     * `splitBySeller`: this app can pay for a multi-seller checkout, so the
+     * server may offer one instead of refusing a mixed cart — when the platform
+     * allows it. Placement sends the same flag. As on the website.
+     */
     queryFn: ({ signal }) =>
-      api.get<CheckoutSummary>(ENDPOINTS.customer.orders.checkoutSummary, { signal }),
+      api.get<CheckoutSummary>(ENDPOINTS.customer.orders.checkoutSummary, {
+        params: { splitBySeller: true },
+        signal,
+      }),
     staleTime: 0,
     // Never a remembered price, and never a second go at a refusal: "your cart
     // is empty" is an answer, not a fault. As on the website.
@@ -280,7 +307,7 @@ export function usePlaceOrder() {
      * server reads the cart and prices it itself.
      */
     mutationFn: (input: { shippingAddressId: string; note?: string }) =>
-      api.post<{ order: OrderDTO }>(ENDPOINTS.customer.orders.base, input),
+      api.post<PlacedCart>(ENDPOINTS.customer.orders.base, { ...input, splitBySeller: true }),
     /**
      * NEVER RETRIED.
      *
@@ -641,4 +668,111 @@ export function usePaymentStatus(
       return current && !PAYMENT_IN_FLIGHT.includes(current.status) ? false : 3000;
     },
   });
+}
+
+/* ========================================================================== *
+ * A multi-seller checkout — one payment, an order per seller
+ * ========================================================================== */
+
+/** `{ checkout, orders, paymentRecovery, payment }`, the server's. */
+export function useCheckout(checkoutId: string | undefined) {
+  return useQuery({
+    queryKey: commerceKeys.checkout(checkoutId ?? ''),
+    enabled: Boolean(checkoutId),
+    queryFn: ({ signal }) => api.get<CheckoutView>(ENDPOINTS.customer.checkouts.byId(checkoutId!), { signal }),
+    staleTime: 0,
+  });
+}
+
+/** How this checkout may be paid, as the SERVER sees it. */
+export function useCheckoutPaymentOptions(checkoutId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: commerceKeys.checkoutPaymentOptions(checkoutId ?? ''),
+    enabled: Boolean(checkoutId) && enabled,
+    queryFn: ({ signal }) =>
+      api.get<PaymentOptions>(ENDPOINTS.customer.checkouts.paymentOptions(checkoutId!), { signal }),
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/** The checkout's payment attempts, newest first — each group payment once. */
+export function useCheckoutPayments(checkoutId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: commerceKeys.checkoutPayments(checkoutId ?? ''),
+    enabled: Boolean(checkoutId) && enabled,
+    queryFn: async ({ signal }) =>
+      (await api.get<{ payments: PaymentDTO[] }>(ENDPOINTS.customer.checkouts.payments(checkoutId!), { signal }))
+        ?.payments ?? [],
+    staleTime: 0,
+    retry: false,
+  });
+}
+
+/**
+ * Open the ONE payment for every order of the checkout still waiting. NEVER
+ * RETRIED, for the same reason as `useInitiatePayment`; one key per attempt.
+ */
+export function useInitiateCheckoutPayment() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { checkoutId: string; method: string; idempotencyKey: string }) =>
+      api.post<{ payment: PaymentAttempt }>(ENDPOINTS.customer.checkouts.payments(input.checkoutId), {
+        method: input.method,
+        idempotencyKey: input.idempotencyKey,
+      }),
+    retry: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: commerceKeys.orders }),
+    onError: () => queryClient.invalidateQueries({ queryKey: commerceKeys.orders }),
+  });
+}
+
+/** Cash on delivery for every order of the checkout still waiting — all, or none. */
+export function useConfirmCheckoutCod() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (checkoutId: string) =>
+      api.post<{ amountDue: number }>(ENDPOINTS.customer.checkouts.cashOnDelivery(checkoutId), {}),
+    retry: 0,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: commerceKeys.orders }),
+    onError: () => queryClient.invalidateQueries({ queryKey: commerceKeys.orders }),
+  });
+}
+
+/**
+ * The checkout read as ONE order for the payment screen — its number, the
+ * amount still due, one status — so the screen that pays an order pays a
+ * checkout without a second copy of its rules. The website's
+ * `checkoutAsPayable` (features/checkouts/useCheckouts.js), the same rules:
+ *
+ *   status          PAYMENT_PENDING while any order still waits to be paid;
+ *                   CANCELLED when every order was cancelled; otherwise CONFIRMED
+ *   paymentStatus   VERIFIED once nothing is due and an order was paid — for
+ *                   cash on delivery, once every order's cash was collected
+ *   payment.method  COD when every order is cash on delivery
+ */
+export function checkoutAsPayable(view: CheckoutView | undefined | null): (OrderDTO & { isCheckout: true }) | null {
+  if (!view?.checkout) return null;
+  const { checkout, orders = [] } = view;
+  const waiting = (checkout.awaitingOrderIds ?? []).length > 0;
+  const allCancelled = orders.length > 0 && orders.every((order) => order.status === 'CANCELLED');
+  const anyPaid = orders.some((order) => order.paymentStatus === 'VERIFIED');
+  const allPaid = orders.length > 0 && orders.every((order) => order.paymentStatus === 'VERIFIED');
+  const allCod = orders.length > 0 && orders.every((order) => order.payment?.method === 'COD');
+  const first = orders[0];
+  return {
+    ...(first as OrderDTO),
+    id: checkout.id,
+    orderNumber: checkout.checkoutNumber,
+    channel: 'B2C',
+    status: waiting ? 'PAYMENT_PENDING' : allCancelled ? 'CANCELLED' : 'CONFIRMED',
+    paymentStatus: allCod ? (allPaid ? 'VERIFIED' : 'PENDING') : !waiting && anyPaid ? 'VERIFIED' : 'PENDING',
+    payment: { method: allCod ? 'COD' : null, collectedAt: null },
+    totals: { ...checkout.totals, grandTotal: waiting ? checkout.amountDue : checkout.totals.grandTotal },
+    placedAt: checkout.placedAt,
+    cancelledAt: null,
+    cancellationReason: null,
+    checkout: null,
+    isCheckout: true,
+  };
 }

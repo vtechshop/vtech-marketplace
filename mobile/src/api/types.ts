@@ -203,13 +203,22 @@ export interface CartLine {
    * A band, not a count. Null or absent when the server did not say.
    */
   availability?: { inStock: boolean; availabilityBand: string | null } | null;
+  /** Seller 1, 2, … in cart order (available lines only) — a number, never the seller. */
+  sellerGroup?: number | null;
 }
 
 export interface CartDTO {
   id: string;
   lines: CartLine[];
   /** There is no `totals` on a cart: tax and delivery are priced at checkout. */
-  summary: { itemCount: number; totalQuantity: number; subtotal: number; unavailableCount: number };
+  summary: {
+    itemCount: number;
+    totalQuantity: number;
+    subtotal: number;
+    unavailableCount: number;
+    /** How many sellers the available lines come from. Absent from an older server. */
+    sellerCount?: number;
+  };
   limits: { maxLines: number; maxQuantityPerLine: number };
 }
 
@@ -305,6 +314,41 @@ export interface OrderDTO {
     deliveryDays: number | null;
     paymentTerms: string | null;
   } | null;
+  /**
+   * One order of a multi-seller checkout (one payment, an order per seller):
+   * which checkout, and which seller's order this is. Null for an order placed
+   * on its own; absent from an older server.
+   */
+  checkout?: OrderCheckoutRef | null;
+}
+
+export interface OrderCheckoutRef {
+  id: string;
+  number: string;
+  /** Seller 1, 2, … in cart order — a number, never the seller's identity. */
+  sellerIndex: number;
+  sellerCount: number;
+}
+
+/** `checkoutService.viewForCustomer` — `GET /customer/checkouts/:checkoutId`. */
+export interface CheckoutView {
+  checkout: {
+    id: string;
+    checkoutNumber: string;
+    orderIds: string[];
+    sellerCount: number;
+    totals: OrderTotals;
+    currency: string;
+    placedAt: string;
+    /** What one online payment would take now: the orders still waiting. */
+    amountDue: number;
+    awaitingOrderIds: string[];
+    /** COD when every order is cash on delivery. */
+    paymentMethod: string | null;
+  };
+  orders: OrderDTO[];
+  paymentRecovery?: PaymentRecovery;
+  payment: PaymentDTO | null;
 }
 
 /**

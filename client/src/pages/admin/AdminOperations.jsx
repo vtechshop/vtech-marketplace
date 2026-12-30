@@ -175,6 +175,8 @@ export function AdminOrders() {
   const [status, setStatus] = useState('');
   const [channel, setChannel] = useState('');
   const [page, setPage] = useState(1);
+  // One multi-seller checkout's orders, side by side: `{ id, number }` or null.
+  const [checkout, setCheckout] = useState(null);
 
   const query = useAdminOrders({
     page,
@@ -182,6 +184,7 @@ export function AdminOrders() {
     ...(search.trim() && { search: search.trim() }),
     ...(status && { status }),
     ...(channel && { channel }),
+    ...(checkout && { checkoutId: checkout.id }),
   });
 
   return (
@@ -229,6 +232,24 @@ export function AdminOrders() {
         />
       </div>
 
+      {checkout && (
+        <Alert tone="info">
+          <span data-testid="admin-orders-checkout-filter">
+            Showing the orders of checkout <span className="font-mono">{checkout.number}</span>.
+          </span>{' '}
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setCheckout(null);
+              setPage(1);
+            }}
+          >
+            Show all orders
+          </Button>
+        </Alert>
+      )}
+
       <ListState
         query={query}
         label="orders"
@@ -256,6 +277,19 @@ export function AdminOrders() {
                     <Badge tone={collected ? 'success' : 'warning'}>
                       {collected ? 'COD · collected' : 'COD · cash due'}
                     </Badge>
+                  )}
+                  {/* Part of a multi-seller checkout: one payment, an order per seller. */}
+                  {order.checkout && (
+                    <button
+                      type="button"
+                      className="text-xs font-semibold text-brand-700 underline underline-offset-2"
+                      onClick={() => {
+                        setCheckout({ id: order.checkout.id, number: order.checkout.number });
+                        setPage(1);
+                      }}
+                    >
+                      Order {order.checkout.sellerIndex} of {order.checkout.sellerCount} · {order.checkout.number}
+                    </button>
                   )}
                 </div>
                 <p className="mt-1 text-xs text-muted">

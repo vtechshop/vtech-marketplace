@@ -18,6 +18,12 @@ export const placeOrderSchema = z.object({
   shippingAddressId: objectId,
   billingAddressId: objectId.optional(),
   note: z.string().trim().max(1000).optional(),
+  /**
+   * The client can pay for a multi-seller checkout (one payment, an order per
+   * seller). Without it a mixed cart is refused as before, so an app built
+   * before this existed is never handed orders it would pay for only one of.
+   */
+  splitBySeller: z.boolean().optional(),
 });
 
 export const orderIdSchema = z.object({

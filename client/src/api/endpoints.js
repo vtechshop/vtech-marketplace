@@ -93,6 +93,14 @@ export const ENDPOINTS = Object.freeze({
       // Retail 7-day replacement requests on one order (docs/REPLACEMENTS_API.md).
       replacements: (orderId) => `/customer/orders/${orderId}/replacements`,
     },
+    // A multi-seller checkout: one payment, an order per seller. Paying, verifying
+    // and cancelling an open payment use `payments` below with the id it returns.
+    checkouts: {
+      byId: (checkoutId) => `/customer/checkouts/${checkoutId}`,
+      paymentOptions: (checkoutId) => `/customer/checkouts/${checkoutId}/payment-options`,
+      payments: (checkoutId) => `/customer/checkouts/${checkoutId}/payments`,
+      cashOnDelivery: (checkoutId) => `/customer/checkouts/${checkoutId}/cod`,
+    },
     // The customer's own replacement requests, across orders; photos go up first.
     replacements: {
       base: '/customer/replacements',

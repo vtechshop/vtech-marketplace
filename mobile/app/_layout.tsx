@@ -159,6 +159,7 @@ export function RootStack() {
       <Stack.Screen name="store/[slug]/products/[ref]" options={{ title: 'Product' }} />
       <Stack.Screen name="stores" options={{ title: 'Stores' }} />
       <Stack.Screen name="order/[id]" options={{ title: 'Order' }} />
+      <Stack.Screen name="checkouts/[id]" options={{ title: 'Checkout' }} />
       <Stack.Screen name="checkout/index" options={{ title: 'Checkout' }} />
       <Stack.Screen
         name="checkout/payment"

@@ -22,6 +22,8 @@ import { destinationAfterSignIn, returnPath } from './returnPath';
 export const PROTECTED_GROUPS = new Set([
   'account',
   'checkout',
+  // A multi-seller checkout's own screen — its orders and the one payment.
+  'checkouts',
   'notifications',
   'order',
   'vendor',

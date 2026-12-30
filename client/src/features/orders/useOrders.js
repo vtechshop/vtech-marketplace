@@ -22,13 +22,20 @@ export const orderKeys = {
   paymentOptions: (orderId) => ['orders', 'payment-options', orderId],
 };
 
-/** Priced by the server, recomputed on every open. */
+/**
+ * Priced by the server, recomputed on every open.
+ *
+ * `splitBySeller`: this client can pay for a multi-seller checkout (one
+ * payment, an order per seller), so the server may offer one instead of
+ * refusing a mixed cart — when the platform allows it (`multiSellerCheckout`
+ * in the answer). Placement sends the same flag (`usePlaceOrder`).
+ */
 export function useCheckoutSummary() {
   const { isAuthenticated } = useAuth();
 
   return useQuery({
     queryKey: orderKeys.checkoutSummary,
-    queryFn: () => api.get(ENDPOINTS.customer.orders.checkoutSummary),
+    queryFn: () => api.get(ENDPOINTS.customer.orders.checkoutSummary, { params: { splitBySeller: true } }),
     enabled: isAuthenticated,
     // Prices and availability move; a stale summary would mislead at the worst
     // possible moment.
@@ -70,7 +77,8 @@ export function usePlaceOrder() {
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (payload) => api.post(ENDPOINTS.customer.orders.base, payload),
+    // `{ order }` for one seller; `{ order: null, checkout, orders }` for several.
+    mutationFn: (payload) => api.post(ENDPOINTS.customer.orders.base, { ...payload, splitBySeller: true }),
     /**
      * A refusal means something the page was showing is no longer true —
      * usually stock that ran out after it loaded. Refetch the cart and the

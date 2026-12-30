@@ -57,6 +57,7 @@ export type OrderView = Pick<
       | 'customerNote'
       | 'stockReserved'
       | 'refundedAmount'
+      | 'checkout'
     >
   > & {
     items: OrderLineView[];

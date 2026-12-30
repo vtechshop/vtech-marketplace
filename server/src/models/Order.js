@@ -96,6 +96,26 @@ const orderItemSchema = new Schema(
   { _id: true },
 );
 
+/**
+ * Which multi-seller checkout this order is part of, copied in at placement.
+ *
+ * `null` for every order a single-seller cart makes, and for every wholesale
+ * order. A snapshot, like the rest of an order: the number and the position
+ * are what the customer saw when they paid, and never change afterwards.
+ * models/CheckoutGroup.js explains why a mixed cart becomes one order per
+ * seller rather than one shared order.
+ */
+const checkoutSnapshotSchema = new Schema(
+  {
+    group: { type: Schema.Types.ObjectId, ref: 'CheckoutGroup', required: true },
+    number: { type: String, required: true, trim: true },
+    /** This order's place among the checkout's sellers, from 1. */
+    sellerIndex: { type: Number, required: true, min: 1 },
+    sellerCount: { type: Number, required: true, min: 2 },
+  },
+  { _id: false },
+);
+
 const statusEventSchema = new Schema(
   {
     status: { type: String, enum: ORDER_STATUS_VALUES, required: true },
@@ -125,6 +145,9 @@ const orderSchema = new Schema(
 
     /** Denormalised so a vendor can query "my orders" without unwinding items. */
     sellers: [{ type: Schema.Types.ObjectId, ref: 'SellerProfile', index: true }],
+
+    /** The multi-seller checkout this order belongs to, or null. See checkoutSnapshotSchema. */
+    checkout: { type: checkoutSnapshotSchema, default: null },
 
     shippingAddress: { type: addressSnapshotSchema, required: true },
     billingAddress: { type: addressSnapshotSchema, required: true },
@@ -359,6 +382,20 @@ orderSchema.methods.toCustomerJSON = function toCustomerJSON() {
     cancellationReason: this.cancellationReason,
     customerNote: this.customerNote,
     currency: this.currency,
+    /**
+     * The checkout this order was paid for with, when the cart spanned several
+     * sellers: `{ id, number, sellerIndex, sellerCount }`. Null otherwise. The
+     * customer's own fact, so it is here — and deliberately NOT in
+     * `toSellerJSON`, which says nothing about other sellers.
+     */
+    checkout: this.checkout?.group
+      ? {
+          id: this.checkout.group.toString(),
+          number: this.checkout.number,
+          sellerIndex: this.checkout.sellerIndex,
+          sellerCount: this.checkout.sellerCount,
+        }
+      : null,
     totals: {
       subtotal: this.totals.subtotal,
       taxTotal: this.totals.taxTotal,
@@ -625,6 +662,15 @@ orderSchema.index({ sellers: 1, createdAt: -1 }, { name: 'seller_orders_recent' 
  * over every order the platform has ever taken.
  */
 orderSchema.index({ createdAt: -1 }, { name: 'orders_recent' });
+/**
+ * The orders of one multi-seller checkout (admin "orders of this checkout").
+ * Partial: only orders placed as part of a checkout carry a group, so the
+ * index holds none of the single-seller orders. Built by migration 041.
+ */
+orderSchema.index(
+  { 'checkout.group': 1 },
+  { name: 'checkout_group_orders', partialFilterExpression: { 'checkout.group': { $type: 'objectId' } } },
+);
 
 const Order = mongoose.models.Order ?? mongoose.model('Order', orderSchema);
 

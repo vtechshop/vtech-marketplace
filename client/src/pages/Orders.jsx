@@ -186,6 +186,13 @@ function OrderCard({ order }) {
           <p className="mt-0.5 text-xs text-muted tabular-nums">
             Placed {placedOn(order.placedAt)} · {plural(order.itemCount ?? items.length, 'item', 'items')}
           </p>
+          {/* Text, not a link: the card keeps one control. The order's page links the checkout. */}
+          {order.checkout && (
+            <p className="mt-0.5 text-xs text-muted" data-testid="order-card-checkout">
+              Order {order.checkout.sellerIndex} of {order.checkout.sellerCount} · checkout{' '}
+              <span className="font-mono">{order.checkout.number}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge tone={statusTone(order.status)}>

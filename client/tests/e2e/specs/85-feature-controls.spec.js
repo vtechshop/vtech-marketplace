@@ -8,7 +8,7 @@ import { test, expect, settled } from '../fixtures.mjs';
  * Against the real API of the e2e stack:
  *
  *   the screen is in the console navigation under Platform, and lists the
- *     eight switches in their approved starting states
+ *     nine switches in their approved starting states
  *   a feature not built yet cannot be switched on from here
  *   a change is confirmed first, saved by the server, survives a reload, and
  *     is put back, so this spec leaves the platform as it found it
@@ -28,6 +28,7 @@ const EXPECTED = [
   ['subscriptionPurchase', 'Subscription purchase', 'OFF'],
   ['subscriptions.enforced', 'Subscription enforcement', 'OFF'],
   ['storeStaff', 'Store staff', 'OFF'],
+  ['multiSellerCheckout', 'Multi-seller checkout', 'OFF'],
   ['sponsorAds', 'Sponsor Ads', 'ON'],
   ['askAi', 'Ask AI', 'ON'],
 ];
@@ -79,8 +80,10 @@ test('Feature controls is under Platform, with every switch in its starting stat
   // Not built yet: the button is there but cannot be used. (`stores`,
   // `storeDirectory` and `storeBuilder` are previewed on this test stack,
   // FEATURE_PREVIEW in stack.mjs, so they can be switched for specs 86-88;
-  // production ignores the preview list.)
+  // production ignores the preview list. `multiSellerCheckout` is built, so it
+  // is available everywhere, OFF until an administrator turns it on.)
   await expect(toggleOf(page, 'stores')).toBeEnabled();
+  await expect(toggleOf(page, 'multiSellerCheckout')).toBeEnabled();
   await expect(toggleOf(page, 'storeDirectory')).toBeEnabled();
   await expect(toggleOf(page, 'storeBuilder')).toBeEnabled();
   for (const [key] of EXPECTED.slice(3, 6)) {

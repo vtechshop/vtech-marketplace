@@ -19,6 +19,7 @@ import {
   isMultiSellerRefusal,
   linesBySeller,
   multiSellerMessage,
+  splitCheckoutMessage,
 } from '@/features/orders/singleSellerCheckout';
 
 /**
@@ -45,6 +46,12 @@ import {
  * seller, points to the cart, and does not offer "Place order". If the cart
  * changed in another tab, the refusal arrives on placement instead and the
  * summary is read again so the page switches to the same explanation.
+ *
+ * MULTI-SELLER CHECKOUT. Where the platform allows it (`multiSellerCheckout` in
+ * the summary), a mixed cart is not refused: the page says it will become one
+ * order per seller, shows each seller's items with that order's own subtotal,
+ * tax and delivery — the server's figures — and, once placed, goes to the ONE
+ * payment for all of them (`/checkouts/:id/pay`).
  */
 export function Checkout() {
   useDocumentTitle('Checkout');
@@ -114,11 +121,15 @@ export function Checkout() {
   const { lines, totals, sellerCount } = data;
   const mixedSellers = data.blockedReason === MULTI_SELLER_CART;
   const mixedMessage = multiSellerMessage(sellerCount);
+  // Several sellers, placed as one order each and paid once.
+  const splitCheckout = Boolean(data.multiSellerCheckout) && sellerCount > 1 && !mixedSellers;
+  const splitMessage = splitCheckoutMessage(sellerCount);
+  const groupTotals = new Map((data.sellerGroups ?? []).map((group) => [group.sellerGroup, group.totals]));
 
   const handlePlaceOrder = async () => {
-    let order;
+    let placed;
     try {
-      order = await placeOrder.mutateAsync({
+      placed = await placeOrder.mutateAsync({
         shippingAddressId: selectedAddressId,
         note: note.trim() || undefined,
       });
@@ -132,8 +143,11 @@ export function Checkout() {
       return;
     }
     // Straight to payment, and `replace` so the back button cannot return to a
-    // checkout whose cart the server has already emptied.
-    navigate(`/orders/${order.order.id}/pay`, { replace: true });
+    // checkout whose cart the server has already emptied. Several sellers: the
+    // one payment for all of their orders.
+    navigate(placed.checkout ? `/checkouts/${placed.checkout.id}/pay` : `/orders/${placed.order.id}/pay`, {
+      replace: true,
+    });
   };
 
   return (
@@ -158,6 +172,14 @@ export function Checkout() {
                 <Button size="sm">Go to cart</Button>
               </Link>
             </div>
+          </Alert>
+        </div>
+      )}
+
+      {splitCheckout && (
+        <div data-testid="checkout-split-notice">
+          <Alert tone="info" title={splitMessage.title}>
+            <p>{splitMessage.body}</p>
           </Alert>
         </div>
       )}
@@ -233,14 +255,18 @@ export function Checkout() {
           <Card>
             <Card.Header title="Items" />
             <Card.Body>
-              {mixedSellers ? (
+              {mixedSellers || splitCheckout ? (
                 <div className="flex flex-col gap-5">
                   {linesBySeller(lines).map(({ group, lines: groupLines }) => (
                     <section key={group} aria-label={`Seller ${group}`} data-testid={`checkout-seller-group-${group}`}>
                       <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
-                        Seller {group} · {groupLines.length} {groupLines.length === 1 ? 'item' : 'items'}
+                        {splitCheckout ? `Order ${group} · Seller ${group}` : `Seller ${group}`} ·{' '}
+                        {groupLines.length} {groupLines.length === 1 ? 'item' : 'items'}
                       </h3>
                       <ItemList lines={groupLines} stockByProduct={stockByProduct} />
+                      {splitCheckout && groupTotals.has(group) && (
+                        <SellerTotals totals={groupTotals.get(group)} group={group} />
+                      )}
                     </section>
                   ))}
                 </div>
@@ -306,6 +332,12 @@ export function Checkout() {
                 <p className="text-center text-xs leading-relaxed text-muted">
                   Each order can contain items from one seller only. Change your cart to continue.
                 </p>
+              ) : splitCheckout ? (
+                <p className="text-center text-xs leading-relaxed text-muted">
+                  Your {sellerCount} orders are created and their stock reserved at this step; you pay
+                  for all of them in one payment on the next. Nothing is charged until the payment
+                  provider confirms it.
+                </p>
               ) : (
                 <p className="text-center text-xs leading-relaxed text-muted">
                   Your order is created and its stock reserved at this step; you pay on the next
@@ -341,6 +373,24 @@ function ItemList({ lines, stockByProduct }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** One seller's order, as the server priced it: its own subtotal, tax and delivery. */
+function SellerTotals({ totals, group }) {
+  return (
+    <dl
+      className="mt-3 flex flex-col gap-1.5 rounded-xl bg-surface-muted px-4 py-3 text-xs"
+      data-testid={`checkout-seller-totals-${group}`}
+    >
+      <Row label="Subtotal" value={formatMoney(totals.subtotal)} />
+      <Row label="Tax" value={formatMoney(totals.taxTotal)} />
+      <Row label="Delivery" value={totals.deliveryTotal === 0 ? 'Free' : formatMoney(totals.deliveryTotal)} />
+      <div className="flex items-baseline justify-between gap-3 border-t border-border-subtle pt-1.5 font-semibold">
+        <span className="text-ink">Order {group} total</span>
+        <span className="tabular-nums text-ink">{formatMoney(totals.grandTotal)}</span>
+      </div>
+    </dl>
   );
 }
 

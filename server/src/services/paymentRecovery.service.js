@@ -1,5 +1,6 @@
 import Order from '../models/Order.js';
 import Payment from '../models/Payment.js';
+import PaymentGroup from '../models/PaymentGroup.js';
 import ApiError from '../utils/ApiError.js';
 import logger from '../config/logger.js';
 import { FAILURE } from '../constants/observability.js';
@@ -123,15 +124,49 @@ export function clearRecoveryCache() {
 }
 
 const ATTEMPT_FIELDS =
-  'order provider providerPaymentId providerOrderId method status amount currency failure verification refunds refundedAmount paidAt';
+  'order paymentGroup provider providerPaymentId providerOrderId method status amount currency failure verification refunds refundedAmount paidAt';
 
 /* ========================================================================== *
  * Reading the record
  * ========================================================================== */
 
-/** Every attempt on the order. Deliberately unpaginated. */
-function readAttempts(orderId, session = null) {
-  return Payment.find({ order: orderId }).select(ATTEMPT_FIELDS).session(session).lean();
+/**
+ * Every attempt on the order. Deliberately unpaginated.
+ *
+ * AN ORDER'S PART OF A GROUP PAYMENT IS READ AS THE GATEWAY KNOWS IT.
+ *
+ * One payment of a multi-seller checkout is one gateway order, recorded on the
+ * PaymentGroup; this order's own Payment holds no gateway payment id. Read as
+ * it is, a closed part would look like an attempt that "never opened there" —
+ * and so safe to pay again, while the gateway may in fact have captured it. So
+ * a part carries the group's gateway ids, amount and currency here: asked
+ * about, and compared, exactly as the one payment it is. A part whose group
+ * cannot be read is marked, and holds the order (HISTORY_UNAVAILABLE).
+ */
+async function readAttempts(orderId, session = null) {
+  const attempts = await Payment.find({ order: orderId }).select(ATTEMPT_FIELDS).session(session).lean();
+  const groupIds = [...new Set(attempts.filter((attempt) => attempt.paymentGroup).map((attempt) => String(attempt.paymentGroup)))];
+  if (groupIds.length === 0) return attempts;
+
+  const groups = await PaymentGroup.find({ _id: { $in: groupIds } })
+    .select('provider providerPaymentId providerOrderId amount currency')
+    .session(session)
+    .lean();
+  const byId = new Map(groups.map((group) => [String(group._id), group]));
+  return attempts.map((attempt) => {
+    if (!attempt.paymentGroup) return attempt;
+    const group = byId.get(String(attempt.paymentGroup));
+    if (!group) return { ...attempt, groupUnreadable: true };
+    // The attempt keeps its own id: the order points at it, and the fingerprint
+    // is of the order's own attempts.
+    return {
+      ...attempt,
+      providerPaymentId: group.providerPaymentId,
+      providerOrderId: group.providerOrderId,
+      amount: group.amount,
+      currency: group.currency,
+    };
+  });
 }
 
 /**
@@ -177,6 +212,11 @@ function reviewHistory(order, attempts) {
 
   for (const attempt of attempts) {
     if (attempt.method === PAYMENT_METHOD.COD) continue;
+    if (attempt.groupUnreadable) {
+      guarded = true;
+      reasons.add(REASON.HISTORY_UNAVAILABLE);
+      continue;
+    }
 
     const needsGateway = requiresGateway(attempt.provider);
     if (needsGateway === null) {
