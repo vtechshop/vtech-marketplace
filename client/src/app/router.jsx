@@ -61,6 +61,7 @@ const Checkout = lazy(() => import('@/pages/Checkout'));
 const Orders = lazy(() => import('@/pages/Orders'));
 const OrderDetail = lazy(() => import('@/pages/OrderDetail'));
 const Payment = lazy(() => import('@/pages/Payment'));
+const CheckoutDetail = lazy(() => import('@/pages/CheckoutDetail'));
 const Procurement = lazy(() => import('@/pages/b2b/Procurement'));
 const WholesaleCatalogue = lazy(() => import('@/pages/b2b/WholesaleCatalogue'));
 const WholesaleProductDetail = lazy(() => import('@/pages/b2b/WholesaleProductDetail'));
@@ -268,6 +269,9 @@ export const router = createBrowserRouter([
               { path: 'orders', element: withSuspense(Orders) },
               { path: 'orders/:orderId', element: withSuspense(OrderDetail) },
               { path: 'orders/:orderId/pay', element: withSuspense(Payment) },
+              // A multi-seller checkout: its orders, and the one payment for them.
+              { path: 'checkouts/:checkoutId', element: withSuspense(CheckoutDetail) },
+              { path: 'checkouts/:checkoutId/pay', element: withSuspense(Payment) },
               // The customer's replacement requests: the same ORDER_READ_OWN the
               // /customer/replacements API requires. Made from the order's page.
               { path: 'account/replacements', element: withSuspense(CustomerReplacements) },

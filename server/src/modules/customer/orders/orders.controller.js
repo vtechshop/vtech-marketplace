@@ -9,6 +9,8 @@ import fulfillmentService from '../../../services/fulfillment.service.js';
 import cashOnDeliveryService from '../../../services/cashOnDelivery.service.js';
 import paymentRecoveryService from '../../../services/paymentRecovery.service.js';
 import { MULTI_SELLER_CART } from '../../../domain/singleSellerOrder.js';
+import { isFeatureEnabled } from '../../../services/featureSwitches.service.js';
+import { FEATURES } from '../../../constants/featureSwitches.js';
 import replacementService from '../../../services/replacement.service.js';
 
 /**
@@ -63,8 +65,18 @@ export const getCheckoutSummary = asyncHandler(async (req, res) => {
    * the page explain it up front. `sellerGroup` numbers the sellers in cart
    * order (1, 2, …) so the page can show which items go together — a number,
    * not the seller's identity, which the storefront does not show.
+   *
+   * MULTI-SELLER CHECKOUT. Where the platform allows it AND the client asks
+   * for it (`?splitBySeller=true` — a client that can pay for a checkout), a
+   * mixed cart is not blocked: it will be placed as one order per seller, and
+   * `sellerGroups` says what each of those orders will charge — the same
+   * figures placement writes (`priceLines`). A client that does not ask is
+   * told MULTI_SELLER_CART, exactly as before.
    */
-  const blockedReason = priced.sellerCount > 1 ? MULTI_SELLER_CART : null;
+  const clientSplits = req.query?.splitBySeller === 'true';
+  const multiSellerCheckout =
+    clientSplits && (await isFeatureEnabled(FEATURES.MULTI_SELLER_CHECKOUT));
+  const blockedReason = priced.sellerCount > 1 && !multiSellerCheckout ? MULTI_SELLER_CART : null;
   const groupOf = new Map();
   for (const line of priced.lines) {
     const key = String(line.seller);
@@ -89,6 +101,13 @@ export const getCheckoutSummary = asyncHandler(async (req, res) => {
       })),
       totals: priced.totals,
       sellerCount: priced.sellerCount,
+      // Each seller's own order, as it will be placed: its number and its totals.
+      sellerGroups: priced.sellerGroups.map((group) => ({
+        sellerGroup: group.sellerGroup,
+        itemCount: group.lines.length,
+        totals: group.totals,
+      })),
+      multiSellerCheckout,
       addresses: addresses.map((address) => address.toPublicJSON()),
       blockedReason,
       canPlaceOrder: addresses.length > 0 && blockedReason === null,
@@ -96,12 +115,32 @@ export const getCheckoutSummary = asyncHandler(async (req, res) => {
   });
 });
 
+/**
+ * Place the cart.
+ *
+ * One seller: `{ order }`, exactly as before. Several sellers, where the
+ * client sent `splitBySeller: true` and the platform allows it:
+ * `{ order: null, checkout, orders }` — one order per seller, paid together
+ * through `/customer/checkouts/:checkoutId`.
+ */
 export const placeOrder = asyncHandler(async (req, res) => {
-  const order = await orderService.placeOrder(req.auth.userId, req.validated.body, { req });
+  const { order, checkout, orders } = await orderService.placeFromCart(req.auth.userId, req.validated.body, {
+    req,
+  });
 
+  if (!checkout) {
+    return sendCreated(res, {
+      message: 'Order placed',
+      data: { order: order.toCustomerJSON() },
+    });
+  }
   return sendCreated(res, {
-    message: 'Order placed',
-    data: { order: order.toCustomerJSON() },
+    message: `Checkout placed as ${orders.length} orders, one for each seller`,
+    data: {
+      order: null,
+      checkout: checkout.toCustomerJSON(),
+      orders: orders.map((child) => child.toCustomerJSON()),
+    },
   });
 });
 

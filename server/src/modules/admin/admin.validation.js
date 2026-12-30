@@ -167,6 +167,8 @@ export const listAdminOrdersSchema = z.object({
   channel: z.enum(CHANNEL_VALUES).optional(),
   sellerId: objectId.optional(),
   userId: objectId.optional(),
+  // The orders of one multi-seller checkout (CheckoutGroup), side by side.
+  checkoutId: objectId.optional(),
 });
 
 export const listAdminPaymentsSchema = z.object({

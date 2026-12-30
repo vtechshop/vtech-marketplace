@@ -50,6 +50,7 @@ const SWITCHES = [
   ['subscriptionPurchase', 'Subscription purchase', false, false],
   ['subscriptions.enforced', 'Subscription enforcement', false, false],
   ['storeStaff', 'Store staff', false, false],
+  ['multiSellerCheckout', 'Multi-seller checkout', false, false],
   ['sponsorAds', 'Sponsor Ads', true, true],
   ['askAi', 'Ask AI', true, true],
 ] as const;
@@ -232,7 +233,7 @@ describe('parity with the website', () => {
     );
   });
 
-  it('lists the same eight switches the server defines, in the same order', () => {
+  it('lists the same nine switches the server defines, in the same order', () => {
     const server = fs.readFileSync(path.join(repo, 'server/src/constants/featureSwitches.js'), 'utf8');
     const keys = [...server.matchAll(/^\s+key: '([^']+)',$/gm)].map((match) => match[1]);
     expect(keys).toEqual(SWITCHES.map(([key]) => key));

@@ -30,6 +30,19 @@ export function linesBySeller(lines = []) {
   return [...groups.entries()].map(([group, groupLines]) => ({ group, lines: groupLines }));
 }
 
+/**
+ * A cart that WILL be placed as one order per seller (the summary's
+ * `multiSellerCheckout`): what the customer is told before pressing anything.
+ */
+export function splitCheckoutMessage(sellerCount) {
+  return {
+    title: `Your items will be placed as ${sellerCount} orders, one for each seller`,
+    body:
+      'You pay for all of them together, in one payment. Each seller then sends their own '
+      + 'order, and you can follow each one on its own.',
+  };
+}
+
 /** What the customer is told, and what to do next. */
 export function multiSellerMessage(sellerCount) {
   return {

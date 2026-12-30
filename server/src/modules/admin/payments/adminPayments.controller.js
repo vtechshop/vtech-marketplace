@@ -2,6 +2,7 @@ import asyncHandler from '../../../utils/asyncHandler.js';
 import { sendSuccess, sendPaginated } from '../../../utils/ApiResponse.js';
 import paymentService from '../../../services/payment.service.js';
 import Payment from '../../../models/Payment.js';
+import PaymentGroup from '../../../models/PaymentGroup.js';
 
 /**
  * Administrative payment surface. Person 2.
@@ -25,6 +26,18 @@ import Payment from '../../../models/Payment.js';
  * no webhook secret and no signature — those are never stored in the first
  * place, so there is nothing here to leak.
  */
+
+/**
+ * One payment for an administrator. A part of a multi-seller checkout's
+ * payment holds no gateway id of its own — the ONE attempt at the gateway does
+ * — so that attempt's handles come with it (`paymentGroup`), else null.
+ */
+async function adminView(payment) {
+  const view = payment.toAdminJSON();
+  if (!payment.paymentGroup) return { ...view, paymentGroup: null };
+  const group = await PaymentGroup.findById(payment.paymentGroup);
+  return { ...view, paymentGroup: group ? group.toAdminJSON() : null };
+}
 
 /** GET /admin/payments */
 export const listPayments = asyncHandler(async (req, res) => {
@@ -54,7 +67,7 @@ export const listPayments = asyncHandler(async (req, res) => {
 /** GET /admin/payments/:paymentId */
 export const getPayment = asyncHandler(async (req, res) => {
   const payment = await paymentService.loadPayment(req.validated.params.paymentId);
-  return sendSuccess(res, { message: 'Payment fetched', data: { payment: payment.toAdminJSON() } });
+  return sendSuccess(res, { message: 'Payment fetched', data: { payment: await adminView(payment) } });
 });
 
 /**
@@ -83,6 +96,6 @@ export const refundPayment = asyncHandler(async (req, res) => {
       : result.pending
         ? 'Refund sent to the payment provider; awaiting its confirmation'
         : 'Refund issued',
-    data: { refund: result, payment: payment.toAdminJSON() },
+    data: { refund: result, payment: await adminView(payment) },
   });
 });

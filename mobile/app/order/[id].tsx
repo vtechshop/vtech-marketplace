@@ -10,7 +10,7 @@ import { OrderDetailView } from '../../src/components/OrderDetailView';
 import { OrderInvoices } from '../../src/components/OrderInvoices';
 import { useOrderInvoices } from '../../src/features/invoices/useInvoices';
 import { ENDPOINTS } from '../../src/api/endpoints';
-import { Button, ConfirmDialog, ErrorState, Loading, colors, spacing } from '../../src/ui';
+import { AppText, Button, Card, ConfirmDialog, ErrorState, Loading, colors, spacing } from '../../src/ui';
 import { ApiError } from '../../src/api/client';
 import {
   OrderLineReplacement,
@@ -51,6 +51,9 @@ import {
  *
  * Also a deep-link target. Somebody else's order id answers 404, not 403: the
  * server refuses to confirm that an order exists at all (Phase N/O).
+ *
+ * ONE ORDER OF A MULTI-SELLER CHECKOUT says which, links the checkout, and is
+ * paid with the checkout's one payment ("Pay now" opens that), as on the website.
  */
 export default function OrderScreen() {
   const router = useRouter();
@@ -118,7 +121,12 @@ export default function OrderScreen() {
         paymentRecovery={paymentRecovery}
         onCancel={() => setConfirmCancel(true)}
         onConfirmDelivery={() => confirmDelivery.mutate(item.id)}
-        onPayNow={() => router.push({ pathname: '/checkout/payment', params: { orderId: item.id } })}
+        onPayNow={() =>
+          router.push({
+            pathname: '/checkout/payment',
+            params: item.checkout ? { checkoutId: item.checkout.id } : { orderId: item.id },
+          })
+        }
         onOpenProduct={(productId) => router.push(`/product/${productId}`)}
         lineFooter={
           replacement
@@ -148,6 +156,21 @@ export default function OrderScreen() {
           void Promise.all([order.refetch(), invoices.refetch()]).finally(() => setPulling(false));
         }}
       >
+        {item.checkout ? (
+          <Card testID="order-checkout-link">
+            <AppText variant="small" color={colors.muted}>
+              {`Order ${item.checkout.sellerIndex} of ${item.checkout.sellerCount} from checkout ${item.checkout.number}`}
+            </AppText>
+            <Button
+              title="View the checkout"
+              variant="secondary"
+              size="sm"
+              fullWidth={false}
+              onPress={() => router.push(`/checkouts/${item.checkout!.id}`)}
+              testID="order-open-checkout"
+            />
+          </Card>
+        ) : null}
         <OrderInvoices
           query={invoices}
           invoicesOf={(data) => data.invoices}

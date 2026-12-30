@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Payment from '../models/Payment.js';
 import PaymentEvent from '../models/PaymentEvent.js';
+import PaymentGroup from '../models/PaymentGroup.js';
+import CheckoutGroup from '../models/CheckoutGroup.js';
 import Order from '../models/Order.js';
 import User from '../models/User.js';
 import { RESERVATION_STATUS } from '../models/InventoryReservation.js';
@@ -353,6 +355,90 @@ function applyRefundToPayment(
 }
 
 /* ========================================================================== *
+ * Group payments — one gateway payment for a multi-seller checkout
+ * ========================================================================== */
+
+/**
+ * HOW A GROUP PAYMENT IS HANDLED, IN ONE PARAGRAPH.
+ *
+ * The customer of a multi-seller checkout pays once (models/PaymentGroup.js),
+ * but every order still has its OWN Payment, with its own amount, its own
+ * status and its own refunds — so every rule in this file keeps working order
+ * by order. Only the conversation with the GATEWAY is different: the gateway
+ * knows one order and one amount, the group's. So wherever this file talks to
+ * a provider about an order's payment, it talks about `gatewayView(payment,
+ * group)` instead, and wherever it compares the gateway's figure with ours, it
+ * compares with the group's. The providers themselves are unchanged: they see
+ * one payment, exactly as they always have.
+ */
+
+/** The PaymentGroup an attempt is part of, or null for an attempt of its own. */
+async function groupOf(payment, session = null) {
+  if (!payment?.paymentGroup) return null;
+  return PaymentGroup.findById(payment.paymentGroup).session(session);
+}
+
+/**
+ * The attempt as the GATEWAY knows it.
+ *
+ * An attempt of its own is itself. One order's part of a group payment is the
+ * group: its id (Razorpay's receipt, the mock's own ids are derived from it),
+ * its amount, its gateway identifiers — and the capture reference THIS payment
+ * recorded, which is what a refund is issued against.
+ */
+export function gatewayView(payment, group) {
+  if (!group) return payment;
+  return {
+    _id: group._id,
+    order: group.checkoutGroup,
+    customer: payment.customer,
+    amount: group.amount,
+    currency: group.currency,
+    provider: group.provider,
+    method: group.method,
+    status: payment.status,
+    providerPaymentId: group.providerPaymentId,
+    providerOrderId: group.providerOrderId,
+    redirectUrl: group.redirectUrl,
+    expiresAt: group.expiresAt,
+    verification: { reference: payment.verification?.reference ?? null },
+  };
+}
+
+async function gatewayViewOf(payment, session = null) {
+  return gatewayView(payment, await groupOf(payment, session));
+}
+
+/**
+ * The one status a customer sees for a group payment, from its parts.
+ *
+ *   any part still open                 that part's status (INITIATED / PENDING)
+ *   any part captured                   PAID — the money moved, even if one
+ *                                       order's part has since been refunded
+ *   every part refunded                 REFUNDED
+ *   nothing captured, nothing open      FAILED, or CANCELLED if nothing failed
+ */
+export function groupStatus(payments) {
+  const statuses = payments.map((payment) => payment.status);
+  const live = statuses.find((status) => LIVE_STATUSES.includes(status));
+  if (live) return statuses.includes(PAYMENT_TXN_STATUS.PENDING) ? PAYMENT_TXN_STATUS.PENDING : live;
+  if (statuses.length > 0 && statuses.every((status) => status === PAYMENT_TXN_STATUS.REFUNDED)) {
+    return PAYMENT_TXN_STATUS.REFUNDED;
+  }
+  if (statuses.some((status) => [PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(status))) {
+    return PAYMENT_TXN_STATUS.PAID;
+  }
+  return statuses.includes(PAYMENT_TXN_STATUS.FAILED) ? PAYMENT_TXN_STATUS.FAILED : PAYMENT_TXN_STATUS.CANCELLED;
+}
+
+/** A group's parts, in the group's own order. */
+async function partsOf(group, session = null) {
+  const payments = await Payment.find({ _id: { $in: group.payments } }).session(session);
+  const byId = new Map(payments.map((payment) => [String(payment._id), payment]));
+  return group.payments.map((id) => byId.get(String(id))).filter(Boolean);
+}
+
+/* ========================================================================== *
  * Client checkout details
  * ========================================================================== */
 
@@ -385,11 +471,26 @@ export async function checkoutFor(payment, { order, customer } = {}) {
   if (typeof provider.checkoutParams !== 'function') return null;
 
   try {
+    /**
+     * One order's part of a group payment opens the GROUP's checkout: one
+     * gateway order, the checkout's whole amount, described by the checkout's
+     * number. Whichever part the client holds, the customer pays once.
+     */
+    const group = await groupOf(payment);
+    const describedBy = group
+      ? CheckoutGroup.findById(group.checkoutGroup)
+          .select('checkoutNumber')
+          .lean()
+          .then((checkout) => ({ _id: group.checkoutGroup, orderNumber: checkout?.checkoutNumber ?? null }))
+      : (order ?? Order.findById(payment.order).select('orderNumber').lean());
     const [orderDoc, customerDoc] = await Promise.all([
-      order ?? Order.findById(payment.order).select('orderNumber').lean(),
+      describedBy,
       customer ?? User.findById(payment.customer).select('firstName lastName email phone').lean(),
     ]);
-    return (await provider.checkoutParams({ payment, order: orderDoc, customer: customerDoc })) ?? null;
+    return (
+      (await provider.checkoutParams({ payment: gatewayView(payment, group), order: orderDoc, customer: customerDoc }))
+      ?? null
+    );
   } catch (error) {
     logger.warn('Checkout details could not be prepared for a payment attempt', {
       failure: FAILURE.PAYMENT,
@@ -409,7 +510,40 @@ export async function checkoutFor(payment, { order, customer } = {}) {
  * is still left out.
  */
 export async function customerView(payment) {
-  return { ...payment.toCustomerJSON(), checkout: await checkoutFor(payment) };
+  const own = payment.toCustomerJSON();
+  const group = await groupOf(payment);
+  if (!group) return { ...own, checkout: await checkoutFor(payment) };
+
+  /**
+   * ONE PAYMENT, AS THE CUSTOMER MADE IT.
+   *
+   * The customer paid a multi-seller checkout once, so whichever order's part
+   * they ask about, they are told about that one payment: its whole amount, its
+   * one status (`groupStatus`), everything refunded on it. `orderAmount` is this
+   * order's share; `orderIds` the orders it paid for.
+   */
+  const parts = await partsOf(group);
+  const status = groupStatus(parts);
+  const settledPart = parts.find((part) => part.verification?.reference);
+  const failedPart = parts.find((part) => part.failure?.code);
+  return {
+    ...own,
+    amount: group.amount,
+    status,
+    redirectUrl: group.redirectUrl ?? own.redirectUrl,
+    expiresAt: group.expiresAt ?? own.expiresAt,
+    reference: settledPart?.verification?.reference ?? null,
+    failure:
+      [PAYMENT_TXN_STATUS.FAILED, PAYMENT_TXN_STATUS.CANCELLED].includes(status) && failedPart
+        ? { code: failedPart.failure.code, message: failedPart.failure.message }
+        : null,
+    refundedAmount: parts.reduce((sum, part) => sum + (part.refundedAmount ?? 0), 0),
+    orderAmount: payment.amount,
+    paymentGroupId: group._id.toString(),
+    checkoutId: group.checkoutGroup.toString(),
+    orderIds: group.orders.map((id) => id.toString()),
+    checkout: await checkoutFor(payment),
+  };
 }
 
 /* ========================================================================== *
@@ -475,18 +609,27 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
     createdAt: -1,
   });
 
-  const reusedResponse = async (live) => ({
-    paymentId: live._id.toString(),
-    provider: live.provider,
-    redirectUrl: live.redirectUrl,
-    amount: live.amount,
-    currency: live.currency,
-    status: live.status,
-    expiresAt: live.expiresAt,
-    // A reused attempt can be paid exactly like a fresh one.
-    checkout: await checkoutFor(live, { order }),
-    reused: true,
-  });
+  /**
+   * A live attempt that is one order's part of a group payment is reused as the
+   * GROUP: paying it pays the whole checkout, so the amount the client is told
+   * is the group's, as its checkout already says.
+   */
+  const reusedResponse = async (live) => {
+    const group = await groupOf(live);
+    return {
+      paymentId: live._id.toString(),
+      provider: live.provider,
+      redirectUrl: group?.redirectUrl ?? live.redirectUrl,
+      amount: group?.amount ?? live.amount,
+      currency: live.currency,
+      status: live.status,
+      expiresAt: group?.expiresAt ?? live.expiresAt,
+      // A reused attempt can be paid exactly like a fresh one.
+      checkout: await checkoutFor(live, { order }),
+      reused: true,
+      ...(group && { paymentGroupId: group._id.toString(), checkoutId: group.checkoutGroup.toString() }),
+    };
+  };
 
   if (existing) return reusedResponse(existing);
 
@@ -689,6 +832,369 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
 }
 
 /* ========================================================================== *
+ * E2 — initiate, for a multi-seller checkout
+ * ========================================================================== */
+
+/** An order a payment of the checkout would pay for: waiting, and not cash on delivery. */
+function awaitsOnlinePayment(order) {
+  return (
+    PAYABLE_ORDER_STATUSES.includes(order.status)
+    && ![PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(order.paymentStatus)
+    && order.payment?.method !== PAYMENT_METHOD.COD
+  );
+}
+
+/** The same fallback as `resolveIdempotencyKey`, keyed by the checkout. */
+function resolveGroupKey(key, { checkoutId, attempt }) {
+  if (typeof key === 'string' && key.trim().length >= 8) return key.trim().slice(0, 120);
+  return `auto:${checkoutId}:${attempt}`;
+}
+
+/** What the client is told about a group attempt — the shape `initiate` answers with. */
+async function groupResponse(group, { reused }) {
+  const lead = await Payment.findById(group.payments[0]);
+  return {
+    paymentId: lead._id.toString(),
+    provider: group.provider,
+    redirectUrl: group.redirectUrl,
+    amount: group.amount,
+    currency: group.currency,
+    status: groupStatus(await partsOf(group)),
+    expiresAt: group.expiresAt,
+    checkout: await checkoutFor(lead),
+    reused,
+    paymentGroupId: group._id.toString(),
+    checkoutId: group.checkoutGroup.toString(),
+    orderIds: group.orders.map((id) => id.toString()),
+  };
+}
+
+/**
+ * Open ONE payment for every order of a multi-seller checkout still waiting
+ * to be paid.
+ *
+ * WHAT IT CREATES. One PaymentGroup — one gateway order for the sum — and,
+ * under it, one Payment per order with that order's own amount, exactly the
+ * Payment `initiate` would open for it. Everything downstream works on those
+ * Payments, order by order (see "Group payments" above).
+ *
+ * THE SAME GUARDS AS `initiate`, FOR EVERY ORDER, ALL AT ONCE. Each order must
+ * be waiting for payment, have no attempt in flight, and be cleared by
+ * paymentRecovery — so a payment that may already have been taken for one of
+ * them is never asked for again. Under every order's lock, in one transaction,
+ * the orders are re-read and their stock is held or re-taken, as `initiate`
+ * does for one. If any order fails a check, nothing is opened for any of them.
+ *
+ * ONE ORDER LEFT. When only one order of the checkout still owes anything (the
+ * others were paid, or cancelled), this is simply `initiate` for that order.
+ *
+ * IDEMPOTENT like `initiate`: a live group attempt covering the same orders is
+ * reused, and a resent key resolves to the group it already opened.
+ *
+ * @param {object} args
+ * @param {object} args.checkout  The CheckoutGroup, ALREADY ownership-checked by the caller.
+ * @param {object[]} args.orders  Its orders, read by the caller.
+ */
+export async function initiateForCheckout({
+  checkout,
+  orders,
+  method = PAYMENT_METHOD.UPI,
+  idempotencyKey,
+  req,
+} = {}) {
+  if (!checkout || !Array.isArray(orders)) throw ApiError.internal('initiateForCheckout requires a checkout and its orders');
+
+  const provider = getProvider();
+
+  if (method === PAYMENT_METHOD.COD) {
+    throw ApiError.badRequest(
+      'Cash on delivery is not supported through the payment provider. Choose it for the checkout instead.',
+    );
+  }
+  if (!provider.supportsMethod(method)) {
+    throw ApiError.badRequest(`${method} is not supported by the configured payment provider.`);
+  }
+
+  const awaiting = orders.filter(awaitsOnlinePayment);
+  if (awaiting.length === 0) {
+    const paid = orders.some((order) => order.paymentStatus === PAYMENT_STATUS.VERIFIED);
+    throw ApiError.conflict(paid ? 'This checkout has already been paid for.' : 'This checkout has nothing left to pay.');
+  }
+
+  if (awaiting.length === 1) {
+    const single = await initiate({ order: awaiting[0], method, idempotencyKey, req });
+    return { ...single, checkoutId: checkout._id.toString(), orderIds: [awaiting[0]._id.toString()] };
+  }
+
+  const awaitingIds = awaiting.map((order) => String(order._id));
+  const sameOrders = (group) =>
+    group.orders.length === awaitingIds.length
+    && group.orders.every((id) => awaitingIds.includes(String(id)));
+
+  /**
+   * ANY ATTEMPT ALREADY IN FLIGHT ON ANY OF THESE ORDERS.
+   *
+   * A live group attempt for exactly these orders is this one: reused, as
+   * `initiate` reuses a live attempt. Anything else in flight — one of the
+   * orders being paid on its own, or an older attempt for a different set —
+   * may still be captured, and opening another payment beside it is how a
+   * customer is charged twice. Refused; the client shows the attempt instead.
+   */
+  const liveAttempts = await Payment.find({
+    order: { $in: awaiting.map((order) => order._id) },
+    status: { $in: LIVE_STATUSES },
+    method: { $ne: PAYMENT_METHOD.COD },
+  }).select('paymentGroup');
+  if (liveAttempts.length > 0) {
+    const liveGroupIds = [...new Set(liveAttempts.map((attempt) => String(attempt.paymentGroup ?? '')))];
+    if (liveGroupIds.length === 1 && liveGroupIds[0]) {
+      const liveGroup = await PaymentGroup.findById(liveGroupIds[0]);
+      if (liveGroup && String(liveGroup.checkoutGroup) === String(checkout._id) && sameOrders(liveGroup)) {
+        return groupResponse(liveGroup, { reused: true });
+      }
+    }
+    throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.ATTEMPT_IN_PROGRESS);
+  }
+
+  // May another attempt be opened for EACH of them? Outside the transaction,
+  // because it may call the gateway; re-checked under the locks below.
+  const decisions = new Map();
+  for (const order of awaiting) {
+    // eslint-disable-next-line no-await-in-loop
+    const decision = await paymentRecovery.decideRetry(order);
+    if (!decision.retryEligible) throw paymentRecovery.retryBlockedError(decision.retryBlockReason);
+    decisions.set(String(order._id), decision);
+  }
+
+  const amount = awaiting.reduce((sum, order) => sum + order.totals.grandTotal, 0);
+  assertMinor(amount, 'payment amount');
+  if (amount <= 0) throw ApiError.badRequest('This checkout has nothing to pay.');
+
+  const attempt = (await PaymentGroup.countDocuments({ checkoutGroup: checkout._id })) + 1;
+  const key = resolveGroupKey(idempotencyKey, { checkoutId: checkout._id.toString(), attempt });
+
+  const attemptExpiresAt = new Date(Date.now() + env.PAYMENT_ATTEMPT_TTL_MINUTES * 60 * 1000);
+  const holdUntil = new Date(attemptExpiresAt.getTime() + HOLD_GRACE_MINUTES * 60 * 1000);
+
+  // A fixed lock order, so two requests for the same checkout queue rather than collide.
+  const lockOrder = [...awaiting].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+
+  let group;
+  let openedByAnother = null;
+  try {
+    group = await withTransaction(async (session) => {
+      openedByAnother = null;
+      for (const order of lockOrder) {
+        // eslint-disable-next-line no-await-in-loop
+        await paymentRecovery.lockOrder(order._id, session);
+      }
+
+      const fresh = [];
+      for (const order of awaiting) {
+        // eslint-disable-next-line no-await-in-loop
+        const current = await Order.findById(order._id).session(session);
+        if (!current) throw ApiError.notFound('Order not found');
+
+        // eslint-disable-next-line no-await-in-loop
+        const liveAttempt = await Payment.findOne({
+          order: current._id,
+          status: { $in: LIVE_STATUSES },
+          method: { $ne: PAYMENT_METHOD.COD },
+        }).session(session);
+        if (liveAttempt) {
+          // Another request opened it first. If it is this checkout's group for
+          // these orders, that is this attempt; anything else is refused.
+          // eslint-disable-next-line no-await-in-loop
+          const other = liveAttempt.paymentGroup ? await PaymentGroup.findById(liveAttempt.paymentGroup).session(session) : null;
+          if (other && String(other.checkoutGroup) === String(checkout._id) && sameOrders(other)) {
+            openedByAnother = other;
+            return null;
+          }
+          throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.ATTEMPT_IN_PROGRESS);
+        }
+
+        if (!awaitsOnlinePayment(current)) {
+          throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.ORDER_NOT_PAYABLE);
+        }
+        const decision = decisions.get(String(current._id));
+        // eslint-disable-next-line no-await-in-loop
+        if (!(await paymentRecovery.attemptsUnchanged(current._id, decision.fingerprint, session))) {
+          throw paymentRecovery.retryBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+        }
+
+        // The stock, exactly as `initiate` keeps it: the hold is extended to
+        // outlive the attempt, or taken again if it has gone.
+        const live =
+          current.stockReserved
+          // eslint-disable-next-line no-await-in-loop
+          && (await inventoryService.extendReservation({
+            reservationId: current.reservationId,
+            until: holdUntil,
+            session,
+          }));
+        if (!live) {
+          // eslint-disable-next-line no-await-in-loop
+          const { reservationId } = await inventoryService.reserveForOrder({
+            orderId: current._id,
+            lines: current.items.map((item) => ({
+              product: item.product,
+              seller: item.seller,
+              quantity: item.quantity,
+            })),
+            session,
+            channel: current.channel,
+          });
+          // eslint-disable-next-line no-await-in-loop
+          await inventoryService.extendReservation({ reservationId, until: holdUntil, session });
+          current.stockReserved = true;
+          current.reservationId = reservationId;
+        }
+
+        current.paymentStatus = PAYMENT_STATUS.PROCESSING;
+        // eslint-disable-next-line no-await-in-loop
+        await current.save({ session });
+        fresh.push(current);
+      }
+
+      const groupId = new mongoose.Types.ObjectId();
+      const parts = [];
+      for (const current of fresh) {
+        // eslint-disable-next-line no-await-in-loop
+        const partAttempt = (await Payment.countDocuments({ order: current._id }).session(session)) + 1;
+        // eslint-disable-next-line no-await-in-loop
+        const [part] = await Payment.create(
+          [
+            {
+              order: current._id,
+              paymentGroup: groupId,
+              customer: current.user,
+              sellers: current.sellers,
+              amount: current.totals.grandTotal,
+              currency: current.currency,
+              provider: provider.name,
+              method,
+              status: PAYMENT_TXN_STATUS.INITIATED,
+              statusHistory: [
+                {
+                  status: PAYMENT_TXN_STATUS.INITIATED,
+                  source: 'SYSTEM',
+                  note: `Attempt opened as part of checkout ${checkout.checkoutNumber}`,
+                },
+              ],
+              // Per order, and never the bare key: a key the client also used
+              // to pay one of these orders on its own stays that attempt's.
+              idempotencyKey: `group:${key}`.slice(0, 128),
+              attempt: partAttempt,
+              expiresAt: attemptExpiresAt,
+            },
+          ],
+          { session },
+        );
+        parts.push(part);
+      }
+
+      const [created] = await PaymentGroup.create(
+        [
+          {
+            _id: groupId,
+            checkoutGroup: checkout._id,
+            customer: checkout.user,
+            payments: parts.map((part) => part._id),
+            orders: fresh.map((current) => current._id),
+            amount,
+            currency: fresh[0].currency,
+            provider: provider.name,
+            method,
+            idempotencyKey: key,
+            attempt,
+            expiresAt: attemptExpiresAt,
+          },
+        ],
+        { session },
+      );
+      return created;
+    }, { label: 'payment.initiateForCheckout' });
+  } catch (error) {
+    if (isDuplicateKeyError(error)) {
+      const winner = await PaymentGroup.findOne({ checkoutGroup: checkout._id, idempotencyKey: key });
+      if (winner) return groupResponse(winner, { reused: true });
+    }
+    throw error;
+  }
+
+  if (openedByAnother) return groupResponse(openedByAnother, { reused: true });
+
+  const parts = await partsOf(group);
+
+  // --- Step 2: the gateway, once, for the whole checkout. No transaction. ---
+  let opened;
+  try {
+    opened = await provider.createPayment({
+      payment: gatewayView(parts[0], group),
+      order: { _id: checkout._id, orderNumber: checkout.checkoutNumber },
+    });
+  } catch (error) {
+    logger.error('Payment provider failed to open a checkout payment', {
+      failure: FAILURE.PAYMENT,
+      paymentGroupId: group._id.toString(),
+      provider: provider.name,
+      message: error.message,
+    });
+    for (const part of parts) {
+      // eslint-disable-next-line no-await-in-loop
+      await applyOutcome({
+        paymentId: part._id,
+        outcome: PROVIDER_OUTCOME.FAILED,
+        failure: { code: 'PROVIDER_UNAVAILABLE', message: 'The payment provider could not be reached.' },
+        source: 'SYSTEM',
+      });
+    }
+    throw ApiError.serviceUnavailable('The payment provider is not responding. Please try again.');
+  }
+
+  // --- Step 3: record what the gateway said, on the group and every part ----
+  group.providerPaymentId = opened.providerPaymentId ?? null;
+  group.providerOrderId = opened.providerOrderId ?? null;
+  group.redirectUrl = opened.redirectUrl ?? null;
+  if (opened.expiresAt) group.expiresAt = opened.expiresAt;
+  await group.save();
+
+  for (const part of parts) {
+    // The gateway's ids live on the GROUP (they are unique to it); each part
+    // keeps the gateway order only as a pointer, for an operator reading it.
+    part.providerOrderId = opened.providerOrderId ?? null;
+    if (opened.expiresAt) part.expiresAt = opened.expiresAt;
+    transition(part, PAYMENT_TXN_STATUS.PENDING, { note: 'Opened at gateway', source: 'SYSTEM' });
+    // eslint-disable-next-line no-await-in-loop
+    await part.save();
+    // eslint-disable-next-line no-await-in-loop
+    await Order.updateOne(
+      { _id: part.order },
+      { $set: { 'payment.paymentId': part._id, 'payment.provider': provider.name } },
+    );
+  }
+
+  await recordAudit({
+    req,
+    actor: checkout.user,
+    action: AUDIT_ACTIONS.PAYMENT_INITIATED,
+    resourceType: 'Payment',
+    resourceId: parts[0]._id,
+    message: `Payment attempt ${attempt} for checkout ${checkout.checkoutNumber} (${parts.length} orders) opened via ${provider.name}`,
+    after: {
+      checkoutId: checkout._id.toString(),
+      paymentGroupId: group._id.toString(),
+      orderIds: group.orders.map((id) => id.toString()),
+      amount,
+      currency: group.currency,
+      provider: provider.name,
+    },
+  }).catch(() => {});
+
+  return groupResponse(group, { reused: false });
+}
+
+/* ========================================================================== *
  * E2 — verify
  * ========================================================================== */
 
@@ -703,6 +1209,8 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
 export async function verify({ paymentId, providerPayload, customerId, req } = {}) {
   const payment = await loadPayment(paymentId, { customerId });
   refuseCashOnDelivery(payment, 'verified');
+  // One order's part of a group payment: the gateway is asked about the group.
+  if (payment.paymentGroup) return verifyGroup({ payment, providerPayload, req });
   const provider = getProvider(payment.provider);
 
   // Already settled: report the settled truth rather than asking again. This is
@@ -851,6 +1359,104 @@ export async function verify({ paymentId, providerPayload, customerId, req } = {
     status: applied.status,
     changed: applied.changed,
   };
+}
+
+/**
+ * `verify`, for one order's part of a group payment.
+ *
+ * The same rules, asked once of the GATEWAY about the group and then applied
+ * to every part through `applyOutcome`, the one function that settles a
+ * payment — so each order is confirmed, or its stock released, or its money
+ * refunded because its stock sold out, exactly as a single order would be.
+ *
+ *   nothing vouched for        nothing changes, on any part (see `verify`)
+ *   a capture                  amount and currency checked against the GROUP;
+ *                              then every part not yet paid is settled with it
+ *                              — a part whose attempt this system had closed is
+ *                              a late capture, as for a single attempt
+ *   a failure or cancellation  applied to the parts still open, never to one
+ *                              already closed
+ *
+ * Each part is its own transaction, as each order's payment always was. If
+ * the process stops halfway, the rest are settled by the webhook or by the
+ * expiry sweep, which ask the gateway the same question.
+ */
+async function verifyGroup({ payment, providerPayload, req }) {
+  const group = await groupOf(payment);
+  if (!group) throw ApiError.notFound('Payment not found');
+  const parts = await partsOf(group);
+  const answer = async (extra = {}) => {
+    const now = await partsOf(group);
+    const status = groupStatus(now);
+    return {
+      verified: status === PAYMENT_TXN_STATUS.PAID || status === PAYMENT_TXN_STATUS.REFUNDED,
+      reference: now.find((part) => part.verification?.reference)?.verification.reference ?? null,
+      status,
+      changed: false,
+      ...extra,
+    };
+  };
+
+  const open = parts.filter((part) => ![PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(part.status));
+  if (open.length === 0) return answer();
+
+  const provider = getProvider(group.provider);
+  const result = await provider.verifyPayment({ payment: gatewayView(payment, group), providerPayload });
+
+  if (!result?.verified) {
+    const failure = normalizeFailure(
+      result?.failure,
+      result?.rejected ? 'VERIFICATION_REJECTED' : 'PAYMENT_UNCONFIRMED',
+    );
+    logger.warn(
+      result?.rejected
+        ? 'A checkout payment verification was rejected; the attempt is unchanged'
+        : 'The payment provider has not confirmed this checkout payment; the attempt is unchanged',
+      { failure: FAILURE.PAYMENT, paymentGroupId: group._id.toString(), code: failure?.code ?? null },
+    );
+    const unchanged = await answer({ verified: false, reference: null });
+    return { ...unchanged, rejected: Boolean(result?.rejected), reason: failure?.code ?? null };
+  }
+
+  if (result.status === PROVIDER_OUTCOME.PAID) {
+    if (Number.isInteger(result.amount) && result.amount !== group.amount) {
+      logger.error('Checkout payment amount mismatch; nothing was confirmed and the attempt is unchanged', {
+        failure: FAILURE.PAYMENT,
+        paymentGroupId: group._id.toString(),
+        expected: group.amount,
+        reported: result.amount,
+      });
+      throw ApiError.badRequest('The amount paid does not match this checkout. Nothing has been confirmed.');
+    }
+    if (result.currency && String(result.currency).toUpperCase() !== group.currency) {
+      logger.error('Checkout payment currency mismatch; nothing was confirmed and the attempt is unchanged', {
+        failure: FAILURE.PAYMENT,
+        paymentGroupId: group._id.toString(),
+        expected: group.currency,
+        reported: String(result.currency).toUpperCase(),
+      });
+      throw ApiError.badRequest('The currency paid does not match this checkout. Nothing has been confirmed.');
+    }
+  }
+
+  let changed = false;
+  for (const part of open) {
+    // Only a capture may reach a part this system has already closed.
+    if (result.status !== PROVIDER_OUTCOME.PAID && !LIVE_STATUSES.includes(part.status)) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const applied = await applyOutcome({
+      paymentId: part._id,
+      outcome: result.status,
+      reference: result.reference,
+      failure: normalizeFailure(result.failure, result.status === PROVIDER_OUTCOME.CANCELLED ? 'CANCELLED' : 'FAILED'),
+      source: 'CLIENT_VERIFY',
+      req,
+    });
+    changed = changed || Boolean(applied?.changed);
+  }
+
+  const settled = await answer({ changed });
+  return { ...settled, rejected: false, reason: null, reference: settled.reference ?? result.reference ?? null };
 }
 
 /* ========================================================================== *
@@ -1408,6 +2014,13 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     throw ApiError.badRequest('Webhook payload is missing a payment reference or status');
   }
 
+  // A checkout paid at once: the gateway's id is the GROUP's, not a payment's.
+  const group = await PaymentGroup.findOne({
+    provider: provider.name,
+    providerPaymentId: event.providerPaymentId,
+  });
+  if (group) return handleGroupWebhook({ provider, event, headers, group });
+
   const payment = await Payment.findOne({
     provider: provider.name,
     providerPaymentId: event.providerPaymentId,
@@ -1424,17 +2037,7 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
     return { processed: false, reason: 'UNKNOWN_PAYMENT' };
   }
 
-  // Where the gateway issues no event id, derive one that still collides on a
-  // genuine retry: same payment, same reported status.
-  const eventId =
-    event.eventId ??
-    `derived:${crypto
-      .createHash('sha256')
-      // A refund reports REFUNDED whatever its own state, so that state is part
-      // of the id: "pending" and then "processed" for one refund are two events.
-      .update(`${event.providerPaymentId}|${event.status}|${event.reference ?? ''}|${event.refund?.status ?? ''}`)
-      .digest('hex')
-      .slice(0, 32)}`;
+  const eventId = webhookEventId(event);
 
   try {
     await PaymentEvent.create({
@@ -1595,6 +2198,198 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
   };
 }
 
+/**
+ * Where the gateway issues no event id, derive one that still collides on a
+ * genuine retry: same payment, same reported status.
+ */
+function webhookEventId(event) {
+  return (
+    event.eventId
+    ?? `derived:${crypto
+      .createHash('sha256')
+      // A refund reports REFUNDED whatever its own state, so that state is part
+      // of the id: "pending" and then "processed" for one refund are two events.
+      .update(`${event.providerPaymentId}|${event.status}|${event.reference ?? ''}|${event.refund?.status ?? ''}`)
+      .digest('hex')
+      .slice(0, 32)}`
+  );
+}
+
+/**
+ * Keep a refund the gateway reported that no order's payment claims (yet).
+ *
+ * One capture paid several orders, so a refund of it named only by the gateway
+ * could belong to any of them — and reversing the wrong seller is exactly what
+ * must never happen. It is written on the group instead, with no money moved
+ * in our books, and logged for an operator. A refund WE asked for that this
+ * callback merely overtook is picked up from here by `refund()`.
+ */
+async function noteUnattributedRefund(group, refund) {
+  const providerRefundId = refund?.providerRefundId ?? null;
+  const status = normalizeRefundStatus(refund?.status);
+  if (!providerRefundId || status === REFUND_OUTCOME.FAILED) return;
+
+  const amount = Number.isInteger(refund?.amount) && refund.amount > 0 ? refund.amount : 0;
+  const updated = await PaymentGroup.updateOne(
+    { _id: group._id, 'unattributedRefunds.providerRefundId': providerRefundId },
+    { $set: { 'unattributedRefunds.$.status': status, 'unattributedRefunds.$.at': new Date() } },
+  );
+  if (updated.matchedCount === 0) {
+    await PaymentGroup.updateOne(
+      { _id: group._id, 'unattributedRefunds.providerRefundId': { $ne: providerRefundId } },
+      { $push: { unattributedRefunds: { providerRefundId, amount, status, at: new Date() } } },
+    );
+  }
+}
+
+/** The part of a group payment that issued this gateway refund, if any. */
+async function partClaimingRefund(group, providerRefundId) {
+  if (!providerRefundId) return null;
+  return Payment.findOne({ _id: { $in: group.payments }, 'refunds.providerRefundId': providerRefundId });
+}
+
+/**
+ * `handleWebhook`, for a callback about a group payment.
+ *
+ * The same order of operations — signature already checked, the event row
+ * inserted first so a redelivery is caught by the database, stamped only once
+ * it took effect — and the outcome applied to EACH PART through the functions
+ * a single payment uses:
+ *
+ *   a refund     recorded on the part that asked for it (`recordGatewayRefund`,
+ *                which reverses that one order); a refund no part claims is
+ *                kept on the group for an operator and reverses nobody
+ *   a declined try inside the gateway's checkout   recorded, nothing else
+ *   a second, different capture                    raised for an operator
+ *   an amount that is not the group's              every open part failed
+ *   anything else                                  `applyOutcome` per part
+ *
+ * A part that fails to apply leaves the event unstamped and the error thrown,
+ * so the gateway retries; parts already settled are untouched by the retry.
+ */
+async function handleGroupWebhook({ provider, event, group }) {
+  const eventId = webhookEventId(event);
+  const lead = String(group.payments[0]);
+  const stamp = (outcome) =>
+    PaymentEvent.updateOne({ provider: provider.name, eventId }, { $set: { processedAt: new Date(), outcome } });
+
+  try {
+    await PaymentEvent.create({
+      provider: provider.name,
+      eventId,
+      eventType: event.eventType ?? null,
+      payment: group.payments[0],
+      providerPaymentId: event.providerPaymentId,
+      payload: {
+        status: event.status,
+        reference: event.reference ?? null,
+        amount: event.amount ?? null,
+        paymentGroup: group._id.toString(),
+      },
+    });
+  } catch (error) {
+    if (!isDuplicateKeyError(error)) throw error;
+    const seen = await PaymentEvent.findOne({ provider: provider.name, eventId }).select('processedAt');
+    if (!seen || seen.processedAt) {
+      return { processed: false, reason: 'DUPLICATE_EVENT', paymentId: lead };
+    }
+    logger.warn('Webhook event for a checkout payment was recorded but never applied; applying it now', {
+      failure: FAILURE.WEBHOOK,
+      provider: provider.name,
+      paymentGroupId: group._id.toString(),
+    });
+  }
+
+  if (event.status === PROVIDER_OUTCOME.REFUNDED) {
+    const providerRefundId = event.refund?.providerRefundId ?? null;
+    let owner = await partClaimingRefund(group, providerRefundId);
+    if (!owner) {
+      await noteUnattributedRefund(group, event.refund);
+      // `refund()` may have written its row a moment ago: look once more, so
+      // whichever of the two finishes second always finds the other.
+      owner = await partClaimingRefund(group, providerRefundId);
+      if (!owner) {
+        logger.error('A refund of a checkout payment was made at the gateway and matches no order — record it against the right order from the admin console', {
+          failure: FAILURE.PAYMENT,
+          paymentGroupId: group._id.toString(),
+          providerRefundId,
+        });
+        await stamp('UNATTRIBUTED_REFUND');
+        return { processed: true, changed: false, status: 'UNATTRIBUTED_REFUND', paymentId: lead };
+      }
+    }
+    const recorded = await recordGatewayRefund({ paymentId: owner._id, refund: event.refund, source: 'WEBHOOK' });
+    await PaymentGroup.updateOne({ _id: group._id }, { $pull: { unattributedRefunds: { providerRefundId } } });
+    await stamp(recorded.recorded ? 'REFUNDED' : (recorded.reason ?? 'IGNORED'));
+    return {
+      processed: true,
+      changed: Boolean(recorded.recorded),
+      status: recorded.status ?? owner.status,
+      paymentId: owner._id.toString(),
+    };
+  }
+
+  if (event.status === PROVIDER_OUTCOME.FAILED && event.attemptOnly) {
+    await stamp('ATTEMPT_FAILED_RECORDED');
+    return { processed: true, changed: false, status: groupStatus(await partsOf(group)), paymentId: lead };
+  }
+
+  const parts = await partsOf(group);
+
+  if (event.status === PROVIDER_OUTCOME.PAID) {
+    const settledReference = parts.find(
+      (part) => [PAYMENT_TXN_STATUS.PAID, PAYMENT_TXN_STATUS.REFUNDED].includes(part.status) && part.verification?.reference,
+    )?.verification.reference;
+    if (event.reference && settledReference && event.reference !== settledReference) {
+      logger.error('A second capture arrived for a checkout payment that is already paid — refund it from the gateway dashboard', {
+        failure: FAILURE.PAYMENT,
+        paymentGroupId: group._id.toString(),
+        provider: provider.name,
+        extraReference: event.reference,
+      });
+      await stamp('EXTRA_CAPTURE');
+      return { processed: true, changed: false, status: groupStatus(parts), paymentId: lead };
+    }
+
+    if (Number.isInteger(event.amount) && event.amount !== group.amount) {
+      logger.error('Webhook reported a mismatched amount for a checkout payment', {
+        failure: FAILURE.WEBHOOK,
+        paymentGroupId: group._id.toString(),
+        expected: group.amount,
+        reported: event.amount,
+      });
+      for (const part of parts) {
+        // eslint-disable-next-line no-await-in-loop
+        await applyOutcome({
+          paymentId: part._id,
+          outcome: PROVIDER_OUTCOME.FAILED,
+          failure: { code: 'AMOUNT_MISMATCH', message: 'The amount paid does not match the checkout.' },
+          source: 'WEBHOOK',
+        });
+      }
+      await stamp('AMOUNT_MISMATCH');
+      return { processed: true, status: groupStatus(await partsOf(group)), paymentId: lead };
+    }
+  }
+
+  let changed = false;
+  for (const part of parts) {
+    // eslint-disable-next-line no-await-in-loop
+    const applied = await applyOutcome({
+      paymentId: part._id,
+      outcome: event.status,
+      reference: event.reference,
+      failure: normalizeFailure(event.failure, event.status === PROVIDER_OUTCOME.CANCELLED ? 'CANCELLED' : 'FAILED'),
+      source: 'WEBHOOK',
+    });
+    changed = changed || Boolean(applied?.changed);
+  }
+
+  const status = groupStatus(await partsOf(group));
+  await stamp(status);
+  return { processed: true, changed, status, paymentId: lead };
+}
+
 /* ========================================================================== *
  * Cancellation
  * ========================================================================== */
@@ -1621,6 +2416,32 @@ export async function cancel({ paymentId, customerId, reason, req } = {}) {
    */
   if (paymentRecovery.isGatewayConfirmed(payment)) {
     throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+  }
+
+  /**
+   * ONE PAYMENT FOR SEVERAL ORDERS IS ABANDONED WHOLE.
+   *
+   * The customer opened one gateway checkout for every order of the group;
+   * walking away from it walks away from all of them. Each part still open is
+   * cancelled through `applyOutcome`, releasing that order's stock. A part
+   * already settled — the gateway captured it — is not touched.
+   */
+  const group = await groupOf(payment);
+  if (group) {
+    let changed = false;
+    for (const part of await partsOf(group)) {
+      if (!LIVE_STATUSES.includes(part.status)) continue;
+      // eslint-disable-next-line no-await-in-loop
+      const applied = await applyOutcome({
+        paymentId: part._id,
+        outcome: PROVIDER_OUTCOME.CANCELLED,
+        failure: { code: 'CANCELLED_BY_CUSTOMER', message: reason ?? 'Cancelled by the customer.' },
+        source: 'CLIENT_VERIFY',
+        req,
+      });
+      changed = changed || Boolean(applied?.changed);
+    }
+    return { cancelled: changed, status: groupStatus(await partsOf(group)) };
   }
 
   const applied = await applyOutcome({
@@ -1692,9 +2513,22 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
     );
   }
 
-  // The gateway call happens outside the transaction, as everywhere else.
+  /**
+   * The gateway call happens outside the transaction, as everywhere else.
+   *
+   * ONE ORDER'S SHARE OF A GROUP PAYMENT is refunded as a PARTIAL refund of
+   * the one capture (the gateway view carries this part's capture reference),
+   * and capped above at THIS order's amount — never the group's — so refunding
+   * one seller's order can never return, or reverse, another seller's money.
+   */
   const provider = getProvider(payment.provider);
-  const providerResult = await provider.refund({ payment, amount: requested, reason, idempotencyKey: key });
+  const group = await groupOf(payment);
+  const providerResult = await provider.refund({
+    payment: gatewayView(payment, group),
+    amount: requested,
+    reason,
+    idempotencyKey: key,
+  });
 
   /**
    * WHAT THE GATEWAY SAID, IN THREE WORDS (provider.contract REFUND_OUTCOME).
@@ -1783,6 +2617,37 @@ export async function refund({ paymentId, amount, reason, idempotencyKey, actorI
   }, { label: 'payment.refund' });
 
   if (result.duplicate) return result;
+
+  /**
+   * THE GATEWAY'S CALLBACK MAY HAVE ARRIVED FIRST.
+   *
+   * For a group payment, a refund callback names only the capture, and is
+   * matched to an order by the gateway's refund id — which this row has only
+   * now. A callback that came in between the gateway call above and the commit
+   * found no order to match and was kept on the group (`noteUnattributedRefund`).
+   * It is this refund: its news is applied to this row now, exactly as the
+   * callback would have applied it, and it is taken off the group.
+   */
+  if (group && providerResult?.providerRefundId && refundStatus !== REFUND_OUTCOME.FAILED) {
+    const latest = await PaymentGroup.findById(group._id).select('unattributedRefunds');
+    const early = latest?.unattributedRefunds?.find(
+      (entry) => entry.providerRefundId === providerResult.providerRefundId,
+    );
+    if (early) {
+      if (early.status !== refundStatus) {
+        await recordGatewayRefund({
+          paymentId: payment._id,
+          refund: { providerRefundId: early.providerRefundId, amount: requested, status: early.status },
+          source: 'WEBHOOK',
+          req,
+        });
+      }
+      await PaymentGroup.updateOne(
+        { _id: group._id },
+        { $pull: { unattributedRefunds: { providerRefundId: early.providerRefundId } } },
+      );
+    }
+  }
 
   if (refundStatus === REFUND_OUTCOME.FAILED) {
     await recordAudit({
@@ -2363,6 +3228,32 @@ export async function getForOrder(orderId, customerId) {
   return Payment.findOne({ order: orderId, customer: customerId }).sort({ createdAt: -1 });
 }
 
+/**
+ * Every payment attempt of a multi-seller checkout, newest first, as the
+ * customer sees them: each group attempt ONCE (its whole amount, its one
+ * status — `customerView`), and any attempt one of its orders had on its own
+ * (once only one order was left to pay), each as itself.
+ *
+ * The caller has already checked the checkout is the customer's; the filter on
+ * `customer` holds that again.
+ */
+export async function listForCheckout(checkout, customerId) {
+  const orderIds = checkout.orders ?? [];
+  const attempts = await Payment.find({ order: { $in: orderIds }, customer: customerId }).sort({ createdAt: -1 });
+  const seenGroups = new Set();
+  const items = [];
+  for (const attempt of attempts) {
+    if (attempt.paymentGroup) {
+      const key = String(attempt.paymentGroup);
+      if (seenGroups.has(key)) continue;
+      seenGroups.add(key);
+    }
+    // eslint-disable-next-line no-await-in-loop
+    items.push(await customerView(attempt));
+  }
+  return items;
+}
+
 /* ========================================================================== *
  * Maintenance
  * ========================================================================== */
@@ -2452,22 +3343,43 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
   })
     // providerOrderId: what a gateway that files payments under an order
     // (Razorpay) is asked about — stored here, never taken from a browser.
-    .select('_id provider providerPaymentId providerOrderId amount currency expiresAt')
+    .select('_id provider providerPaymentId providerOrderId amount currency expiresAt paymentGroup customer verification')
     .limit(limit);
 
   let expired = 0;
   let captured = 0;
   let deferred = 0;
 
+  /**
+   * One order's part of a group payment is asked about as the GROUP — one
+   * gateway order, one amount — and the answer is read against the group's
+   * amount. The gateway is asked once per group in a run, not once per part:
+   * the parts of one group share one answer.
+   */
+  const groupAnswers = new Map();
+  const ask = async (payment) => {
+    if (!payment.paymentGroup) return { view: payment, answer: await askProviderStatus(payment) };
+    const key = String(payment.paymentGroup);
+    if (!groupAnswers.has(key)) {
+      const group = await groupOf(payment);
+      // A part whose group cannot be read is never asked about as if alone:
+      // its own record holds no gateway id, so it would always look unpaid.
+      const view = group ? gatewayView(payment, group) : null;
+      groupAnswers.set(key, { view, answer: view ? await askProviderStatus(view) : { status: STATUS_UNKNOWN } });
+    }
+    return groupAnswers.get(key);
+  };
+
   for (const payment of stale) {
     // Sequential on purpose: each one opens a transaction (and may call the
     // gateway), and a burst of concurrent transactions on a sweep is how a
     // maintenance job takes down the checkout path it is meant to protect.
     // eslint-disable-next-line no-await-in-loop
-    const answer = await askProviderStatus(payment);
+    const { view, answer } = await ask(payment);
+    const expectedAmount = view?.amount ?? payment.amount;
 
     if (answer.status === PROVIDER_OUTCOME.PAID) {
-      const amountOk = !Number.isInteger(answer.amount) || answer.amount === payment.amount;
+      const amountOk = !Number.isInteger(answer.amount) || answer.amount === expectedAmount;
       const currencyOk = !answer.currency || String(answer.currency).toUpperCase() === payment.currency;
       if (amountOk && currencyOk) {
         // eslint-disable-next-line no-await-in-loop
@@ -2500,7 +3412,7 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
       logger.error('The provider reported a capture with a mismatched amount or currency', {
         failure: FAILURE.PAYMENT,
         paymentId: payment._id.toString(),
-        expected: payment.amount,
+        expected: expectedAmount,
         reported: answer.amount ?? null,
       });
       // eslint-disable-next-line no-await-in-loop
@@ -2552,8 +3464,12 @@ export async function expireStaleAttempts({ limit = 50 } = {}) {
 
 export const paymentService = Object.freeze({
   initiate,
+  initiateForCheckout,
   checkoutFor,
   customerView,
+  gatewayView,
+  groupStatus,
+  listForCheckout,
   verify,
   applyOutcome,
   handleWebhook,
