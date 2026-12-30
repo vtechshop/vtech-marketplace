@@ -87,6 +87,11 @@ export const FEATURE_SWITCHES = Object.freeze(
        * Gates NEW mixed carts only. A checkout already placed is paid,
        * delivered, refunded and settled whatever this says, so switching it off
        * strands nobody's money (see the note at the end of this header).
+       *
+       * Available since it shipped (PR #49), OFF until an administrator turns
+       * it on. In production it cannot be turned on before migration 041 has
+       * built the indexes its duplicate-payment protection relies on
+       * (`requiresMigration`, checked by featureSwitches.service.js).
        */
       key: 'multiSellerCheckout',
       field: 'multiSellerCheckout',
@@ -96,7 +101,8 @@ export const FEATURE_SWITCHES = Object.freeze(
       offMeans:
         'A cart with items from more than one seller must be split into separate orders. Checkouts already placed carry on as before.',
       defaultEnabled: false,
-      available: false,
+      available: true,
+      requiresMigration: '041-checkout-group-indexes',
     },
     {
       key: 'sponsorAds',

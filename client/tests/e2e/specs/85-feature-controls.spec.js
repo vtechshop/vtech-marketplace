@@ -80,7 +80,8 @@ test('Feature controls is under Platform, with every switch in its starting stat
   // Not built yet: the button is there but cannot be used. (`stores`,
   // `storeDirectory` and `storeBuilder` are previewed on this test stack,
   // FEATURE_PREVIEW in stack.mjs, so they can be switched for specs 86-88;
-  // `multiSellerCheckout` too, for spec 92; production ignores the preview list.)
+  // production ignores the preview list. `multiSellerCheckout` is built, so it
+  // is available everywhere, OFF until an administrator turns it on.)
   await expect(toggleOf(page, 'stores')).toBeEnabled();
   await expect(toggleOf(page, 'multiSellerCheckout')).toBeEnabled();
   await expect(toggleOf(page, 'storeDirectory')).toBeEnabled();

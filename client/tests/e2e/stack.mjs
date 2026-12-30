@@ -127,9 +127,8 @@ export function apiEnvironment(mongoUri) {
     // SaaS S3/S4b/S6a. Lets the `stores`, `storeDirectory` and `storeBuilder`
     // switches be turned on here, so the store screens can be driven (specs
     // 86-88). They stay OFF until a spec turns them on; production ignores
-    // FEATURE_PREVIEW entirely. `multiSellerCheckout` likewise, for spec 92;
-    // spec 65 runs with it OFF, as production has it.
-    FEATURE_PREVIEW: 'stores,storeDirectory,storeBuilder,multiSellerCheckout',
+    // FEATURE_PREVIEW entirely.
+    FEATURE_PREVIEW: 'stores,storeDirectory,storeBuilder',
   };
 }
 

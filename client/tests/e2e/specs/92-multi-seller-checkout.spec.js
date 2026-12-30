@@ -6,8 +6,8 @@ import { test, expect, ACCOUNTS, PASSWORD, API_URL, settled } from '../fixtures.
  *  A MULTI-SELLER CHECKOUT — one order per seller, ONE payment
  * ==========================================================================
  *
- * With `multiSellerCheckout` on (previewed on this stack, FEATURE_PREVIEW in
- * stack.mjs; never available in production), a cart from two sellers is not
+ * With `multiSellerCheckout` on (OFF by default; an administrator turns it
+ * on, and in production only after migration 041), a cart from two sellers is not
  * refused: it is placed as one order per seller under a checkout, and paid
  * once. This spec is what the CUSTOMER sees, end to end against the real API:
  *
