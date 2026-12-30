@@ -136,6 +136,16 @@ export const ENDPOINTS = {
       /** Ask for a replacement of one delivered retail line (docs/REPLACEMENTS_API.md). */
       replacements: (orderId: string) => `/customer/orders/${orderId}/replacements`,
     },
+    /**
+     * A multi-seller checkout: one payment, an order per seller. Paying,
+     * verifying and cancelling an open payment use `payments` with its id.
+     */
+    checkouts: {
+      byId: (checkoutId: string) => `/customer/checkouts/${checkoutId}`,
+      paymentOptions: (checkoutId: string) => `/customer/checkouts/${checkoutId}/payment-options`,
+      payments: (checkoutId: string) => `/customer/checkouts/${checkoutId}/payments`,
+      cashOnDelivery: (checkoutId: string) => `/customer/checkouts/${checkoutId}/cod`,
+    },
     /** The 7-day retail replacement requests this customer has made. */
     replacements: {
       base: '/customer/replacements',

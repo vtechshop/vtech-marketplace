@@ -104,6 +104,12 @@ export function OrderDetail() {
    */
   if (order.channel === 'B2B') return <Navigate to={`/b2b/orders/${order.id}`} replace />;
 
+  /**
+   * One order of a multi-seller checkout is paid with the CHECKOUT's one
+   * payment, together with the others still waiting — so "Pay now" opens that.
+   */
+  const payPath = order.checkout ? `/checkouts/${order.checkout.id}/pay` : `/orders/${order.id}/pay`;
+
   return (
     <Container className="flex flex-col gap-6">
       <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm text-muted">
@@ -128,6 +134,14 @@ export function OrderDetail() {
             })}
             <Badge tone={statusTone(order.status)}>{statusLabel(order.status)}</Badge>
           </p>
+          {order.checkout && (
+            <p className="mt-1.5 text-sm text-muted" data-testid="order-checkout-link">
+              Order {order.checkout.sellerIndex} of {order.checkout.sellerCount} from checkout{' '}
+              <Link to={`/checkouts/${order.checkout.id}`} className="font-mono font-semibold">
+                {order.checkout.number}
+              </Link>
+            </p>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -171,7 +185,7 @@ export function OrderDetail() {
       {order.status === 'PAYMENT_PENDING' && paymentVerifying && (
         <Alert tone="warning" title="Your payment is being verified">
           <p>{PAYMENT_VERIFYING_MESSAGE}</p>
-          <Link to={`/orders/${order.id}/pay`}>
+          <Link to={payPath}>
             <Button variant="secondary" size="sm" className="mt-2">
               Check payment status
             </Button>
@@ -185,7 +199,7 @@ export function OrderDetail() {
             This order is held until payment is completed
             {order.stockReserved ? ', and the stock is reserved for you in the meantime' : ''}.
           </p>
-          <Link to={`/orders/${order.id}/pay`}>
+          <Link to={payPath}>
             <Button variant="secondary" size="sm" className="mt-2">
               Pay now
             </Button>

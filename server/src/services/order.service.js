@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import Order from '../models/Order.js';
+import CheckoutGroup from '../models/CheckoutGroup.js';
 import Address from '../models/Address.js';
 import Cart from '../models/Cart.js';
 import Product from '../models/Product.js';
@@ -19,6 +20,8 @@ import { ORDER_EVENTS, emit } from '../domain/orderEvents.js';
 import { recordAudit } from './auditLog.service.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { assertApprovedBuyer } from './businessBuyerAccess.service.js';
+import { isFeatureEnabled } from './featureSwitches.service.js';
+import { FEATURES } from '../constants/featureSwitches.js';
 
 /**
  * ==========================================================================
@@ -191,7 +194,8 @@ export async function priceLines(cartLines) {
   const bySeller = new Map();
   for (const line of priced) {
     const key = line.seller.toString();
-    const group = bySeller.get(key) ?? { subtotal: 0, charge: 0, threshold: null };
+    const group = bySeller.get(key) ?? { seller: line.seller, lines: [], subtotal: 0, charge: 0, threshold: null };
+    group.lines.push(line);
     group.subtotal = addMoney(group.subtotal, line.lineSubtotal);
     group.charge = Math.max(group.charge, line._deliveryCharge);
     if (line._freeDeliveryThreshold != null) {
@@ -203,21 +207,47 @@ export async function priceLines(cartLines) {
     bySeller.set(key, group);
   }
 
-  let deliveryTotal = 0;
-  for (const group of bySeller.values()) {
-    const waived = group.threshold != null && group.subtotal >= group.threshold;
-    deliveryTotal = addMoney(deliveryTotal, waived ? 0 : group.charge);
-  }
+  const strip = ({ _deliveryCharge, _freeDeliveryThreshold, ...line }) => line;
 
+  /**
+   * THE SAME FIGURES, SELLER BY SELLER.
+   *
+   * What each seller's own order would charge: their lines, their tax, and
+   * the delivery charge worked out above for them. A multi-seller checkout is
+   * placed as exactly these orders (`placeFromCart`), so each one is charged
+   * what this says and the customer's total is their sum — the delivery rule
+   * is the one above, unchanged. Numbered 1, 2, … in the order the sellers
+   * first appear in the cart, which is also how the summary numbers them.
+   */
+  const sellerGroups = [...bySeller.values()].map((group, index) => {
+    const waived = group.threshold != null && group.subtotal >= group.threshold;
+    const groupTax = addMoney(...group.lines.map((line) => line.taxAmount), 0);
+    const groupDelivery = waived ? 0 : group.charge;
+    return {
+      sellerGroup: index + 1,
+      seller: group.seller,
+      lines: group.lines.map(strip),
+      totals: {
+        subtotal: group.subtotal,
+        taxTotal: groupTax,
+        deliveryTotal: groupDelivery,
+        discountTotal: 0,
+        grandTotal: addMoney(group.subtotal, groupTax, groupDelivery),
+      },
+    };
+  });
+
+  const deliveryTotal = addMoney(...sellerGroups.map((group) => group.totals.deliveryTotal), 0);
   const grandTotal = addMoney(subtotal, taxTotal, deliveryTotal);
 
   // Every total is an integer number of paise, by construction.
   [subtotal, taxTotal, deliveryTotal, grandTotal].forEach((value) => assertMinor(value));
 
   return {
-    lines: priced.map(({ _deliveryCharge, _freeDeliveryThreshold, ...line }) => line),
+    lines: priced.map(strip),
     totals: { subtotal, taxTotal, deliveryTotal, discountTotal: 0, grandTotal },
     sellerCount: bySeller.size,
+    sellerGroups,
   };
 }
 
@@ -257,17 +287,99 @@ async function snapshotAddress(addressId, userId) {
   };
 }
 
+/** CHK-…, the same shape as an order number. */
+function generateCheckoutNumber() {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const random = crypto.randomBytes(3).toString('hex').toUpperCase();
+  return `CHK-${stamp}-${random}`;
+}
+
+/** The fields every retail order placed from a cart starts with. */
+function newRetailOrder({ userId, lines, totals, shippingAddress, billingAddress, note, checkout = null }) {
+  return {
+    orderNumber: generateOrderNumber(),
+    user: userId,
+    channel: CHANNELS.B2C,
+    items: lines,
+    sellers: [...new Set(lines.map((line) => line.seller.toString()))],
+    shippingAddress,
+    billingAddress,
+    totals,
+    checkout,
+    status: ORDER_STATUS.PAYMENT_PENDING,
+    paymentStatus: PAYMENT_STATUS.PENDING,
+    stockReserved: false,
+    customerNote: note ?? null,
+    placedAt: new Date(),
+    statusHistory: [
+      { status: ORDER_STATUS.PENDING, by: userId, note: 'Order placed' },
+      { status: ORDER_STATUS.PAYMENT_PENDING, by: userId, note: 'Awaiting payment' },
+    ],
+  };
+}
+
 /**
- * Place an order from the customer's cart.
- *
- * Transactional: the order is written and the cart emptied as one unit. A
- * crash between them would otherwise leave a customer either charged for an
- * order they cannot see, or holding a cart they have already ordered.
- *
- * The order lands in PAYMENT_PENDING with stockReserved:false. It cannot
- * progress past that without both Person 2 seams.
+ * Hold an order's stock inside the caller's transaction. A short line throws,
+ * and everything the transaction wrote rolls back with it — a customer never
+ * holds an order for goods that were not there.
  */
-export async function placeOrder(userId, { shippingAddressId, billingAddressId, note }, { req } = {}) {
+async function holdStock(order, session) {
+  const { reservationId } = await inventoryService.reserveForOrder({
+    orderId: order._id,
+    lines: order.items.map((line) => ({
+      product: line.product,
+      seller: line.seller,
+      quantity: line.quantity,
+    })),
+    session,
+    channel: CHANNELS.B2C,
+  });
+  order.stockReserved = true;
+  order.reservationId = reservationId;
+  await order.save({ session });
+}
+
+/**
+ * May this cart be checked out as several orders at once?
+ *
+ * Both have to say yes. The platform, through the `multiSellerCheckout`
+ * switch, which is off until an administrator turns it on. And the CLIENT,
+ * through `splitBySeller`: an app built before multi-seller checkout existed
+ * knows only how to pay for one order, so it is still told "one seller per
+ * order", exactly as before, rather than being handed several orders it would
+ * pay for only one of.
+ */
+async function mayPlaceMultiSeller(splitBySeller) {
+  if (splitBySeller !== true) return false;
+  return isFeatureEnabled(FEATURES.MULTI_SELLER_CHECKOUT);
+}
+
+/**
+ * Place the customer's cart.
+ *
+ * ONE SELLER: one order, exactly as it always was — `{ order }`.
+ *
+ * SEVERAL SELLERS, with multi-seller checkout allowed: ONE ORDER PER SELLER,
+ * tied together by a CheckoutGroup — `{ checkout, orders }`. Each order is
+ * the order that seller's items alone would have made: their lines, their tax,
+ * their delivery charge (priceLines `sellerGroups`). So every seller ships,
+ * cancels, refunds, invoices and is settled for their own order and nobody
+ * else's, and the customer pays once for all of them (models/CheckoutGroup.js).
+ *
+ * SEVERAL SELLERS otherwise: refused with MULTI_SELLER_CART, before anything is
+ * written, as before (domain/singleSellerOrder.js).
+ *
+ * Transactional either way: the orders, their stock holds, the group and the
+ * emptied cart are one unit. One short line anywhere rolls back every order —
+ * a customer never ends up with half a checkout.
+ *
+ * The orders land in PAYMENT_PENDING, holding their stock, as before.
+ */
+export async function placeFromCart(
+  userId,
+  { shippingAddressId, billingAddressId, note, splitBySeller } = {},
+  { req } = {},
+) {
   const cart = await Cart.findOne({ user: userId, channel: CHANNELS.B2C });
   if (!cart || cart.items.length === 0) {
     throw ApiError.badRequest('Your cart is empty');
@@ -297,11 +409,11 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
     throw error;
   }
 
-  // ONE SELLER PER RETAIL ORDER (domain/singleSellerOrder.js). Refused here —
-  // after pricing, so the count is the live one, and before anything is
-  // written: no order, no stock hold, nothing to pay for. A shared order could
-  // be paid but never shipped or cancelled.
-  if (priced.sellerCount > 1) {
+  // ONE SELLER PER RETAIL ORDER (domain/singleSellerOrder.js). A mixed cart is
+  // refused here — after pricing, so the count is the live one, and before
+  // anything is written — unless it may be placed as one order per seller.
+  const multiSeller = priced.sellerCount > 1;
+  if (multiSeller && !(await mayPlaceMultiSeller(splitBySeller))) {
     throw multiSellerCartError(priced.sellerCount);
   }
 
@@ -309,69 +421,129 @@ export async function placeOrder(userId, { shippingAddressId, billingAddressId, 
   // stock nobody is going to buy. Cheap, bounded, and best-effort.
   await inventoryService.releaseExpired({ limit: 20 }).catch(() => {});
 
-  const order = await withTransaction(async (session) => {
-    const [created] = await Order.create(
+  if (!multiSeller) {
+    const order = await withTransaction(async (session) => {
+      const [created] = await Order.create(
+        [newRetailOrder({ userId, lines: priced.lines, totals: priced.totals, shippingAddress, billingAddress, note })],
+        { session },
+      );
+      await holdStock(created, session);
+      // The cart is emptied in the SAME transaction as the order is written.
+      await Cart.updateOne({ _id: cart._id }, { $set: { items: [] } }, { session });
+      return created;
+    }, { label: 'placeOrder' });
+
+    await recordAudit({
+      req,
+      actor: userId,
+      action: AUDIT_ACTIONS.ORDER_CREATED,
+      resourceType: 'Order',
+      resourceId: order._id,
+      after: {
+        orderNumber: order.orderNumber,
+        grandTotal: order.totals.grandTotal,
+        itemCount: order.items.length,
+      },
+    });
+
+    return { order, checkout: null, orders: [order] };
+  }
+
+  // The sum of the sellers' own orders IS the cart's total — the same
+  // arithmetic, split. Asserted rather than assumed: a checkout whose parts do
+  // not add up to what the customer was shown must never be written.
+  const parts = priced.sellerGroups;
+  const sum = (key) => addMoney(...parts.map((part) => part.totals[key]), 0);
+  if (sum('grandTotal') !== priced.totals.grandTotal) {
+    throw ApiError.internal('A checkout split by seller did not add up to the cart total');
+  }
+
+  const placed = await withTransaction(async (session) => {
+    const groupId = new mongoose.Types.ObjectId();
+    const checkoutNumber = generateCheckoutNumber();
+
+    const created = [];
+    for (const part of parts) {
+      // eslint-disable-next-line no-await-in-loop
+      const [order] = await Order.create(
+        [
+          newRetailOrder({
+            userId,
+            lines: part.lines,
+            totals: part.totals,
+            shippingAddress,
+            billingAddress,
+            note,
+            checkout: {
+              group: groupId,
+              number: checkoutNumber,
+              sellerIndex: part.sellerGroup,
+              sellerCount: parts.length,
+            },
+          }),
+        ],
+        { session },
+      );
+      // eslint-disable-next-line no-await-in-loop
+      await holdStock(order, session);
+      created.push(order);
+    }
+
+    const [checkout] = await CheckoutGroup.create(
       [
         {
-          orderNumber: generateOrderNumber(),
+          _id: groupId,
+          checkoutNumber,
           user: userId,
-          channel: CHANNELS.B2C,
-          items: priced.lines,
-          sellers: [...new Set(priced.lines.map((line) => line.seller.toString()))],
-          shippingAddress,
-          billingAddress,
-          totals: priced.totals,
-          status: ORDER_STATUS.PAYMENT_PENDING,
-          paymentStatus: PAYMENT_STATUS.PENDING,
-          stockReserved: false,
-          customerNote: note ?? null,
-          placedAt: new Date(),
-          statusHistory: [
-            { status: ORDER_STATUS.PENDING, by: userId, note: 'Order placed' },
-            { status: ORDER_STATUS.PAYMENT_PENDING, by: userId, note: 'Awaiting payment' },
-          ],
+          orders: created.map((order) => order._id),
+          sellers: parts.map((part) => part.seller),
+          totals: {
+            subtotal: sum('subtotal'),
+            taxTotal: sum('taxTotal'),
+            deliveryTotal: sum('deliveryTotal'),
+            discountTotal: sum('discountTotal'),
+            grandTotal: sum('grandTotal'),
+          },
+          placedAt: created[0].placedAt,
         },
       ],
       { session },
     );
 
-    // Hold the stock INSIDE this transaction. If any line is short,
-    // reserveForOrder throws and the order write above rolls back with it —
-    // a customer never ends up holding an order for goods that were not there.
-    const { reservationId } = await inventoryService.reserveForOrder({
-      orderId: created._id,
-      lines: priced.lines.map((line) => ({
-        product: line.product,
-        seller: line.seller,
-        quantity: line.quantity,
-      })),
-      session,
-      channel: CHANNELS.B2C,
-    });
-
-    created.stockReserved = true;
-    created.reservationId = reservationId;
-    await created.save({ session });
-
-    // The cart is emptied in the SAME transaction as the order is written.
     await Cart.updateOne({ _id: cart._id }, { $set: { items: [] } }, { session });
+    return { checkout, orders: created };
+  }, { label: 'placeCheckout' });
 
-    return created;
-  }, { label: 'placeOrder' });
+  for (const order of placed.orders) {
+    // eslint-disable-next-line no-await-in-loop
+    await recordAudit({
+      req,
+      actor: userId,
+      action: AUDIT_ACTIONS.ORDER_CREATED,
+      resourceType: 'Order',
+      resourceId: order._id,
+      message: `Part ${order.checkout.sellerIndex} of ${order.checkout.sellerCount} of checkout ${placed.checkout.checkoutNumber}`,
+      after: {
+        orderNumber: order.orderNumber,
+        grandTotal: order.totals.grandTotal,
+        itemCount: order.items.length,
+        checkoutNumber: placed.checkout.checkoutNumber,
+      },
+    });
+  }
 
-  await recordAudit({
-    req,
-    actor: userId,
-    action: AUDIT_ACTIONS.ORDER_CREATED,
-    resourceType: 'Order',
-    resourceId: order._id,
-    after: {
-      orderNumber: order.orderNumber,
-      grandTotal: order.totals.grandTotal,
-      itemCount: order.items.length,
-    },
-  });
+  return { order: null, checkout: placed.checkout, orders: placed.orders };
+}
 
+/**
+ * Place an order from the customer's cart — ONE order.
+ *
+ * The single-order door, kept for callers that need an Order back: a mixed
+ * cart is refused here exactly as it always was (no `splitBySeller`), so this
+ * never returns half a checkout. The HTTP route uses `placeFromCart`.
+ */
+export async function placeOrder(userId, { shippingAddressId, billingAddressId, note }, { req } = {}) {
+  const { order } = await placeFromCart(userId, { shippingAddressId, billingAddressId, note }, { req });
   return order;
 }
 
@@ -756,10 +928,12 @@ export async function listForAdmin({
   sellerId,
   userId,
   search,
+  checkoutId,
 } = {}) {
   const filter = {};
 
   if (status) filter.status = status;
+  if (checkoutId && mongoose.isValidObjectId(checkoutId)) filter['checkout.group'] = checkoutId;
   if (channel) filter.channel = channel;
   if (sellerId && mongoose.isValidObjectId(sellerId)) filter.sellers = sellerId;
   if (userId && mongoose.isValidObjectId(userId)) filter.user = userId;
@@ -795,6 +969,7 @@ export const orderService = Object.freeze({
   orderStateMachine,
   CUSTOMER_CANCELLABLE,
   priceLines,
+  placeFromCart,
   placeOrder,
   listForCustomer,
   getForCustomer,

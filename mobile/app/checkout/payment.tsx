@@ -5,10 +5,16 @@ import { Stack, useLocalSearchParams, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   PAYMENT_IN_FLIGHT,
+  checkoutAsPayable,
   commerceKeys,
   newIdempotencyKey,
   useCancelPayment,
+  useCheckout,
+  useCheckoutPaymentOptions,
+  useCheckoutPayments,
   useConfirmCashOnDelivery,
+  useConfirmCheckoutCod,
+  useInitiateCheckoutPayment,
   useInitiatePayment,
   useOrder,
   useOrderPayments,
@@ -96,6 +102,16 @@ import {
  * WHILE AN ATTEMPT IS UNRESOLVED, NOTHING HERE OFFERS ANOTHER WAY TO PAY: no
  * reopen, no new attempt, no switch to cash on delivery. Only the server's record
  * can lift that (`features/payments/razorpayRetry.ts`).
+ *
+ * ---------------------------------------------------------------------------
+ * A MULTI-SELLER CHECKOUT (`?checkoutId=`)
+ * ---------------------------------------------------------------------------
+ * One payment for one order per seller, paid on this same screen. The server
+ * answers for a checkout in the same shapes — its attempts, its options, its
+ * recovery decision; a payment is read, verified and cancelled by id exactly as
+ * an order's — and the screen reads the checkout as one order
+ * (`checkoutAsPayable`), so every rule above applies unchanged. The website's
+ * `pages/Payment.jsx` does the same.
  */
 
 const PAYABLE_ORDER_STATUSES = ['PENDING', 'PAYMENT_PENDING'];
@@ -164,17 +180,28 @@ const isWebUrl = (url: string | null | undefined): url is string =>
 
 export default function PaymentScreen() {
   const router = useRouter();
-  const { orderId } = useLocalSearchParams<{ orderId: string }>();
+  const { orderId, checkoutId } = useLocalSearchParams<{ orderId?: string; checkoutId?: string }>();
 
-  const order = useOrder(orderId);
-  const item = order.data?.order ?? null;
+  // An order, or a multi-seller checkout read as one (see the note above).
+  const checkoutMode = Boolean(checkoutId);
+  const subjectId = checkoutMode ? checkoutId : orderId;
+  const orderQuery = useOrder(checkoutMode ? undefined : orderId);
+  const checkoutQuery = useCheckout(checkoutMode ? checkoutId : undefined);
+  const order = checkoutMode ? checkoutQuery : orderQuery;
+  const item = checkoutMode ? checkoutAsPayable(checkoutQuery.data) : (orderQuery.data?.order ?? null);
+  const named = `${checkoutMode ? 'Checkout' : 'Order'} ${item?.orderNumber ?? ''}`;
+  const viewLabel = checkoutMode ? 'View your orders' : 'View your order';
 
   const payable = Boolean(item) && PAYABLE_ORDER_STATUSES.includes(item!.status);
   const isCod = item?.payment?.method === 'COD';
   const alreadyPaid = item?.paymentStatus === 'VERIFIED';
 
-  const initiate = useInitiatePayment();
-  const confirmCod = useConfirmCashOnDelivery();
+  const initiateForOrder = useInitiatePayment();
+  const initiateForCheckout = useInitiateCheckoutPayment();
+  const initiate = checkoutMode ? initiateForCheckout : initiateForOrder;
+  const confirmOrderCod = useConfirmCashOnDelivery();
+  const confirmCheckoutCod = useConfirmCheckoutCod();
+  const confirmCod = checkoutMode ? confirmCheckoutCod : confirmOrderCod;
   const cancel = useCancelPayment();
 
   /**
@@ -186,14 +213,16 @@ export default function PaymentScreen() {
 
   // The attempt this screen opened, or — failing that — one already in flight.
   const [openedId, setOpenedId] = useState<string | null>(null);
-  const attempts = useOrderPayments(orderId, payable);
+  const orderAttempts = useOrderPayments(checkoutMode ? undefined : orderId, payable);
+  const checkoutAttempts = useCheckoutPayments(checkoutMode ? checkoutId : undefined, payable);
+  const attempts = checkoutMode ? checkoutAttempts : orderAttempts;
   const inFlight = attempts.data?.find((attempt) => PAYMENT_IN_FLIGHT.includes(attempt.status));
   /**
    * THE SERVER'S ANSWER TO "MAY THIS ORDER BE PAID AGAIN?" While it says no for a
    * gateway payment, the unresolved attempt stays on screen instead of the choice
    * of how to pay.
    */
-  const recovery = order.data?.paymentRecovery ?? null;
+  const recovery = (checkoutMode ? checkoutQuery.data?.paymentRecovery : orderQuery.data?.paymentRecovery) ?? null;
   const held = payable && isRecoveryHeld(recovery, attempts.data);
   const blocker = held ? heldAttempt(attempts.data) : null;
   const paymentId = openedId ?? inFlight?.id ?? blocker?.id ?? null;
@@ -215,7 +244,9 @@ export default function PaymentScreen() {
 
   // Choosing happens only while there is something to pay and nothing in flight.
   const choosing = payable && !isCod && !paymentId && attempts.isFetched && !held;
-  const options = usePaymentOptions(orderId, choosing);
+  const orderOptions = usePaymentOptions(checkoutMode ? undefined : orderId, choosing);
+  const checkoutOptions = useCheckoutPaymentOptions(checkoutMode ? checkoutId : undefined, choosing);
+  const options = checkoutMode ? checkoutOptions : orderOptions;
   const [method, setMethod] = useState<string | null>(null);
 
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -267,11 +298,11 @@ export default function PaymentScreen() {
     }
   }, [settledStatus, settledRazorpay, orderId, wholesale, queryClient]);
 
-  if (!orderId) {
+  if (!subjectId) {
     return <ErrorState title="No order to pay for" message="Start again from your cart." />;
   }
 
-  if (order.isPending) return <Loading label="Loading your order…" />;
+  if (order.isPending) return <Loading label={checkoutMode ? 'Loading your checkout…' : 'Loading your order…'} />;
 
   /**
    * THE ORDER COULD NOT BE READ — the website's `isError` branch.
@@ -299,8 +330,16 @@ export default function PaymentScreen() {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ErrorState
-          title={missing ? 'Order not found' : 'Could not load this order'}
-          message={missing ? 'This order does not exist, or it is not yours.' : error?.message}
+          title={
+            missing
+              ? `${checkoutMode ? 'Checkout' : 'Order'} not found`
+              : `Could not load this ${checkoutMode ? 'checkout' : 'order'}`
+          }
+          message={
+            missing
+              ? `This ${checkoutMode ? 'checkout' : 'order'} does not exist, or it is not yours.`
+              : error?.message
+          }
           onRetry={error?.isRetryable ? () => void order.refetch() : undefined}
           testID="payment-load-error"
         />
@@ -316,9 +355,11 @@ export default function PaymentScreen() {
     );
   }
 
-  /** A wholesale order has a page of its own; it never opens the retail one. */
+  /** A wholesale order has a page of its own; it never opens the retail one. A checkout, its own. */
   const viewOrder = () =>
-    router.replace(item.channel === 'B2B' ? `/b2b/order/${item.id}` : `/order/${item.id}`);
+    router.replace(
+      checkoutMode ? `/checkouts/${item.id}` : item.channel === 'B2B' ? `/b2b/order/${item.id}` : `/order/${item.id}`,
+    );
 
   const busy =
     initiate.isPending ||
@@ -364,21 +405,28 @@ export default function PaymentScreen() {
 
     // Cash on delivery opens no gateway attempt: the server confirms the order.
     if (method === 'COD') {
-      confirmCod.mutate(item.id, { onSuccess: () => void order.refetch() });
+      if (checkoutMode) confirmCheckoutCod.mutate(item.id, { onSuccess: () => void order.refetch() });
+      else confirmOrderCod.mutate(item.id, { onSuccess: () => void order.refetch() });
       return;
     }
 
     setCheckedAt(null);
-    initiate.mutate(
-      { orderId: item.id, method, idempotencyKey: idempotencyKey.current },
-      {
-        onSuccess: (result) => {
-          // "Created", not "reused": the only attempt Checkout may open for.
-          if (!result.payment.reused) markAttemptFresh(result.payment.paymentId);
-          setOpenedId(result.payment.paymentId);
-        },
-      },
-    );
+    const opened = (result: { payment: { reused: boolean; paymentId: string } }) => {
+      // "Created", not "reused": the only attempt Checkout may open for.
+      if (!result.payment.reused) markAttemptFresh(result.payment.paymentId);
+      setOpenedId(result.payment.paymentId);
+    };
+    if (checkoutMode) {
+      initiateForCheckout.mutate(
+        { checkoutId: item.id, method, idempotencyKey: idempotencyKey.current },
+        { onSuccess: opened },
+      );
+    } else {
+      initiateForOrder.mutate(
+        { orderId: item.id, method, idempotencyKey: idempotencyKey.current },
+        { onSuccess: opened },
+      );
+    }
   };
 
   /** A fresh, DELIBERATE attempt. Never automatic. */
@@ -419,8 +467,10 @@ export default function PaymentScreen() {
         <AppText variant="heading" accessibilityRole="header">
           Payment
         </AppText>
-        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }}>
-          Order {item.orderNumber} · {formatMoney(item.totals.grandTotal)}
+        <AppText variant="caption" color={colors.muted} style={{ marginTop: spacing.xs }} testID="payment-subject">
+          {named}
+          {checkoutMode && checkoutQuery.data ? ` · ${checkoutQuery.data.checkout.sellerCount} orders, one payment` : ''} ·{' '}
+          {formatMoney(item.totals.grandTotal)}
         </AppText>
       </Card>
     </>
@@ -433,7 +483,12 @@ export default function PaymentScreen() {
   ) : null;
 
   const toOrder = (
-    <Button title="Back to the order" variant="secondary" onPress={viewOrder} testID="back-to-order" />
+    <Button
+      title={checkoutMode ? 'Back to the checkout' : 'Back to the order'}
+      variant="secondary"
+      onPress={viewOrder}
+      testID="back-to-order"
+    />
   );
 
   /**
@@ -450,15 +505,21 @@ export default function PaymentScreen() {
         <Badge label={item.status} testID="payment-order-status" />
         <Alert
           tone={cancelled ? 'warning' : 'info'}
-          title={cancelled ? 'This order was cancelled' : 'This order is not waiting for payment'}
+          title={
+            cancelled
+              ? `This ${checkoutMode ? 'checkout' : 'order'} was cancelled`
+              : `This ${checkoutMode ? 'checkout' : 'order'} is not waiting for payment`
+          }
           testID="nothing-to-pay"
         >
           <AppText variant="small" color={colors.inkSoft}>
             {cancelled
-              ? `Order ${item.orderNumber} was cancelled${
+              ? `${named} was cancelled${
                   formatDay(item.cancelledAt) ? ` on ${formatDay(item.cancelledAt)}` : ''
                 }, so there is nothing to pay.`
-              : `Order ${item.orderNumber} cannot be paid for from here. Open the order to see where it stands.`}
+              : checkoutMode
+                ? `${named} has nothing left to pay. Open it to see where each order stands.`
+                : `${named} cannot be paid for from here. Open the order to see where it stands.`}
           </AppText>
           {/* Shown only when the server recorded one. */}
           {cancelled && item.cancellationReason ? (
@@ -467,7 +528,7 @@ export default function PaymentScreen() {
             </AppText>
           ) : null}
         </Alert>
-        <Button title="View your order" onPress={viewOrder} testID="view-order" />
+        <Button title={viewLabel} onPress={viewOrder} testID="view-order" />
       </ScrollView>
     );
   };
@@ -502,11 +563,11 @@ export default function PaymentScreen() {
             Payment received
           </AppText>
           <AppText variant="body" color={colors.muted}>
-            Order {item.orderNumber} is confirmed
+            {checkoutMode ? `${named} is paid — every seller's order is confirmed` : `${named} is confirmed`}
             {payment?.reference ? ` (reference ${payment.reference})` : ''}.
           </AppText>
         </Card>
-        <Button title="View your order" onPress={viewOrder} testID="view-order" />
+        <Button title={viewLabel} onPress={viewOrder} testID="view-order" />
         <Button title="Keep shopping" variant="secondary" onPress={() => router.replace('/(tabs)')} />
       </ScrollView>
     );
@@ -523,8 +584,10 @@ export default function PaymentScreen() {
           testID="cod-notice"
         >
           {alreadyPaid
-            ? `The cash for order ${item.orderNumber} was collected on delivery.`
-            : `Order ${item.orderNumber} is confirmed. You pay in cash when it is delivered.`}
+            ? `The cash for ${checkoutMode ? 'checkout' : 'order'} ${item.orderNumber} was collected on delivery.`
+            : checkoutMode
+              ? `${named} is confirmed. You pay each seller's order in cash when it is delivered.`
+              : `${named} is confirmed. You pay in cash when it is delivered.`}
         </Alert>
         <Card>
           <Badge
@@ -553,7 +616,7 @@ export default function PaymentScreen() {
             </AppText>
           ) : null}
         </Card>
-        <Button title="View your order" onPress={viewOrder} testID="view-order" />
+        <Button title={viewLabel} onPress={viewOrder} testID="view-order" />
       </ScrollView>
     );
   }

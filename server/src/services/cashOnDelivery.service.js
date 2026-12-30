@@ -208,6 +208,106 @@ export async function paymentOptions(orderId, userId) {
  * ========================================================================== */
 
 /**
+ * The body of a COD confirmation, inside a transaction the caller holds.
+ *
+ * Shared by `confirm` (one order) and `confirmForCheckout` (every order of a
+ * multi-seller checkout, in ONE transaction, so either all of them are
+ * confirmed for cash or none is). Nothing here differs between the two.
+ */
+async function confirmInSession(owned, { policy, recovery, userId, session }) {
+  await paymentRecovery.lockOrder(owned._id, session);
+  const order = await Order.findById(owned._id).session(session);
+  if (!order) throw ApiError.notFound('Order not found');
+
+  // Already COD and confirmed: a double-click or a retried request.
+  if (isCod(order) && order.status === ORDER_STATUS.CONFIRMED) {
+    return { order, payment: await Payment.findOne({ order: order._id, method: PAYMENT_METHOD.COD }).session(session), changed: false };
+  }
+
+  const verdict = await eligibility(order, {
+    config: policy,
+    recoveryBlock: recovery?.blockReason ?? null,
+  });
+  if (!verdict.eligible) {
+    throw ApiError.conflict(verdict.reason, verdict.code ? { code: verdict.code } : {});
+  }
+  if (recovery && !(await paymentRecovery.attemptsUnchanged(order._id, recovery.fingerprint, session))) {
+    throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
+  }
+
+  /**
+   * STOCK, THROUGH THE EXISTING INVENTORY OPERATIONS ONLY.
+   *
+   * Placement held it. If that hold has since lapsed (an online attempt
+   * failed, or the reservation expired), it is taken again here exactly as
+   * `paymentService.initiate` takes it for an online retry — atomically, so
+   * the last unit still goes to one buyer. Then it is COMMITTED: a confirmed
+   * order must not have stock that a sweep can quietly give away.
+   */
+  if (!order.stockReserved || !order.reservationId) {
+    const { reservationId } = await inventoryService.reserveForOrder({
+      orderId: order._id,
+      lines: order.items.map((item) => ({
+        product: item.product,
+        seller: item.seller,
+        quantity: item.quantity,
+      })),
+      session,
+      channel: order.channel,
+    });
+    order.reservationId = reservationId;
+    order.stockReserved = true;
+  }
+  await inventoryService.commitReservation({ reservationId: order.reservationId, session });
+
+  const [payment] = await Payment.create(
+    [
+      {
+        order: order._id,
+        customer: order.user,
+        sellers: order.sellers,
+        amount: order.totals.grandTotal,
+        currency: order.currency,
+        provider: COD_PROVIDER,
+        method: PAYMENT_METHOD.COD,
+        status: PAYMENT_TXN_STATUS.PENDING,
+        statusHistory: [
+          {
+            status: PAYMENT_TXN_STATUS.PENDING,
+            source: 'SYSTEM',
+            note: 'Cash on delivery — due when the order is delivered',
+          },
+        ],
+        // One COD record per order, by construction: the unique
+        // { order, idempotencyKey } index refuses a second.
+        idempotencyKey: `cod:${order._id.toString()}`,
+        attempt: (await Payment.countDocuments({ order: order._id }).session(session)) + 1,
+        // Deliberately none: nothing about a cash payment lapses on a timer,
+        // and the attempt-expiry sweep must never fail one.
+        expiresAt: null,
+      },
+    ],
+    { session },
+  );
+
+  orderStateMachine.assertTransition(order.status, ORDER_STATUS.CONFIRMED);
+  order.status = ORDER_STATUS.CONFIRMED;
+  order.statusHistory.push({
+    status: ORDER_STATUS.CONFIRMED,
+    at: new Date(),
+    by: userId,
+    note: 'Confirmed for cash on delivery',
+  });
+  order.paymentStatus = PAYMENT_STATUS.PENDING;
+  order.payment.paymentId = payment._id;
+  order.payment.provider = COD_PROVIDER;
+  order.payment.method = PAYMENT_METHOD.COD;
+  await order.save({ session });
+
+  return { order, payment, changed: true };
+}
+
+/**
  * Accept an order for cash on delivery.
  *
  * One transaction: eligibility re-checked inside it, stock committed, the COD
@@ -224,98 +324,10 @@ export async function confirm(orderId, userId, { req } = {}) {
   // Outside the transaction: this may call the gateway. Re-checked inside it.
   const recovery = isCod(owned) ? null : await paymentRecovery.assessAttempts(owned);
 
-  const result = await withTransaction(async (session) => {
-    await paymentRecovery.lockOrder(owned._id, session);
-    const order = await Order.findById(owned._id).session(session);
-    if (!order) throw ApiError.notFound('Order not found');
-
-    // Already COD and confirmed: a double-click or a retried request.
-    if (isCod(order) && order.status === ORDER_STATUS.CONFIRMED) {
-      return { order, payment: await Payment.findOne({ order: order._id, method: PAYMENT_METHOD.COD }).session(session), changed: false };
-    }
-
-    const verdict = await eligibility(order, {
-      config: policy,
-      recoveryBlock: recovery?.blockReason ?? null,
-    });
-    if (!verdict.eligible) {
-      throw ApiError.conflict(verdict.reason, verdict.code ? { code: verdict.code } : {});
-    }
-    if (recovery && !(await paymentRecovery.attemptsUnchanged(order._id, recovery.fingerprint, session))) {
-      throw paymentRecovery.cancelBlockedError(paymentRecovery.RETRY_BLOCK_REASON.PAYMENT_UNRESOLVED);
-    }
-
-    /**
-     * STOCK, THROUGH THE EXISTING INVENTORY OPERATIONS ONLY.
-     *
-     * Placement held it. If that hold has since lapsed (an online attempt
-     * failed, or the reservation expired), it is taken again here exactly as
-     * `paymentService.initiate` takes it for an online retry — atomically, so
-     * the last unit still goes to one buyer. Then it is COMMITTED: a confirmed
-     * order must not have stock that a sweep can quietly give away.
-     */
-    if (!order.stockReserved || !order.reservationId) {
-      const { reservationId } = await inventoryService.reserveForOrder({
-        orderId: order._id,
-        lines: order.items.map((item) => ({
-          product: item.product,
-          seller: item.seller,
-          quantity: item.quantity,
-        })),
-        session,
-        channel: order.channel,
-      });
-      order.reservationId = reservationId;
-      order.stockReserved = true;
-    }
-    await inventoryService.commitReservation({ reservationId: order.reservationId, session });
-
-    const [payment] = await Payment.create(
-      [
-        {
-          order: order._id,
-          customer: order.user,
-          sellers: order.sellers,
-          amount: order.totals.grandTotal,
-          currency: order.currency,
-          provider: COD_PROVIDER,
-          method: PAYMENT_METHOD.COD,
-          status: PAYMENT_TXN_STATUS.PENDING,
-          statusHistory: [
-            {
-              status: PAYMENT_TXN_STATUS.PENDING,
-              source: 'SYSTEM',
-              note: 'Cash on delivery — due when the order is delivered',
-            },
-          ],
-          // One COD record per order, by construction: the unique
-          // { order, idempotencyKey } index refuses a second.
-          idempotencyKey: `cod:${order._id.toString()}`,
-          attempt: (await Payment.countDocuments({ order: order._id }).session(session)) + 1,
-          // Deliberately none: nothing about a cash payment lapses on a timer,
-          // and the attempt-expiry sweep must never fail one.
-          expiresAt: null,
-        },
-      ],
-      { session },
-    );
-
-    orderStateMachine.assertTransition(order.status, ORDER_STATUS.CONFIRMED);
-    order.status = ORDER_STATUS.CONFIRMED;
-    order.statusHistory.push({
-      status: ORDER_STATUS.CONFIRMED,
-      at: new Date(),
-      by: userId,
-      note: 'Confirmed for cash on delivery',
-    });
-    order.paymentStatus = PAYMENT_STATUS.PENDING;
-    order.payment.paymentId = payment._id;
-    order.payment.provider = COD_PROVIDER;
-    order.payment.method = PAYMENT_METHOD.COD;
-    await order.save({ session });
-
-    return { order, payment, changed: true };
-  }, { label: 'cod.confirm' });
+  const result = await withTransaction(
+    (session) => confirmInSession(owned, { policy, recovery, userId, session }),
+    { label: 'cod.confirm' },
+  );
 
   if (result.changed) {
     await recordAudit({
@@ -334,6 +346,128 @@ export async function confirm(orderId, userId, { req } = {}) {
   }
 
   return result;
+}
+
+/* ========================================================================== *
+ * A multi-seller checkout, for cash on delivery
+ * ========================================================================== */
+
+/** The orders of a checkout that still wait for the buyer to choose how to pay. */
+function awaitingChoice(orders) {
+  return orders.filter(
+    (order) =>
+      order.status === ORDER_STATUS.PAYMENT_PENDING
+      && ![PAYMENT_STATUS.VERIFIED, PAYMENT_STATUS.REFUNDED].includes(order.paymentStatus)
+      && !isCod(order),
+  );
+}
+
+/**
+ * Whether a multi-seller checkout may be paid in cash on delivery.
+ *
+ * EVERY ORDER BY THE SAME RULES AS ONE (`eligibility`), and one more: the
+ * administrator's ceiling (`maxOrderAmount`) is about how much the platform
+ * hands over unpaid to ONE buyer at once, so it is applied to the checkout's
+ * combined total too. Without that, a basket over the limit would pass simply
+ * because it holds several sellers' goods — a change of policy nobody decided.
+ */
+export async function checkoutEligibility(orders, { config, recoveryBlocks = new Map() } = {}) {
+  const policy = config ?? (await platformSettingsService.codConfig());
+  const awaiting = awaitingChoice(orders);
+  if (awaiting.length === 0) {
+    return { eligible: false, reason: 'This checkout has nothing left to pay.' };
+  }
+
+  const combined = awaiting.reduce((sum, order) => sum + order.totals.grandTotal, 0);
+  if (policy.enabled && policy.maxOrderAmount !== null && combined > policy.maxOrderAmount) {
+    return {
+      eligible: false,
+      reason: 'This checkout is above the limit for cash on delivery. Please pay online.',
+      limit: policy.maxOrderAmount,
+    };
+  }
+
+  for (const order of awaiting) {
+    // eslint-disable-next-line no-await-in-loop
+    const verdict = await eligibility(order, {
+      config: policy,
+      recoveryBlock: recoveryBlocks.get(String(order._id)) ?? null,
+    });
+    if (!verdict.eligible) return verdict;
+  }
+  return { eligible: true, reason: null };
+}
+
+/**
+ * Accept every order of a multi-seller checkout still awaiting payment for
+ * cash on delivery — in ONE transaction, so either all are confirmed or none
+ * is, and the buyer is never left with half a checkout on cash and half
+ * waiting for a payment they did not mean to make.
+ *
+ * Each order is confirmed exactly as `confirm` confirms one: its own COD
+ * payment record for its own amount, collected later by its own seller.
+ *
+ * @param {object[]} orders  The checkout's orders, read by the caller after it
+ *                           checked the checkout is this buyer's.
+ */
+export async function confirmForCheckout(orders, userId, { req } = {}) {
+  const policy = await platformSettingsService.codConfig({ fresh: true });
+  const awaiting = awaitingChoice(orders);
+  if (awaiting.length === 0) {
+    const allCod = orders.every((order) => isCod(order));
+    if (allCod) return { orders, changed: false };
+    throw ApiError.conflict('This checkout has nothing left to pay.');
+  }
+
+  // Outside the transaction: this may call the gateway. Re-checked inside it.
+  const recoveries = new Map();
+  for (const order of awaiting) {
+    // eslint-disable-next-line no-await-in-loop
+    recoveries.set(String(order._id), await paymentRecovery.assessAttempts(order));
+  }
+
+  const combined = awaiting.reduce((sum, order) => sum + order.totals.grandTotal, 0);
+  if (policy.enabled && policy.maxOrderAmount !== null && combined > policy.maxOrderAmount) {
+    throw ApiError.conflict('This checkout is above the limit for cash on delivery. Please pay online.');
+  }
+
+  // A fixed lock order, so two requests for the same checkout queue rather than collide.
+  const sorted = [...awaiting].sort((a, b) => String(a._id).localeCompare(String(b._id)));
+  const results = await withTransaction(async (session) => {
+    const confirmed = [];
+    for (const owned of sorted) {
+      // eslint-disable-next-line no-await-in-loop
+      confirmed.push(
+        await confirmInSession(owned, {
+          policy,
+          recovery: recoveries.get(String(owned._id)),
+          userId,
+          session,
+        }),
+      );
+    }
+    return confirmed;
+  }, { label: 'cod.confirmForCheckout' });
+
+  for (const result of results) {
+    if (!result.changed) continue;
+    // eslint-disable-next-line no-await-in-loop
+    await recordAudit({
+      req,
+      actor: userId,
+      action: AUDIT_ACTIONS.ORDER_STATUS_CHANGED,
+      resourceType: 'Order',
+      resourceId: result.order._id,
+      before: { status: ORDER_STATUS.PAYMENT_PENDING },
+      after: { status: ORDER_STATUS.CONFIRMED, paymentMethod: PAYMENT_METHOD.COD },
+      message: `Order ${result.order.orderNumber} confirmed for cash on delivery`,
+    }).catch(() => {});
+    // After the commit. Tells each seller their work has arrived; does NOT say paid.
+    // eslint-disable-next-line no-await-in-loop
+    await emit(DOMAIN_EVENTS.ORDER_COD_CONFIRMED, { orderId: result.order._id });
+  }
+
+  return { orders: results.map((result) => result.order), changed: results.some((result) => result.changed) };
 }
 
 /* ========================================================================== *
@@ -549,6 +683,8 @@ export async function confirmRefund(orderId, { actorId, sellerId = null, req } =
 }
 
 export const cashOnDeliveryService = Object.freeze({
+  checkoutEligibility,
+  confirmForCheckout,
   eligibility,
   paymentOptions,
   confirm,

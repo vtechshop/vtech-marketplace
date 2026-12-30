@@ -80,6 +80,7 @@ const EXPECTED_DEFAULTS = {
   subscriptionPurchase: false,
   'subscriptions.enforced': false,
   storeStaff: false,
+  multiSellerCheckout: false,
   sponsorAds: true,
   askAi: true,
 };

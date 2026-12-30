@@ -88,6 +88,20 @@ async function loadCartProducts(items) {
  * own `resolveUnitPrice`. The client is never asked what anything costs.
  */
 export function buildCartView(cart, productsById, availabilityByProduct = new Map()) {
+  /**
+   * Which seller each line belongs to, as a NUMBER (1, 2, …) in the order the
+   * sellers first appear — the same numbering the checkout summary uses — so
+   * the cart can show which items will become which order. Never the seller's
+   * identity, which the storefront does not show.
+   */
+  const sellerNumbers = new Map();
+  const sellerGroupOf = (product) => {
+    const key = String(product.seller ?? '');
+    if (!key) return null;
+    if (!sellerNumbers.has(key)) sellerNumbers.set(key, sellerNumbers.size + 1);
+    return sellerNumbers.get(key);
+  };
+
   const lines = cart.items.map((item) => {
     const product = productsById.get(item.product.toString()) ?? null;
 
@@ -140,6 +154,7 @@ export function buildCartView(cart, productsById, availabilityByProduct = new Ma
       },
       unitPrice: quote.unitPrice,
       lineTotal: quote.lineTotal,
+      sellerGroup: sellerGroupOf(product),
       addedAt: item.addedAt,
     };
   });
@@ -156,6 +171,7 @@ export function buildCartView(cart, productsById, availabilityByProduct = new Ma
       totalQuantity: buyable.reduce((sum, line) => sum + line.quantity, 0),
       subtotal: addMoney(...buyable.map((line) => line.lineTotal), 0),
       unavailableCount: lines.filter((line) => line.status !== LINE_STATUS.AVAILABLE).length,
+      sellerCount: new Set(buyable.map((line) => line.sellerGroup).filter(Boolean)).size,
     },
     limits: { maxLines: MAX_CART_LINES, maxQuantityPerLine: MAX_QUANTITY_PER_LINE },
     updatedAt: cart.updatedAt,

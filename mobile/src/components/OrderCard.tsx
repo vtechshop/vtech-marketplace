@@ -129,6 +129,12 @@ export function OrderCard({
             Placed {formatDay(order.placedAt)} · {plural(count, 'item', 'items')}
             {note ? ` · ${note}` : ''}
           </AppText>
+          {/* One order of a multi-seller checkout — text only; the order links the checkout. */}
+          {order.checkout ? (
+            <AppText variant="caption" color={colors.muted} numberOfLines={1} testID="order-card-checkout">
+              {`Order ${order.checkout.sellerIndex} of ${order.checkout.sellerCount} · checkout ${order.checkout.number}`}
+            </AppText>
+          ) : null}
         </View>
         <View style={styles.badges}>
           <Badge label={order.status} tone={statusTone(order.status)} />

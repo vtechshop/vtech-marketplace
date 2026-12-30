@@ -12,6 +12,8 @@ import { ProductImage } from '@/features/catalog/ProductImage';
 import { StockBadge } from '@/features/catalog/StockLabel';
 import { isOutOfStock } from '@/features/catalog/availability';
 import { warrantyLabel, warrantyProvider } from '@/features/catalog/warranty';
+import { useFeatureOn } from '@/features/platform/usePlatformFeatures';
+import { multiSellerMessage, splitCheckoutMessage } from '@/features/orders/singleSellerCheckout';
 import {
   useCart,
   useUpdateCartItem,
@@ -42,6 +44,7 @@ export function Cart() {
   const updateItem = useUpdateCartItem();
   const removeItem = useRemoveCartItem();
   const clearCart = useClearCart();
+  const splitCheckoutOn = useFeatureOn('multiSellerCheckout');
 
   const busy = updateItem.isPending || removeItem.isPending || clearCart.isPending;
   const mutationError = updateItem.error || removeItem.error || clearCart.error;
@@ -69,6 +72,12 @@ export function Cart() {
 
   const lines = cart?.lines ?? [];
   const summary = cart?.summary;
+  // Items from several sellers: one order each and one payment where the
+  // platform allows it (the server still decides at checkout); otherwise the
+  // one-seller-per-order rule, said before checkout rather than at it.
+  const sellerCount = summary?.sellerCount ?? 0;
+  const sellerNotice =
+    sellerCount > 1 ? (splitCheckoutOn ? splitCheckoutMessage(sellerCount) : multiSellerMessage(sellerCount)) : null;
   const soldOutCount = lines.filter(
     (line) => line.status === 'AVAILABLE' && isOutOfStock(line.availability),
   ).length;
@@ -111,6 +120,14 @@ export function Cart() {
           {summary.unavailableCount === 1 ? 'item is' : 'items are'} no longer available and will
           not be ordered.
         </Alert>
+      )}
+
+      {sellerNotice && (
+        <div data-testid="cart-multi-seller">
+          <Alert tone={splitCheckoutOn ? 'info' : 'warning'} title={sellerNotice.title}>
+            <p>{sellerNotice.body}</p>
+          </Alert>
+        </div>
       )}
 
       {soldOutCount > 0 && (
@@ -162,6 +179,13 @@ export function Cart() {
 
                       {line.product?.brand && (
                         <p className="mt-0.5 text-xs font-semibold uppercase tracking-[0.08em] text-muted">{line.product.brand}</p>
+                      )}
+
+                      {/* A number, not the seller's name — as at checkout. */}
+                      {sellerCount > 1 && line.sellerGroup && (
+                        <p className="mt-0.5 text-xs text-muted" data-testid="cart-line-seller">
+                          Seller {line.sellerGroup}
+                        </p>
                       )}
 
                       {/* The product's own warranty, shown only when it states one. */}

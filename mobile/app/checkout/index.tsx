@@ -37,6 +37,7 @@ import {
   isMultiSellerRefusal,
   linesBySeller,
   multiSellerMessage,
+  splitCheckoutMessage,
 } from '../../src/features/commerce/singleSellerCheckout';
 
 /**
@@ -77,6 +78,11 @@ import {
  * it up front, groups the items by seller, points to the cart, and does not
  * offer "Place order". If the cart changed elsewhere, the refusal arrives on
  * placement instead and the summary is read again.
+ *
+ * MULTI-SELLER CHECKOUT — where the platform allows it (`multiSellerCheckout`),
+ * a mixed cart becomes one order per seller: the screen says so, shows each
+ * seller's items with that order's own totals (the server's), and once placed
+ * opens the ONE payment for all of them. As on the website.
  */
 
 /** The longest note `placeOrderSchema` accepts. */
@@ -163,6 +169,10 @@ export default function CheckoutScreen() {
   const sellerCount = data?.sellerCount ?? 0;
   const mixedSellers = data?.blockedReason === MULTI_SELLER_CART;
   const mixedMessage = multiSellerMessage(sellerCount);
+  // Several sellers, placed as one order each and paid once.
+  const splitCheckout = Boolean(data?.multiSellerCheckout) && sellerCount > 1 && !mixedSellers;
+  const splitMessage = splitCheckoutMessage(sellerCount);
+  const groupTotals = new Map((data?.sellerGroups ?? []).map((group) => [group.sellerGroup, group.totals]));
   const stockByProduct = new Map(
     (cart.data?.cart?.lines ?? []).map((line) => [line.productId, line.availability]),
   );
@@ -176,9 +186,10 @@ export default function CheckoutScreen() {
         onSuccess: (result) => {
           // Straight to payment, and `replace` so Back cannot return to a
           // checkout whose cart the server has already emptied.
+          // Several sellers: the one payment for all of their orders.
           router.replace({
             pathname: '/checkout/payment',
-            params: { orderId: result.order.id },
+            params: result.checkout ? { checkoutId: result.checkout.id } : { orderId: result.order!.id },
           });
         },
         onError: (refusal) => {
@@ -266,6 +277,14 @@ export default function CheckoutScreen() {
               onPress={() => router.replace('/(tabs)/cart')}
               testID="checkout-multi-seller-cart"
             />
+          </Alert>
+        ) : null}
+
+        {splitCheckout ? (
+          <Alert tone="info" title={splitMessage.title} testID="checkout-split-notice">
+            <AppText variant="small" color={colors.inkSoft}>
+              {splitMessage.body}
+            </AppText>
           </Alert>
         ) : null}
 
@@ -366,16 +385,31 @@ export default function CheckoutScreen() {
             Items
           </AppText>
           <Divider />
-          {mixedSellers ? (
+          {mixedSellers || splitCheckout ? (
             <View style={{ gap: spacing.lg }}>
-              {linesBySeller(lines).map(({ group, lines: groupLines }) => (
-                <View key={group} style={{ gap: spacing.md }} testID={`checkout-seller-group-${group}`}>
-                  <AppText variant="caption" color={colors.muted} accessibilityRole="header">
-                    {`Seller ${group} · ${plural(groupLines.length, 'item', 'items')}`}
-                  </AppText>
-                  {groupLines.map(renderLine)}
-                </View>
-              ))}
+              {linesBySeller(lines).map(({ group, lines: groupLines }) => {
+                const own = splitCheckout ? groupTotals.get(group) : undefined;
+                return (
+                  <View key={group} style={{ gap: spacing.md }} testID={`checkout-seller-group-${group}`}>
+                    <AppText variant="caption" color={colors.muted} accessibilityRole="header">
+                      {`${splitCheckout ? `Order ${group} · ` : ''}Seller ${group} · ${plural(groupLines.length, 'item', 'items')}`}
+                    </AppText>
+                    {groupLines.map(renderLine)}
+                    {/* That seller's own order, as the server priced it. */}
+                    {own ? (
+                      <View testID={`checkout-seller-totals-${group}`}>
+                        <SummaryRow label="Subtotal" value={formatMoney(own.subtotal)} />
+                        <SummaryRow label="Tax" value={formatMoney(own.taxTotal)} />
+                        <SummaryRow
+                          label="Delivery"
+                          value={own.deliveryTotal === 0 ? 'Free' : formatMoney(own.deliveryTotal)}
+                        />
+                        <SummaryRow label={`Order ${group} total`} value={formatMoney(own.grandTotal)} strong />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
             </View>
           ) : (
             <View style={{ gap: spacing.md }}>{lines.map(renderLine)}</View>
@@ -436,7 +470,9 @@ export default function CheckoutScreen() {
           <AppText variant="caption" color={colors.muted} style={{ textAlign: 'center' }}>
             {mixedSellers
               ? 'Each order can contain items from one seller only. Change your cart to continue.'
-              : 'Your order is created and its stock reserved at this step; you pay on the next one. Nothing is charged until the payment provider confirms it.'}
+              : splitCheckout
+                ? `Your ${sellerCount} orders are created and their stock reserved at this step; you pay for all of them in one payment on the next. Nothing is charged until the payment provider confirms it.`
+                : 'Your order is created and its stock reserved at this step; you pay on the next one. Nothing is charged until the payment provider confirms it.'}
           </AppText>
         </View>
       </ScrollView>

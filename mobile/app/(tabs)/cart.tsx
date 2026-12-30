@@ -32,6 +32,11 @@ import { ApiError } from '../../src/api/client';
 import type { CartLine } from '../../src/api/types';
 import { useGoToSignIn } from '../../src/auth/useGoToSignIn';
 import { useTabBarClearance } from '../../src/components/floatingTabBar';
+import { useFeatureOn } from '../../src/features/platform/usePlatformFeatures';
+import {
+  multiSellerMessage,
+  splitCheckoutMessage,
+} from '../../src/features/commerce/singleSellerCheckout';
 
 /**
  * ==========================================================================
@@ -129,6 +134,7 @@ export default function CartScreen() {
     );
   const removeItem = useRemoveCartItem();
   const clearCart = useClearCart();
+  const splitCheckoutOn = useFeatureOn('multiSellerCheckout');
 
   const [confirmClear, setConfirmClear] = useState(false);
   // A pull the person made, told apart from the refetch every change causes.
@@ -182,6 +188,12 @@ export default function CartScreen() {
     (line) => line.status === 'AVAILABLE' && stockState(line.availability) === 'OUT_OF_STOCK',
   ).length;
   const maxPerLine = data?.limits?.maxQuantityPerLine ?? 99;
+  // Items from several sellers: one order each and one payment where the
+  // platform allows it (the server still decides at checkout); otherwise the
+  // one-seller-per-order rule, said before checkout rather than at it.
+  const sellerCount = summary?.sellerCount ?? 0;
+  const sellerNotice =
+    sellerCount > 1 ? (splitCheckoutOn ? splitCheckoutMessage(sellerCount) : multiSellerMessage(sellerCount)) : null;
   const changing = updateItem.isPending || removeItem.isPending || clearCart.isPending;
   // A refused change is SAID. These used to fail without a word.
   const actionError = (updateItem.error ?? removeItem.error ?? clearCart.error) as ApiError | null;
@@ -222,6 +234,14 @@ export default function CartScreen() {
             {blocked > 0 ? (
               <Alert tone="warning" testID="cart-unavailable-notice">
                 {`${blocked} ${blocked === 1 ? 'item is' : 'items are'} no longer available and will not be ordered.`}
+              </Alert>
+            ) : null}
+
+            {sellerNotice ? (
+              <Alert tone={splitCheckoutOn ? 'info' : 'warning'} title={sellerNotice.title} testID="cart-multi-seller">
+                <AppText variant="small" color={colors.inkSoft}>
+                  {sellerNotice.body}
+                </AppText>
               </Alert>
             ) : null}
 
@@ -269,6 +289,13 @@ export default function CartScreen() {
                   {line.product?.brand ? (
                     <AppText variant="overline" color={colors.muted} style={{ textTransform: 'uppercase' }}>
                       {line.product.brand}
+                    </AppText>
+                  ) : null}
+
+                  {/* A number, not the seller's name — as at checkout. */}
+                  {sellerCount > 1 && line.sellerGroup ? (
+                    <AppText variant="caption" color={colors.muted} testID="cart-line-seller">
+                      {`Seller ${line.sellerGroup}`}
                     </AppText>
                   ) : null}
 

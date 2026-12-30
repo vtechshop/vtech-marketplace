@@ -83,6 +83,22 @@ export const FEATURE_SWITCHES = Object.freeze(
       available: false,
     },
     {
+      /**
+       * Gates NEW mixed carts only. A checkout already placed is paid,
+       * delivered, refunded and settled whatever this says, so switching it off
+       * strands nobody's money (see the note at the end of this header).
+       */
+      key: 'multiSellerCheckout',
+      field: 'multiSellerCheckout',
+      label: 'Multi-seller checkout',
+      description:
+        'Shoppers can buy from several sellers in one checkout: one payment, and a separate order for each seller.',
+      offMeans:
+        'A cart with items from more than one seller must be split into separate orders. Checkouts already placed carry on as before.',
+      defaultEnabled: false,
+      available: false,
+    },
+    {
       key: 'sponsorAds',
       field: 'sponsorAds',
       label: 'Sponsor Ads',
@@ -117,6 +133,7 @@ export const FEATURES = Object.freeze({
   SUBSCRIPTION_PURCHASE: 'subscriptionPurchase',
   SUBSCRIPTIONS_ENFORCED: 'subscriptions.enforced',
   STORE_STAFF: 'storeStaff',
+  MULTI_SELLER_CHECKOUT: 'multiSellerCheckout',
   SPONSOR_ADS: 'sponsorAds',
   ASK_AI: 'askAi',
 });

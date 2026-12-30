@@ -77,6 +77,13 @@ const refundSchema = new Schema(
 const paymentSchema = new Schema(
   {
     order: { type: Schema.Types.ObjectId, ref: 'Order', required: true, index: true },
+    /**
+     * The one gateway payment this order's payment is part of, when the
+     * customer paid for a multi-seller checkout at once (models/PaymentGroup.js).
+     * Null for every other payment. This payment's `amount` is still its own
+     * order's; the gateway was asked for the group's.
+     */
+    paymentGroup: { type: Schema.Types.ObjectId, ref: 'PaymentGroup', default: null },
     /** The buyer. Every customer-facing query scopes on this, never on a param. */
     customer: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     /** Denormalised from the order so seller payment views need no join. */
@@ -219,6 +226,9 @@ paymentSchema.methods.toAdminJSON = function toAdminJSON() {
     customerId: this.customer?.toString?.() ?? String(this.customer),
     providerPaymentId: this.providerPaymentId,
     providerOrderId: this.providerOrderId,
+    // One order's part of a multi-seller checkout's single payment: the gateway
+    // ids are the group's (PaymentGroup), this record carries this order's share.
+    paymentGroupId: this.paymentGroup ? String(this.paymentGroup) : null,
     idempotencyKey: this.idempotencyKey,
     verifiedVia: this.verification?.verifiedVia ?? null,
     verifiedAt: this.verification?.verifiedAt ?? null,

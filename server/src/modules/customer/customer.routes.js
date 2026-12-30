@@ -3,6 +3,7 @@ import addressRoutes from './addresses/address.routes.js';
 import cartRoutes from './cart/cart.routes.js';
 import wishlistRoutes from './wishlist/wishlist.routes.js';
 import orderRoutes from './orders/orders.routes.js';
+import checkoutRoutes from './checkouts/checkouts.routes.js';
 import paymentRoutes from './payments/payments.routes.js';
 import b2bRoutes from './b2b/buyerB2B.routes.js';
 import reviewRoutes from '../reviews/customerReviews.routes.js';
@@ -38,6 +39,7 @@ router.use('/addresses', addressRoutes);
 router.use('/cart', cartRoutes);
 router.use('/wishlist', wishlistRoutes);
 router.use('/orders', orderRoutes);
+router.use('/checkouts', checkoutRoutes);
 router.use('/payments', paymentRoutes);
 // Phase F. The buyer half of /b2b; the supplier half is /vendor/b2b. One model
 // and one core service per domain, endpoints split by audience.

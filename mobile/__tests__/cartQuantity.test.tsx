@@ -33,6 +33,8 @@ jest.mock('expo-router', () => ({
   useSegments: () => ['(tabs)', 'cart'],
 }));
 jest.mock('expo-image', () => ({ Image: () => null }));
+// The cart asks whether multi-seller checkout is on; off, as in production.
+jest.mock('../src/features/platform/usePlatformFeatures', () => ({ useFeatureOn: () => false }));
 jest.mock('expo-symbols', () => ({ SymbolView: () => null }));
 jest.mock('../src/auth/AuthProvider', () => ({ useAuth: () => mockAuth }));
 
