@@ -1000,7 +1000,14 @@ function MoneyCentre({ finance, reach }) {
   const heroes = [
     { label: 'Seller payable', amount: finance.seller.payable, hint: 'Claimable by sellers now', icon: '/admin/sellers' },
     { label: 'Affiliate payable', amount: finance.affiliate.payable, hint: 'Claimable by affiliates now', icon: 'handshake' },
-    { label: 'Platform fees earned', amount: finance.platform.feesEarned, hint: 'Net of refunds', icon: 'percent' },
+    // Product commission (PLATFORM_FEE rows). New sales carry 0%, so this is what
+    // earlier orders earned, net of refunds. Advertising and affiliate money are not in it.
+    {
+      label: 'Product commission',
+      amount: finance.platform.feesEarned,
+      hint: '0% on new sales · earlier orders, net of refunds',
+      icon: 'percent',
+    },
   ];
 
   return (
@@ -1055,7 +1062,7 @@ function MoneyCentre({ finance, reach }) {
             linkLabel="Reconciliation"
             steps={[
               ['Gross settled', finance.platform.grossSettled],
-              ['Fees earned', finance.platform.feesEarned, 'Net of refunds'],
+              ['Product commission', finance.platform.feesEarned, '0% on new sales'],
             ]}
             after={[
               ['Reversed', finance.platform.reversed],

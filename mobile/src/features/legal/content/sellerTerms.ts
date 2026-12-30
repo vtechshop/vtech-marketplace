@@ -65,10 +65,11 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
   },
   {
     id: 'fees',
-    title: "Platform Fee",
+    title: "Commission and Fees",
     blocks: [
-    { p: [`The platform charges a fee of `, { b: `${SELLER_TERMS.commissionPercent}%` }, ` on each order you fulfil, retail or wholesale. It is calculated on the value of your goods in the order before tax, after your share of any discount applied to the order.`] },
-    { p: [`Tax collected on your sales is not part of your earnings or of the fee calculation. Delivery charges paid by buyers are not currently included in your earnings.`] },
+    { p: [`There is no commission on your product sales: the platform’s product commission is `, { b: `${SELLER_TERMS.commissionPercent}%` }, ` on every order you fulfil, retail or wholesale, however the buyer pays — online, cash on delivery or otherwise.`] },
+    { p: [`If the buyer was referred by an affiliate, the affiliate’s commission on your goods in that order is deducted from your earnings. It is paid to the affiliate, not kept by the platform. It is set when the buyer pays and does not change afterwards; if the order is later refunded, the deduction is reduced in proportion to the refund.`] },
+    { p: [`Tax collected on your sales is not part of your earnings. Delivery charges paid by buyers are not currently included in your earnings.`] },
     { p: [`Advertising — sponsored product campaigns and sponsored placements — is optional and charged separately.`] },
     ],
   },
@@ -76,12 +77,12 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
     id: 'payouts',
     title: "Earnings and Payouts",
     blocks: [
-    { p: [`Your earnings from an order are the value of your goods, as above, less the platform fee. They are recorded when the order is delivered.`] },
+    { p: [`Your earnings from an order are the value of your goods in the order before tax, after your share of any discount applied to the order, less any affiliate commission on it. They are recorded when the order is delivered.`] },
     { p: [`Earnings from a retail order are held until the buyer’s replacement window has closed, and become payable shortly after. The window closes at the end of the `, { b: `${REPLACEMENT_WINDOW.requestCalendarDays}th calendar day` }, ` after the delivery date, in India Standard Time. If the buyer asks for a replacement within that window, your earnings from that order stay on hold until the request is closed.`] },
     { p: [`Earnings from a wholesale order are held for `, { b: `${SELLER_TERMS.holdDays} days` }, ` from delivery and then become payable.`] },
     { p: [`Earnings are reduced if the order is later cancelled or refunded.`] },
     { p: [`Payable earnings are paid to the bank account you have registered for payouts. Your earnings, what is on hold and why, the expected release date of each order and your payouts are shown in the seller workspace.`] },
-    { p: [{ b: `Cash on delivery.` }, ` When you collect the cash for a cash-on-delivery order, you keep it, and the platform fee on that order is recorded as an amount you owe, which is deducted from your later earnings.`] },
+    { p: [{ b: `Cash on delivery.` }, ` When you collect the cash for a cash-on-delivery order, you keep it. If an affiliate commission applies to that order, it is recorded as an amount you owe, which is deducted from your later earnings.`] },
     ],
   },
   {
@@ -114,7 +115,7 @@ export const SELLER_TERMS_SECTIONS: LegalSection[] = [
     id: 'changes',
     title: "Changes to These Seller Terms",
     blocks: [
-    { p: [`We may update these Seller Terms, for example if the platform fee or the holding period changes. The current version is always the one published on this page${legal.sellerTermsLastUpdated ? ', and the date at the top shows when it last changed' : ''}.`] },
+    { p: [`We may update these Seller Terms, for example if the commission or the holding period changes. The current version is always the one published on this page${legal.sellerTermsLastUpdated ? ', and the date at the top shows when it last changed' : ''}.`] },
     ],
   },
   {

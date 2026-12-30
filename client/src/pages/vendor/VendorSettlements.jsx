@@ -210,9 +210,14 @@ const STATE_FILTERS = [
 
 const TYPE_FILTERS = [
   { value: '', label: 'Any kind' },
-  ...['SELLER_EARNING', 'PLATFORM_FEE', 'SELLER_REVERSAL', 'PLATFORM_FEE_REVERSAL'].map(
-    (value) => ({ value, label: entryLabel(value) }),
-  ),
+  ...[
+    'SELLER_EARNING',
+    'SELLER_REVERSAL',
+    'AFFILIATE_DEDUCTION',
+    'AFFILIATE_DEDUCTION_REVERSAL',
+    'PLATFORM_FEE',
+    'PLATFORM_FEE_REVERSAL',
+  ].map((value) => ({ value, label: entryLabel(value) })),
 ];
 
 function MoneyCard({ label, amount, value, description, tone = 'neutral', emphasis = false }) {

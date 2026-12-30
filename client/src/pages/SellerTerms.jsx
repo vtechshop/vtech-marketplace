@@ -23,10 +23,14 @@ import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayo
  *   listing review              product.service submit / approve; an edit to a
  *                               live listing returns it for review
  *   cancellation window         fulfillment.service SELLER_CANCELLABLE
- *   fee                         settlement.service: 10% (platformFeeBasisPoints
- *                               1000) of the goods value before tax, after the
- *                               seller's share of any order discount; tax and
- *                               delivery charges are excluded
+ *   product commission          0% on every order and payment method
+ *                               (platformSettings.service
+ *                               PRODUCT_COMMISSION_BASIS_POINTS; the stored
+ *                               platformFeeBasisPoints is ignored)
+ *   affiliate commission        commission.service: locked when the payment
+ *                               opens, deducted from the seller's earnings
+ *                               (AFFILIATE_DEDUCTION), reversed in proportion
+ *                               on a refund
  *   holding period              retail: until 00:15 IST on day D+8, the 7-day
  *                               replacement window plus 15 minutes, and while a
  *                               replacement request is active
@@ -34,15 +38,15 @@ import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayo
  *                               sellerHoldDays 7, counted from DELIVERED
  *   replacement requests        replacement.service: retail only, until the
  *                               end of day D+7 IST
- *   cash on delivery            the seller keeps collected cash; only the fee
- *                               is recorded, as an amount owed that nets
- *                               against later earnings
+ *   cash on delivery            the seller keeps collected cash; only an
+ *                               affiliate commission, if any, is recorded, as an
+ *                               amount owed that nets against later earnings
  *   invoices                    invoice.service: one per seller per order, in
  *                               the seller's own numbering, once shipped
  *
- * The 10% and the 7 days are the owner's figures (5 December 2026) and the
- * platform's settings today. If an administrator changes either setting, this
- * page must change with it.
+ * The 0% product commission is the owner's rule (29 December 2026). The 7 days
+ * are the platform's setting today; if an administrator changes it, this page
+ * must change with it.
  *
  * This is a working draft. It is not legal advice and has not been reviewed by
  * a lawyer.
@@ -168,17 +172,23 @@ const SECTIONS = [
   },
   {
     id: 'fees',
-    title: 'Platform Fee',
+    title: 'Commission and Fees',
     body: (
       <>
         <P>
-          The platform charges a fee of <Term>{SELLER_TERMS.commissionPercent}%</Term> on each
-          order you fulfil, retail or wholesale. It is calculated on the value of your goods in
-          the order before tax, after your share of any discount applied to the order.
+          There is no commission on your product sales: the platform&rsquo;s product commission
+          is <Term>{SELLER_TERMS.commissionPercent}%</Term> on every order you fulfil, retail or
+          wholesale, however the buyer pays — online, cash on delivery or otherwise.
         </P>
         <P>
-          Tax collected on your sales is not part of your earnings or of the fee calculation.
-          Delivery charges paid by buyers are not currently included in your earnings.
+          If the buyer was referred by an affiliate, the affiliate&rsquo;s commission on your goods
+          in that order is deducted from your earnings. It is paid to the affiliate, not kept by the
+          platform. It is set when the buyer pays and does not change afterwards; if the order is
+          later refunded, the deduction is reduced in proportion to the refund.
+        </P>
+        <P>
+          Tax collected on your sales is not part of your earnings. Delivery charges paid by buyers
+          are not currently included in your earnings.
         </P>
         <P>
           Advertising — sponsored product campaigns and sponsored placements — is optional and
@@ -193,8 +203,9 @@ const SECTIONS = [
     body: (
       <>
         <P>
-          Your earnings from an order are the value of your goods, as above, less the platform
-          fee. They are recorded when the order is delivered.
+          Your earnings from an order are the value of your goods in the order before tax, after
+          your share of any discount applied to the order, less any affiliate commission on it.
+          They are recorded when the order is delivered.
         </P>
         <P>
           Earnings from a retail order are held until the buyer&rsquo;s replacement window has
@@ -215,8 +226,8 @@ const SECTIONS = [
         </P>
         <P>
           <Term>Cash on delivery.</Term> When you collect the cash for a cash-on-delivery order,
-          you keep it, and the platform fee on that order is recorded as an amount you owe, which
-          is deducted from your later earnings.
+          you keep it. If an affiliate commission applies to that order, it is recorded as an amount
+          you owe, which is deducted from your later earnings.
         </P>
       </>
     ),
@@ -267,7 +278,7 @@ const SECTIONS = [
     title: 'Changes to These Seller Terms',
     body: (
       <P>
-        We may update these Seller Terms, for example if the platform fee or the holding period
+        We may update these Seller Terms, for example if the commission or the holding period
         changes. The current version is always the one published on this page
         {legal.sellerTermsLastUpdated ? ', and the date at the top shows when it last changed' : ''}.
       </P>

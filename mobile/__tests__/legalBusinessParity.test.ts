@@ -100,8 +100,11 @@ describe('the policies state the owner’s figures', () => {
     expect(page).toContain('banks usually credit it within 5–7 business days');
   });
 
-  it('Seller Terms: a 10% fee and a 7-day hold', () => {
-    expect(text(SELLER_TERMS_SECTIONS)).toContain('"10%"');
+  it('Seller Terms: a 0% product commission, the affiliate commission stated apart, and a 7-day hold', () => {
+    expect(SELLER_TERMS.commissionPercent).toBe(0);
+    expect(text(SELLER_TERMS_SECTIONS)).toContain('"0%"');
+    expect(text(SELLER_TERMS_SECTIONS)).not.toContain('10%');
+    expect(text(SELLER_TERMS_SECTIONS)).toContain('It is paid to the affiliate, not kept by the platform.');
     expect(text(SELLER_TERMS_SECTIONS)).toContain('"7 days"');
   });
 

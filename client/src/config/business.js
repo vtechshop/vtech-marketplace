@@ -45,19 +45,24 @@ export const BUSINESS = Object.freeze({
   returnReplacementPolicyLastUpdated: '19 December 2026',
   cancellationPolicyLastUpdated: '19 December 2026',
   shippingPolicyLastUpdated: '19 December 2026',
-  sellerTermsLastUpdated: '22 December 2026',
+  sellerTermsLastUpdated: '29 December 2026',
 });
 
 /**
- * The money rules the seller terms state. They are the platform's settings as
- * configured today (`PlatformSetting.settlement`: `platformFeeBasisPoints`
- * 1000, `sellerHoldDays` 7). If an administrator changes either setting, the
- * seller terms must change with it.
+ * The money rules the seller terms state.
+ *
+ * `commissionPercent` is the PRODUCT commission, and it is 0 on every channel
+ * and payment method: the server fixes it in code
+ * (`platformSettings.service` PRODUCT_COMMISSION_BASIS_POINTS) and ignores the
+ * stored `platformFeeBasisPoints`. An affiliate's commission is not this: it is
+ * the affiliate's, deducted from the seller's earnings, and the terms say so
+ * separately. `holdDays` is `PlatformSetting.settlement.sellerHoldDays` (7); if
+ * an administrator changes it, the seller terms must change with it.
  */
 export const SELLER_TERMS = Object.freeze({
   /** Identifies the wording a seller accepted. Change it whenever the seller terms change. */
-  version: '2026-12-22',
-  commissionPercent: 10,
+  version: '2026-12-29',
+  commissionPercent: 0,
   holdDays: 7,
 });
 

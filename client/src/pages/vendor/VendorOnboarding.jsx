@@ -735,7 +735,8 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
                     <Link to="/seller-terms" target="_blank" rel="noopener noreferrer">
                       Seller Terms
                     </Link>
-                    , including the platform fee and how earnings are paid out.
+                    , including the 0% product commission, affiliate commission deductions and how
+                    earnings are paid out.
                   </>
                 }
               />

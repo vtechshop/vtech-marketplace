@@ -11,12 +11,24 @@
  * balance and the seller is looking at it.
  */
 
-/** Ledger entry types, in the words a seller would use. */
+/**
+ * Ledger entry types, in the words a seller would use.
+ *
+ * PLATFORM_FEE is the product commission. New sales carry none (0%), so it
+ * appears only on orders settled before that rule; it is labelled for what it
+ * is so an old row is not mistaken for a fee still being charged.
+ * AFFILIATE_DEDUCTION is an affiliate's commission on the seller's goods —
+ * paid to the affiliate, not a platform commission — and its reversal is the
+ * part given back when the order is refunded. AD_SPEND is advertising.
+ */
 export const ENTRY_LABELS = Object.freeze({
   SELLER_EARNING: 'Sale',
-  PLATFORM_FEE: 'Platform fee',
+  PLATFORM_FEE: 'Commission (earlier orders)',
   SELLER_REVERSAL: 'Refund',
-  PLATFORM_FEE_REVERSAL: 'Fee returned',
+  PLATFORM_FEE_REVERSAL: 'Commission returned',
+  AFFILIATE_DEDUCTION: 'Affiliate commission',
+  AFFILIATE_DEDUCTION_REVERSAL: 'Affiliate commission returned',
+  AD_SPEND: 'Advertising',
 });
 
 export const ENTRY_TONES = Object.freeze({
@@ -24,6 +36,9 @@ export const ENTRY_TONES = Object.freeze({
   PLATFORM_FEE: 'neutral',
   SELLER_REVERSAL: 'danger',
   PLATFORM_FEE_REVERSAL: 'neutral',
+  AFFILIATE_DEDUCTION: 'neutral',
+  AFFILIATE_DEDUCTION_REVERSAL: 'neutral',
+  AD_SPEND: 'neutral',
 });
 
 /** Settlement states, explained rather than merely named. */

@@ -359,23 +359,20 @@ test.describe.serial('cash on delivery', () => {
      * THE SELLER KEEPS THE CASH, SO THE LEDGER HOLDS ONLY WHAT THEY OWE.
      *
      * No SELLER_EARNING — crediting the sale proceeds they already collected
-     * would pay them twice. One PLATFORM_FEE debit: the commission, charged
-     * against their balance.
+     * would pay them twice. And with no product commission (0%) and no
+     * affiliate on this order they owe nothing, so nothing is written and their
+     * balance does not move.
      */
     expect(order.payment.cashHeldBy).toBe('SELLER');
     const after = await sellerSettlement(request, vendorToken, order.orderNumber);
-    const { fee } = expectedFee(order, after.feeBasisPoints);
-    expect(fee).toBeGreaterThan(0);
-    expect(after.rows.map((row) => [row.type, row.direction, row.amount])).toEqual([
-      ['PLATFORM_FEE', 'DEBIT', fee],
-    ]);
-    expect(after.rows.some((row) => row.type === 'SELLER_EARNING'), 'the seller was credited cash they already hold').toBe(false);
-    expect(after.total - before.total, 'the seller balance did not move by exactly the commission').toBe(-fee);
+    expect(after.feeBasisPoints, 'product sales carry no commission').toBe(0);
+    expect(after.rows, 'a seller-held COD sale with nothing owed leaves no ledger rows').toEqual([]);
+    expect(after.total - before.total, 'the seller balance moved').toBe(0);
 
     // A second press is refused, not double-counted — and the ledger does not move.
     const again = await request.post(`${API}/vendor/b2b/orders/${orderId}/cod/collect`, { ...bearer(vendorToken), data: {} });
     expect(again.status()).toBe(409);
-    expect((await sellerSettlement(request, vendorToken, order.orderNumber)).rows).toHaveLength(1);
+    expect((await sellerSettlement(request, vendorToken, order.orderNumber)).rows).toHaveLength(0);
 
     // The customer now sees it paid.
     await signOut(page);
@@ -420,16 +417,14 @@ test.describe.serial('cash on delivery', () => {
     expect(order.payment.cashHeldBy).toBe('PLATFORM');
 
     // The platform holds the cash, so the seller settles as for an online payment:
-    // their share credited, the commission debited, the net owed to them.
+    // their share credited, owed to them in full — no product commission (0%).
     const after = await sellerSettlement(request, vendorToken, orderNumber);
     const { feeBase, fee } = expectedFee(order, after.feeBasisPoints);
-    expect(after.rows.map((row) => [row.type, row.direction, row.amount]).sort()).toEqual(
-      [
-        ['PLATFORM_FEE', 'DEBIT', fee],
-        ['SELLER_EARNING', 'CREDIT', feeBase],
-      ].sort(),
-    );
-    expect(after.total - before.total).toBe(feeBase - fee);
+    expect(fee).toBe(0);
+    expect(after.rows.map((row) => [row.type, row.direction, row.amount])).toEqual([
+      ['SELLER_EARNING', 'CREDIT', feeBase],
+    ]);
+    expect(after.total - before.total).toBe(feeBase);
     page.expectClean();
   });
 });

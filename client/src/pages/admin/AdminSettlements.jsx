@@ -151,9 +151,9 @@ export function AdminSettlementOverview() {
           <Card.Body>
             <dl className="grid grid-cols-2 gap-4">
               <Figure
-                label="Fees earned"
+                label="Product commission"
                 amount={settlement.platform.feesEarned}
-                hint="Net of fees returned on refunds"
+                hint="0% on new sales; earlier orders, net of refunds"
               />
               <Figure label="Gross settled" amount={settlement.platform.grossSettled} />
               <Figure label="Reversed" amount={settlement.platform.reversed} tone="danger" />

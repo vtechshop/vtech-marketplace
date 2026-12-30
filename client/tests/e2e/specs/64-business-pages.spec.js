@@ -9,7 +9,7 @@ import { REPLACEMENT_WINDOW, SELLER_TERMS } from '../../../src/config/business.j
  * Each is public — read before an account exists, or after the app is gone —
  * each prints VTech's published details and nothing invented, and each states
  * only what the platform does: the owner's figures where the owner gave them
- * (10% fee, 7-day hold), and no promise where none was made (no delivery
+ * (0% product commission, 7-day hold), and no promise where none was made (no delivery
  * date, no deletion deadline).
  */
 
@@ -96,11 +96,18 @@ test.describe('the Shipping & Delivery Policy', () => {
 });
 
 test.describe('the Seller Terms', () => {
-  test('state the fee and the holding period the platform applies', async ({ page }) => {
+  test('state the commission and the holding period the platform applies', async ({ page }) => {
     await page.goto('/seller-terms');
     await settled(page);
 
-    await expect(section(page, 'fees')).toContainText(`a fee of ${SELLER_TERMS.commissionPercent}% on each order`);
+    expect(SELLER_TERMS.commissionPercent).toBe(0);
+    await expect(section(page, 'fees')).toContainText(
+      `the platform’s product commission is ${SELLER_TERMS.commissionPercent}% on every order you fulfil`,
+    );
+    await expect(section(page, 'fees')).toContainText('online, cash on delivery or otherwise');
+    // The affiliate's commission is the affiliate's, and said so separately.
+    await expect(section(page, 'fees')).toContainText('It is paid to the affiliate, not kept by the platform.');
+    await expect(section(page, 'fees')).not.toContainText('10%');
     await expect(section(page, 'fees')).toContainText('Delivery charges paid by buyers are not currently included in your earnings.');
     // Retail: held until the replacement window closes (domain/sellerEarningsRelease).
     const days = REPLACEMENT_WINDOW.requestCalendarDays;
