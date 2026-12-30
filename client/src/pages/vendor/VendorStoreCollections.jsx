@@ -3,12 +3,16 @@ import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
-import { Input } from '@/components/ui/Input';
+import { Input, Select } from '@/components/ui/Input';
 import { Alert } from '@/components/ui/Alert';
+import { Badge } from '@/components/ui/Badge';
+import { Checkbox } from '@/components/ui/Checkbox';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { ConfirmDialog } from '@/components/ui/Modal';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { ProductPicker } from '@/features/vendor/ProductPicker';
+import { useCategories } from '@/features/vendor/useVendorProducts';
+import { useMyStore } from '@/features/stores/useMyStore';
 import {
   useCreateStoreCollection,
   useDeleteStoreCollection,
@@ -16,7 +20,7 @@ import {
   useStoreCollections,
   useUpdateStoreCollection,
 } from '@/features/stores/useStoreDesign';
-import { COLLECTION_LIMITS as L } from '@/features/stores/sectionCatalog';
+import { COLLECTION_KINDS, COLLECTION_LIMITS as L, HANDLE_PATTERN } from '@/features/stores/sectionCatalog';
 
 /**
  * ==========================================================================
@@ -28,6 +32,11 @@ import { COLLECTION_LIMITS as L } from '@/features/stores/sectionCatalog';
  * added (the server checks each one); shoppers see only those on sale.
  * Changes show at once wherever a published section uses the collection. A
  * collection on the page cannot be deleted until its section is removed.
+ *
+ * S6c. Every collection has its own page, /store/<slug>/collections/<web
+ * address>, and is either hand-picked or a whole platform category (its
+ * subcategories included; only the seller's own products show). A hidden one
+ * shows nowhere. Menus can link to collections too.
  */
 export function VendorStoreCollections() {
   useDocumentTitle('Collections');
@@ -43,8 +52,8 @@ export function VendorStoreCollections() {
         </Link>
         <h1 className="mt-2 text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Collections</h1>
         <p className="mt-1 max-w-2xl text-sm text-muted">
-          Group some of your products to feature them on your store&rsquo;s home page. Up to {L.perStore} collections of{' '}
-          {L.productsMax} products each.
+          Group your products to feature them on your home page, link them from your menus, and give each its own page. Up to{' '}
+          {L.perStore} collections: up to {L.productsMax} picked products each, or everything you sell in a category.
         </p>
       </header>
 
@@ -89,14 +98,34 @@ export function VendorStoreCollections() {
 function CollectionRow({ collection, onEdit }) {
   const remove = useDeleteStoreCollection();
   const [confirming, setConfirming] = useState(false);
+  const store = useMyStore();
+  const live = store.data?.status === 'PUBLISHED';
+  const path = store.data?.slug ? `/store/${store.data.slug}/collections/${collection.ref}` : null;
   return (
-    <li data-testid="collections-item">
+    <li data-testid="collections-item" data-kind={collection.kind} data-visible={String(collection.visible)}>
       <Card>
         <Card.Body className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
-            <p className="font-semibold text-ink">{collection.title}</p>
+            <p className="flex flex-wrap items-center gap-2 font-semibold text-ink">
+              {collection.title}
+              {!collection.visible && <Badge tone="warning">Hidden</Badge>}
+            </p>
             <p className="text-xs text-muted">
-              {collection.productCount} {collection.productCount === 1 ? 'product' : 'products'}
+              {collection.kind === 'CATEGORY'
+                ? `Everything in ${collection.category?.name ?? 'a category'}`
+                : `${collection.productCount} ${collection.productCount === 1 ? 'product' : 'products'}`}
+              {path && (
+                <>
+                  {' · '}
+                  {live && collection.visible ? (
+                    <Link to={path} className="font-medium text-brand-700" data-testid="collections-view">
+                      {path}
+                    </Link>
+                  ) : (
+                    <span data-testid="collections-path">{path}</span>
+                  )}
+                </>
+              )}
             </p>
           </div>
           <div className="flex gap-2">
@@ -117,7 +146,7 @@ function CollectionRow({ collection, onEdit }) {
       <ConfirmDialog
         open={confirming}
         title={`Delete “${collection.title}”?`}
-        description="The products stay; only this grouping is deleted."
+        description="The products stay; only this grouping, and its page, are deleted."
         confirmLabel="Delete"
         isLoading={remove.isPending}
         onCancel={() => setConfirming(false)}
@@ -145,8 +174,14 @@ function CollectionForm({ collection, onDone }) {
   const update = useUpdateStoreCollection();
   const write = collection ? update : create;
   const descriptionId = useId();
+  const categories = useCategories();
   const [title, setTitle] = useState(collection?.title ?? '');
   const [description, setDescription] = useState(collection?.description ?? '');
+  const [kind, setKind] = useState(collection?.kind ?? 'MANUAL');
+  const [categoryId, setCategoryId] = useState(collection?.category?.id ?? '');
+  const [handle, setHandle] = useState(collection?.handle ?? '');
+  const [visible, setVisible] = useState(collection?.visible ?? true);
+  const handleProblem = handle && !HANDLE_PATTERN.test(handle) ? 'Use lowercase letters, numbers and single hyphens.' : null;
   const [products, setProducts] = useState(
     () => collection?.products?.map((product) => ({ id: product.id, name: product.name })) ?? [],
   );
@@ -154,7 +189,16 @@ function CollectionForm({ collection, onDone }) {
 
   const submit = (event) => {
     event.preventDefault();
-    const body = { title, description, productIds: products.map((product) => product.id) };
+    const body = {
+      title,
+      description,
+      kind,
+      visible,
+      ...(handle.trim() && { handle: handle.trim() }),
+      ...(kind === 'CATEGORY'
+        ? { productIds: [], ...(categoryId && { categoryId }) }
+        : { productIds: products.map((product) => product.id) }),
+    };
     write.mutate(collection ? { id: collection.id, ...body } : body, { onSuccess: onDone });
   };
 
@@ -183,32 +227,70 @@ function CollectionForm({ collection, onDone }) {
               className="w-full rounded-xl border border-border-strong bg-surface px-3.5 py-2.5 text-sm text-ink focus:border-brand-600 focus:outline-none focus:ring-4 focus:ring-brand-600/15"
             />
           </div>
-          <div className="flex flex-col gap-2">
-            <span className="text-sm font-medium text-ink">Products</span>
-            <ul className="flex flex-col gap-1.5" data-testid="collections-products">
-              {products.length === 0 && <li className="text-sm text-muted">No products yet.</li>}
-              {products.map((product) => (
-                <li key={product.id} className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle px-3 py-2 text-sm">
-                  <span className="min-w-0 truncate">{product.name ?? product.id}</span>
-                  <Button variant="ghost" size="sm" onClick={() => setProducts((list) => list.filter((other) => other.id !== product.id))}>
-                    Remove
-                  </Button>
-                </li>
-              ))}
-            </ul>
-            {products.length < L.productsMax && (
-              <ProductPicker
-                key={pickerKey}
-                label="Add a product"
-                channel="B2C"
-                onChange={(productId, product) => {
-                  if (!productId) return;
-                  setProducts((list) => (list.some((other) => other.id === productId) ? list : [...list, { id: productId, name: product?.name }]));
-                  setPickerKey((n) => n + 1);
-                }}
-              />
-            )}
-          </div>
+          <Input
+            label="Web address (optional)"
+            value={handle}
+            maxLength={L.handleMax}
+            onChange={(event) => setHandle(event.target.value.toLowerCase())}
+            error={handleProblem}
+            hint={collection ? 'Changing it breaks links people have saved.' : 'Left empty, it is made from the name.'}
+            data-testid="collections-handle"
+          />
+          <Select
+            label="What it shows"
+            value={kind}
+            onChange={(event) => setKind(event.target.value)}
+            options={COLLECTION_KINDS}
+            data-testid="collections-kind"
+          />
+          {kind === 'CATEGORY' && (
+            <Select
+              label="Category"
+              value={categoryId}
+              onChange={(event) => setCategoryId(event.target.value)}
+              options={[
+                { value: '', label: 'Choose a category' },
+                ...(categories.data ?? []).map((category) => ({ value: category.id, label: category.name })),
+              ]}
+              hint="Everything you sell in this category and its subcategories, newest first."
+              data-testid="collections-category"
+            />
+          )}
+          <Checkbox
+            label="Show this collection"
+            description="A hidden collection is kept, but shows nowhere: not on your page, your menus or its own page."
+            checked={visible}
+            onChange={(event) => setVisible(event.target.checked)}
+            data-testid="collections-visible"
+          />
+          {kind === 'MANUAL' && (
+            <div className="flex flex-col gap-2">
+              <span className="text-sm font-medium text-ink">Products</span>
+              <ul className="flex flex-col gap-1.5" data-testid="collections-products">
+                {products.length === 0 && <li className="text-sm text-muted">No products yet.</li>}
+                {products.map((product) => (
+                  <li key={product.id} className="flex items-center justify-between gap-2 rounded-xl border border-border-subtle px-3 py-2 text-sm">
+                    <span className="min-w-0 truncate">{product.name ?? product.id}</span>
+                    <Button variant="ghost" size="sm" onClick={() => setProducts((list) => list.filter((other) => other.id !== product.id))}>
+                      Remove
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+              {products.length < L.productsMax && (
+                <ProductPicker
+                  key={pickerKey}
+                  label="Add a product"
+                  channel="B2C"
+                  onChange={(productId, product) => {
+                    if (!productId) return;
+                    setProducts((list) => (list.some((other) => other.id === productId) ? list : [...list, { id: productId, name: product?.name }]));
+                    setPickerKey((n) => n + 1);
+                  }}
+                />
+              )}
+            </div>
+          )}
           {write.isError && (
             <div data-testid="collections-error">
               <Alert tone="danger" title="Could not save this collection">
@@ -225,7 +307,7 @@ function CollectionForm({ collection, onDone }) {
           )}
         </Card.Body>
         <Card.Footer className="flex gap-3">
-          <Button type="submit" isLoading={write.isPending} data-testid="collections-save">
+          <Button type="submit" isLoading={write.isPending} disabled={Boolean(handleProblem)} data-testid="collections-save">
             Save collection
           </Button>
           <Button variant="secondary" onClick={onDone}>

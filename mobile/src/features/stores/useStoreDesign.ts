@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import type { HeadingFont, RadiusName, ResolvedTheme, StoreTheme, ThemePreset } from './storeTheme';
-import type { DraftSection } from './sectionCatalog';
-import type { PublicStore, RenderedSection } from './usePublicStore';
+import type { CollectionKind, DraftSection, SectionLink } from './sectionCatalog';
+import type { PublicStore, RenderedSection, StoreNavigation } from './usePublicStore';
 import type { PickedFile } from '../vendor/sellerProfile';
 
 /**
@@ -23,10 +23,30 @@ export interface ThemeSettings {
   radius: RadiusName | null;
 }
 
+/** S6c. A menu item as the seller sets it: words, and a link by id. */
+export interface DraftNavItem {
+  label: string;
+  link: SectionLink;
+}
+export interface DraftNavigation {
+  header: DraftNavItem[];
+  footer: DraftNavItem[];
+}
+export interface DraftPages {
+  about: { heading: string | null; body: string } | null;
+}
+
+/** S6b. The home page's sections are part of the draft and of what is published. S6c: menus and pages too. */
+export interface DesignConfig {
+  theme: ThemeSettings;
+  homepage?: { sections: DraftSection[] };
+  navigation?: DraftNavigation;
+  pages?: DraftPages;
+}
+
 export interface StoreDesign {
-  /** S6b. The home page's sections are part of the draft and of what is published. */
-  draft: { theme: ThemeSettings; homepage?: { sections: DraftSection[] } };
-  published: { theme: ThemeSettings; homepage?: { sections: DraftSection[] } } | null;
+  draft: DesignConfig;
+  published: DesignConfig | null;
   version: number;
   publishedAt: string | null;
   draftUpdatedAt: string | null;
@@ -34,6 +54,8 @@ export interface StoreDesign {
   hasUnpublishedChanges: boolean;
   resolved: { draft: ResolvedTheme; published: ResolvedTheme | null };
   canPublish: boolean;
+  /** S6d. An administrator took the published design down; cleared by publishing again. */
+  removal?: { reason: string; at: string; version: number | null; by?: string | null } | null;
 }
 
 export interface ThemeChoice {
@@ -145,6 +167,14 @@ export function useStoreRevisions({ enabled = true }: { enabled?: boolean } = {}
 export const useSaveStoreSections = () =>
   useDesignWrite((sections: DraftSection[]) => api.put<DesignReply>(ENDPOINTS.vendor.store.design.sections, { sections }));
 
+/** S6c. Save the draft's header and footer menus. 422 NAVIGATION_INVALID names each problem by `header.N…` / `footer.N…`. */
+export const useSaveStoreNavigation = () =>
+  useDesignWrite((navigation: DraftNavigation) => api.put<DesignReply>(ENDPOINTS.vendor.store.design.navigation, navigation));
+
+/** S6c. Save the draft's About page (`{ about: null }` removes it). */
+export const useSaveStorePages = () =>
+  useDesignWrite((pages: DraftPages) => api.put<DesignReply>(ENDPOINTS.vendor.store.design.pages, pages));
+
 /** Upload a picture for a section: answers `{ publicId, url }`, which the section then names. */
 export function useUploadSectionImage() {
   return useMutation({
@@ -165,8 +195,10 @@ export function useUploadSectionImage() {
 
 /** The owner's draft, drawn as shoppers would see it. Never cached by the server. */
 export interface DraftPreview {
-  store: PublicStore & { theme: StoreTheme | null };
+  store: PublicStore & { theme: StoreTheme | null; navigation?: StoreNavigation | null };
   sections: RenderedSection[];
+  /** S6c. The draft About page, as its page would show it. */
+  about?: { heading: string | null; body: string } | null;
   status: string;
   hasUnpublishedChanges: boolean;
 }
@@ -185,6 +217,12 @@ export function useStoreDraftPreview({ enabled = true }: { enabled?: boolean } =
 
 export interface StoreCollection {
   id: string;
+  /** S6c. Its web address (null before migration 040), and what a link uses. */
+  handle?: string | null;
+  ref?: string;
+  kind?: CollectionKind;
+  category?: { id: string; name: string; active: boolean } | null;
+  visible?: boolean;
   title: string;
   description: string | null;
   productCount: number;
@@ -220,6 +258,11 @@ export interface CollectionInput {
   title: string;
   description?: string | null;
   productIds: string[];
+  /** S6c. */
+  handle?: string;
+  kind?: CollectionKind;
+  categoryId?: string;
+  visible?: boolean;
 }
 
 function useCollectionWrite<TInput>(mutationFn: (input: TInput) => Promise<unknown>) {
@@ -240,6 +283,6 @@ export const useUpdateStoreCollection = () =>
   useCollectionWrite(({ id, ...input }: CollectionInput & { id: string }) =>
     api.patch(ENDPOINTS.vendor.store.design.collection(id), input),
   );
-/** 409 COLLECTION_IN_USE while a section (draft or published) shows it. */
+/** 409 COLLECTION_IN_USE while a section or a menu link (draft or published) uses it. */
 export const useDeleteStoreCollection = () =>
   useCollectionWrite((id: string) => api.delete(ENDPOINTS.vendor.store.design.collection(id)));

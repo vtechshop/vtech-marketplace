@@ -242,6 +242,27 @@ export const audit = Object.freeze({
     categories: [C.CONTACT_DETAILS, C.POSTAL_ADDRESS],
     summarise: (_req, body) => ({ subjectSeller: data(body).store?.seller?.id }),
   }),
+
+  /**
+   * SaaS S6d. A store's design, its draft included: its contact section and
+   * the store's contact details can carry an email, a phone and an address.
+   */
+  storeDesign: auditAccess({
+    scope: S.RECORD,
+    resourceType: 'Store',
+    idParam: 'storeId',
+    permission: P.STORE_READ_ANY,
+    categories: [C.CONTACT_DETAILS, C.POSTAL_ADDRESS],
+    summarise: (_req, body) => ({ resultCount: data(body).revisions?.length }),
+  }),
+
+  storeDesignPreview: auditAccess({
+    scope: S.RECORD,
+    resourceType: 'Store',
+    idParam: 'storeId',
+    permission: P.STORE_READ_ANY,
+    categories: [C.CONTACT_DETAILS, C.POSTAL_ADDRESS],
+  }),
 });
 
 export default audit;

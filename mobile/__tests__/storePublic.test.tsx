@@ -301,7 +301,8 @@ describe('parity with the website and the server', () => {
     const webPage = read('client/src/pages/StorePage.jsx');
     const webSettings = read('client/src/pages/vendor/VendorStoreSettings.jsx');
     // S6b. The header moved to a shared component (the owner's preview draws it too).
-    const mobilePage = read('mobile/app/store/[slug].tsx') + read('mobile/src/features/stores/StoreHeader.tsx');
+    // S6c. The screen's body too (the store's every-product screen shares it).
+    const mobilePage = read('mobile/src/features/stores/StoreFront.tsx') + read('mobile/src/features/stores/StoreHeader.tsx');
     const mobileSettings = read('mobile/app/vendor/store.tsx');
     for (const id of [
       'store-public',

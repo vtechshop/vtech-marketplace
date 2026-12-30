@@ -34,6 +34,10 @@ export const OWNER_GATED_MIGRATIONS = Object.freeze({
   '039-store-sections-indexes':
     'SaaS S6b: builds the new storecollections and storeimages indexes (writes no data). ' +
     "Run with the owner's go-ahead, after 038, before the storeBuilder feature switch is turned on.",
+  '040-store-collection-handles':
+    'SaaS S6c: gives collections made before S6c a handle (writes only storecollections.handle) ' +
+    "and builds its unique index. Run with the owner's go-ahead, after 039, before the " +
+    'storeBuilder feature switch is turned on.',
 });
 
 /** `--allow=a,b --allow=c` → Set {a, b, c}. Anything else is ignored. */

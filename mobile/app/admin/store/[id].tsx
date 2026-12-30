@@ -21,6 +21,8 @@ import {
   useUnsuspendStore,
 } from '../../../src/features/admin/stores/useAdminStores';
 import { PERMISSIONS, useCan } from '../../../src/features/admin/permissions';
+import { AdminStoreDesignCard } from '../../../src/features/admin/stores/AdminStoreDesignCard';
+import { useFeatureOn } from '../../../src/features/platform/usePlatformFeatures';
 import { Alert, AppText, Badge, Button, Card, ConfirmDialog, Input, Row, colors, spacing } from '../../../src/ui';
 
 /**
@@ -35,6 +37,9 @@ import { Alert, AppText, Badge, Button, Card, ConfirmDialog, Input, Row, colors,
  *   SUSPEND, with a reason the seller sees; nothing is deleted
  *   LIFT the suspension, with a reason: back PAUSED (DRAFT if never open)
  *   DECIDE an address request: approve, or reject with a reason
+ *
+ * S6d. While the store builder is on, the store's design too
+ * (AdminStoreDesignCard): read it, see it as shoppers do, remove it.
  */
 
 type Action = 'suspend' | 'unsuspend' | 'approve' | 'reject';
@@ -77,6 +82,7 @@ function StoreDetail({ storeId }: { storeId: string }) {
   const decide = useDecideSlugRequest();
   const canModerate = useCan(PERMISSIONS.STORE_MODERATE);
   const canDecide = useCan(PERMISSIONS.STORE_SLUG_APPROVE);
+  const builderOn = useFeatureOn('storeBuilder');
   const [asking, setAsking] = useState<Action | null>(null);
   const [reason, setReason] = useState('');
   const [done, setDone] = useState<Action | null>(null);
@@ -225,6 +231,8 @@ function StoreDetail({ storeId }: { storeId: string }) {
           />
         </FieldGrid>
       </Card>
+
+      {builderOn ? <AdminStoreDesignCard storeId={storeId} canModerate={canModerate} /> : null}
 
       <ConfirmDialog
         open={Boolean(asking)}

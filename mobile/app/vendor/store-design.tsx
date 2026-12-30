@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { DesignRemovedNotice } from '../../src/features/stores/DesignRemovedNotice';
 import { Image } from 'expo-image';
 import { useAuth } from '../../src/auth/AuthProvider';
 import { SELLER_PERMISSIONS } from '../../src/features/vendor/sellerProfile';
@@ -125,6 +126,24 @@ export default function StoreDesignScreen() {
                 variant="smallStrong"
                 color={colors.primary}
                 accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-navigation' as never)}
+                testID="design-navigation-link"
+              >
+                Menus
+              </AppText>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
+                onPress={() => router.push('/vendor/store-pages' as never)}
+                testID="design-pages-link"
+              >
+                About page
+              </AppText>
+              <AppText
+                variant="smallStrong"
+                color={colors.primary}
+                accessibilityRole="link"
                 onPress={() => router.push('/vendor/store-preview' as never)}
                 testID="design-preview-link"
               >
@@ -157,6 +176,7 @@ export default function StoreDesignScreen() {
           </Alert>
         ) : null}
 
+        {query.isSuccess ? <DesignRemovedNotice design={query.data.design} /> : null}
         {query.isSuccess ? <Workspace design={query.data.design} themes={query.data.themes ?? []} /> : null}
       </ScrollView>
     </View>

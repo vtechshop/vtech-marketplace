@@ -25,6 +25,7 @@ import {
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { HEADING_FONT_LABELS, RADIUS_LABELS } from '@/features/stores/storeTheme';
 import { cn } from '@/lib/cn';
+import { DesignRemovedNotice } from '@/features/stores/DesignRemovedNotice';
 
 /**
  * ==========================================================================
@@ -89,6 +90,13 @@ export function VendorStoreDesign() {
             <Link to="/vendor/store/sections" className="text-brand-700" data-testid="design-sections-link">
               Home page sections
             </Link>
+            {/* S6c. The menus and the About page. */}
+            <Link to="/vendor/store/navigation" className="text-brand-700" data-testid="design-navigation-link">
+              Menus
+            </Link>
+            <Link to="/vendor/store/pages" className="text-brand-700" data-testid="design-pages-link">
+              About page
+            </Link>
             <Link to="/vendor/store/preview" className="text-brand-700" data-testid="design-preview-link">
               Preview your draft
             </Link>
@@ -123,6 +131,7 @@ export function VendorStoreDesign() {
         </div>
       )}
 
+      {query.isSuccess && <DesignRemovedNotice design={query.data.design} />}
       {query.isSuccess && (
         <DesignWorkspace
           design={query.data.design}

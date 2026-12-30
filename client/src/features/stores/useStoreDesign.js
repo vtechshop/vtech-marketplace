@@ -88,6 +88,13 @@ export function useStoreRevisions({ enabled = true } = {}) {
 export const useSaveStoreSections = () =>
   useDesignWrite((sections) => api.put(ENDPOINTS.vendor.store.design.sections, { sections }));
 
+/** S6c. Save the draft's header and footer menus (each the whole list, in order). */
+export const useSaveStoreNavigation = () =>
+  useDesignWrite((navigation) => api.put(ENDPOINTS.vendor.store.design.navigation, navigation));
+
+/** S6c. Save the draft's About page (`{ about: null }` removes it). */
+export const useSaveStorePages = () => useDesignWrite((pages) => api.put(ENDPOINTS.vendor.store.design.pages, pages));
+
 /** Upload a picture for a section: answers `{ publicId, url }`. */
 export function useUploadSectionImage() {
   return useMutation({
@@ -104,7 +111,10 @@ export function useUploadSectionImage() {
 }
 
 
-/** The owner's draft, drawn as shoppers would see it: `{ store, sections, status, hasUnpublishedChanges }`. */
+/**
+ * The owner's draft, drawn as shoppers would see it:
+ * `{ store, sections, about, status, hasUnpublishedChanges }` (S6c: `store.navigation` and `about`).
+ */
 export function useStoreDraftPreview({ enabled = true } = {}) {
   return useQuery({
     queryKey: storePreviewKey,

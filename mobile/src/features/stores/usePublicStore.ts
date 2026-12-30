@@ -3,7 +3,7 @@ import { api } from '../../api/client';
 import { ENDPOINTS } from '../../api/endpoints';
 import type { ProductDTO } from '../../api/types';
 import type { StoreTheme } from './storeTheme';
-import type { ResolvedLink, TrustBadge } from './sectionCatalog';
+import type { CollectionKind, ResolvedLink, StorePageKey, TrustBadge } from './sectionCatalog';
 
 /**
  * SaaS S4a. A published store, as shoppers see it — the website's
@@ -33,6 +33,19 @@ export interface PublicStore {
   theme?: StoreTheme | null;
   /** SaaS S6b. The PUBLISHED home page sections, drawn; null while the builder is off. */
   sections?: RenderedSection[] | null;
+  /** SaaS S6c. The header and footer menus, drawn; null while the builder is off. */
+  navigation?: StoreNavigation | null;
+}
+
+/**
+ * SaaS S6c. A store's menus as shoppers get them: links already resolved to
+ * the store's own paths (links to nothing left out, the default menus when
+ * the seller set none), and the platform's policy pages, always shown.
+ */
+export interface StoreNavigation {
+  header: { label: string; link: ResolvedLink }[];
+  footer: { label: string; link: ResolvedLink }[];
+  policies: { key: string; label: string; href: string }[];
 }
 
 /**
@@ -44,7 +57,16 @@ export interface PublicStore {
 type Picture = { url: string; alt: string | null } | null;
 export type RenderedSection = { id: string } & (
   | { type: 'hero'; heading: string; subheading: string | null; image: Picture; cta: { label: string; link: ResolvedLink } | null; align: 'left' | 'center' }
-  | { type: 'featuredCollection'; title: string | null; description: string | null; layout: 'grid' | 'carousel'; products: ProductDTO[]; handles: Record<string, string> }
+  | {
+      type: 'featuredCollection';
+      title: string | null;
+      description: string | null;
+      layout: 'grid' | 'carousel';
+      products: ProductDTO[];
+      handles: Record<string, string>;
+      /** S6c. The collection's own page ("View all"). */
+      collection?: { ref: string; href: string };
+    }
   | { type: 'productGrid'; title: string | null; source: string; products: ProductDTO[]; handles: Record<string, string> }
   | { type: 'imageWithText'; image: Picture; heading: string; body: string | null; imageSide: 'left' | 'right' }
   | { type: 'richText'; heading: string | null; body: string }
@@ -69,6 +91,8 @@ export const publicStoreKeys = {
   products: (slug: string, q: string, sort: StoreSort) => ['stores', slug, 'products', q, sort] as const,
   product: (slug: string, ref: string) => ['stores', slug, 'product', ref] as const,
   directory: (q: string, sort: DirectorySort) => ['stores', 'directory', q, sort] as const,
+  collection: (slug: string, ref: string, sort: CollectionSort | null) => ['stores', slug, 'collection', ref, sort] as const,
+  page: (slug: string, page: string) => ['stores', slug, 'page', page] as const,
 };
 
 const notFoundOnce = (count: number, error: { status?: number }) => error?.status !== 404 && count < 2;
@@ -172,6 +196,81 @@ export function usePublicStores({ q = '', sort = 'newest' as DirectorySort, enab
     getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
     enabled,
     staleTime: 30_000,
+    retry: notFoundOnce,
+  });
+}
+
+/* ========================================================================== *
+ * SaaS S6c: collection pages, and the About and Contact pages
+ * ========================================================================== */
+
+/** `featured` is the seller's own order (hand-picked collections only). */
+export const COLLECTION_SORTS = [
+  ['featured', 'Featured'],
+  ['newest', 'Newest'],
+  ['price_asc', 'Price: low to high'],
+  ['price_desc', 'Price: high to low'],
+] as const;
+export type CollectionSort = (typeof COLLECTION_SORTS)[number][0];
+
+export interface PublicCollection {
+  ref: string;
+  title: string;
+  description: string | null;
+  kind: CollectionKind;
+}
+
+/**
+ * A collection's page, a page of products at a time, with the store (theme
+ * and menus). 404 COLLECTION_NOT_FOUND for a hidden or unknown collection
+ * (or with the builder off); 404 STORE_NOT_FOUND for a hidden store.
+ */
+export function usePublicStoreCollection(slug: string | undefined, ref: string | undefined, sort: CollectionSort | null) {
+  return useInfiniteQuery({
+    queryKey: publicStoreKeys.collection(slug ?? '', ref ?? '', sort),
+    initialPageParam: 1,
+    queryFn: async ({ pageParam, signal }) => {
+      const envelope = await api.envelope<ProductDTO[]>(ENDPOINTS.stores.collection(slug as string, ref as string), {
+        params: { page: pageParam, limit: 20, sort: sort ?? undefined },
+        signal,
+      });
+      const meta = (envelope.meta ?? {}) as {
+        pagination?: { page: number; hasNextPage: boolean; total: number };
+        handles?: Record<string, string>;
+        sort?: CollectionSort;
+        collection?: PublicCollection;
+        store?: PublicStore;
+      };
+      return {
+        products: envelope.data ?? [],
+        page: meta.pagination?.page ?? pageParam,
+        hasNextPage: meta.pagination?.hasNextPage ?? false,
+        total: meta.pagination?.total ?? 0,
+        handles: meta.handles ?? {},
+        sort: meta.sort ?? null,
+        collection: meta.collection ?? null,
+        store: meta.store ?? null,
+      };
+    },
+    getNextPageParam: (last) => (last.hasNextPage ? last.page + 1 : undefined),
+    enabled: Boolean(slug && ref),
+    staleTime: 30_000,
+    retry: notFoundOnce,
+  });
+}
+
+export type PublicStorePage =
+  | { key: 'about'; heading: string | null; body: string }
+  | { key: 'contact'; email: string | null; phone: string | null; address: string | null };
+
+/** The store's About or Contact page: `{ page, store }`. 404 when there is nothing to show. */
+export function usePublicStorePage(slug: string | undefined, page: StorePageKey | undefined) {
+  return useQuery({
+    queryKey: publicStoreKeys.page(slug ?? '', page ?? ''),
+    queryFn: ({ signal }) =>
+      api.get<{ page: PublicStorePage; store: PublicStore }>(ENDPOINTS.stores.page(slug as string, page as string), { signal }),
+    enabled: Boolean(slug && page),
+    staleTime: 60_000,
     retry: notFoundOnce,
   });
 }

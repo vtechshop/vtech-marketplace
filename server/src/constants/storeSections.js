@@ -57,10 +57,58 @@ export const STORE_SECTION_LIMITS = Object.freeze({
 
 /**
  * Where a link may go. Typed, and resolved by the server to the store's own
- * paths, so an outside address cannot be written at all. Collection and page
- * links arrive with collection and policy pages (S6c).
+ * paths, so an outside address cannot be written at all.
+ *
+ *   storeHome    /store/<slug>
+ *   catalog      /store/<slug>/products            (S6c: every product)
+ *   product      /store/<slug>/products/<handle>
+ *   storeSearch  /store/<slug>?q=<words>
+ *   collection   /store/<slug>/collections/<handle> (S6c)
+ *   page         /store/<slug>/pages/<about|contact> (S6c)
  */
-export const STORE_LINK_KINDS = Object.freeze(['storeHome', 'product', 'storeSearch']);
+export const STORE_LINK_KINDS = Object.freeze([
+  'storeHome',
+  'catalog',
+  'product',
+  'storeSearch',
+  'collection',
+  'page',
+]);
+
+/**
+ * S6c. A store's own pages. The seller writes About; Contact shows the
+ * store's contact details. Returns, shipping and refunds are NOT store pages:
+ * the platform's policies govern every order (owner decision, 28 Dec 2026),
+ * so the store footer links to them instead (STORE_PLATFORM_POLICIES).
+ */
+export const STORE_PAGE_KEYS = Object.freeze(['about', 'contact']);
+
+/** S6c. The platform's own policy pages, linked from every store's footer. Never editable. */
+export const STORE_PLATFORM_POLICIES = Object.freeze([
+  Object.freeze({
+    key: 'returns',
+    label: 'Returns and replacement',
+    href: '/return-replacement-policy',
+  }),
+  Object.freeze({ key: 'refunds', label: 'Refund policy', href: '/refund-policy' }),
+  Object.freeze({ key: 'shipping', label: 'Shipping policy', href: '/shipping-policy' }),
+  Object.freeze({
+    key: 'cancellation',
+    label: 'Cancellation policy',
+    href: '/cancellation-policy',
+  }),
+  Object.freeze({ key: 'terms', label: 'Terms of use', href: '/terms' }),
+  Object.freeze({ key: 'privacy', label: 'Privacy policy', href: '/privacy' }),
+]);
+
+/** S6c. A store's header and footer menus, and its About page. */
+export const STORE_NAVIGATION_LIMITS = Object.freeze({
+  headerMax: 8,
+  footerMax: 12,
+  labelMax: 30,
+  aboutHeadingMax: 80,
+  aboutBodyMax: 5000,
+});
 
 /** Which products a product grid shows. Best-selling waits for sales data. */
 export const PRODUCT_GRID_SOURCES = Object.freeze(['newest', 'category', 'manual']);
@@ -84,14 +132,42 @@ export const COLLECTION_LAYOUTS = Object.freeze(['grid', 'carousel']);
  */
 export const STORE_TRUST_BADGES = Object.freeze(['freeDelivery', 'replacement', 'cashOnDelivery']);
 
-/** S6b. A store's own hand-picked collections (category collections and pages: S6c). */
+/**
+ * S6b. A store's own collections. S6c adds the handle (the collection's web
+ * address), category collections and hiding.
+ *
+ *   MANUAL    up to `productsMax` products the seller picks, in their order
+ *   CATEGORY  every product of the seller in one platform category, its
+ *             subcategories included (owner decision, 28 Dec 2026); no cap,
+ *             shown a page at a time
+ */
 export const STORE_COLLECTION_LIMITS = Object.freeze({
   titleMin: 2,
   titleMax: 60,
   descriptionMax: 300,
   productsMax: 50,
   perStore: 20,
+  handleMax: 60,
 });
+
+export const STORE_COLLECTION_KINDS = Object.freeze({ MANUAL: 'MANUAL', CATEGORY: 'CATEGORY' });
+export const STORE_COLLECTION_KIND_VALUES = Object.freeze(Object.values(STORE_COLLECTION_KINDS));
+
+/**
+ * A collection's handle: lowercase letters, digits and single hyphens, 1-60
+ * characters. Never 24 hex characters, so it cannot be mistaken for an id
+ * (a collection address also accepts its id).
+ */
+export const STORE_COLLECTION_HANDLE_PATTERN =
+  /^[a-z0-9](?:[a-z0-9]|-(?!-)){0,58}[a-z0-9]$|^[a-z0-9]$/;
+
+/** How a collection page may be sorted. `featured` is the seller's own order (hand-picked only). */
+export const STORE_COLLECTION_SORTS = Object.freeze([
+  'featured',
+  'newest',
+  'price_asc',
+  'price_desc',
+]);
 
 /** Pictures a store may upload for its sections. */
 export const STORE_SECTION_IMAGES_MAX = 100;

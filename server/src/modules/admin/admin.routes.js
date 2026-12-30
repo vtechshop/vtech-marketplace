@@ -40,6 +40,7 @@ import * as adminSettings from './settings/adminSettings.controller.js';
 import * as adminFeatures from './settings/adminFeatures.controller.js';
 import * as adminStores from './stores/adminStores.controller.js';
 import {
+  designPreviewQuerySchema,
   listStoresQuerySchema,
   moderationBodySchema,
   slugDecisionBodySchema,
@@ -1460,6 +1461,37 @@ stores.post(
   authorize(PERMISSIONS.STORE_SLUG_APPROVE),
   validate({ params: storeIdParamsSchema, body: slugDecisionBodySchema }),
   adminStores.decideSlugRequest,
+);
+
+/*
+ * SaaS S6d. A store's design: read it (the draft too), see it as shoppers
+ * would, and take the published one down. Only while `storeBuilder` is on as
+ * well. Administrators never edit a design.
+ */
+stores.get(
+  '/:storeId/design',
+  requireFeature(FEATURES.STORE_BUILDER),
+  authorize(PERMISSIONS.STORE_READ_ANY),
+  validate({ params: storeIdParamsSchema }),
+  audit.storeDesign,
+  adminStores.getStoreDesign,
+);
+
+stores.get(
+  '/:storeId/design/preview',
+  requireFeature(FEATURES.STORE_BUILDER),
+  authorize(PERMISSIONS.STORE_READ_ANY),
+  validate({ params: storeIdParamsSchema, query: designPreviewQuerySchema }),
+  audit.storeDesignPreview,
+  adminStores.previewStoreDesign,
+);
+
+stores.post(
+  '/:storeId/design/remove',
+  requireFeature(FEATURES.STORE_BUILDER),
+  authorize(PERMISSIONS.STORE_MODERATE),
+  validate({ params: storeIdParamsSchema, body: moderationBodySchema }),
+  adminStores.removeStoreDesign,
 );
 
 router.use('/stores', stores);

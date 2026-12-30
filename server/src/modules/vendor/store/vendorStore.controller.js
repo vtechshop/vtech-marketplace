@@ -197,6 +197,24 @@ export const saveSections = asyncHandler(async (req, res) =>
   ),
 );
 
+/** S6c. PUT /vendor/store/design/navigation { header, footer } — save the draft's menus. */
+export const saveNavigation = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Menus draft saved',
+    await storeDesignService.saveNavigation(req.sellerId, req.validated.body, context(req)),
+  ),
+);
+
+/** S6c. PUT /vendor/store/design/pages { about } — save the draft's About page. */
+export const savePages = asyncHandler(async (req, res) =>
+  replyDesign(
+    res,
+    'Pages draft saved',
+    await storeDesignService.savePages(req.sellerId, req.validated.body, context(req)),
+  ),
+);
+
 /** POST /vendor/store/design/images — multipart `file`; answers `{ image: { publicId, url } }`. */
 export const uploadSectionImage = asyncHandler(async (req, res) =>
   sendSuccess(res, {

@@ -8,7 +8,9 @@ import { QuickView } from '@/features/catalog/QuickView';
 import { StoreThemeProvider } from '@/features/stores/StoreThemeProvider';
 import { StoreSections } from '@/features/stores/StoreSections';
 import { useStoreDraftPreview } from '@/features/stores/useStoreDesign';
+import { StoreFooter, StoreMenu } from '@/features/stores/StoreNav';
 import { StoreHeader } from '@/pages/StorePage';
+import { AboutBody } from '@/pages/StoreInfoPage';
 
 /**
  * ==========================================================================
@@ -23,6 +25,8 @@ import { StoreHeader } from '@/pages/StorePage';
  *
  * Works before the store is open. Links are drawn but inert here (a closed
  * store answers "not found"); product cards open the marketplace's page.
+ *
+ * S6c. The draft menus and footer too, and the draft About page below.
  */
 export function VendorStorePreview() {
   useDocumentTitle('Store preview');
@@ -48,6 +52,12 @@ export function VendorStorePreview() {
             </Link>
             <Link to="/vendor/store/design" className="text-brand-700">
               Edit theme
+            </Link>
+            <Link to="/vendor/store/navigation" className="text-brand-700" data-testid="store-preview-edit-menus">
+              Edit menus
+            </Link>
+            <Link to="/vendor/store/pages" className="text-brand-700">
+              Edit About page
             </Link>
           </div>
         </Container>
@@ -82,7 +92,10 @@ export function VendorStorePreview() {
       {preview.isSuccess && (
         <StoreThemeProvider theme={preview.data.store.theme} data-testid="store-theme">
           <Container className="flex flex-col gap-8 py-6 sm:py-8">
-            <StoreHeader store={preview.data.store} />
+            <div className="flex flex-col gap-4">
+              <StoreHeader store={preview.data.store} />
+              <StoreMenu navigation={preview.data.store.navigation} preview />
+            </div>
             {preview.data.sections.length ? (
               <StoreSections
                 sections={preview.data.sections}
@@ -104,6 +117,16 @@ export function VendorStorePreview() {
             <p className="text-sm text-muted">
               On your live page, all your products on sale are listed below these sections.
             </p>
+            {preview.data.about && (
+              <section className="rounded-2xl border border-dashed border-border-strong p-5" data-testid="store-preview-about">
+                <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">Your About page</p>
+                <h2 className="mb-3 font-display text-xl font-semibold tracking-tight text-ink">
+                  {preview.data.about.heading ?? 'About us'}
+                </h2>
+                <AboutBody body={preview.data.about.body} />
+              </section>
+            )}
+            <StoreFooter navigation={preview.data.store.navigation} storeName={preview.data.store.name} preview />
           </Container>
           {quickView && <QuickView product={quickView} onClose={() => setQuickView(null)} />}
         </StoreThemeProvider>

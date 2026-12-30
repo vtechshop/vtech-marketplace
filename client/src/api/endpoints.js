@@ -212,6 +212,9 @@ export const ENDPOINTS = Object.freeze({
     // S4b. One product by its store handle (or id); the directory (own switch).
     product: (slug, ref) => `/stores/${encodeURIComponent(slug)}/products/${encodeURIComponent(ref)}`,
     directory: '/stores',
+    // S6c. A collection's page (by handle, or id), and the About and Contact pages.
+    collection: (slug, ref) => `/stores/${encodeURIComponent(slug)}/collections/${encodeURIComponent(ref)}`,
+    page: (slug, page) => `/stores/${encodeURIComponent(slug)}/pages/${encodeURIComponent(page)}`,
   },
 
   affiliate: {
@@ -262,6 +265,9 @@ export const ENDPOINTS = Object.freeze({
         draftPreview: '/vendor/store/design/preview',
         collections: '/vendor/store/design/collections',
         collection: (id) => `/vendor/store/design/collections/${id}`,
+        // S6c. The header and footer menus, and the About page.
+        navigation: '/vendor/store/design/navigation',
+        pages: '/vendor/store/design/pages',
       },
     },
 
@@ -480,6 +486,10 @@ export const ENDPOINTS = Object.freeze({
     suspendStore: (id) => `/admin/stores/${id}/suspend`,
     unsuspendStore: (id) => `/admin/stores/${id}/unsuspend`,
     storeSlugDecision: (id) => `/admin/stores/${id}/slug-request/decision`,
+    // SaaS S6d. A store's design (its draft too), drawn as shoppers see it, and taking it down.
+    storeDesign: (id) => `/admin/stores/${id}/design`,
+    storeDesignPreview: (id) => `/admin/stores/${id}/design/preview`,
+    removeStoreDesign: (id) => `/admin/stores/${id}/design/remove`,
 
     // --- Phase K — settlement, payouts, reconciliation. ---
     settlements: '/admin/settlements',

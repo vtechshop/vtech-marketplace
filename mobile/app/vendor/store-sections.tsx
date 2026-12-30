@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { DesignRemovedNotice } from '../../src/features/stores/DesignRemovedNotice';
 import { Image } from 'expo-image';
 import { ProductPicker } from '../../src/components/ads/Pickers';
+import { StoreLinkField } from '../../src/features/stores/StoreLinkField';
 import { SellerImagePicker } from '../../src/components/vendor/SellerImagePicker';
 import { useSellerCategories } from '../../src/features/vendor/sellerProducts';
 import {
@@ -16,7 +18,6 @@ import {
 } from '../../src/features/stores/useStoreDesign';
 import {
   GRID_SOURCES,
-  LINK_KINDS,
   SECTION_LABELS,
   SECTION_LIMITS as L,
   SECTION_TYPES,
@@ -26,7 +27,6 @@ import {
   settingsPayload,
   type DraftSection,
   type SectionImage,
-  type SectionLink,
   type SectionType,
 } from '../../src/features/stores/sectionCatalog';
 import {
@@ -120,6 +120,7 @@ export default function StoreSectionsScreen() {
           </Alert>
         ) : null}
 
+        {query.isSuccess ? <DesignRemovedNotice design={query.data.design} /> : null}
         {query.isSuccess ? (
           <Workspace design={query.data.design} references={query.data.references?.products ?? {}} />
         ) : null}
@@ -372,7 +373,7 @@ function SectionForm({ section, onChange, nameOf, remember }: FormProps) {
           />
           {s.cta ? (
             <>
-              <LinkField link={s.cta.link} required onChange={(link) => set({ cta: { ...s.cta, link } })} nameOf={nameOf} remember={remember} />
+              <StoreLinkField link={s.cta.link} required onChange={(link) => set({ cta: { ...s.cta, link } })} nameOf={nameOf} remember={remember} />
               <Button title="Remove the button" variant="ghost" fullWidth={false} onPress={() => set({ cta: null })} />
             </>
           ) : null}
@@ -418,7 +419,7 @@ function SectionForm({ section, onChange, nameOf, remember }: FormProps) {
       return (
         <View>
           <ImageField label="Picture" image={s.image} onChange={(image) => set({ image })} />
-          <LinkField link={s.link} onChange={(link) => set({ link })} nameOf={nameOf} remember={remember} />
+          <StoreLinkField link={s.link} onChange={(link) => set({ link })} nameOf={nameOf} remember={remember} />
         </View>
       );
     case 'testimonials':
@@ -593,61 +594,6 @@ function ProductGridForm({
           onChange={(value) => set({ maxItems: Number(value) })}
         />
       )}
-    </View>
-  );
-}
-
-function LinkField({
-  link,
-  onChange,
-  nameOf,
-  remember,
-  required = false,
-}: {
-  link: SectionLink | null;
-  onChange: (link: SectionLink | null) => void;
-  nameOf: (id: string) => string;
-  remember: (id: string, name: string) => void;
-  required?: boolean;
-}) {
-  const kinds = required ? LINK_KINDS.filter((entry) => entry.value) : LINK_KINDS;
-  const kind = link?.kind ?? '';
-  return (
-    <View>
-      <Select
-        label="Link to"
-        value={kind || (required ? '' : 'none')}
-        options={kinds.map((entry) => ({ value: entry.value || 'none', label: entry.label }))}
-        onChange={(next) => {
-          if (next === 'none') onChange(null);
-          else if (next === 'storeHome') onChange({ kind: 'storeHome' });
-          else if (next === 'product') onChange({ kind: 'product', productId: '' });
-          else onChange({ kind: 'storeSearch', q: '' });
-        }}
-        testID="field-link-kind"
-      />
-      {link?.kind === 'product' ? (
-        <ProductPicker
-          value={link.productId ? nameOf(link.productId) : ''}
-          label="Product"
-          channel="B2C"
-          onChange={(id, product) => {
-            if (id && product) remember(id, product.name);
-            onChange({ kind: 'product', productId: id ?? '' });
-          }}
-          testID="field-link-product"
-        />
-      ) : null}
-      {link?.kind === 'storeSearch' ? (
-        <Input
-          label="Search words"
-          value={link.q}
-          maxLength={L.searchTermMax}
-          onChangeText={(q) => onChange({ kind: 'storeSearch', q })}
-          hint="Opens your store’s search with these words."
-          testID="field-link-q"
-        />
-      ) : null}
     </View>
   );
 }

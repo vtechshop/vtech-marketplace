@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { SEARCH_SORTS } from '../catalog/search.validation.js';
+import { STORE_COLLECTION_SORTS, STORE_PAGE_KEYS } from '../../constants/storeSections.js';
 
 /** SaaS S4a. Public store reads. */
 
@@ -37,5 +38,30 @@ export const storeProductsQuerySchema = z
     sort: z.enum(SEARCH_SORTS).default('newest'),
     page: z.coerce.number().int().min(1).max(500).default(1),
     limit: z.coerce.number().int().min(1).max(60).default(24),
+  })
+  .strict();
+
+/** SaaS S6c. A collection's page: its handle, or its id as the fallback. */
+export const storeCollectionParamsSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(80),
+    ref: z.string().trim().min(1).max(80),
+  })
+  .strict();
+
+/** No default sort: a hand-picked collection opens in the seller's order, a category one newest first. */
+export const storeCollectionQuerySchema = z
+  .object({
+    sort: z.enum(STORE_COLLECTION_SORTS).optional(),
+    page: z.coerce.number().int().min(1).max(500).default(1),
+    limit: z.coerce.number().int().min(1).max(60).default(24),
+  })
+  .strict();
+
+/** SaaS S6c. A store page: About or Contact. */
+export const storePageParamsSchema = z
+  .object({
+    slug: z.string().trim().min(1).max(80),
+    page: z.enum(STORE_PAGE_KEYS),
   })
   .strict();
