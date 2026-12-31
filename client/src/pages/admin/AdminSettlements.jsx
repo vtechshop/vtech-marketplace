@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -14,6 +15,8 @@ import { PERMISSIONS } from '@/constants/roles';
 import { formatMoney } from '@/lib/money';
 import {
   useSettlementOverview,
+  useAdminGatewaySettlements,
+  usePlatformRevenue,
   useSellerBalances,
   useAdminPayouts,
   useAdminCreatePayout,
@@ -57,19 +60,287 @@ import {
 
 /* ========================================================================== *
  * Overview
+ *
+ * THREE KINDS OF MONEY, KEPT APART
+ * --------------------------------
+ *   1. Cashfree Easy Split settlements. The buyer pays Cashfree, and Cashfree
+ *      settles each vendor's share to the vendor directly. The platform does
+ *      not hold or pay out this money, so none of it is shown as on hold,
+ *      payable or paid. Vendors bear Cashfree's charges; affiliate commission
+ *      is deducted from the vendor's share; refunds come from the vendor's share.
+ *   2. Platform revenue: 0% commission on product sales, the annual platform
+ *      fees and paid sponsored placements. Affiliate commission is NOT revenue.
+ *   3. Legacy / historical settlements: the old seller ledger and its payouts,
+ *      for Razorpay, COD and earlier orders. Every record is kept and shown.
  * ========================================================================== */
 
-function Figure({ label, amount, hint, tone }) {
+const GATEWAY_STATUS = Object.freeze({
+  CAPTURED: { label: 'Settled', tone: 'success' },
+  PARTIALLY_REFUNDED: { label: 'Partly refunded', tone: 'warning' },
+  REFUNDED: { label: 'Refunded', tone: 'neutral' },
+});
+
+const GATEWAY_FILTERS = [
+  { value: '', label: 'Any status' },
+  ...Object.entries(GATEWAY_STATUS).map(([value, { label }]) => ({ value, label })),
+];
+
+const LEGACY_NOTE = 'These records belong to older payment flows and do not apply to Cashfree Easy Split sales.';
+
+function Figure({ label, amount, value, hint, tone }) {
   return (
     <div>
       <dt className="text-xs text-muted">{label}</dt>
       <dd className={`text-lg font-medium ${tone === 'danger' ? 'text-danger' : 'text-ink'}`}>
-        {formatMoney(amount ?? 0)}
+        {value ?? formatMoney(amount ?? 0)}
       </dd>
       {hint && <p className="text-xs text-muted">{hint}</p>}
     </div>
   );
 }
+
+function Part({ label, amount, minus = false, text }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <dt className="text-muted">{label}</dt>
+      <dd className="tabular-nums text-ink">{text ?? `${minus && amount > 0 ? '−' : ''}${formatMoney(amount)}`}</dd>
+    </div>
+  );
+}
+
+function SectionHeading({ id, title, description }) {
+  return (
+    <div>
+      <h2 id={id} className="text-xl font-semibold text-ink">
+        {title}
+      </h2>
+      {description && <p className="mt-1 max-w-3xl text-sm text-muted">{description}</p>}
+    </div>
+  );
+}
+
+/* --- 1. Cashfree Easy Split ------------------------------------------------ */
+
+function CashfreeSettlements() {
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const query = useAdminGatewaySettlements({ page, limit: 20, ...(status && { status }) });
+  const totals = query.data?.totals;
+  const pagination = query.data?.pagination;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="cashfree-settlements" data-testid="admin-cashfree-settlements">
+      <SectionHeading
+        id="cashfree-settlements"
+        title="Cashfree Easy Split settlements"
+        description="Buyers pay Cashfree, and Cashfree settles each vendor's share directly to the vendor. The platform does not hold or pay out this money. Vendors bear Cashfree's charges, affiliate commission is deducted from the vendor's share, and refunds come from the vendor's share."
+      />
+
+      {query.isError && (
+        <Alert tone="danger" title="Could not load Cashfree settlements">
+          <p>{query.error.message}</p>
+          <Button variant="secondary" size="sm" className="mt-2" onClick={() => query.refetch()}>
+            Try again
+          </Button>
+        </Alert>
+      )}
+
+      {totals && (
+        <Card>
+          <Card.Body>
+            <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+              <Figure
+                label="Total settled by Cashfree"
+                amount={totals.collected}
+                hint="What buyers paid for these items: goods − discount + tax + delivery"
+              />
+              <Figure label="Vendor share" amount={totals.grossSettled} hint="Settled by Cashfree to the vendors' banks" />
+              <Figure
+                label="Affiliate commission"
+                amount={totals.affiliateDeduction}
+                hint="Deducted from vendor shares and paid to affiliates; not platform revenue"
+              />
+              <Figure
+                label="Refunds"
+                amount={totals.refundedAmount}
+                tone={totals.refundedAmount > 0 ? 'danger' : undefined}
+                hint={
+                  totals.pendingRefundAmount > 0
+                    ? `From vendor shares · ${formatMoney(totals.pendingRefundAmount)} still processing`
+                    : 'From vendor shares'
+                }
+              />
+              <Figure
+                label="Cashfree charges"
+                amount={totals.gatewayFee}
+                hint={
+                  totals.feesUnreported > 0
+                    ? `Borne by vendors · not reported yet for ${totals.feesUnreported} sale(s)`
+                    : 'Borne by vendors'
+                }
+              />
+              <Figure label="Net" amount={totals.netSettled} hint="Vendor share after refunds and reported charges" />
+            </dl>
+            <p className="mt-3 text-xs text-muted">
+              {totals.records} sale(s) across {totals.sellers} vendor(s).
+            </p>
+          </Card.Body>
+        </Card>
+      )}
+
+      <Card>
+        <Card.Header title="Vendor settlements" description="One record per vendor per Cashfree payment, newest first." />
+        <Card.Body>
+          <div className="mb-3">
+            <Select
+              label="Status"
+              value={status}
+              onChange={(event) => {
+                setStatus(event.target.value);
+                setPage(1);
+              }}
+              options={GATEWAY_FILTERS}
+              containerClassName="w-full sm:w-56"
+            />
+          </div>
+
+          {query.isPending && <Spinner size="sm" />}
+
+          {!query.isError && query.data?.items.length === 0 && (
+            <EmptyState
+              title={status ? 'Nothing matches' : 'No Cashfree settlements yet'}
+              description={
+                status
+                  ? 'No settlements have this status.'
+                  : 'Sales paid through Cashfree Easy Split appear here once they are paid.'
+              }
+            />
+          )}
+
+          <ul className="flex flex-col gap-3">
+            {!query.isError &&
+              query.data?.items.map((sale) => {
+                const badge = GATEWAY_STATUS[sale.status] ?? { label: sale.status, tone: 'neutral' };
+                const feeUnknown = sale.gatewayFee === null || sale.gatewayFee === undefined;
+                return (
+                  <li key={sale.id} className="border-b border-border-subtle pb-3 text-sm last:border-0">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 flex-wrap items-center gap-2">
+                        <span className="font-medium text-ink">{sale.seller?.businessName ?? sale.seller?.id}</span>
+                        <span className="text-muted">{sale.orderNumber ?? '—'}</span>
+                        <Badge tone={badge.tone}>{badge.label}</Badge>
+                      </div>
+                      <span className="font-medium tabular-nums text-ink">{formatMoney(sale.netSettled)}</span>
+                    </div>
+                    {sale.capturedAt && (
+                      <p className="mt-0.5 text-xs text-muted">{new Date(sale.capturedAt).toLocaleDateString()}</p>
+                    )}
+                    <dl className="mt-2 grid gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
+                      <Part label="Goods" amount={sale.goods} />
+                      {sale.discount > 0 && <Part label="Discount" amount={sale.discount} minus />}
+                      <Part label="Tax" amount={sale.tax} />
+                      <Part label="Delivery" amount={sale.delivery} />
+                      {sale.affiliateDeduction > 0 && (
+                        <Part label="Affiliate commission" amount={sale.affiliateDeduction} minus />
+                      )}
+                      <Part label="Product commission" amount={sale.productCommission} />
+                      <Part label="Vendor share" amount={sale.grossSettled} />
+                      <Part
+                        label="Cashfree charges"
+                        amount={sale.gatewayFee ?? 0}
+                        minus
+                        text={feeUnknown ? 'Not reported yet' : undefined}
+                      />
+                      {sale.refundedAmount > 0 && <Part label="Refunded" amount={sale.refundedAmount} minus />}
+                      {sale.pendingRefundAmount > 0 && (
+                        <Part label="Refund processing" amount={sale.pendingRefundAmount} minus />
+                      )}
+                    </dl>
+                  </li>
+                );
+              })}
+          </ul>
+
+          {pagination && pagination.totalPages > 1 && (
+            <nav aria-label="Cashfree settlements pagination" className="mt-3 flex items-center justify-between gap-3">
+              <Button variant="secondary" size="sm" disabled={!pagination.hasPrevPage} onClick={() => setPage((p) => p - 1)}>
+                Previous
+              </Button>
+              <span className="text-sm tabular-nums text-muted">
+                Page {pagination.page} of {pagination.totalPages}
+              </span>
+              <Button variant="secondary" size="sm" disabled={!pagination.hasNextPage} onClick={() => setPage((p) => p + 1)}>
+                Next
+              </Button>
+            </nav>
+          )}
+        </Card.Body>
+      </Card>
+    </section>
+  );
+}
+
+/* --- 2. Platform revenue --------------------------------------------------- */
+
+function PlatformRevenue({ canRead }) {
+  const revenue = usePlatformRevenue({ enabled: canRead });
+  const data = revenue.data;
+
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby="platform-revenue" data-testid="admin-platform-revenue">
+      <SectionHeading
+        id="platform-revenue"
+        title="Platform revenue"
+        description="The platform's own revenue, kept apart from vendor money."
+      />
+      <Card>
+        <Card.Body>
+          {!canRead && <p className="text-sm text-muted">Platform revenue needs permission to read payments.</p>}
+          {canRead && revenue.isPending && <Spinner size="sm" />}
+          {canRead && revenue.isError && (
+            <Alert tone="danger" title="Could not load platform revenue">
+              <p>{revenue.error.message}</p>
+              <Button variant="secondary" size="sm" className="mt-2" onClick={() => revenue.refetch()}>
+                Try again
+              </Button>
+            </Alert>
+          )}
+          {data && (
+            <>
+              <dl className="grid grid-cols-2 gap-4 lg:grid-cols-3">
+                <Figure
+                  label="Product commission"
+                  value={`${(data.productCommission.rateBasisPoints / 100).toFixed(0)}%`}
+                  hint="On new product sales"
+                />
+                <Figure
+                  label="Annual platform fees"
+                  amount={data.platformFees.net}
+                  hint={`${data.platformFees.payments} payment(s) · ${formatMoney(data.platformFees.refunded)} refunded`}
+                />
+                <Figure
+                  label="Advertising / sponsor revenue"
+                  amount={data.advertising.sponsoredPlacements.net}
+                  hint={`${data.advertising.sponsoredPlacements.bookings} paid sponsored placement(s) · ${formatMoney(data.advertising.sponsoredPlacements.refunded)} refunded`}
+                />
+              </dl>
+              <p className="mt-3 text-xs text-muted">
+                Affiliate commission ({formatMoney(data.affiliateCommission.deductedFromVendorShares)} on Cashfree sales) is
+                deducted from vendor shares to pay affiliates and is not platform revenue. Annual fee details are on{' '}
+                <Link to="/admin/platform-fee" className="underline">
+                  Platform fee
+                </Link>
+                .
+              </p>
+            </>
+          )}
+        </Card.Body>
+      </Card>
+    </section>
+  );
+}
+
+/* --- The page ---------------------------------------------------------------- */
 
 export function AdminSettlementOverview() {
   useDocumentTitle('Settlement');
@@ -80,167 +351,172 @@ export function AdminSettlementOverview() {
   const sweep = useRunSweep();
 
   const canManage = hasPermission(PERMISSIONS.PAYOUT_MANAGE);
-
-  if (isPending) {
-    return (
-      <Container>
-        <div className="flex items-center gap-2 py-12 text-sm text-muted">
-          <Spinner size="sm" /> Loading settlement…
-        </div>
-      </Container>
-    );
-  }
-
-  if (isError) {
-    return (
-      <Container>
-        <Alert tone="danger" title="Could not load settlement">
-          <p>{error.message}</p>
-          <Button variant="secondary" size="sm" className="mt-2" onClick={() => refetch()}>
-            Try again
-          </Button>
-        </Alert>
-      </Container>
-    );
-  }
-
-  const { settlement, payouts, exceptions, payoutsConfigured } = data;
+  const canReadRevenue = hasPermission(PERMISSIONS.PAYMENT_READ_ANY);
 
   return (
-    <Container className="flex flex-col gap-6">
+    <Container className="flex flex-col gap-8">
       <header>
         <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Settlement</h1>
-        <p className="mt-1 text-sm text-muted">
-          What sellers have earned, what the platform has taken, and what has been paid out.
+        <p className="mt-1 max-w-3xl text-sm text-muted">
+          Product sales carry 0% commission and are settled to vendors by Cashfree Easy Split. The platform&apos;s
+          own revenue is the annual platform fee and advertising. Older settlement records are kept below.
         </p>
       </header>
 
-      {/*
-        An operator should learn that payouts are unwired from a dashboard, not
-        from the first seller who tries to request one.
-      */}
-      {!payoutsConfigured && (
-        <Alert tone="danger" title="No payout provider is configured">
-          Payouts cannot be sent until a real provider is set in the server environment. Sellers can
-          still earn; nothing can leave the platform.
-        </Alert>
+      <CashfreeSettlements />
+
+      <PlatformRevenue canRead={canReadRevenue} />
+
+      {data && (
+        <section className="flex flex-col gap-3" aria-labelledby="affiliate-payouts" data-testid="admin-affiliate-payouts">
+          <SectionHeading
+            id="affiliate-payouts"
+            title="Affiliate payouts"
+            description="Affiliate commission is deducted from vendor shares and paid out to affiliates by the platform. It is not platform revenue."
+          />
+          <Card>
+            <Card.Body>
+              <dl className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <Figure label="Paid" amount={data.payouts.AFFILIATE.paid} />
+                <Figure label="In progress" amount={data.payouts.AFFILIATE.processing} />
+                <Figure label="Failed" amount={data.payouts.AFFILIATE.failed} tone="danger" />
+                <Figure label="Unknown" amount={data.payouts.AFFILIATE.unknown} tone="danger" />
+              </dl>
+            </Card.Body>
+          </Card>
+        </section>
       )}
 
-      {exceptions > 0 && (
-        <Alert tone="warning" title={`${exceptions} payout(s) need checking`}>
-          A payout whose outcome is unknown still holds the seller&apos;s money. Resolve it on the
-          reconciliation screen.
-        </Alert>
-      )}
+      {/* --- 3. Legacy / historical --------------------------------------- */}
+      <section className="flex flex-col gap-3" aria-labelledby="legacy-settlements" data-testid="admin-legacy-settlements">
+        <SectionHeading id="legacy-settlements" title="Legacy / Historical Settlements" description={LEGACY_NOTE} />
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <Card>
-          <Card.Header title="Seller money" />
-          <Card.Body>
-            <dl className="grid grid-cols-2 gap-4">
-              <Figure label="On hold" amount={settlement.seller.held} hint="Inside the replacement window or hold period" />
-              <Figure label="Payable" amount={settlement.seller.payable} hint="Claimable now" />
-              <Figure label="Paying out" amount={settlement.seller.processing} />
-              <Figure label="Paid" amount={settlement.seller.paid} />
-            </dl>
-          </Card.Body>
-        </Card>
+        {isPending && (
+          <div className="flex items-center gap-2 py-6 text-sm text-muted">
+            <Spinner size="sm" /> Loading historical settlements…
+          </div>
+        )}
 
-        <Card>
-          <Card.Header title="Platform revenue" />
-          <Card.Body>
-            <dl className="grid grid-cols-2 gap-4">
-              <Figure
-                label="Product commission"
-                amount={settlement.platform.feesEarned}
-                hint="0% on new sales; earlier orders, net of refunds"
-              />
-              <Figure label="Gross settled" amount={settlement.platform.grossSettled} />
-              <Figure label="Reversed" amount={settlement.platform.reversed} tone="danger" />
-            </dl>
-            <p className="mt-3 text-xs text-muted">
-              {settlement.sellersOwed} seller(s) are owed money
-              {settlement.sellersInDebt > 0 &&
-                `, ${settlement.sellersInDebt} carry a balance to recover`}
-              .
-            </p>
-          </Card.Body>
-        </Card>
+        {isError && (
+          <Alert tone="danger" title="Could not load historical settlements">
+            <p>{error.message}</p>
+            <Button variant="secondary" size="sm" className="mt-2" onClick={() => refetch()}>
+              Try again
+            </Button>
+          </Alert>
+        )}
 
-        <Card>
-          <Card.Header title="Seller payouts" />
-          <Card.Body>
-            <dl className="grid grid-cols-2 gap-4">
-              <Figure label="Paid" amount={payouts.SELLER.paid} />
-              <Figure label="In progress" amount={payouts.SELLER.processing} />
-              <Figure label="Failed" amount={payouts.SELLER.failed} tone="danger" />
-              <Figure label="Unknown" amount={payouts.SELLER.unknown} tone="danger" />
-            </dl>
-          </Card.Body>
-        </Card>
+        {data && (
+          <>
+            {/*
+              An operator should learn that payouts are unwired from a dashboard, not
+              from the first payee who tries to request one.
+            */}
+            {!data.payoutsConfigured && (
+              <Alert tone="danger" title="No payout provider is configured">
+                Seller payouts from the older ledger, and affiliate payouts, cannot be sent until a real provider is set in
+                the server environment.
+              </Alert>
+            )}
 
-        <Card>
-          <Card.Header title="Affiliate payouts" />
-          <Card.Body>
-            <dl className="grid grid-cols-2 gap-4">
-              <Figure label="Paid" amount={payouts.AFFILIATE.paid} />
-              <Figure label="In progress" amount={payouts.AFFILIATE.processing} />
-              <Figure label="Failed" amount={payouts.AFFILIATE.failed} tone="danger" />
-              <Figure label="Unknown" amount={payouts.AFFILIATE.unknown} tone="danger" />
-            </dl>
-          </Card.Body>
-        </Card>
-      </div>
+            {data.exceptions > 0 && (
+              <Alert tone="warning" title={`${data.exceptions} payout(s) need checking`}>
+                A payout whose outcome is unknown still holds the payee&apos;s money. Resolve it on the
+                reconciliation screen.
+              </Alert>
+            )}
 
-      <Card>
-        <Card.Header
-          title="Seller balances"
-          description="Who is owed money, largest first."
-          action={
-            canManage ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                isLoading={sweep.isPending}
-                onClick={() => sweep.mutate({})}
-              >
-                Release due earnings
-              </Button>
-            ) : null
-          }
-        />
-        <Card.Body>
-          {balances.isPending && <Spinner size="sm" />}
-          {balances.data?.items.length === 0 && (
-            <EmptyState title="No balances yet" description="Sellers appear here once they earn." />
-          )}
-          <ul className="flex flex-col gap-2">
-            {balances.data?.items.map((balance) => (
-              <li
-                key={balance.sellerId}
-                className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-sm last:border-0"
-              >
-                <div className="min-w-0">
-                  <p className="font-mono text-xs text-muted">{balance.sellerId}</p>
-                  <p className="text-xs text-muted">
-                    held {formatMoney(balance.held)} · processing {formatMoney(balance.processing)} ·
-                    paid {formatMoney(balance.lifetime.paid)}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <Card>
+                <Card.Header title="Seller ledger" description="Earnings recorded for older payment flows." />
+                <Card.Body>
+                  <dl className="grid grid-cols-2 gap-4">
+                    <Figure label="On hold" amount={data.settlement.seller.held} hint="Inside the replacement window or hold period" />
+                    <Figure label="Payable" amount={data.settlement.seller.payable} hint="Claimable now" />
+                    <Figure label="Paying out" amount={data.settlement.seller.processing} />
+                    <Figure label="Paid" amount={data.settlement.seller.paid} />
+                  </dl>
+                </Card.Body>
+              </Card>
+
+              <Card>
+                <Card.Header title="Historical commission" />
+                <Card.Body>
+                  <dl className="grid grid-cols-2 gap-4">
+                    <Figure
+                      label="Product commission"
+                      amount={data.settlement.platform.feesEarned}
+                      hint="Recorded on earlier orders, net of refunds"
+                    />
+                    <Figure label="Gross settled" amount={data.settlement.platform.grossSettled} />
+                    <Figure label="Reversed" amount={data.settlement.platform.reversed} tone="danger" />
+                  </dl>
+                  <p className="mt-3 text-xs text-muted">
+                    {data.settlement.sellersOwed} seller(s) are owed money
+                    {data.settlement.sellersInDebt > 0 &&
+                      `, ${data.settlement.sellersInDebt} carry a balance to recover`}
+                    .
                   </p>
-                </div>
-                <span
-                  className={
-                    balance.payable < 0 ? 'font-medium text-danger' : 'font-medium text-ink'
-                  }
-                >
-                  {formatMoney(balance.payable)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card.Body>
-      </Card>
+                </Card.Body>
+              </Card>
 
-      {sweep.isError && <Alert tone="danger">{sweep.error.message}</Alert>}
+              <Card>
+                <Card.Header title="Seller payouts" />
+                <Card.Body>
+                  <dl className="grid grid-cols-2 gap-4">
+                    <Figure label="Paid" amount={data.payouts.SELLER.paid} />
+                    <Figure label="In progress" amount={data.payouts.SELLER.processing} />
+                    <Figure label="Failed" amount={data.payouts.SELLER.failed} tone="danger" />
+                    <Figure label="Unknown" amount={data.payouts.SELLER.unknown} tone="danger" />
+                  </dl>
+                </Card.Body>
+              </Card>
+
+            </div>
+
+            <Card>
+              <Card.Header
+                title="Seller balances"
+                description="Older-ledger balances, largest first."
+                action={
+                  canManage ? (
+                    <Button variant="secondary" size="sm" isLoading={sweep.isPending} onClick={() => sweep.mutate({})}>
+                      Release due earnings
+                    </Button>
+                  ) : null
+                }
+              />
+              <Card.Body>
+                {balances.isPending && <Spinner size="sm" />}
+                {balances.data?.items.length === 0 && (
+                  <EmptyState title="No balances yet" description="Sellers appear here once the older ledger records earnings." />
+                )}
+                <ul className="flex flex-col gap-2">
+                  {balances.data?.items.map((balance) => (
+                    <li
+                      key={balance.sellerId}
+                      className="flex flex-wrap items-center justify-between gap-2 border-b border-border-subtle pb-2 text-sm last:border-0"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-xs text-muted">{balance.sellerId}</p>
+                        <p className="text-xs text-muted">
+                          held {formatMoney(balance.held)} · processing {formatMoney(balance.processing)} ·
+                          paid {formatMoney(balance.lifetime.paid)}
+                        </p>
+                      </div>
+                      <span className={balance.payable < 0 ? 'font-medium text-danger' : 'font-medium text-ink'}>
+                        {formatMoney(balance.payable)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </Card.Body>
+            </Card>
+
+            {sweep.isError && <Alert tone="danger">{sweep.error.message}</Alert>}
+          </>
+        )}
+      </section>
     </Container>
   );
 }

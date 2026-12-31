@@ -51,6 +51,8 @@ export const settlementKeys = {
   affiliateDestination: () => ['settlement', 'affiliate', 'destination'],
   adminOverview: () => ['settlement', 'admin', 'overview'],
   adminBalances: (params) => ['settlement', 'admin', 'balances', params],
+  adminGateway: (params) => ['settlement', 'admin', 'gateway', params],
+  adminRevenue: () => ['settlement', 'admin', 'revenue'],
   adminLedger: (params) => ['settlement', 'admin', 'ledger', params],
   adminPayouts: (params) => ['settlement', 'admin', 'payouts', params],
   adminPayout: (id) => ['settlement', 'admin', 'payout', id],
@@ -235,6 +237,34 @@ export function useSettlementOverview() {
     queryKey: settlementKeys.adminOverview(),
     queryFn: () => api.get(ENDPOINTS.admin.settlementOverview),
     staleTime: 30_000,
+  });
+}
+
+/**
+ * Every vendor's Cashfree Easy Split settlements, with totals over the same
+ * filter. Cashfree settled these directly; none of it is in the payout ledger.
+ */
+export function useAdminGatewaySettlements(params = { page: 1, limit: 20 }) {
+  return useQuery({
+    queryKey: settlementKeys.adminGateway(params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.admin.settlementGateway, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+        totals: response.data?.meta?.totals ?? null,
+      };
+    },
+  });
+}
+
+/** The platform's own revenue by source; affiliate commission reported beside it, not in it. */
+export function usePlatformRevenue({ enabled = true } = {}) {
+  return useQuery({
+    queryKey: settlementKeys.adminRevenue(),
+    queryFn: () => api.get(ENDPOINTS.admin.settlementRevenue),
+    staleTime: 30_000,
+    enabled,
   });
 }
 

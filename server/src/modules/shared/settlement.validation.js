@@ -55,6 +55,13 @@ export const listSettlementsSchema = z.object({
 /** A vendor's Cashfree-settled sales (GatewaySettlement). Pagination only. */
 export const listGatewaySettlementsSchema = z.object({ ...pagination });
 
+/** Every vendor's Cashfree-settled sales, for the admin console. Read-only. */
+export const listAdminGatewaySettlementsSchema = z.object({
+  ...pagination,
+  sellerId: objectId.optional(),
+  status: z.enum(['CAPTURED', 'PARTIALLY_REFUNDED', 'REFUNDED']).optional(),
+});
+
 export const listAdminSettlementsSchema = z.object({
   ...pagination,
   state: z.enum(LEDGER_STATE_VALUES).optional(),

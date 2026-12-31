@@ -525,6 +525,9 @@ export const ENDPOINTS = Object.freeze({
     settlementOverview: '/admin/settlements/overview',
     sellerBalances: '/admin/settlements/balances',
     settlementSweep: '/admin/settlements/sweep',
+    // Cashfree Easy Split settlements (all vendors) and the platform's own revenue. Read-only.
+    settlementGateway: '/admin/settlements/gateway',
+    settlementRevenue: '/admin/settlements/revenue',
 
     payouts: '/admin/payouts',
     payoutById: (id) => `/admin/payouts/${id}`,

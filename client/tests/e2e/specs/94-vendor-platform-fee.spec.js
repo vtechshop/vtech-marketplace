@@ -84,6 +84,25 @@ test('switch OFF: the fee page says nothing is being collected', async ({ page, 
   page.expectClean();
 });
 
+test('the Workspaces menu offers Platform Fee, and it opens the fee page', async ({ page, signIn }) => {
+  await signIn('vendorB');
+  await page.goto('/vendor/dashboard');
+  await settled(page);
+  const button = page.locator('header').getByRole('button', { name: /^workspaces/i });
+  await button.click();
+  const menu = page.getByRole('navigation', { name: 'Workspaces' });
+  await menu.getByRole('link', { name: /^Platform Fee/ }).click();
+  await expect(page).toHaveURL(/\/vendor\/platform-fee$/);
+  await settled(page);
+  await expect(page.getByRole('heading', { name: 'Annual platform fee', level: 1 })).toBeVisible();
+  // The switch is still OFF here: the page says so. The amount and the Pay
+  // action, once it is collected, are the next test's business.
+  await expect(page.getByText('Not being collected', { exact: true })).toBeVisible();
+  // The trigger names the workspace this page belongs to.
+  await expect(button).toHaveAccessibleName(/Platform Fee/);
+  page.expectClean();
+});
+
 test('lapsed: banner, selling refused, existing-order reads open; paying restores selling', async ({ page, signIn, request }) => {
   await setSwitch(request, true);
   const vendorToken = await tokenFor(request, ACCOUNTS.vendorB);

@@ -6,7 +6,10 @@ import payoutProfileService from '../../../services/payoutProfile.service.js';
 import easySplitVendorService from '../../../services/easySplitVendor.service.js';
 import SellerBalance from '../../../models/SellerBalance.js';
 import { payoutsConfigured } from '../../../services/payout/providers/index.js';
-import { PAYEE_TYPE } from '../../../constants/status.js';
+import { PAYEE_TYPE, BOOKING_PAYMENT_STATUS } from '../../../constants/status.js';
+import gatewaySettlementService from '../../../services/gatewaySettlement.service.js';
+import platformFeeService from '../../../services/platformFee.service.js';
+import SpaceBooking from '../../../models/SpaceBooking.js';
 
 /**
  * ==========================================================================
@@ -41,6 +44,80 @@ import { PAYEE_TYPE } from '../../../constants/status.js';
 /* ========================================================================== *
  * Overview
  * ========================================================================== */
+
+/**
+ * GET /admin/settlements/gateway
+ *
+ * Every vendor's Cashfree Easy Split settlements (GatewaySettlement), with
+ * totals. Cashfree settled these to the vendors directly; none of it is in the
+ * seller ledger or the payout queue. Read-only.
+ */
+export const listGatewaySettlements = asyncHandler(async (req, res) => {
+  const { page, limit, sellerId, status } = req.validated.query;
+  const result = await gatewaySettlementService.listForAdmin({ page, limit, sellerId, status });
+  return sendPaginated(res, {
+    items: result.items,
+    page: result.page,
+    limit: result.limit,
+    total: result.total,
+    message: 'Cashfree settlements fetched',
+    meta: { totals: result.totals },
+  });
+});
+
+/**
+ * GET /admin/settlements/revenue
+ *
+ * The platform's OWN revenue, by source, kept apart from vendor money:
+ *
+ *   productCommission  0% on product sales; `legacyEarned` is commission the old
+ *                      ledger recorded on earlier orders, net of reversals
+ *   platformFees       annual vendor platform fees (platformFee.service.revenue)
+ *   advertising        sponsored placements paid for (SpaceBooking), net of refunds
+ *
+ * Affiliate commission is reported beside it, NOT in it: it is deducted from
+ * vendors' shares to pay affiliates. Read-only; every figure is aggregated in
+ * the database.
+ */
+export const getRevenue = asyncHandler(async (_req, res) => {
+  const [ledger, platformFees, placements, gateway] = await Promise.all([
+    settlementService.platformTotals(),
+    platformFeeService.revenue(),
+    SpaceBooking.aggregate([
+      { $match: { paymentStatus: { $in: [BOOKING_PAYMENT_STATUS.PAID, BOOKING_PAYMENT_STATUS.REFUNDED] } } },
+      {
+        $group: {
+          _id: null,
+          collected: { $sum: '$winningAmount' },
+          refunded: {
+            $sum: { $cond: [{ $eq: ['$paymentStatus', BOOKING_PAYMENT_STATUS.REFUNDED] }, '$winningAmount', 0] },
+          },
+          bookings: { $sum: 1 },
+        },
+      },
+    ]),
+    gatewaySettlementService.listForAdmin({ page: 1, limit: 1 }),
+  ]);
+
+  const ads = placements[0] ?? { collected: 0, refunded: 0, bookings: 0 };
+  return sendSuccess(res, {
+    message: 'Platform revenue fetched',
+    data: {
+      currency: 'INR',
+      productCommission: { rateBasisPoints: 0, legacyEarned: ledger.platform.feesEarned },
+      platformFees,
+      advertising: {
+        sponsoredPlacements: {
+          collected: ads.collected,
+          refunded: ads.refunded,
+          net: ads.collected - ads.refunded,
+          bookings: ads.bookings,
+        },
+      },
+      affiliateCommission: { deductedFromVendorShares: gateway.totals.affiliateDeduction, countsAsRevenue: false },
+    },
+  });
+});
 
 /**
  * GET /admin/settlements/overview

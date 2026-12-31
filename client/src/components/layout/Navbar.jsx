@@ -117,6 +117,18 @@ const WORKSPACE_LINKS = [
     // Affiliate account.
     workspace: 'sellerEarnings',
   },
+  // The annual platform fee: status, paid-through and renewal dates, and the
+  // Pay/Renew action. Offered to the same sellers as Earnings, and only with
+  // the permission the /vendor/platform-fee route itself requires, so nobody
+  // is offered a page that would turn them away.
+  {
+    to: '/vendor/platform-fee',
+    label: 'Platform Fee',
+    description: 'Annual fee status, renewal and payment',
+    requiresAuth: true,
+    permission: PERMISSIONS.SELLER_PROFILE_MANAGE,
+    workspace: 'sellerEarnings',
+  },
   // Phase J. One link into the console; the console has its own navigation.
   // Gated on the same permission the server puts in front of the whole /admin
   // router, so nobody is offered a page that would answer 403.

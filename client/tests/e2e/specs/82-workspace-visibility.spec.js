@@ -31,7 +31,7 @@ const AFFILIATE_CANNOT_SELL = "This is an affiliate account. An affiliate accoun
 const ROLE_CONFLICT =
   'This account is both a seller and an affiliate. An administrator will review it and keep one. Your affiliate commission history and any unpaid earnings are kept.';
 
-const ITEMS = ['Dashboard', 'Procurement', 'Sell', 'Affiliate', 'Earnings', 'Console'];
+const ITEMS = ['Dashboard', 'Procurement', 'Sell', 'Affiliate', 'Earnings', 'Platform Fee', 'Console'];
 
 /** `GET /affiliate/me` answers with this record (or "not registered" for null). */
 async function affiliateRecord(page, status) {
@@ -111,7 +111,7 @@ const guard = (page) => page.getByTestId('workspace-guard');
 test.describe('the Workspaces menu', () => {
   test('a Vendor: Dashboard, Sell, Earnings — never Affiliate', async ({ page, signIn }) => {
     await signIn('vendor');
-    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings']);
+    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings', 'Platform Fee']);
     page.expectClean();
   });
 
@@ -119,7 +119,7 @@ test.describe('the Workspaces menu', () => {
     test(`a Vendor with an old ${status} affiliate application is still never offered Affiliate`, async ({ page, signIn }) => {
       await affiliateRecord(page, status);
       await signIn('vendor');
-      await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings']);
+      await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings', 'Platform Fee']);
       // Nor is a status row offered on Profile: the account is a seller account.
       await page.goto('/account/profile');
       await settled(page);
@@ -178,7 +178,7 @@ test.describe('the Workspaces menu', () => {
       roleConflict: true,
     }));
     await signIn('vendor');
-    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings']);
+    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings', 'Platform Fee']);
     page.expectClean();
   });
 
@@ -186,7 +186,7 @@ test.describe('the Workspaces menu', () => {
     await affiliateRecord(page, 'CLOSED');
     await signIn('vendor');
     await page.setViewportSize({ width: 390, height: 800 });
-    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings']);
+    await menuOffersExactly(page, ['Dashboard', 'Sell', 'Earnings', 'Platform Fee']);
     page.expectClean();
   });
 });

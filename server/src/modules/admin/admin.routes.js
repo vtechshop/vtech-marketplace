@@ -135,6 +135,7 @@ import {
 } from './admin.validation.js';
 import {
   listAdminSettlementsSchema,
+  listAdminGatewaySettlementsSchema,
   listAdminPayoutsSchema,
   payoutIdSchema,
   profileIdSchema,
@@ -1109,6 +1110,24 @@ settlements.get(
   '/overview',
   authorize(PERMISSIONS.SETTLEMENT_READ_ANY),
   adminSettlements.getOverview,
+);
+
+/*
+ * Cashfree Easy Split: every vendor's directly settled sales, and the
+ * platform's own revenue by source. Both read-only; neither touches the
+ * seller ledger. Declared before '/' so the paths are matched as written.
+ */
+settlements.get(
+  '/gateway',
+  authorize(PERMISSIONS.SETTLEMENT_READ_ANY),
+  validate({ query: listAdminGatewaySettlementsSchema }),
+  adminSettlements.listGatewaySettlements,
+);
+
+settlements.get(
+  '/revenue',
+  authorize(PERMISSIONS.SETTLEMENT_READ_ANY, PERMISSIONS.PAYMENT_READ_ANY),
+  adminSettlements.getRevenue,
 );
 
 settlements.get(
