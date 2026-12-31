@@ -383,6 +383,8 @@ export const ENDPOINTS = Object.freeze({
     settlements: '/vendor/settlements',
     settlementBalance: '/vendor/settlements/balance',
     settlementHistory: '/vendor/settlements/history',
+    // Sales Cashfree Easy Split settled to the seller directly (not the payout balance).
+    settlementGateway: '/vendor/settlements/gateway',
     payouts: '/vendor/payouts',
     payoutById: (id) => `/vendor/payouts/${id}`,
     payoutDestination: '/vendor/payouts/destination',

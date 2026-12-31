@@ -245,9 +245,9 @@ async function statementFor(request, token, orderNumber) {
 const main = (page) => page.locator('#main-content');
 /** One of the four figures, found by the sentence under it. */
 const figure = (page, description) => main(page).getByText(description, { exact: true }).locator('..');
-const AVAILABLE = 'Ready to pay out to your bank.';
-const PAYING_OUT = 'On its way to your bank.';
-const PAID_TO_DATE = 'Everything we have sent you.';
+const AVAILABLE = 'Can be sent to your bank account on request.';
+const PAYING_OUT = 'Requested, and being transferred to your bank.';
+const PAID_TO_DATE = 'Everything withdrawn to your bank so far.';
 
 /** The administrator signs in in a browser of their own. */
 async function signInAsAdmin(page) {
@@ -502,11 +502,11 @@ test.describe('a seller is paid for a delivered order', () => {
     await expect(main(page).getByText('No payouts yet')).toHaveCount(0);
 
     // The sale is no longer waiting, and there is nothing left to ask for.
-    await expect(saleRow).toContainText('Paid');
+    await expect(saleRow).toContainText('Withdrawn');
     await expect(saleRow).not.toContainText('Available');
     await expect(requestButton).toBeDisabled();
     await expect(requestButton).toHaveText(`Request ${formatMoney(0)}`);
-    await expect(main(page).getByText('You have nothing available to pay out yet.')).toBeVisible();
+    await expect(main(page).getByText('There is nothing available to withdraw.')).toBeVisible();
 
     // And it is still all there after a reload: it was the server's, not the page's.
     await page.reload();

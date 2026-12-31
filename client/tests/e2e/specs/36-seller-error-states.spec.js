@@ -41,11 +41,30 @@ const unavailable = (message) => (route) =>
 
 test.describe('the payout list on the earnings page', () => {
   const PAYOUTS = '**/api/v1/vendor/payouts?*';
+  /**
+   * The payout list belongs to "Sales not settled by Cashfree", which the page
+   * shows only to a seller with a balance there. Pin one, so whether the seeded
+   * seller has any such sales does not decide whether the list is on the page.
+   */
+  const withLegacyBalance = (page) =>
+    page.route(
+      (url) => url.pathname === '/api/v1/vendor/settlements/balance',
+      async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        const { balance } = body.data;
+        await route.fulfill({
+          response,
+          json: { ...body, data: { ...body.data, balance: { ...balance, lifetime: { ...balance.lifetime, net: balance.lifetime.net || 1 } } } },
+        });
+      },
+    );
   const payoutCard = (page) =>
     page.locator('#main-content').getByRole('heading', { name: 'Payouts', exact: true }).locator('xpath=ancestor::*[contains(@class,"rounded-card")][1]');
 
   test('a failed read is said, can be retried, and is not shown as "no payouts"', async ({ page, signIn }) => {
     await signIn('vendor');
+    await withLegacyBalance(page);
     await page.route(PAYOUTS, unavailable('Payouts are unavailable right now.'));
     await page.goto('/vendor/settlements');
     await expect(page.getByRole('heading', { level: 1, name: 'Earnings' })).toBeVisible();
@@ -56,7 +75,7 @@ test.describe('the payout list on the earnings page', () => {
     await expect(card.getByText('No payouts yet')).toHaveCount(0);
 
     // The rest of the page is unaffected: the balance still loaded.
-    await expect(page.getByText(/ready to pay out to your bank/i)).toBeVisible();
+    await expect(page.getByText('Can be sent to your bank account on request.')).toBeVisible();
 
     await page.unroute(PAYOUTS);
     const listed = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/vendor/payouts');
@@ -76,6 +95,7 @@ test.describe('the payout list on the earnings page', () => {
 
   test('a genuinely empty list still says there are no payouts yet', async ({ page, signIn }) => {
     await signIn('vendor');
+    await withLegacyBalance(page);
     await page.route(PAYOUTS, async (route) => {
       const response = await route.fetch();
       const body = await response.json();

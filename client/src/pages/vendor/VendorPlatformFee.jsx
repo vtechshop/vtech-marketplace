@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { Container } from '@/components/layout/Container';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
@@ -17,6 +18,7 @@ import {
   usePayPlatformFee,
   useVerifyPlatformFee,
 } from '@/features/vendor/usePlatformFee';
+import { vendorKeys } from '@/features/vendor/useVendor';
 
 /**
  * The annual platform fee, for the seller.
@@ -93,6 +95,23 @@ export function VendorPlatformFee() {
     const timer = setInterval(() => refetch(), 5_000);
     return () => clearInterval(timer);
   }, [open, refetch]);
+
+  /**
+   * The attempt that was open has gone (paid, failed or expired). The read that
+   * showed it gone can straddle the webhook — the state read before it, the
+   * payments after — so ask once more for a consistent answer, and refresh
+   * `/vendor/me`, whose fee block the selling-paused banner reads.
+   */
+  const queryClient = useQueryClient();
+  const lastOpenId = useRef(null);
+  const openId = open?.id ?? null;
+  useEffect(() => {
+    const closed = lastOpenId.current !== null && openId === null;
+    lastOpenId.current = openId;
+    if (!closed) return;
+    refetch();
+    queryClient.invalidateQueries({ queryKey: vendorKeys.me });
+  }, [openId, refetch, queryClient]);
 
   if (overview.isLoading) {
     return (

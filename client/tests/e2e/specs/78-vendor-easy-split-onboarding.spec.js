@@ -112,5 +112,7 @@ test('the existing payout destination ("Add bank details" / "Change") is still t
   await expect(
     getPaid.getByRole('button', { name: 'Add bank details' }).or(getPaid.getByRole('button', { name: 'Change' })),
   ).toBeVisible();
-  await expect(getPaid.getByRole('button', { name: /^Request / })).toBeVisible();
+  // Cashfree Easy Split settles sales directly, so withdrawing a balance is not part of
+  // "Get paid"; it lives with the sales not settled by Cashfree, when there are any.
+  await expect(getPaid.getByRole('button', { name: /^Request / })).toHaveCount(0);
 });

@@ -41,6 +41,7 @@ export const settlementKeys = {
   all: ['settlement'],
   balance: () => ['settlement', 'balance'],
   statement: (params) => ['settlement', 'statement', params],
+  gateway: (params) => ['settlement', 'gateway', params],
   payouts: (params) => ['settlement', 'payouts', params],
   payout: (id) => ['settlement', 'payout', id],
   destination: () => ['settlement', 'destination'],
@@ -102,6 +103,26 @@ export function useSellerStatement(params = { page: 1, limit: 20 }) {
   return useQuery({
     queryKey: settlementKeys.statement(params),
     queryFn: () => fetchPage(ENDPOINTS.vendor.settlementHistory, params),
+  });
+}
+
+/**
+ * Sales Cashfree Easy Split settled to the seller DIRECTLY: one row per sale
+ * with its goods, discount, tax, delivery, affiliate deduction, gateway charge
+ * (null until Cashfree reports it), refunds and net, plus the server's totals.
+ * These never enter the payout balance, so nothing here is paid out by us.
+ */
+export function useSellerGatewaySettlements(params = { page: 1, limit: 20 }) {
+  return useQuery({
+    queryKey: settlementKeys.gateway(params),
+    queryFn: async () => {
+      const response = await apiClient.get(ENDPOINTS.vendor.settlementGateway, { params });
+      return {
+        items: response.data?.data ?? [],
+        pagination: response.data?.meta?.pagination ?? null,
+        totals: response.data?.meta?.totals ?? null,
+      };
+    },
   });
 }
 
