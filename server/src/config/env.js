@@ -181,6 +181,16 @@ const envSchema = z.object({
     .string()
     .regex(/^\d{4}-\d{2}-\d{2}$/, 'CASHFREE_API_VERSION must be a YYYY-MM-DD version')
     .default('2025-01-01'),
+  // OPTIONAL. This API's own public https base (e.g. https://api.example.com).
+  // Only used to give Cashfree a `notify_url` for the annual platform fee, so
+  // its webhook reaches the fee endpoint directly. Unset, fee webhooks arrive
+  // through the order webhook and are forwarded. https only: Cashfree refuses
+  // a plain-http notify URL, and a local address must never be sent.
+  PUBLIC_API_URL: z
+    .string()
+    .url()
+    .regex(/^https:\/\//, 'PUBLIC_API_URL must be an https URL')
+    .optional(),
   // How long a payment attempt may sit before it is treated as abandoned.
   PAYMENT_ATTEMPT_TTL_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
   /**
@@ -258,6 +268,14 @@ const envSchema = z.object({
     .default('02:00'),
   /** Referrals whose attribution window has closed: ACTIVE -> EXPIRED (ms). */
   REFERRAL_EXPIRY_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(86_400_000),
+  /** Annual platform fee: close stale fee payment attempts, asking the gateway first (ms). */
+  PLATFORM_FEE_SWEEP_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(300_000),
+  /**
+   * Annual platform fee: the 30/7/1-day reminders, grace and lapse notices
+   * (ms). Each notice is sent once per due date however often this runs. Does
+   * nothing while the `vendorPlatformFee` switch is off.
+   */
+  PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS: z.coerce.number().int().min(0).max(86_400_000).default(3_600_000),
 
   // --- Affiliate (Phase H) ---------------------------------------------
   // How long a referral keeps attributing a customer's orders. LAST VALID
@@ -501,6 +519,8 @@ const env = Object.freeze({
    * password-reset link pointing at the wrong host as the symptom.
    */
   appUrl: (parsed.data.CORS_ORIGINS[0] ?? 'http://localhost:5173').replace(/\/+$/, ''),
+  /** This API's public https base, or null. See PUBLIC_API_URL. */
+  publicApiUrl: parsed.data.PUBLIC_API_URL ? parsed.data.PUBLIC_API_URL.replace(/\/+$/, '') : null,
   /** Whether this deployment can actually send money out. */
   payoutsLive: parsed.data.PAYOUT_PROVIDER !== 'mock',
   /** Whether this deployment can actually deliver a push. */

@@ -83,6 +83,7 @@ const EXPECTED_DEFAULTS = {
   multiSellerCheckout: false,
   sponsorAds: true,
   askAi: true,
+  vendorPlatformFee: false,
 };
 
 beforeEach(() => {

@@ -185,7 +185,7 @@ test.describe('the Refund Policy page', () => {
     const processing = main(page).locator('article section#refund-processing');
 
     await expect(processing).toContainText(
-      `We initiate a refund within ${REFUND_TIMELINE.initiatedWithinBusinessDays} business days of the cancellation, or of the refund being approved.`,
+      `We initiate a refund within ${REFUND_TIMELINE.initiatedWithinBusinessDays} business days of the cancellation, or of the refund being agreed.`,
     );
     await expect(processing).toContainText(
       `banks usually credit it within ${REFUND_TIMELINE.bankCreditBusinessDays} business days`,
@@ -209,6 +209,18 @@ test.describe('the Refund Policy page', () => {
     expect(text).toContain('cash on delivery is not always available');
     expect(text).toContain('only when the payment provider confirms');
     expect(text).toContain('no particular outcome is guaranteed');
+  });
+
+  test('makes the seller responsible for refunds, and describes the platform as the marketplace, not the approver', async ({ page }) => {
+    await page.goto('/refund-policy');
+    await settled(page);
+    const text = (await main(page).innerText()).toLowerCase();
+
+    expect(text).toContain('each seller is responsible for refunds, returns and replacements of the products it sells, and for the related costs, subject to applicable law and the payment provider’s rules');
+    expect(text).toContain('sends refunds of online payments through the payment provider');
+    expect(text).toContain('any refund that results is the seller’s responsibility');
+    expect(text).toContain('it is not the seller of the products sold on it, and this does not limit any responsibility it has under applicable law');
+    expect(text).not.toMatch(/platform approves|decides disputes|decided by the platform|amount the platform decides/);
   });
 
   for (const width of WIDTHS) {

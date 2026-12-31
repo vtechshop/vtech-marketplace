@@ -53,6 +53,7 @@ const SWITCHES = [
   ['multiSellerCheckout', 'Multi-seller checkout', false, true],
   ['sponsorAds', 'Sponsor Ads', true, true],
   ['askAi', 'Ask AI', true, true],
+  ['vendorPlatformFee', 'Annual vendor platform fee', false, true],
 ] as const;
 
 let server: {
@@ -233,7 +234,7 @@ describe('parity with the website', () => {
     );
   });
 
-  it('lists the same nine switches the server defines, in the same order', () => {
+  it('lists the same ten switches the server defines, in the same order', () => {
     const server = fs.readFileSync(path.join(repo, 'server/src/constants/featureSwitches.js'), 'utf8');
     const keys = [...server.matchAll(/^\s+key: '([^']+)',$/gm)].map((match) => match[1]);
     expect(keys).toEqual(SWITCHES.map(([key]) => key));

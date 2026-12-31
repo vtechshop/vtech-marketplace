@@ -9,6 +9,7 @@ import paymentWebhookRoutes from '../../modules/payments/webhook.routes.js';
 import affiliateRoutes from '../../modules/affiliate/affiliate.routes.js';
 import publicAdsRoutes from '../../modules/ads/publicAds.routes.js';
 import spacePaymentWebhookRoutes from '../../modules/spaces/payments/spacePaymentWebhook.routes.js';
+import { webhookRouter as platformFeeWebhookRoutes } from '../../modules/platformFee/platformFee.routes.js';
 import publicSpacesRoutes from '../../modules/spaces/publicSpaces.routes.js';
 import invoiceFileRoutes from '../../modules/invoices/invoices.routes.js';
 import supportRoutes from '../../modules/support/support.routes.js';
@@ -85,6 +86,13 @@ router.use('/support', supportRoutes);
  * is better than widening it for a second product.
  */
 router.use('/ad-space/payments', spacePaymentWebhookRoutes);
+
+/**
+ * The annual vendor platform fee's own webhook (Cashfree `notify_url`). The
+ * same `/payments/webhook/` rule keeps the raw body. Fee events that reach the
+ * order webhook instead are forwarded by `payment.service.js`.
+ */
+router.use('/vendor-fees/payments', platformFeeWebhookRoutes);
 
 /**
  * The public sponsored spaces — fixed monthly placements, read only. Paid for

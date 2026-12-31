@@ -367,6 +367,50 @@ const platformSettingSchema = new Schema(
       changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     },
 
+    /* --- Annual vendor platform fee ------------------------------------ */
+
+    /**
+     * The annual fee a vendor pays VTECH for selling access. Collected through
+     * the gateway into VTECH's own account, never split. NOT the product
+     * commission (`settlement.platformFeeBasisPoints`, which is 0%): a
+     * different charge with a confusingly similar old name.
+     *
+     * Only read while the `vendorPlatformFee` feature switch is on. Written
+     * only by `platformFee.service.js::updateSettings`, which audits it.
+     */
+    vendorPlatformFee: {
+      /** Integer paise. ₹5,000. */
+      annualAmount: {
+        type: Number,
+        default: 500_000,
+        min: 100,
+        max: 100_000_000,
+        validate: {
+          validator: Number.isInteger,
+          message: '{PATH} must be an integer number of paise, not a decimal',
+        },
+      },
+      periodMonths: { type: Number, default: 12, min: 1, max: 36 },
+      /** Days before `paidThrough` that renewal opens and reminders begin. */
+      renewalWindowDays: { type: Number, default: 30, min: 1, max: 120 },
+      /** Days after `paidThrough` the seller may still sell. */
+      graceDays: { type: Number, default: 10, min: 0, max: 60 },
+      /**
+       * When sellers who have NEVER paid must first pay by. Existing sellers are
+       * not lapsed the moment the switch goes on: they sell until this date
+       * plus the grace period. Null means "no date set yet": nobody who never
+       * paid is lapsed until an admin sets one.
+       */
+      firstDueAt: { type: Date, default: null },
+      /**
+       * A seller approved AFTER `firstDueAt` gets this many days from approval
+       * to make the first payment.
+       */
+      newSellerWindowDays: { type: Number, default: 7, min: 0, max: 120 },
+      changedAt: { type: Date, default: null },
+      changedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+    },
+
     /* --- Feature switches (SaaS S2) ------------------------------------- */
 
     /**

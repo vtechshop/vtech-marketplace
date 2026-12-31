@@ -2,6 +2,10 @@ import { Router } from 'express';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+// Annual platform fee: lapsed sellers may not start new RFQ / quotation work.
+// Rejecting, declining, withdrawing, conversations and every /orders route
+// stay open so existing business can be finished.
+import { requireFeeSellingAccess } from '../../../middleware/platformFeeAccess.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorB2B.controller.js';
 import * as orders from './vendorOrders.controller.js';
@@ -85,6 +89,7 @@ router.get(
 router.post(
   '/rfqs/:rfqId/clarifications',
   authorize(PERMISSIONS.B2B_RFQ_RESPOND),
+  requireFeeSellingAccess,
   validate({ params: rfqIdSchema, body: requestClarificationSchema }),
   controller.requestClarification,
 );
@@ -92,6 +97,7 @@ router.post(
 router.post(
   '/rfqs/:rfqId/responding',
   authorize(PERMISSIONS.B2B_RFQ_RESPOND),
+  requireFeeSellingAccess,
   validate({ params: rfqIdSchema }),
   controller.markResponding,
 );
@@ -112,6 +118,7 @@ router.post(
 router.post(
   '/rfqs/:rfqId/quotations',
   authorize(PERMISSIONS.B2B_RFQ_RESPOND, PERMISSIONS.B2B_QUOTE_MANAGE),
+  requireFeeSellingAccess,
   validate({ params: rfqIdSchema, body: createQuotationSchema }),
   controller.createQuotation,
 );
@@ -135,6 +142,7 @@ router.get(
 router.post(
   '/quotations/:quotationId/submit',
   authorize(PERMISSIONS.B2B_QUOTE_MANAGE),
+  requireFeeSellingAccess,
   validate({ params: quotationIdSchema }),
   controller.submitQuotation,
 );
@@ -143,6 +151,7 @@ router.post(
 router.post(
   '/quotations/:quotationId/revise',
   authorize(PERMISSIONS.B2B_QUOTE_MANAGE, PERMISSIONS.B2B_NEGOTIATION_MANAGE),
+  requireFeeSellingAccess,
   validate({ params: quotationIdSchema, body: reviseQuotationSchema }),
   controller.reviseQuotation,
 );
@@ -150,6 +159,7 @@ router.post(
 router.post(
   '/quotations/:quotationId/accept-counter',
   authorize(PERMISSIONS.B2B_QUOTE_MANAGE, PERMISSIONS.B2B_NEGOTIATION_MANAGE),
+  requireFeeSellingAccess,
   validate({ params: quotationIdSchema, body: acceptCounterSchema }),
   controller.acceptCounter,
 );

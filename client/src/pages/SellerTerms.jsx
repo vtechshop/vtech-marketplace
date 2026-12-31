@@ -27,20 +27,26 @@ import { LegalPageLayout, List, P, Term } from '@/components/legal/LegalPageLayo
  *                               (platformSettings.service
  *                               PRODUCT_COMMISSION_BASIS_POINTS; the stored
  *                               platformFeeBasisPoints is ignored)
+ *   product payments            Cashfree Easy Split (services/easySplit/
+ *                               splitPlan.js): the vendor's share is goods −
+ *                               discount + tax + delivery − affiliate, sent to
+ *                               the vendor's Cashfree vendor account; gateway
+ *                               charges are vendor-borne (Cashfree account
+ *                               configuration); refunds reverse the vendor's
+ *                               share (refund_splits)
  *   affiliate commission        commission.service: locked when the payment
- *                               opens, deducted from the seller's earnings
- *                               (AFFILIATE_DEDUCTION), reversed in proportion
- *                               on a refund
- *   holding period              retail: until 00:15 IST on day D+8, the 7-day
- *                               replacement window plus 15 minutes, and while a
- *                               replacement request is active
- *                               (domain/sellerEarningsRelease); wholesale:
- *                               sellerHoldDays 7, counted from DELIVERED
+ *                               opens, deducted from the vendor's share (the
+ *                               platform's part of the split), paid to the
+ *                               affiliate, reversed in proportion on a refund
  *   replacement requests        replacement.service: retail only, until the
  *                               end of day D+7 IST
- *   cash on delivery            the seller keeps collected cash; only an
- *                               affiliate commission, if any, is recorded, as an
- *                               amount owed that nets against later earnings
+ *   cash on delivery            the seller keeps collected cash; an affiliate
+ *                               commission, if any, is recorded as owed
+ *
+ * These terms describe the Cashfree Easy Split model only (owner's decision,
+ * 31 December 2026). The seller-ledger hold and payout code
+ * (domain/sellerEarningsRelease, payouts) still exists for the Razorpay lane;
+ * it is deliberately not described here.
  *   invoices                    invoice.service: one per seller per order, in
  *                               the seller's own numbering, once shipped
  *
@@ -140,9 +146,10 @@ const SECTIONS = [
           packed. If the buyer paid online, cancelling starts a full refund to the buyer.
         </P>
         <P>
-          Respond to quotation requests, messages and disputes from buyers. A dispute on a
-          wholesale order is decided by the platform, and the outcome can include a full or partial
-          refund to the buyer.
+          Respond to quotation requests, messages and disputes from buyers. A buyer can withdraw a
+          dispute on a wholesale order once it has been settled with you; otherwise the platform,
+          as the operator of the dispute process, records how it ends, and the outcome can include
+          a full or partial refund to the buyer. You are responsible for any refund that results.
         </P>
       </>
     ),
@@ -165,7 +172,12 @@ const SECTIONS = [
         </P>
         <P>
           Refunds to buyers follow the <Link to="/refund-policy">Refund Policy</Link>. A refund on
-          your order reduces what you earn from it.
+          your order is borne by you: it is taken from your share of the payment for that order,
+          through the payment gateway.
+        </P>
+        <P>
+          You remain responsible, subject to applicable law, for fulfilling your orders and for the
+          shipping, returns, refunds, replacements and support of the products you sell.
         </P>
       </>
     ),
@@ -182,52 +194,92 @@ const SECTIONS = [
         </P>
         <P>
           If the buyer was referred by an affiliate, the affiliate&rsquo;s commission on your goods
-          in that order is deducted from your earnings. It is paid to the affiliate, not kept by the
-          platform. It is set when the buyer pays and does not change afterwards; if the order is
-          later refunded, the deduction is reduced in proportion to the refund.
+          in that order is deducted from your share of the payment for that order. It is paid to the
+          affiliate, not kept by the platform. It is set when the buyer pays and does not change
+          afterwards; if the order is later refunded, the deduction is reduced in proportion to the
+          refund.
         </P>
         <P>
-          Tax collected on your sales is not part of your earnings. Delivery charges paid by buyers
-          are not currently included in your earnings.
+          The payment gateway&rsquo;s processing charges on the payments for your sales are borne by
+          you, according to the payment gateway&rsquo;s configuration.
         </P>
         <P>
-          Advertising — sponsored product campaigns and sponsored placements — is optional and
-          charged separately.
+          The annual platform fee, described in the next section, and advertising — sponsored
+          product campaigns and sponsored placements, which are optional and charged separately —
+          are separate from the payments buyers make for your products, and separate from each
+          other. Neither is deducted from your share of an order, and neither is a product
+          commission.
         </P>
       </>
     ),
   },
   {
-    id: 'payouts',
-    title: 'Earnings and Payouts',
+    id: 'platform-fee',
+    title: 'Annual Platform Fee',
     body: (
       <>
         <P>
-          Your earnings from an order are the value of your goods in the order before tax, after
-          your share of any discount applied to the order, less any affiliate commission on it.
-          They are recorded when the order is delivered.
+          Selling on the platform is subject to an annual platform fee of{' '}
+          <Term>{SELLER_TERMS.annualFee}</Term>, paid by you to the platform. It is separate from
+          your product sales: it is not a commission and it is not deducted from the payments for
+          your sales. When the fee applies to you, the seller workspace shows the amount and the
+          date it is due.
         </P>
         <P>
-          Earnings from a retail order are held until the buyer&rsquo;s replacement window has
-          closed, and become payable shortly after. The window closes at the end of the{' '}
-          <Term>{REPLACEMENT_WINDOW.requestCalendarDays}th calendar day</Term> after the delivery
-          date, in India Standard Time. If the buyer asks for a replacement within that window,
-          your earnings from that order stay on hold until the request is closed.
+          Each payment covers <Term>{SELLER_TERMS.annualFeePeriodMonths} months</Term>. You can
+          renew from <Term>{SELLER_TERMS.annualFeeRenewalWindowDays} days</Term> before your
+          current period ends; if you renew early, the new period starts when the current one ends,
+          so no paid time is lost. We send reminders before the due date.
         </P>
         <P>
-          Earnings from a wholesale order are held for <Term>{SELLER_TERMS.holdDays} days</Term>{' '}
-          from delivery and then become payable.
+          If the fee is not paid by the due date, you can keep selling for a further{' '}
+          <Term>{SELLER_TERMS.annualFeeGraceDays} days</Term>. After that, new selling is paused
+          until the fee is paid: you cannot add or change listings, stock, your store or
+          advertising, or respond to new requests for quotation, and buyers cannot place new orders
+          with you or pay for orders not yet paid. Paying the fee restores selling straight away.
         </P>
-        <P>Earnings are reduced if the order is later cancelled or refunded.</P>
         <P>
-          Payable earnings are paid to the bank account you have registered for payouts. Your
-          earnings, what is on hold and why, the expected release date of each order and your
-          payouts are shown in the seller workspace.
+          A pause for an unpaid fee is not a suspension. Orders already paid for are not affected:
+          you can still fulfil and ship them, handle cancellations, refunds, replacements and
+          disputes, and receive the payments for them.
+        </P>
+        <P>
+          The fee is paid online through the platform&rsquo;s payment gateway. A fee payment is
+          refunded only if we decide to refund it, or where the same period was paid twice, unless
+          applicable law requires otherwise. Advertising already paid for is not refunded because
+          selling is paused.
+        </P>
+      </>
+    ),
+  },
+  {
+    id: 'payments',
+    title: 'Payments for Your Sales',
+    body: (
+      <>
+        <P>
+          Buyers pay for products online through the platform&rsquo;s payment gateway, Cashfree.
+          Using Cashfree&rsquo;s Easy Split service, the payment for an order is divided at the
+          payment gateway, and your share is allocated by Cashfree directly to you, to the bank
+          account you have registered with it for receiving these payments, and settled according
+          to Cashfree&rsquo;s settlement terms. Apart from any affiliate commission, which the
+          platform receives only to pay it to the affiliate, the platform does not receive, hold or
+          pay out the money for your product sales.
+        </P>
+        <P>
+          Your share of an order is the price of your goods in it, after your share of any discount
+          applied to the order, plus the tax and the delivery charge for your part of the order,
+          less any affiliate commission on it.
+        </P>
+        <P>
+          Your share includes the tax collected on your sales; you are responsible for that tax, as
+          set out under Tax and Invoices. If an order is cancelled or refunded, the refund to the
+          buyer is taken from your share of the payment for it.
         </P>
         <P>
           <Term>Cash on delivery.</Term> When you collect the cash for a cash-on-delivery order,
           you keep it. If an affiliate commission applies to that order, it is recorded as an amount
-          you owe, which is deducted from your later earnings.
+          you owe.
         </P>
       </>
     ),
@@ -278,8 +330,8 @@ const SECTIONS = [
     title: 'Changes to These Seller Terms',
     body: (
       <P>
-        We may update these Seller Terms, for example if the commission or the holding period
-        changes. The current version is always the one published on this page
+        We may update these Seller Terms, for example if the commission or the way payments for
+        sales are made changes. The current version is always the one published on this page
         {legal.sellerTermsLastUpdated ? ', and the date at the top shows when it last changed' : ''}.
       </P>
     ),
@@ -289,7 +341,7 @@ const SECTIONS = [
     title: 'Contact / Seller Support',
     body: (
       <>
-        <P>Questions about selling, fees or payouts can be sent to:</P>
+        <P>Questions about selling, fees or payments can be sent to:</P>
         <OperatorContact />
       </>
     ),

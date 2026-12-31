@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+import { refuseFeeLapsedWrites } from '../../../middleware/platformFeeAccess.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import { FEATURES } from '../../../constants/featureSwitches.js';
 import { requireFeature } from '../../../services/featureSwitches.service.js';
@@ -33,6 +34,8 @@ import {
 const router = Router();
 
 router.use(requireSellerContext, authorize(PERMISSIONS.SPONSORSHIP_MANAGE));
+// An unpaid annual platform fee (past grace) pauses new bids.
+router.use(refuseFeeLapsedWrites);
 
 /**
  * Declared BEFORE `/:auctionId`, or Express would read the word "bids" as an

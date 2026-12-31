@@ -860,6 +860,41 @@ export const NOTIFICATION_TYPES = Object.freeze({
     link: () => '/vendor/ad-bookings',
   },
 
+  /* --- Annual vendor platform fee ---------------------------------------
+   *
+   * PAYMENT category: money the seller owes or paid, never muted by email.
+   * Each reminder is keyed by its due date and threshold, so an hourly sweep
+   * sends each one once.
+   */
+  PLATFORM_FEE_REMINDER: {
+    category: C.PAYMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['amount', 'dueDate', 'days'],
+    link: () => '/vendor/platform-fee',
+  },
+  PLATFORM_FEE_GRACE: {
+    category: C.PAYMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['amount', 'graceEndDate'],
+    link: () => '/vendor/platform-fee',
+  },
+  PLATFORM_FEE_LAPSED: {
+    category: C.PAYMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['amount'],
+    link: () => '/vendor/platform-fee',
+  },
+  PLATFORM_FEE_PAID: {
+    category: C.PAYMENT,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['amount', 'paidThroughDate'],
+    link: () => '/vendor/platform-fee',
+  },
+
   /* --- Administrative operations ---------------------------------------- *
    *
    * IN_APP ONLY, all of them, and that is a deliberate choice rather than an

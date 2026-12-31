@@ -2,6 +2,7 @@ import asyncHandler from '../../utils/asyncHandler.js';
 import { sendSuccess, sendCreated } from '../../utils/ApiResponse.js';
 import ApiError from '../../utils/ApiError.js';
 import sellerService from '../../services/seller.service.js';
+import platformFeeService from '../../services/platformFee.service.js';
 import SellerDocument, { DOCUMENT_STATUS } from '../../models/SellerDocument.js';
 import { uploadAsset, signPrivateUrl, deleteAsset, FOLDERS, VISIBILITY } from '../../config/storage.js';
 import { recordAudit } from '../../services/auditLog.service.js';
@@ -45,11 +46,30 @@ export const getMySeller = asyncHandler(async (req, res) => {
     createdAt: -1,
   });
 
+  /**
+   * The annual platform fee, as the selling-access banner reads it. A fee
+   * lapsed past grace pauses NEW selling without touching `status`, and it is
+   * reported ONLY here, as `platformFee.sellable`.
+   *
+   * `seller.canSell` stays the status rule (APPROVED) on purpose: the web and
+   * mobile apps open the whole seller workspace on it — orders, replacements,
+   * settlements, payouts — and a lapsed seller must keep all of that for the
+   * orders they already have. New selling is refused by the server guard
+   * (`middleware/platformFeeAccess.js`), not by hiding the workspace.
+   * Never throws the profile away: if the fee cannot be read, the block is null.
+   */
+  const platformFee = await platformFeeService
+    .stateFor(req.seller)
+    .then(({ state }) => platformFeeService.stateView(state))
+    .catch(() => null);
+  const seller = sellerService.toOwnerProfile(req.seller);
+
   return sendSuccess(res, {
     message: 'Seller profile',
     data: {
       isSeller: true,
-      seller: sellerService.toOwnerProfile(req.seller),
+      seller,
+      platformFee,
       verifications: verifications.map((entry) => entry.toJSONSafe()),
       documents: documents.map((document) => document.toSellerJSON()),
       /**

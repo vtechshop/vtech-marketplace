@@ -42,6 +42,10 @@ export const OWNER_GATED_MIGRATIONS = Object.freeze({
     'Multi-seller checkout: builds the checkoutgroups and paymentgroups indexes and one partial ' +
     "orders index (writes no data). Run with the owner's go-ahead, before the multiSellerCheckout " +
     'feature switch is turned on.',
+  '042-vendor-platform-fee':
+    'Annual vendor platform fee: builds the vendorplatformfees and platformfeepayments indexes and ' +
+    'creates an empty fee account (no due date, nobody lapsed) for each approved seller. Run with ' +
+    "the owner's go-ahead, before the vendorPlatformFee feature switch is turned on.",
 });
 
 /** `--allow=a,b --allow=c` → Set {a, b, c}. Anything else is ignored. */

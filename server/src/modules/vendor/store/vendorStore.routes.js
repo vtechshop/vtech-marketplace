@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+import { refuseFeeLapsedWrites } from '../../../middleware/platformFeeAccess.js';
 import { uploadImage, verifyImageContent } from '../../../middleware/upload.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import { FEATURES } from '../../../constants/featureSwitches.js';
@@ -46,6 +47,8 @@ import {
 const router = Router();
 
 router.use(requireSellerContext, requireFeature(FEATURES.STORES));
+// An unpaid annual platform fee (past grace) pauses store changes.
+router.use(refuseFeeLapsedWrites);
 
 router.get('/', authorize(PERMISSIONS.STORE_READ_OWN), controller.getStore);
 router.patch(

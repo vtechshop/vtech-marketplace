@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+import { refuseFeeLapsedWrites } from '../../../middleware/platformFeeAccess.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorBookings.controller.js';
 import * as payments from './vendorPayments.controller.js';
@@ -28,6 +29,9 @@ import {
 const router = Router();
 
 router.use(requireSellerContext, authorize(PERMISSIONS.SPONSORSHIP_MANAGE));
+// An unpaid annual platform fee (past grace) pauses new placement work.
+// Bookings already paid stay recorded and are not refunded automatically.
+router.use(refuseFeeLapsedWrites);
 
 router.get('/', validate({ query: listVendorBookingsSchema }), controller.listBookings);
 /**

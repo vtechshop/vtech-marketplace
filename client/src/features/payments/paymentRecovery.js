@@ -18,6 +18,14 @@
 export const PAYMENT_RETRY_BLOCKED = 'PAYMENT_RETRY_BLOCKED';
 export const PAYMENT_UNRESOLVED = 'PAYMENT_UNRESOLVED';
 
+/**
+ * The providers whose attempts only the gateway can settle: a browser callback
+ * proves nothing, so an attempt of theirs holds a second payment until the
+ * server's decision lifts it. The mock is not one of them.
+ */
+export const GATEWAY_PROVIDERS = Object.freeze(['razorpay', 'cashfree']);
+export const isGatewayAttempt = (attempt) => GATEWAY_PROVIDERS.includes(attempt?.provider);
+
 export const PAYMENT_VERIFYING_MESSAGE =
   'Payment status is still being confirmed. Please check the status before trying another payment. If money has been debited, do not pay again while we verify the transaction.';
 
@@ -38,18 +46,18 @@ export function isPaymentBeingVerified(recovery) {
  */
 export function isRecoveryHeld(recovery, attempts) {
   if (recovery) return isPaymentBeingVerified(recovery);
-  return (attempts ?? []).some((attempt) => attempt.provider === 'razorpay');
+  return (attempts ?? []).some((attempt) => isGatewayAttempt(attempt));
 }
 
 /** Does the page need to ask the server again before starting anything new? */
 export function needsRecoveryCheck(recovery, attempts) {
   return (
     Boolean(recovery?.requiresGatewayConfirmation)
-    || (attempts ?? []).some((attempt) => attempt.provider === 'razorpay')
+    || (attempts ?? []).some((attempt) => isGatewayAttempt(attempt))
   );
 }
 
 /** The newest gateway attempt: the one to show while the order is held. */
 export function heldAttempt(attempts) {
-  return (attempts ?? []).find((attempt) => attempt.provider === 'razorpay') ?? null;
+  return (attempts ?? []).find((attempt) => isGatewayAttempt(attempt)) ?? null;
 }

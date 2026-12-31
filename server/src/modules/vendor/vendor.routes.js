@@ -26,6 +26,7 @@ import auctionRoutes from './spaces/vendorAuctions.routes.js';
 import bookingRoutes from './spaces/vendorBookings.routes.js';
 import settlementRoutes from './settlements/vendorSettlements.routes.js';
 import storeRoutes from './store/vendorStore.routes.js';
+import { vendorRouter as platformFeeVendorRoutes } from '../platformFee/platformFee.routes.js';
 import { vendorRouter as replacementRoutes } from '../replacements/replacements.routes.js';
 import {
   registerSellerSchema,
@@ -219,6 +220,10 @@ router.use('/ad-bookings', bookingRoutes);
 
 // SaaS S3. The seller's own store settings, behind the `stores` feature switch.
 router.use('/store', storeRoutes);
+
+// The annual platform fee: the seller's status, payment and history. NOT behind
+// the fee guard: a seller whose fee lapsed must be able to pay it.
+router.use('/platform-fee', platformFeeVendorRoutes);
 
 /**
  * Phase L. Gated on seller IDENTITY, not on seller capability: a PENDING or

@@ -125,6 +125,18 @@ export const FEATURE_SWITCHES = Object.freeze(
       defaultEnabled: true,
       available: true,
     },
+    {
+      key: 'vendorPlatformFee',
+      field: 'vendorPlatformFee',
+      label: 'Annual vendor platform fee',
+      description:
+        'Sellers pay VTECH an annual platform fee for selling access. Product payments, the 0% product commission and affiliate commission are unchanged.',
+      offMeans:
+        'No fee is charged and no seller loses selling access for an unpaid fee. Fee payments and history are kept.',
+      defaultEnabled: false,
+      available: true,
+      requiresMigration: '042-vendor-platform-fee',
+    },
   ].map((entry) => Object.freeze(entry)),
 );
 
@@ -142,6 +154,7 @@ export const FEATURES = Object.freeze({
   MULTI_SELLER_CHECKOUT: 'multiSellerCheckout',
   SPONSOR_ADS: 'sponsorAds',
   ASK_AI: 'askAi',
+  VENDOR_PLATFORM_FEE: 'vendorPlatformFee',
 });
 
 /** The definition for a key, or null for a name that is not a switch. */

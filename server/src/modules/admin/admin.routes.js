@@ -1,3 +1,4 @@
+import { adminRouter as platformFeeAdminRoutes } from '../platformFee/platformFee.routes.js';
 import { Router } from 'express';
 import { authenticate } from '../../middleware/authenticate.js';
 import { authorize } from '../../middleware/authorize.js';
@@ -1082,6 +1083,10 @@ adPayments.post(
 );
 
 router.use('/ad-payments', adPayments);
+
+// The annual vendor platform fee: settings, seller status, waive / extend,
+// payment history, refunds and revenue.
+router.use('/platform-fee', platformFeeAdminRoutes);
 
 /* ========================================================================== *
  * Audit — read only, and that is the whole surface

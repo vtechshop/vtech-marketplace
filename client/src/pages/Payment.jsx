@@ -37,10 +37,12 @@ import {
   newIdempotencyKey,
 } from '@/features/payments/usePayments';
 import { useRazorpayCheckout, isUsableCheckout } from '@/features/payments/useRazorpayCheckout';
+import { useCashfreeCheckout, isUsableCashfreeCheckout } from '@/features/payments/useCashfreeCheckout';
 import {
   PAYMENT_RETRY_BLOCKED,
   PAYMENT_VERIFYING_MESSAGE,
   heldAttempt,
+  isGatewayAttempt,
   isRecoveryHeld,
   needsRecoveryCheck,
 } from '@/features/payments/paymentRecovery';
@@ -124,6 +126,18 @@ import {
  * shows only what the server reads back. Closing the window, or a declined card
  * inside it, cancels nothing and fails nothing: the attempt stays open, its stock
  * held, and the poll keeps asking.
+ *
+ * CASHFREE: THE SAME RULES, WITH CASHFREE'S OWN CHECKOUT
+ * --------------------------------------------------
+ * A Cashfree attempt carries `payment.checkout` with the payment session the
+ * server created (`paymentSessionId`, its mode, the Cashfree order id and the
+ * amount). "Pay now" opens Cashfree's checkout with exactly that session, only
+ * when clicked; when the buyer finishes, the server is asked to verify — it
+ * asks Cashfree itself, the browser's word is not evidence. A buyer who comes
+ * BACK to this page (Cashfree's return path, or a refresh) with an attempt
+ * still open has it verified once, the same way. For a multi-seller checkout
+ * the session is the GROUP's: one Cashfree payment for every order, however it
+ * is split between the sellers — which the browser is never told.
  *
  * WHILE A PAYMENT IS UNRESOLVED THERE IS NO SECOND WAY TO PAY. No reopen, no new
  * attempt, no cash on delivery and no cancel. Whether that has lifted is the
@@ -343,6 +357,7 @@ export function Payment() {
    * Whether the order is paid is still `payment.status`, from the server.
    */
   const razorpay = useRazorpayCheckout();
+  const cashfree = useCashfreeCheckout();
   const verifyPayment = useVerifyPayment();
   // Attempts this visit has opened Checkout for. Once shown, a closed window
   // proves nothing, so the same attempt is not offered again.
@@ -359,9 +374,35 @@ export function Payment() {
   // Razorpay payment ids already sent for verification: one verify per payment.
   const verifiedPayments = useRef(new Set());
 
+  /**
+   * CASHFREE: BACK ON THIS PAGE WITH AN ATTEMPT STILL OPEN — ASK THE SERVER ONCE.
+   *
+   * Cashfree sends the buyer back to this page (the return path the server gave
+   * it), and a refresh lands here too. Either way an open attempt that this
+   * visit did not just create may already be paid. Verify asks Cashfree from
+   * the server and changes nothing unless Cashfree vouches for a capture, so it
+   * is safe to ask — once per attempt per visit; the poll does the rest.
+   */
+  const returnVerified = useRef(new Set());
+  const { mutate: verifyMutate } = verifyPayment;
+  const returningCashfree =
+    payment?.provider === 'cashfree' && payment.status === 'PENDING' && payment.id !== freshAttemptId
+      ? payment
+      : null;
+  const returningId = returningCashfree?.id ?? null;
+  const returningOrderId = returningCashfree?.checkout?.orderId ?? null;
+  useEffect(() => {
+    if (!returningId || returnVerified.current.has(returningId)) return;
+    returnVerified.current.add(returningId);
+    verifyMutate(
+      { paymentId: returningId, providerPayload: returningOrderId ? { order_id: returningOrderId } : {} },
+      { onSettled: () => refetchPayment() },
+    );
+  }, [returningId, returningOrderId, verifyMutate, refetchPayment]);
+
   const busy =
     initiate.isPending || cancel.isPending || confirmCod.isPending || checking
-    || checkingRecovery || verifyPayment.isPending || razorpay.busy;
+    || checkingRecovery || verifyPayment.isPending || razorpay.busy || cashfree.busy;
 
   const failure = useMemo(() => {
     const refusal = initiate.error ?? cancel.error ?? confirmCod.error ?? null;
@@ -430,6 +471,10 @@ export function Payment() {
       return;
     }
     setCheckedAt(null);
+    // Held until the server answers: a second click that lands before the
+    // button re-renders as disabled must not send a second request, whose
+    // "reused" answer would replace the first and hide "Pay now".
+    starting.current = true;
     initiate.mutate(
       checkoutMode
         ? { checkoutId, method: chosen, idempotencyKey: idempotencyKey.current }
@@ -438,6 +483,9 @@ export function Payment() {
         onSuccess: (result) => {
           if (!result.payment.reused) setFreshAttemptId(result.payment.paymentId);
           setOpenedId(result.payment.paymentId);
+        },
+        onSettled: () => {
+          starting.current = false;
         },
       },
     );
@@ -450,11 +498,20 @@ export function Payment() {
     await Promise.all([
       refetchPayment(),
       // For a gateway attempt, the decision about what may happen next as well.
-      ...(payment?.provider === 'razorpay' ? [refetchOrder(), attempts.refetch()] : []),
+      ...(isGatewayAttempt(payment) ? [refetchOrder(), attempts.refetch()] : []),
     ]);
     setChecking(false);
     setCheckedAt(new Date());
   };
+
+  const isRazorpay = payment?.provider === 'razorpay';
+  const isCashfree = payment?.provider === 'cashfree';
+  const isGateway = isRazorpay || isCashfree;
+  const gateway = isCashfree ? cashfree : razorpay;
+  const gatewayName = isCashfree ? 'Cashfree' : 'Razorpay';
+  const gatewayUsable = isCashfree
+    ? isUsableCashfreeCheckout(payment?.checkout)
+    : isUsableCheckout(payment?.checkout);
 
   /**
    * Hand Razorpay's success callback to the SERVER, once.
@@ -465,10 +522,9 @@ export function Payment() {
    * server — leaves the attempt open, and the poll keeps asking. The callback's
    * fields are passed through untouched and never logged.
    */
-  const verifyCheckout = (attemptId, providerPayload) => {
-    const razorpayPaymentId = providerPayload?.razorpay_payment_id;
-    if (!razorpayPaymentId || verifiedPayments.current.has(razorpayPaymentId)) return;
-    verifiedPayments.current.add(razorpayPaymentId);
+  const verifyCheckout = (attemptId, providerPayload, key = providerPayload?.razorpay_payment_id) => {
+    if (!key || verifiedPayments.current.has(key)) return;
+    verifiedPayments.current.add(key);
     setCheckoutNotice(null);
 
     verifyPayment.mutate(
@@ -489,11 +545,20 @@ export function Payment() {
 
   /** Open Razorpay Checkout for the attempt on screen — only when the buyer asks. */
   const openCheckout = () => {
-    if (!payment || !isUsableCheckout(payment.checkout)) return;
+    if (!payment || !gatewayUsable) return;
     const attemptId = payment.id;
     setCheckoutNotice(null);
-    razorpay
-      .open(payment.checkout, {
+    const opening = isCashfree
+      ? cashfree.open(payment.checkout, {
+          // Finished in Cashfree: the server asks Cashfree, once per attempt.
+          onSuccess: (providerPayload) => verifyCheckout(attemptId, providerPayload, `cashfree:${attemptId}`),
+          // Closed, or an error inside it: nothing is cancelled or failed.
+          onDismiss: () => {
+            setCheckoutNotice('dismissed');
+            refetchPayment();
+          },
+        })
+      : razorpay.open(payment.checkout, {
         onSuccess: (providerPayload) => verifyCheckout(attemptId, providerPayload),
         // Closing the window is not a failure and cancels nothing: the attempt
         // stays open, its stock stays held, and it can be reopened.
@@ -503,25 +568,24 @@ export function Payment() {
         },
         // Checkout stays open for another try on the same order.
         onPaymentFailed: () => setCheckoutNotice('declined'),
-      })
-      .then((opened) => {
-        if (opened) setCheckoutOpened((previous) => new Set(previous).add(attemptId));
       });
+    opening.then((opened) => {
+      if (opened) setCheckoutOpened((previous) => new Set(previous).add(attemptId));
+    });
   };
 
-  const isRazorpay = payment?.provider === 'razorpay';
   // Only an attempt the server just created, whose Checkout has never been shown.
   const canPay =
-    isRazorpay
+    isGateway
     && payment.status === 'PENDING'
-    && isUsableCheckout(payment.checkout)
+    && gatewayUsable
     && payment.id === freshAttemptId
     && !checkoutOpened.has(payment.id);
   const razorpayStage = verifyPayment.isPending
     ? 'verifying'
     : checkoutNotice === 'unconfirmed' || checkoutNotice === 'verifyFailed'
       ? 'awaiting'
-      : canPay || razorpay.busy || (payment?.id === freshAttemptId && !checkoutOpened.has(payment?.id))
+      : canPay || gateway.busy || (payment?.id === freshAttemptId && !checkoutOpened.has(payment?.id))
         ? 'ready'
         : 'held';
 
@@ -532,7 +596,7 @@ export function Payment() {
    */
   const retryClear = recovery?.retryEligible === true && !orderFetching;
   const closedAttempt = Boolean(payment) && ['FAILED', 'CANCELLED'].includes(payment.status);
-  const unresolvedClosed = isRazorpay && closedAttempt && !retryClear;
+  const unresolvedClosed = isGateway && closedAttempt && !retryClear;
   const showPending = Boolean(payment) && (!settled || unresolvedClosed);
   const showFailed = closedAttempt && !unresolvedClosed;
 
@@ -606,14 +670,15 @@ export function Payment() {
               <PendingPanel
                 payment={payment}
                 checkedAt={checkedAt}
-                razorpay={
-                  isRazorpay
+                gateway={
+                  isGateway
                     ? {
+                        name: gatewayName,
                         stage: unresolvedClosed ? 'held' : razorpayStage,
                         notice: checkoutNotice,
-                        usable: isUsableCheckout(payment.checkout),
-                        loadError: razorpay.loadError,
-                        loading: razorpay.phase === 'loading',
+                        usable: gatewayUsable,
+                        loadError: gateway.loadError,
+                        loading: gateway.phase === 'loading',
                       }
                     : null
                 }
@@ -651,10 +716,11 @@ export function Payment() {
             )}
 
             {showPending && (
-              isRazorpay ? (
-                <RazorpayControls
+              isGateway ? (
+                <GatewayControls
+                  name={gatewayName}
                   canPay={canPay && !unresolvedClosed}
-                  opening={razorpay.busy}
+                  opening={gateway.busy}
                   verifying={verifyPayment.isPending}
                   busy={busy}
                   checking={checking}
@@ -916,7 +982,7 @@ const CHECKOUT_NOTICES = {
   },
   unconfirmed: {
     tone: 'info',
-    title: 'Waiting for Razorpay to confirm your payment',
+    title: 'Waiting for {gateway} to confirm your payment',
     body: PAYMENT_VERIFYING_MESSAGE,
   },
   verifyFailed: {
@@ -926,22 +992,23 @@ const CHECKOUT_NOTICES = {
   },
 };
 
-function RazorpayStatus({ razorpay }) {
-  const notice = razorpay.notice ? CHECKOUT_NOTICES[razorpay.notice] : null;
+function GatewayStatus({ gateway }) {
+  const known = gateway.notice ? CHECKOUT_NOTICES[gateway.notice] : null;
+  const notice = known && { ...known, title: known.title.replace('{gateway}', gateway.name) };
 
   return (
     <>
-      {razorpay.stage === 'verifying' ? (
+      {gateway.stage === 'verifying' ? (
         <div role="status" className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-ink">
           <Spinner size="sm" className="text-brand-600" />
           Verifying your payment…
         </div>
-      ) : razorpay.stage === 'awaiting' ? (
+      ) : gateway.stage === 'awaiting' ? (
         <div className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-ink">
           <Spinner size="sm" className="text-brand-600" />
           Waiting for your payment to be confirmed…
         </div>
-      ) : razorpay.stage === 'held' ? (
+      ) : gateway.stage === 'held' ? (
         <div className="text-[0.9375rem] font-semibold text-ink">
           Payment status is still being confirmed
         </div>
@@ -949,33 +1016,33 @@ function RazorpayStatus({ razorpay }) {
         <div className="text-[0.9375rem] font-semibold text-ink">Ready to pay</div>
       )}
 
-      {razorpay.stage === 'held' && !notice && (
+      {gateway.stage === 'held' && !notice && (
         <Alert tone="warning" title="Please don&rsquo;t pay again yet">
           <p className="text-sm">{PAYMENT_VERIFYING_MESSAGE}</p>
         </Alert>
       )}
 
-      {razorpay.stage === 'ready' && razorpay.usable && (
+      {gateway.stage === 'ready' && gateway.usable && (
         <p className="text-xs text-muted">
-          Pay securely in Razorpay Checkout. Choose UPI, a card, net banking or a wallet there —
+          Pay securely in {gateway.name} Checkout. Choose UPI, a card, net banking or a wallet there —
           whatever your payment options include.
         </p>
       )}
 
-      {!razorpay.usable && razorpay.stage !== 'held' && (
+      {!gateway.usable && gateway.stage !== 'held' && (
         <Alert tone="warning" title="This payment can’t be opened right now">
           <p className="text-sm">Your order is still waiting. Please check its status again in a moment.</p>
         </Alert>
       )}
 
-      {razorpay.loading && (
+      {gateway.loading && (
         <p role="status" className="flex items-center gap-2 text-sm text-muted">
-          <Spinner size="sm" /> Opening Razorpay Checkout…
+          <Spinner size="sm" /> Opening {gateway.name} Checkout…
         </p>
       )}
 
-      {razorpay.loadError && (
-        <Alert tone="danger" title="Razorpay Checkout couldn’t be opened">
+      {gateway.loadError && (
+        <Alert tone="danger" title={`${gateway.name} Checkout couldn’t be opened`}>
           <p className="text-sm">Check your connection and try again. Your order is still waiting.</p>
         </Alert>
       )}
@@ -989,7 +1056,7 @@ function RazorpayStatus({ razorpay }) {
   );
 }
 
-function PendingPanel({ payment, checkedAt, razorpay = null }) {
+function PendingPanel({ payment, checkedAt, gateway = null }) {
   /**
    * The attempt's own deadline, when the server sent one.
    *
@@ -1003,8 +1070,8 @@ function PendingPanel({ payment, checkedAt, razorpay = null }) {
 
   return (
     <div className="flex flex-col gap-3">
-      {razorpay ? (
-        <RazorpayStatus razorpay={razorpay} />
+      {gateway ? (
+        <GatewayStatus gateway={gateway} />
       ) : (
         <>
           <div className="flex items-center gap-2.5 text-[0.9375rem] font-semibold text-ink">
@@ -1028,8 +1095,8 @@ function PendingPanel({ payment, checkedAt, razorpay = null }) {
       )}
       <dl className="grid grid-cols-2 gap-3 rounded-xl bg-surface-muted p-4 text-sm">
         <Detail label="Amount" value={formatMoney(payment.amount)} />
-        {/* With Razorpay the method is picked inside Checkout, not here. */}
-        <Detail label="Method" value={razorpay ? 'Chosen in Razorpay Checkout' : payment.method} />
+        {/* With a gateway's own Checkout the method is picked there, not here. */}
+        <Detail label="Method" value={gateway ? `Chosen in ${gateway.name} Checkout` : payment.method} />
       </dl>
       {expiryIsReal && (
         <p className="text-xs text-muted">
@@ -1135,7 +1202,7 @@ function PendingControls({ payment, busy, checking, onCheck, onCancel }) {
 }
 
 /**
- * The controls beside an open RAZORPAY attempt.
+ * The controls beside an open GATEWAY attempt (Razorpay or Cashfree).
  *
  * "Pay now" opens Razorpay's own Checkout — only on a click, never on page load,
  * and only for an attempt whose Checkout has never been shown. While it is
@@ -1146,7 +1213,7 @@ function PendingControls({ payment, busy, checking, onCheck, onCancel }) {
  * attempt: closing one releases the stock while the money may be on its way.
  * The buyer can leave instead; the attempt stays as it is.
  */
-function RazorpayControls({ canPay, opening, verifying, busy, checking, onPay, onCheck }) {
+function GatewayControls({ name, canPay, opening, verifying, busy, checking, onPay, onCheck }) {
   return (
     <div className="flex flex-col gap-2">
       {canPay && (
@@ -1158,7 +1225,7 @@ function RazorpayControls({ canPay, opening, verifying, busy, checking, onPay, o
         Check payment status
       </Button>
       <p className="text-center text-xs text-muted">
-        Payments are handled by Razorpay. Only Razorpay&rsquo;s confirmation, checked by our server,
+        Payments are handled by {name}. Only {name}&rsquo;s confirmation, checked by our server,
         marks this order paid. You can safely leave this page; your payment&rsquo;s status is kept.
       </p>
     </div>

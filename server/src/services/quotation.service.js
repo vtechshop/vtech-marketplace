@@ -5,6 +5,7 @@ import QuotationVersion from '../models/QuotationVersion.js';
 import RFQ from '../models/RFQ.js';
 import Product from '../models/Product.js';
 import ApiError from '../utils/ApiError.js';
+import { isSellerFeeLapsed } from './platformFee/access.js';
 import { assertTenantId } from '../utils/tenant.js';
 import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import rfqService from './rfq.service.js';
@@ -803,6 +804,15 @@ export async function acceptAsBuyer(quotationId, buyerId, { shippingAddressId, b
 
   if (version.terms?.validUntil && version.terms.validUntil < new Date()) {
     throw ApiError.conflict('This quotation has expired. Ask the supplier for fresh terms.');
+  }
+
+  // Accepting creates a new order. A supplier whose annual platform fee has
+  // lapsed past its grace period cannot take one (always passes while the
+  // `vendorPlatformFee` switch is off).
+  if (await isSellerFeeLapsed(quotation.seller)) {
+    throw ApiError.conflict('This supplier is not accepting new orders right now.', {
+      code: 'SELLER_FEE_LAPSED',
+    });
   }
 
   const result = await withTransaction(async (session) => {

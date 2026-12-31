@@ -31,6 +31,7 @@ const EXPECTED = [
   ['multiSellerCheckout', 'Multi-seller checkout', 'OFF'],
   ['sponsorAds', 'Sponsor Ads', 'ON'],
   ['askAi', 'Ask AI', 'ON'],
+  ['vendorPlatformFee', 'Annual vendor platform fee', 'OFF'],
 ];
 
 const stateOf = (page, key) => page.getByTestId(`feature-state-${key}`);

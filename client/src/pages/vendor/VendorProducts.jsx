@@ -16,6 +16,7 @@ import { PRODUCT_ACTIONS, availableProductActions } from '@/features/vendor/prod
 import { useAuth } from '@/features/auth/useAuth';
 import { PERMISSIONS } from '@/constants/roles';
 import { ProductImage } from '@/features/catalog/ProductImage';
+import { PlatformFeeBanner } from '@/features/vendor/PlatformFeeBanner';
 
 /**
  * Vendor catalog list.
@@ -98,6 +99,7 @@ export function VendorProducts() {
 
   return (
     <Container className="flex flex-col gap-6">
+      <PlatformFeeBanner />
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-[1.75rem] font-semibold leading-tight tracking-tight text-ink sm:text-[2rem]">Your products</h1>

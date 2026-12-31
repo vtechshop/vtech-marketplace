@@ -3,6 +3,7 @@ import { authenticate } from '../../../middleware/authenticate.js';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+import { refuseFeeLapsedWrites } from '../../../middleware/platformFeeAccess.js';
 import { uploadImage, verifyImageContent } from '../../../middleware/upload.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorProducts.controller.js';
@@ -40,6 +41,8 @@ import {
 const router = Router();
 
 router.use(authenticate, requireSellerContext, authorize(PERMISSIONS.CATALOG_MANAGE));
+// An unpaid annual platform fee (past grace) pauses new listings and edits.
+router.use(refuseFeeLapsedWrites);
 
 router
   .route('/')

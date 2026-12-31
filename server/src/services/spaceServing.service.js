@@ -3,6 +3,7 @@ import SponsoredSpace from '../models/SponsoredSpace.js';
 import SpaceBooking from '../models/SpaceBooking.js';
 import Product from '../models/Product.js';
 import productService from './product.service.js';
+import sellerVisibilityService from './sellerVisibility.service.js';
 import { periodOf } from './spaceAuction.service.js';
 import { isFeatureEnabled } from './featureSwitches.service.js';
 import { FEATURES } from '../constants/featureSwitches.js';
@@ -168,11 +169,17 @@ export async function serveForPlacement({ placement, categoryId = null, now = ne
       : [];
 
   const productById = new Map(products.map((product) => [product._id.toString(), product]));
+  // A seller whose annual platform fee has lapsed past grace is not shown.
+  // The booking stays recorded and paid; nothing is refunded automatically.
+  const hiddenSellers = new Set((await sellerVisibilityService.feeLapsedSellerIds()).map(String));
 
   return spaces.map((space) => {
     const booking = bySpace.get(space._id.toString());
 
     if (!booking) return { space: publicSpace(space), sponsored: null };
+    if (booking.seller && hiddenSellers.has(String(booking.seller))) {
+      return { space: publicSpace(space), sponsored: null };
+    }
 
     const wantedProduct = booking.approvedContent?.product?.toString() ?? null;
     const product = wantedProduct ? (productById.get(wantedProduct) ?? null) : null;

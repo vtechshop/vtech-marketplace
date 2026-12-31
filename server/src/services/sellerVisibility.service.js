@@ -1,6 +1,7 @@
 import SellerProfile from '../models/SellerProfile.js';
 import logger from '../config/logger.js';
 import { SELLER_STATUS } from '../constants/status.js';
+import { isSellerFeeLapsed, lapsedSellerIds } from './platformFee/access.js';
 
 /**
  * ==========================================================================
@@ -56,6 +57,8 @@ const CACHE_TTL_MS = 15_000;
 
 let cached = null;
 let cachedAt = 0;
+/** The fee-lapsed part of `cached`, kept apart for the sponsored spaces. */
+let cachedLapsed = [];
 
 /**
  * Statuses whose products stay OFF the storefront.
@@ -86,7 +89,11 @@ export async function hiddenSellerIds() {
       .select('_id')
       .lean();
 
-    cached = sellers.map((seller) => seller._id);
+    // Plus every approved seller whose annual platform fee has lapsed past
+    // its grace period. Empty while the fee switch is off.
+    const lapsed = await lapsedSellerIds();
+    cachedLapsed = lapsed;
+    cached = [...sellers.map((seller) => seller._id), ...lapsed];
     cachedAt = Date.now();
     return cached;
   } catch (error) {
@@ -132,8 +139,10 @@ export async function isSellerSellable(sellerId) {
   if (!sellerId) return false;
 
   try {
-    const seller = await SellerProfile.findById(sellerId).select('status').lean();
-    return seller?.status === SELLER_STATUS.APPROVED;
+    const seller = await SellerProfile.findById(sellerId).select('status approvedAt').lean();
+    if (seller?.status !== SELLER_STATUS.APPROVED) return false;
+    // An unpaid annual platform fee, past its grace period, stops new sales.
+    return !(await isSellerFeeLapsed(seller));
   } catch (error) {
     logger.error('Could not check seller sellability, refusing the sale', {
       message: error.message,
@@ -152,11 +161,19 @@ export async function isSellerSellable(sellerId) {
 export function invalidate() {
   cached = null;
   cachedAt = 0;
+  cachedLapsed = [];
+}
+
+/** Approved sellers whose annual platform fee has lapsed past grace. Cached with the above. */
+export async function feeLapsedSellerIds() {
+  await hiddenSellerIds();
+  return cachedLapsed;
 }
 
 export const sellerVisibilityService = Object.freeze({
   hiddenSellerIds,
   isSellerSellable,
+  feeLapsedSellerIds,
   invalidate,
   NON_SELLABLE,
 });

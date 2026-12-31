@@ -472,6 +472,29 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'Payment received for {{spaceName}} in {{period}}',
   ),
 
+  /* --- Annual vendor platform fee ------------------------------------- */
+
+  PLATFORM_FEE_REMINDER: both(
+    'Annual platform fee due in {{days}} days',
+    'Your annual platform fee of {{amount}} is due on {{dueDate}}. Pay it from your seller dashboard to keep selling without a break.',
+    'Your annual platform fee is due on {{dueDate}}',
+  ),
+  PLATFORM_FEE_GRACE: both(
+    'Annual platform fee overdue',
+    'Your annual platform fee of {{amount}} is overdue. You can keep selling until {{graceEndDate}}; pay before then to avoid a pause in selling.',
+    'Your annual platform fee is overdue',
+  ),
+  PLATFORM_FEE_LAPSED: both(
+    'Selling paused: annual platform fee unpaid',
+    'Your annual platform fee of {{amount}} is unpaid, so new selling is paused. Your existing orders, refunds and payouts carry on as normal. Pay the fee to restore selling straight away.',
+    'Selling paused: your annual platform fee is unpaid',
+  ),
+  PLATFORM_FEE_PAID: both(
+    'Annual platform fee paid',
+    'We received your annual platform fee of {{amount}}. Your selling access is paid through {{paidThroughDate}}.',
+    'Annual platform fee received',
+  ),
+
   /* --- Administrative --------------------------------------------------- */
   ADMIN_PAYOUT_FAILED: inApp(
     'A payout failed',

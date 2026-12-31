@@ -8,6 +8,7 @@ import ApiError from '../utils/ApiError.js';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import productService from './product.service.js';
+import sellerVisibilityService from './sellerVisibility.service.js';
 import searchService from './search.service.js';
 import sponsorshipService from './sponsorship.service.js';
 import settlementService from './settlement.service.js';
@@ -333,7 +334,12 @@ export async function selectForListing({ categoryId, limit = env.ADS_MAX_SLOTS }
     }).select('_id'),
   ]);
 
-  const approvedSellers = new Set(sellers.map((seller) => seller._id.toString()));
+  // Minus sellers whose annual platform fee has lapsed past grace: they sell
+  // nothing new, so they are not advertised. (Empty while the switch is off.)
+  const hiddenSellers = new Set((await sellerVisibilityService.feeLapsedSellerIds()).map(String));
+  const approvedSellers = new Set(
+    sellers.map((seller) => seller._id.toString()).filter((id) => !hiddenSellers.has(id)),
+  );
   const productById = new Map(directProducts.map((product) => [product._id.toString(), product]));
 
   const selected = [];

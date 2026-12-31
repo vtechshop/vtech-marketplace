@@ -59,6 +59,9 @@ const overrides = {
   AUCTION_HOUSEKEEPING_INTERVAL_MS: 0,
   AFFILIATE_PROMOTE_INTERVAL_MS: 0,
   REFERRAL_EXPIRY_INTERVAL_MS: 0,
+  // The annual platform fee jobs: covered in maintenanceHousekeepingJobs.test.js.
+  PLATFORM_FEE_SWEEP_INTERVAL_MS: 0,
+  PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS: 0,
 };
 
 /**
@@ -130,6 +133,12 @@ vi.mock('../../src/config/env.js', async () => {
       },
       get REFERRAL_EXPIRY_INTERVAL_MS() {
         return overrides.REFERRAL_EXPIRY_INTERVAL_MS;
+      },
+      get PLATFORM_FEE_SWEEP_INTERVAL_MS() {
+        return overrides.PLATFORM_FEE_SWEEP_INTERVAL_MS;
+      },
+      get PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS() {
+        return overrides.PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS;
       },
     },
   };

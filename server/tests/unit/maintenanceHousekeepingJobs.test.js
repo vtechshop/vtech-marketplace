@@ -37,6 +37,9 @@ const overrides = {
   AFFILIATE_PROMOTE_INTERVAL_MS: 86_400_000,
   AFFILIATE_PROMOTE_AT_UTC: '02:00',
   REFERRAL_EXPIRY_INTERVAL_MS: 86_400_000,
+  // The annual platform fee jobs, at their shipped defaults.
+  PLATFORM_FEE_SWEEP_INTERVAL_MS: 300_000,
+  PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS: 3_600_000,
 };
 const DEFAULTS = { ...overrides };
 
@@ -75,6 +78,10 @@ vi.mock('../../src/maintenance/housekeeping.js', () => ({
   runAffiliateHousekeeping: vi.fn(async () => ({ promoted: 0, withheld: 0 })),
   runReferralExpiry: vi.fn(async () => ({ expired: 0 })),
 }));
+vi.mock('../../src/maintenance/platformFee.js', () => ({
+  runPlatformFeeSweep: vi.fn(async () => ({ expired: 0, captured: 0 })),
+  runPlatformFeeHousekeeping: vi.fn(async () => ({ reminders: 0, grace: 0, lapsed: 0 })),
+}));
 
 const housekeeping = await import('../../src/maintenance/housekeeping.js');
 const { envSchema } = await import('../../src/config/env.js');
@@ -96,6 +103,8 @@ const NEW_JOBS = [
   { name: 'affiliate.expireReferrals', runner: 'runReferralExpiry', args: { limit: 200 }, key: 'REFERRAL_EXPIRY_INTERVAL_MS' },
 ];
 const INTERVAL_JOBS = NEW_JOBS.filter((job) => !job.utc);
+/** The annual platform fee jobs, registered after the six. Their own file mocks them. */
+const FEE_JOBS = ['platformFee.expireStaleAttempts', 'platformFee.housekeeping'];
 const runs = (runner) => housekeeping[runner].mock.calls.length;
 
 /** A fresh scheduler module, built against the current overrides. */
@@ -127,7 +136,7 @@ describe('every required job is registered', () => {
   it('the original four and the six housekeeping jobs, with their shipped intervals', () => {
     const started = scheduler.startMaintenance();
 
-    expect(started).toEqual([...ORIGINAL, ...NEW_JOBS.map((job) => job.name)]);
+    expect(started).toEqual([...ORIGINAL, ...NEW_JOBS.map((job) => job.name), ...FEE_JOBS]);
     const jobs = Object.fromEntries(scheduler.__testing.JOBS.map((job) => [job.name, job]));
     expect(jobs['settlement.release'].intervalMs).toBe(15 * 60_000);
     expect(jobs['inventory.releaseExpired'].intervalMs).toBe(5 * 60_000);
@@ -168,7 +177,11 @@ describe('each job has its own switch', () => {
 
     const started = scheduler.startMaintenance();
     expect(started).not.toContain(job.name);
-    expect(started).toEqual([...ORIGINAL, ...NEW_JOBS.filter((other) => other !== job).map((other) => other.name)]);
+    expect(started).toEqual([
+      ...ORIGINAL,
+      ...NEW_JOBS.filter((other) => other !== job).map((other) => other.name),
+      ...FEE_JOBS,
+    ]);
 
     await vi.advanceTimersByTimeAsync(25 * 60 * 60_000);
     expect(runs(job.runner), `${job.name} ran while switched off`).toBe(0);
@@ -277,7 +290,9 @@ describe('the affiliate sweep keeps the cron’s 02:00 UTC schedule', () => {
 describe('start and stop transitions never run a job twice, or after stop', () => {
   it('a stop before the boot catch-up fires cancels it — nothing runs while the process drains', async () => {
     scheduler.startMaintenance();
-    expect(scheduler.__testing.pendingFirstRuns.size).toBe(9);
+    // Every interval job: the original four, five of the six (one is on a UTC
+    // clock) and the two annual platform fee jobs.
+    expect(scheduler.__testing.pendingFirstRuns.size).toBe(11);
 
     await vi.advanceTimersByTimeAsync(1_000);
     scheduler.stopMaintenance();

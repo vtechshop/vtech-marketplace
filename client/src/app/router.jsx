@@ -107,6 +107,7 @@ const AdminReplacementDetail = lazy(() =>
 // --- SUPPLY and PLATFORM side, Person 2 ---
 const VendorOnboarding = lazy(() => import('@/pages/vendor/VendorOnboarding'));
 const VendorDashboard = lazy(() => import('@/pages/vendor/VendorDashboard'));
+const VendorPlatformFee = lazy(() => import('@/pages/vendor/VendorPlatformFee'));
 const VendorBilling = lazy(() => import('@/pages/vendor/VendorBilling'));
 const VendorStoreSettings = lazy(() => import('@/pages/vendor/VendorStoreSettings'));
 const VendorStoreDesign = lazy(() => import('@/pages/vendor/VendorStoreDesign'));
@@ -157,6 +158,7 @@ const AdminAffiliateReview = lazy(() => import('@/pages/admin/AdminAffiliateRevi
 const AdminBusinessBuyers = lazy(() => import('@/pages/admin/AdminBusinessBuyers'));
 const AdminDisputes = lazy(() => import('@/pages/admin/AdminDisputes'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
+const AdminPlatformFee = lazy(() => import('@/pages/admin/AdminPlatformFee'));
 const AdminFeatureControls = lazy(() => import('@/pages/admin/AdminFeatureControls'));
 const AdminStores = lazy(() => import('@/pages/admin/AdminStores'));
 const AdminStoreDetail = lazy(() => import('@/pages/admin/AdminStoreDetail'));
@@ -322,6 +324,9 @@ export const router = createBrowserRouter([
                 element: <SellerRoute />,
                 children: [
                   { path: 'vendor/dashboard', element: withSuspense(VendorDashboard) },
+                  // The annual platform fee. Open to a seller whose fee lapsed:
+                  // this is where they pay it.
+                  { path: 'vendor/platform-fee', element: withSuspense(VendorPlatformFee) },
                   { path: 'vendor/products', element: withSuspense(VendorProducts) },
                   { path: 'vendor/products/new', element: withSuspense(VendorProductEditor) },
                   {
@@ -729,6 +734,12 @@ export const router = createBrowserRouter([
           {
             element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
             children: [{ path: 'admin/settings', element: withSuspense(AdminSettings) }],
+          },
+          // The annual vendor platform fee. Seen on PLATFORM_SETTINGS_READ; each
+          // change is checked again by the server against its own permission.
+          {
+            element: <RoleRoute permissions={[PERMISSIONS.PLATFORM_SETTINGS_READ]} />,
+            children: [{ path: 'admin/platform-fee', element: withSuspense(AdminPlatformFee) }],
           },
           // SaaS S2. Seen on PLATFORM_SETTINGS_READ; switching needs PLATFORM_FEATURES_MANAGE.
           {

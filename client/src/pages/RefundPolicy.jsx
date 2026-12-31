@@ -41,6 +41,12 @@ import { RelatedPolicies } from '@/components/legal/RelatedPolicies';
  * business days, and banks usually credit it in 5–7. The bank's part is
  * described as usual, not promised: the platform does not control it.
  *
+ * WHO IS RESPONSIBLE (30 December 2026): each seller is responsible for the
+ * refunds, returns and replacements of the products it sells, and their costs,
+ * subject to applicable law and the payment provider's rules. The platform
+ * provides the system, sends refunds through the payment provider and runs the
+ * wholesale dispute process; it does not approve or reject a seller's refunds.
+ *
  * WHAT THE CODE DOES NOT DO IS NOT PROMISED: no platform-wide return window,
  * no fee, no deduction, and no refund started by a replacement request.
  *
@@ -61,9 +67,12 @@ const SECTIONS = [
           follow different rules where stated.
         </P>
         <P>
-          {env.APP_NAME} is a marketplace: products are sold by independent sellers. Refunds are
-          sent by the platform through the payment provider. This policy should be read together
-          with the <Link to="/terms">Terms &amp; Conditions</Link>, the{' '}
+          {env.APP_NAME} is a marketplace: products are sold by independent sellers, and each
+          seller is responsible for refunds, returns and replacements of the products it sells, and
+          for the related costs, subject to applicable law and the payment provider&rsquo;s rules.
+          The platform provides the system through which refunds are requested and recorded, and
+          sends refunds of online payments through the payment provider. This policy should be read
+          together with the <Link to="/terms">Terms &amp; Conditions</Link>, the{' '}
           <Link to="/cancellation-policy">Cancellation Policy</Link> and the{' '}
           <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
         </P>
@@ -83,10 +92,12 @@ const SECTIONS = [
         <List>
           <li>a paid order is cancelled, by a business buyer or by the seller, before it is packed;</li>
           <li>
-            a dispute on a wholesale order is decided in the buyer&rsquo;s favour, in full or in
-            part;
+            a dispute on a wholesale order ends in the buyer&rsquo;s favour, in full or in part;
           </li>
-          <li>the platform approves a refund on a paid order.</li>
+          <li>
+            the seller agrees to refund a paid order, or a refund is required by applicable law or
+            the payment provider&rsquo;s rules.
+          </li>
         </List>
         <P>
           A refund can never be more than the amount paid for the order, less anything already
@@ -115,7 +126,7 @@ const SECTIONS = [
         </P>
         <P>
           We initiate a refund within {REFUND_TIMELINE.initiatedWithinBusinessDays} business days
-          of the cancellation, or of the refund being approved. Once the payment provider has
+          of the cancellation, or of the refund being agreed. Once the payment provider has
           processed it, banks usually credit it within {REFUND_TIMELINE.bankCreditBusinessDays}{' '}
           business days. The exact time depends on the payment provider and your bank, which the
           platform does not control.
@@ -217,11 +228,14 @@ const SECTIONS = [
           reply or withdraw the dispute. Only one dispute can be open on an order at a time.
         </P>
         <P>
-          <Term>How a dispute ends.</Term> A dispute is decided by the platform&rsquo;s
-          administrators. The outcome may be in the buyer&rsquo;s favour, with a refund of what
-          remains refundable; partly in the buyer&rsquo;s favour, with a refund of an amount the
-          platform decides; or in the seller&rsquo;s favour, with no refund. No particular outcome
-          is guaranteed.
+          <Term>How a dispute ends.</Term> The buyer can withdraw a dispute — for example once it
+          has been settled with the seller. Otherwise, the platform&rsquo;s administrators review
+          what the buyer and the seller have provided and record how the dispute ends, as the
+          operator of the dispute process; this does not make the platform the seller of the
+          products. The outcome may be in the buyer&rsquo;s favour, with a refund of what remains
+          refundable; partly in the buyer&rsquo;s favour, with a refund of part of it; or in the
+          seller&rsquo;s favour, with no refund. Any refund that results is the seller&rsquo;s
+          responsibility. No particular outcome is guaranteed.
         </P>
       </>
     ),
@@ -236,10 +250,10 @@ const SECTIONS = [
           paid for that order, including the tax and any delivery charge that were part of it.
         </P>
         <P>
-          A refund for less than the full amount can be issued by the platform — for example when
-          a dispute is decided partly in the buyer&rsquo;s favour. The amount of a partial refund
-          is decided by the platform for that order; this policy does not fix a formula for it.
-          More than one refund can be made on an order, but together they can never exceed the
+          A refund for less than the full amount can be made — for example when the seller agrees
+          to refund part of an order, or when a dispute ends partly in the buyer&rsquo;s favour.
+          This policy does not fix a formula for the amount of a partial refund. More than one
+          refund can be made on an order, but together they can never exceed the
           amount paid.
         </P>
       </>
@@ -270,15 +284,20 @@ const SECTIONS = [
     body: (
       <List>
         <li>
-          <Term>Sellers</Term> set, for each product they sell at retail, whether it can be
+          <Term>Sellers</Term> are responsible for refunds, returns and replacements of the
+          products they sell, and for the related costs, subject to applicable law and the payment
+          provider&rsquo;s rules. They set, for each product they sell at retail, whether it can be
           returned, the number of days after delivery in which a return is accepted, and any
           conditions for a return. These terms are shown on the product page and can differ from
           one product to another, and from one seller to another. For a wholesale order, the terms
           that apply are the ones agreed in the accepted quotation.
         </li>
         <li>
-          <Term>The platform</Term> sends refunds through the payment provider, and decides
-          disputes.
+          <Term>The platform</Term> operates the marketplace: it provides the system through
+          which refunds are requested and recorded, sends refunds of online payments through the
+          payment provider, and runs the dispute process for wholesale orders. It is not the seller
+          of the products sold on it, and this does not limit any responsibility it has under
+          applicable law.
         </li>
         <li>
           <Term>You</Term> request a refund through your account, where the option is shown, or

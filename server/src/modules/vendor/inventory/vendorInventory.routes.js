@@ -3,6 +3,7 @@ import { authenticate } from '../../../middleware/authenticate.js';
 import { authorize } from '../../../middleware/authorize.js';
 import { validate } from '../../../middleware/validate.js';
 import { requireSellerContext } from '../../../middleware/sellerContext.js';
+import { refuseFeeLapsedWrites } from '../../../middleware/platformFeeAccess.js';
 import { PERMISSIONS } from '../../../constants/permissions.js';
 import * as controller from './vendorInventory.controller.js';
 
@@ -20,6 +21,8 @@ import * as controller from './vendorInventory.controller.js';
 const router = Router();
 
 router.use(authenticate, requireSellerContext);
+// An unpaid annual platform fee (past grace) pauses stock changes.
+router.use(refuseFeeLapsedWrites);
 
 router.get(
   '/',

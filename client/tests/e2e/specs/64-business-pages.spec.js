@@ -96,7 +96,7 @@ test.describe('the Shipping & Delivery Policy', () => {
 });
 
 test.describe('the Seller Terms', () => {
-  test('state the commission and the holding period the platform applies', async ({ page }) => {
+  test('state the commission and the Cashfree Easy Split money flow', async ({ page }) => {
     await page.goto('/seller-terms');
     await settled(page);
 
@@ -108,19 +108,41 @@ test.describe('the Seller Terms', () => {
     // The affiliate's commission is the affiliate's, and said so separately.
     await expect(section(page, 'fees')).toContainText('It is paid to the affiliate, not kept by the platform.');
     await expect(section(page, 'fees')).not.toContainText('10%');
-    await expect(section(page, 'fees')).toContainText('Delivery charges paid by buyers are not currently included in your earnings.');
-    // Retail: held until the replacement window closes (domain/sellerEarningsRelease).
+    // The gateway's charges are the vendor's; the fee and advertising are apart from sale payments.
+    await expect(section(page, 'fees')).toContainText('deducted from your share of the payment for that order');
+    await expect(section(page, 'fees')).toContainText(
+      'The payment gateway’s processing charges on the payments for your sales are borne by you',
+    );
+    await expect(section(page, 'fees')).toContainText('Neither is deducted from your share of an order, and neither is a product commission.');
+
+    // Cashfree Easy Split: the vendor's share goes to the vendor; the platform holds none of it.
+    const payments = section(page, 'payments');
+    await expect(payments).toContainText('Using Cashfree’s Easy Split service');
+    await expect(payments).toContainText('your share is allocated by Cashfree directly to you');
+    await expect(payments).toContainText('the platform does not receive, hold or pay out the money for your product sales');
+    await expect(payments).toContainText('plus the tax and the delivery charge for your part of the order');
+    // The old hold-then-payout model is described nowhere in the Seller Terms.
+    const terms = main(page);
+    for (const gone of [
+      'Earnings and Payouts',
+      'held until the buyer’s replacement window has closed',
+      'become payable',
+      'Payable earnings',
+      'registered for payouts',
+      'not currently included in your earnings',
+      'holding period',
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      await expect(terms, gone).not.toContainText(gone);
+    }
+    await expect(page.locator('#payouts')).toHaveCount(0);
+
+    // The vendor stays responsible for fulfilment and refunds.
+    await expect(section(page, 'returns')).toContainText(
+      'You remain responsible, subject to applicable law, for fulfilling your orders and for the shipping, returns, refunds, replacements and support of the products you sell.',
+    );
+    await expect(section(page, 'returns')).toContainText('it is taken from your share of the payment for that order');
     const days = REPLACEMENT_WINDOW.requestCalendarDays;
-    await expect(section(page, 'payouts')).toContainText(
-      "Earnings from a retail order are held until the buyer’s replacement window has closed",
-    );
-    await expect(section(page, 'payouts')).toContainText(`the end of the ${days}th calendar day after the delivery date, in India Standard Time`);
-    await expect(section(page, 'payouts')).toContainText('stay on hold until the request is closed');
-    // Wholesale keeps the configured hold.
-    await expect(section(page, 'payouts')).toContainText(
-      `Earnings from a wholesale order are held for ${SELLER_TERMS.holdDays} days from delivery`,
-    );
-    await expect(section(page, 'payouts')).not.toContainText('return window');
     // Replacements: the platform's 7-day request window, linked to the policy.
     await expect(section(page, 'returns')).toContainText(`until the end of the ${days}th calendar day after delivery`);
     await expect(section(page, 'returns').getByRole('link', { name: 'Return & Replacement Policy' })).toHaveAttribute(

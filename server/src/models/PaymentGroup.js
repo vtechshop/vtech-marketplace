@@ -42,6 +42,36 @@ const unattributedRefundSchema = new Schema(
   { _id: false },
 );
 
+/**
+ * The Cashfree Easy Split request this attempt was opened with: every
+ * vendor's amount in the one gateway order, and the platform's part (the
+ * affiliate commissions — never a product commission). A record of what was
+ * sent, for an operator and for comparing a retry; each order's own plan, the
+ * one refunds and settlement read, stays on that order's Payment.
+ */
+const groupSplitVendorSchema = new Schema(
+  {
+    seller: { type: Schema.Types.ObjectId, ref: 'SellerProfile', required: true },
+    cashfreeVendorId: { type: String, required: true },
+    amount: moneyField({ required: true }),
+  },
+  { _id: false },
+);
+
+const groupSplitSchema = new Schema(
+  {
+    version: { type: Number, required: true },
+    settledBy: { type: String, enum: ['CASHFREE_EASY_SPLIT'], required: true },
+    productCommission: moneyField({ required: true, default: 0 }),
+    platformAmount: moneyField({ required: true, default: 0 }),
+    vendors: { type: [groupSplitVendorSchema], required: true },
+    total: moneyField({ required: true }),
+    fingerprint: { type: String, required: true },
+    computedAt: { type: Date, default: Date.now },
+  },
+  { _id: false },
+);
+
 const paymentGroupSchema = new Schema(
   {
     checkoutGroup: { type: Schema.Types.ObjectId, ref: 'CheckoutGroup', required: true },
@@ -62,6 +92,16 @@ const paymentGroupSchema = new Schema(
     providerPaymentId: { type: String, default: null, trim: true },
     providerOrderId: { type: String, default: null, trim: true },
     redirectUrl: { type: String, default: null },
+    /**
+     * A gateway's checkout session for this attempt (Cashfree's
+     * `payment_session_id`), which its browser SDK needs to open. Not a
+     * credential: it opens checkout for this one gateway order, at the
+     * group's amount. Given only to the paying customer, through
+     * `checkoutParams` (payment.service gatewayView).
+     */
+    providerSessionId: { type: String, default: null, trim: true },
+    /** Cashfree Easy Split only; null for every other provider. */
+    split: { type: groupSplitSchema, default: null },
 
     /** Unique per checkout: a resent "Pay now" resolves to this group, not a second one. */
     idempotencyKey: { type: String, required: true, trim: true },

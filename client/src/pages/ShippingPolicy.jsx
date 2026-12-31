@@ -182,7 +182,7 @@ const SECTIONS = [
           <Term>Wholesale orders</Term> — from the time an order is shipped, you can open a dispute
           from the order&rsquo;s page — for example because it was not delivered, arrived damaged,
           was the wrong item, was short in quantity or was late. The seller can respond, and the
-          platform decides it.
+          dispute is handled as set out in the Refund Policy.
         </li>
       </List>
     ),

@@ -37,6 +37,8 @@ import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import env from '../config/env.js';
 import logger from '../config/logger.js';
 import { FAILURE } from '../constants/observability.js';
+import platformFeeService from './platformFee.service.js';
+import { isSellerFeeLapsed } from './platformFee/access.js';
 
 /**
  * ==========================================================================
@@ -427,6 +429,9 @@ export function gatewayView(payment, group) {
     status: payment.status,
     providerPaymentId: group.providerPaymentId,
     providerOrderId: group.providerOrderId,
+    // The GROUP's checkout session (Cashfree), so the customer opens one
+    // checkout for the whole amount whichever part the client holds.
+    providerSessionId: group.providerSessionId ?? null,
     redirectUrl: group.redirectUrl,
     expiresAt: group.expiresAt,
     verification: { reference: payment.verification?.reference ?? null },
@@ -588,6 +593,29 @@ export async function customerView(payment) {
  * @param {string} [args.idempotencyKey]
  * @returns {Promise<{paymentId: string, provider: string, redirectUrl: string|null, ...}>}
  */
+/**
+ * No NEW payment attempt for an order whose seller's annual platform fee has
+ * lapsed past its grace period. The business rule: a placed-but-unpaid order
+ * is not paid for while the seller cannot sell. Paid orders are untouched —
+ * this is only ever asked before money is taken. Always passes while the
+ * `vendorPlatformFee` switch is off.
+ */
+async function refuseFeeLapsedSellers(orders) {
+  const sellers = new Set();
+  for (const order of orders) {
+    for (const seller of order?.sellers ?? []) sellers.add(String(seller?._id ?? seller));
+  }
+  for (const sellerId of sellers) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await isSellerFeeLapsed(sellerId)) {
+      throw ApiError.conflict(
+        'This seller is not accepting payments right now. Cancel this order or try again later.',
+        { code: 'SELLER_FEE_LAPSED' },
+      );
+    }
+  }
+}
+
 export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotencyKey, req } = {}) {
   if (!order) throw ApiError.internal('initiate requires an order');
 
@@ -624,6 +652,7 @@ export async function initiate({ order, method = PAYMENT_METHOD.UPI, idempotency
   if (isSharedRetailOrder(order)) {
     throw sharedOrderPaymentError();
   }
+  await refuseFeeLapsedSellers([order]);
 
   // The amount comes from the order and nowhere else.
   const amount = order.totals.grandTotal;
@@ -1000,6 +1029,7 @@ export async function initiateForCheckout({
     const paid = orders.some((order) => order.paymentStatus === PAYMENT_STATUS.VERIFIED);
     throw ApiError.conflict(paid ? 'This checkout has already been paid for.' : 'This checkout has nothing left to pay.');
   }
+  await refuseFeeLapsedSellers(awaiting);
 
   if (awaiting.length === 1) {
     const single = await initiate({ order: awaiting[0], method, idempotencyKey, req });
@@ -1049,6 +1079,53 @@ export async function initiateForCheckout({
   const amount = awaiting.reduce((sum, order) => sum + order.totals.grandTotal, 0);
   assertMinor(amount, 'payment amount');
   if (amount <= 0) throw ApiError.badRequest('This checkout has nothing to pay.');
+
+  /**
+   * THE AFFILIATE COMMISSION, LOCKED PER ORDER — exactly as `initiate` locks it
+   * for an order paid on its own (commission.lockForPayment): each order's
+   * Payment carries its own, and later rate, status or referral changes do not
+   * touch it. A lookup that fails leaves that order unlocked rather than
+   * stopping the payment — except under Easy Split, where the split cannot be
+   * made without knowing what to keep back for the affiliate.
+   */
+  const splitting = easySplitOrder.requiresSplit(provider.name);
+  const locks = new Map();
+  for (const order of awaiting) {
+    const id = String(order._id);
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      locks.set(id, { locked: true, commission: await lockForPayment(order) });
+    } catch (error) {
+      if (splitting) throw error;
+      locks.set(id, { locked: false, commission: null });
+      logger.error('Affiliate commission could not be locked for a checkout payment attempt', {
+        orderId: id,
+        checkoutId: checkout._id.toString(),
+        message: error.message,
+      });
+    }
+  }
+
+  /**
+   * CASHFREE EASY SPLIT, PER ORDER (easySplitOrder.planForCheckout). Each
+   * order's one-vendor plan goes on that order's Payment — refunds, the gateway
+   * settlement record and the ledger read it there, as for a single order —
+   * and Cashfree is sent the plans combined, checked to add up to exactly the
+   * group's amount. Every seller must be ACTIVE; one that is not refuses the
+   * whole payment here, before any stock or payment is touched.
+   */
+  let plans = null;
+  let combined = null;
+  if (splitting) {
+    plans = await easySplitOrder.planForCheckout(
+      awaiting,
+      new Map([...locks].map(([id, lock]) => [id, lock.commission])),
+    );
+    combined = easySplitOrder.combineCheckoutSplits(
+      awaiting.map((order) => plans.get(String(order._id))),
+      amount,
+    );
+  }
 
   const attempt = (await PaymentGroup.countDocuments({ checkoutGroup: checkout._id })) + 1;
   const key = resolveGroupKey(idempotencyKey, { checkoutId: checkout._id.toString(), attempt });
@@ -1166,6 +1243,13 @@ export async function initiateForCheckout({
               idempotencyKey: `group:${key}`.slice(0, 128),
               attempt: partAttempt,
               expiresAt: attemptExpiresAt,
+              // This order's own Easy Split plan and affiliate lock, as `initiate`
+              // stores them for an order paid on its own.
+              ...(plans && { split: plans.get(String(current._id)) }),
+              ...(locks.get(String(current._id))?.locked && {
+                affiliateCommission: locks.get(String(current._id)).commission,
+                affiliateLockedAt: new Date(),
+              }),
             },
           ],
           { session },
@@ -1188,6 +1272,7 @@ export async function initiateForCheckout({
             idempotencyKey: key,
             attempt,
             expiresAt: attemptExpiresAt,
+            ...(combined && { split: combined.summary }),
           },
         ],
         { session },
@@ -1209,9 +1294,22 @@ export async function initiateForCheckout({
   // --- Step 2: the gateway, once, for the whole checkout. No transaction. ---
   let opened;
   try {
+    // The buyer's own contact details and the checkout's delivery address, for
+    // gateways that require them on the order (Cashfree's customer_details);
+    // and the checkout's own payment page to come back to. Server records only.
+    const lead = awaiting[0];
+    const customer = await User.findById(checkout.user).select('firstName lastName email phone').lean();
     opened = await provider.createPayment({
       payment: gatewayView(parts[0], group),
-      order: { _id: checkout._id, orderNumber: checkout.checkoutNumber },
+      order: {
+        _id: checkout._id,
+        orderNumber: checkout.checkoutNumber,
+        shippingAddress: lead.shippingAddress,
+        billingAddress: lead.billingAddress,
+        returnPath: `/checkouts/${checkout._id}/pay`,
+      },
+      customer,
+      ...(combined && { splits: combined.splits }),
     });
   } catch (error) {
     logger.error('Payment provider failed to open a checkout payment', {
@@ -1229,6 +1327,10 @@ export async function initiateForCheckout({
         source: 'SYSTEM',
       });
     }
+    // Under Easy Split, something the customer can fix (Cashfree's own 4xx,
+    // such as a missing phone number) is passed on as it is, as `initiate`
+    // does; anything else is an outage.
+    if (splitting && error instanceof ApiError && error.statusCode >= 400 && error.statusCode < 500) throw error;
     throw ApiError.serviceUnavailable('The payment provider is not responding. Please try again.');
   }
 
@@ -1236,6 +1338,7 @@ export async function initiateForCheckout({
   group.providerPaymentId = opened.providerPaymentId ?? null;
   group.providerOrderId = opened.providerOrderId ?? null;
   group.redirectUrl = opened.redirectUrl ?? null;
+  group.providerSessionId = opened.providerSessionId ?? null;
   if (opened.expiresAt) group.expiresAt = opened.expiresAt;
   await group.save();
 
@@ -2101,6 +2204,15 @@ export async function handleWebhook({ providerName, rawBody, headers, body } = {
 
   if (!event.providerPaymentId || !event.status) {
     throw ApiError.badRequest('Webhook payload is missing a payment reference or status');
+  }
+
+  // The annual vendor platform fee (`vt_pf_<id>` at Cashfree). Cashfree sends
+  // every order's events to the dashboard webhook unless the order names its
+  // own notify URL, so a fee event can arrive here. The signature is already
+  // verified above; the fee service checks the amount and applies it. It never
+  // touches an order, a payment group or a split.
+  if (platformFeeService.isPlatformFeeProviderId(event.providerPaymentId)) {
+    return platformFeeService.handleVerifiedEvent({ provider, event });
   }
 
   // A checkout paid at once: the gateway's id is the GROUP's, not a payment's.

@@ -71,7 +71,7 @@ export const SHIPPING_SECTIONS: LegalSection[] = [
     blocks: [
     { list: [
       [{ b: `Retail orders` }, ` — contact support with your order number. To ask for a replacement of a product that arrived damaged, defective, incorrect or incomplete, see the `, { link: `Return & Replacement Policy`, to: '/return-replacement-policy' }, `. Whether a product can be returned for a refund is set by its seller and shown on the product page; see the `, { link: `Refund Policy`, to: '/refund-policy' }, `.`],
-      [{ b: `Wholesale orders` }, ` — from the time an order is shipped, you can open a dispute from the order’s page — for example because it was not delivered, arrived damaged, was the wrong item, was short in quantity or was late. The seller can respond, and the platform decides it.`],
+      [{ b: `Wholesale orders` }, ` — from the time an order is shipped, you can open a dispute from the order’s page — for example because it was not delivered, arrived damaged, was the wrong item, was short in quantity or was late. The seller can respond, and the dispute is handled as set out in the Refund Policy.`],
     ] },
     ],
   },

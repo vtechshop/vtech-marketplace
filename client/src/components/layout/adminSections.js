@@ -122,6 +122,13 @@ export const ADMIN_SECTIONS = [
     group: 'platform',
     permission: PERMISSIONS.PLATFORM_SETTINGS_READ,
   },
+  // The annual vendor platform fee: settings, seller status, history, revenue.
+  {
+    to: '/admin/platform-fee',
+    label: 'Platform fee',
+    group: 'platform',
+    permission: PERMISSIONS.PLATFORM_SETTINGS_READ,
+  },
   { to: '/admin/settings', label: 'Settings', group: 'system', permission: PERMISSIONS.PLATFORM_SETTINGS_READ },
 ];
 
@@ -139,6 +146,7 @@ export const ADMIN_ICON_PATHS = {
   '/admin/categories': 'M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM17 13v6M14 16h6',
   '/admin/banners': 'M3 6h18v12H3zM3 15l5-5 4 4 3-3 6 6M15.5 9.5h.01',
   '/admin/payments': 'M3 6h18v12H3zM3 10h18M7 15h4',
+  '/admin/platform-fee': 'M4 5h16v14H4zM4 9h16M8 13h3M8 16h6',
   '/admin/inventory': 'M3 9h18M3 15h18M8 4v16M16 4v16',
   '/admin/orders': 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   '/admin/replacements': 'M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3M18 3v4h-4M6 21v-4h4',

@@ -7,6 +7,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useVendorDashboard } from '@/features/vendor/useVendor';
 import { useFeatureOn } from '@/features/platform/usePlatformFeatures';
+import { PlatformFeeBanner } from '@/features/vendor/PlatformFeeBanner';
 
 /**
  * Vendor dashboard.
@@ -135,6 +136,8 @@ export function VendorDashboard() {
           </Link>
         </div>
       </header>
+
+      <PlatformFeeBanner />
 
       {actionRequired.length > 0 && (
         <Card className="border-warning/30">

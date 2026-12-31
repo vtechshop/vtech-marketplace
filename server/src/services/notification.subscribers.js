@@ -13,6 +13,7 @@ import SpaceAuction from '../models/SpaceAuction.js';
 import SpaceBid from '../models/SpaceBid.js';
 import SpaceBooking from '../models/SpaceBooking.js';
 import SpacePayment from '../models/SpacePayment.js';
+import PlatformFeePayment from '../models/PlatformFeePayment.js';
 import SponsoredSpace from '../models/SponsoredSpace.js';
 import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
@@ -136,6 +137,16 @@ function monthLabel(periodStart, fallback) {
     });
   } catch {
     return fallback ?? null;
+  }
+}
+
+/** A calendar day, in India's timezone: "30 Dec 2027". */
+function dayLabel(date) {
+  if (!date) return null;
+  try {
+    return new Date(date).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', dateStyle: 'medium' });
+  } catch {
+    return null;
   }
 }
 
@@ -1847,6 +1858,72 @@ export function registerNotificationSubscribers() {
           spaceName: await spaceName(booking.space),
           period: monthLabel(booking.periodStart, booking.period),
         },
+      });
+    }),
+
+    /* --- Annual vendor platform fee ------------------------------------- *
+     *
+     * Keyed by the seller and the DUE DATE, so a sweep that runs every hour
+     * sends each reminder once, and a new period starts a new set.
+     */
+
+    on(DOMAIN_EVENTS.PLATFORM_FEE_REMINDER, async ({ sellerId, dueAt, amount, days }) => {
+      const seller = await sellerUser(sellerId);
+      if (!seller?.user || !dueAt) return;
+      await notify({
+        type: 'PLATFORM_FEE_REMINDER',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'platformFee',
+        scopeId: `${sellerId}:${new Date(dueAt).toISOString().slice(0, 10)}:d${days}`,
+        sourceEvent: DOMAIN_EVENTS.PLATFORM_FEE_REMINDER,
+        data: { amount: formatMoney(amount), dueDate: dayLabel(dueAt), days },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.PLATFORM_FEE_GRACE, async ({ sellerId, dueAt, graceEndsAt, amount }) => {
+      const seller = await sellerUser(sellerId);
+      if (!seller?.user || !dueAt) return;
+      await notify({
+        type: 'PLATFORM_FEE_GRACE',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'platformFee',
+        scopeId: `${sellerId}:${new Date(dueAt).toISOString().slice(0, 10)}:grace`,
+        sourceEvent: DOMAIN_EVENTS.PLATFORM_FEE_GRACE,
+        data: { amount: formatMoney(amount), graceEndDate: dayLabel(graceEndsAt) },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.PLATFORM_FEE_LAPSED, async ({ sellerId, dueAt, amount }) => {
+      const seller = await sellerUser(sellerId);
+      if (!seller?.user || !dueAt) return;
+      await notify({
+        type: 'PLATFORM_FEE_LAPSED',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'platformFee',
+        scopeId: `${sellerId}:${new Date(dueAt).toISOString().slice(0, 10)}:lapsed`,
+        sourceEvent: DOMAIN_EVENTS.PLATFORM_FEE_LAPSED,
+        data: { amount: formatMoney(amount) },
+      });
+    }),
+
+    on(DOMAIN_EVENTS.PLATFORM_FEE_PAID, async ({ paymentId }) => {
+      const payment = await PlatformFeePayment.findById(paymentId)
+        .select('seller amount status periodTo')
+        .catch(() => null);
+      if (!payment || payment.status !== 'PAID' || !payment.periodTo) return;
+      const seller = await sellerUser(payment.seller);
+      if (!seller?.user) return;
+      await notify({
+        type: 'PLATFORM_FEE_PAID',
+        recipientId: seller.user,
+        recipientType: RECIPIENT_TYPE.VENDOR,
+        scope: 'platformFeePayment',
+        scopeId: payment._id,
+        sourceEvent: DOMAIN_EVENTS.PLATFORM_FEE_PAID,
+        data: { amount: formatMoney(payment.amount), paidThroughDate: dayLabel(payment.periodTo) },
       });
     }),
   ];

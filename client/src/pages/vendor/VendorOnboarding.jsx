@@ -113,6 +113,12 @@ export function VendorOnboarding() {
   return (
     <OnboardingStatus
       seller={data.seller}
+      /**
+       * The annual platform fee lapsed past grace: NEW selling is paused (the
+       * server refuses it). Orders, replacements, settlements and payouts stay
+       * open, so this only takes away the "Add product" shortcut.
+       */
+      sellingPaused={data.platformFee?.sellable === false}
       documents={data.documents}
       verifications={data.verifications}
       /**
@@ -381,7 +387,7 @@ function RegisterForm() {
  * not record the data behind them, and a tile with nothing real under it would
  * be a lie with a design.
  */
-function OnboardingStatus({ seller, documents, verifications, checklist }) {
+function OnboardingStatus({ seller, sellingPaused = false, documents, verifications, checklist }) {
   const { hasPermission } = useAuth();
   const setChannels = useSetChannels();
   const uploadDocument = useUploadDocument();
@@ -801,7 +807,7 @@ function OnboardingStatus({ seller, documents, verifications, checklist }) {
 
   return (
     <Container className="flex flex-col gap-6">
-      <SellerHeader seller={seller} access={access} />
+      <SellerHeader seller={seller} access={access} sellingPaused={sellingPaused} />
 
       {statusAlerts}
 
@@ -1174,7 +1180,7 @@ function RequiredDetailsForm({ seller, checklist }) {
   );
 }
 
-function SellerHeader({ seller, access }) {
+function SellerHeader({ seller, access, sellingPaused = false }) {
   const initial = (seller.businessName?.trim()?.[0] ?? 'S').toUpperCase();
   const typeLabel = SELLER_TYPES.find((type) => type.value === seller.sellerType)?.label;
   const tone = STATUS_TONE[seller.status] ?? 'neutral';
@@ -1241,7 +1247,7 @@ function SellerHeader({ seller, access }) {
                   Manage your products, keep stock in step with orders, and answer quotation requests.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2">
-                  {access?.catalog && (
+                  {access?.catalog && !sellingPaused && (
                     <Link
                       to="/vendor/products/new"
                       className={cn(HERO_LINK, 'bg-white text-brand-900 shadow-soft hover:bg-brand-50 hover:text-brand-900')}

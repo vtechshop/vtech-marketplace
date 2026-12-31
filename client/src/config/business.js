@@ -39,13 +39,13 @@ export const BUSINESS = Object.freeze({
   /** VTech's existing clause, reused as is. */
   governingLaw:
     'These Terms are governed by the laws of India. Any dispute arising from them is subject to the exclusive jurisdiction of the courts in Coimbatore, Tamil Nadu, India.',
-  termsLastUpdated: '19 December 2026',
+  termsLastUpdated: '31 December 2026',
   privacyLastUpdated: '30 December 2026',
-  refundPolicyLastUpdated: '19 December 2026',
+  refundPolicyLastUpdated: '30 December 2026',
   returnReplacementPolicyLastUpdated: '19 December 2026',
   cancellationPolicyLastUpdated: '19 December 2026',
-  shippingPolicyLastUpdated: '19 December 2026',
-  sellerTermsLastUpdated: '29 December 2026',
+  shippingPolicyLastUpdated: '30 December 2026',
+  sellerTermsLastUpdated: '31 December 2026',
 });
 
 /**
@@ -61,9 +61,17 @@ export const BUSINESS = Object.freeze({
  */
 export const SELLER_TERMS = Object.freeze({
   /** Identifies the wording a seller accepted. Change it whenever the seller terms change. */
-  version: '2026-12-29',
+  version: '2026-12-31',
   commissionPercent: 0,
   holdDays: 7,
+  /**
+   * The annual platform fee (server: PlatformSetting.vendorPlatformFee). If an
+   * administrator changes the amount or the days, these terms must change too.
+   */
+  annualFee: '₹5,000',
+  annualFeePeriodMonths: 12,
+  annualFeeRenewalWindowDays: 30,
+  annualFeeGraceDays: 10,
 });
 
 /** The refund timeline the owner committed to (5 December 2026). */

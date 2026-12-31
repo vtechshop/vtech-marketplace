@@ -16,6 +16,7 @@ import {
   runAffiliateHousekeeping,
   runReferralExpiry,
 } from './housekeeping.js';
+import { runPlatformFeeSweep, runPlatformFeeHousekeeping } from './platformFee.js';
 
 /**
  * ==========================================================================
@@ -348,6 +349,24 @@ const JOBS = [
     intervalMs: underMasterSwitch(env.REFERRAL_EXPIRY_INTERVAL_MS),
     run: () => runReferralExpiry({ limit: 200 }),
     interesting: (result) => anyAbove(result, ['expired']),
+  },
+  {
+    /**
+     * Annual platform fee attempts left open: the gateway is asked first, a
+     * capture it reports is applied, the rest are closed. Its own interval,
+     * under the payment master switch like every money job.
+     */
+    name: 'platformFee.expireStaleAttempts',
+    intervalMs: underMasterSwitch(env.PLATFORM_FEE_SWEEP_INTERVAL_MS),
+    run: () => runPlatformFeeSweep({ limit: 50 }),
+    interesting: (result) => anyAbove(result, ['expired', 'captured', 'lateCaptured', 'duplicatesRefunded']),
+  },
+  {
+    /** 30/7/1-day reminders, grace and lapse notices. Nothing while the switch is off. */
+    name: 'platformFee.housekeeping',
+    intervalMs: underMasterSwitch(env.PLATFORM_FEE_HOUSEKEEPING_INTERVAL_MS),
+    run: () => runPlatformFeeHousekeeping({ batchSize: 500 }),
+    interesting: (result) => anyAbove(result, ['reminders', 'grace', 'lapsed']),
   },
 ];
 

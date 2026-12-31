@@ -62,6 +62,26 @@ const SUPPORTED_METHODS = new Set(['CARD', 'UPI', 'NETBANKING', 'WALLET']);
 const ORDER_PREFIX = 'vt_';
 const ORDER_ID = /^vt_[A-Za-z0-9_-]{1,42}$/;
 
+/**
+ * The annual vendor platform fee: `vt_pf_` + the PlatformFeePayment's id. The
+ * same `vt_` space, so the shape check above still holds, and the order
+ * webhook can tell a fee event from an order event by the prefix alone.
+ */
+export const PLATFORM_FEE_ORDER_PREFIX = 'vt_pf_';
+const ORDER_PREFIXES = Object.freeze({ PLATFORM_FEE: PLATFORM_FEE_ORDER_PREFIX });
+
+/** A path on THIS API that Cashfree may notify, e.g. `/api/v1/vendor-fees/payments/webhook/cashfree`. */
+const NOTIFY_PATH = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
+function notifyUrlOf(path) {
+  if (path === undefined || path === null) return null;
+  if (typeof path !== 'string' || !NOTIFY_PATH.test(path)) {
+    throw ApiError.internal('A Cashfree notify path must be a plain path on this API.');
+  }
+  // Without a public https base there is nowhere to send it; the order webhook
+  // forwards the event instead.
+  return env.publicApiUrl ? `${env.publicApiUrl}${path}` : null;
+}
+
 /** A Cashfree vendor id: letters, digits and underscores. */
 const VENDOR_ID = /^[A-Za-z0-9_]{1,50}$/;
 
@@ -117,6 +137,20 @@ export function fromGatewayAmount(value) {
 }
 
 /** `[{ vendorId, amount (paise) }]` -> Cashfree's split shape, checked. */
+/**
+ * An app path Cashfree may send the buyer back to, or null. Only a plain path
+ * on our own site — never a URL, a protocol-relative `//host`, a query or a
+ * fragment — so the return can never be pointed somewhere else.
+ */
+const RETURN_PATH = /^\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
+function returnPathOf(path) {
+  if (path === undefined || path === null) return null;
+  if (typeof path !== 'string' || !RETURN_PATH.test(path)) {
+    throw ApiError.internal('A Cashfree return path must be a plain path on this site.');
+  }
+  return path;
+}
+
 function splitsFor(splits, total) {
   if (splits === undefined || splits === null) return undefined;
   if (!Array.isArray(splits) || splits.length === 0) {
@@ -335,12 +369,25 @@ const cashfreeProvider = {
    *
    * @param {object} args
    * @param {object} args.payment
-   * @param {object} [args.order]
+   * @param {object} [args.order]      `returnPath` (optional): where Cashfree sends the
+   *                                   buyer back, an app path such as `/checkouts/<id>/pay`
+   *                                   for a multi-seller checkout; `/orders/<id>/pay` otherwise
    * @param {object} [args.customer]   the buyer's own user record
+   *                                   `purpose: 'PLATFORM_FEE'` names the order `vt_pf_<id>`;
+   *                                   `notifyPath` (optional) is sent as `notify_url` when
+   *                                   PUBLIC_API_URL is set
    * @param {Array<{vendorId: string, amount: number}>} [args.splits]  Easy Split, paise
    */
   async createPayment({ payment, order, customer, splits } = {}) {
-    const orderId = `${ORDER_PREFIX}${String(payment._id)}`;
+    if (order?.purpose !== undefined && !ORDER_PREFIXES[order.purpose]) {
+      throw ApiError.internal('Unknown Cashfree order purpose.');
+    }
+    // The platform fee is VTECH's own revenue: it is NEVER split.
+    if (order?.purpose === 'PLATFORM_FEE' && splits !== undefined && splits !== null) {
+      throw ApiError.internal('A platform fee payment must not carry splits.');
+    }
+    const prefix = order?.purpose ? ORDER_PREFIXES[order.purpose] : ORDER_PREFIX;
+    const orderId = `${prefix}${String(payment._id)}`;
     if (!ORDER_ID.test(orderId)) throw ApiError.internal('This payment cannot be given a Cashfree order id.');
 
     const phone = phoneOf(customer?.phone, order?.shippingAddress?.recipientPhone, order?.billingAddress?.recipientPhone);
@@ -371,17 +418,30 @@ const cashfreeProvider = {
           : {}),
         ...(name.length >= 3 ? { customer_name: name } : {}),
       },
-      order_note: noteOf(order?.orderNumber ? `Order ${order.orderNumber}` : 'Payment', 'Payment'),
+      order_note: noteOf(
+        order?.purpose === 'PLATFORM_FEE'
+          ? 'Annual platform fee'
+          : order?.orderNumber
+            ? `Order ${order.orderNumber}`
+            : 'Payment',
+        'Payment',
+      ),
       order_tags: {
         paymentId: String(payment._id),
-        ...(payment.order ? { orderId: String(payment.order) } : {}),
+        ...(payment.order && order?.purpose !== 'PLATFORM_FEE' ? { orderId: String(payment.order) } : {}),
+        ...(order?.purpose === 'PLATFORM_FEE' ? { purpose: 'PLATFORM_FEE' } : {}),
       },
     };
 
     const orderRef = order?._id ?? payment.order;
-    if (order && orderRef) {
+    const returnPath = returnPathOf(order?.returnPath);
+    if (returnPath) {
+      body.order_meta = { return_url: `${env.appUrl}${returnPath}` };
+    } else if (order && orderRef) {
       body.order_meta = { return_url: `${env.appUrl}/orders/${encodeURIComponent(String(orderRef))}/pay` };
     }
+    const notifyUrl = notifyUrlOf(order?.notifyPath);
+    if (notifyUrl) body.order_meta = { ...(body.order_meta ?? {}), notify_url: notifyUrl };
 
     const orderSplits = splitsFor(splits, payment.amount);
     if (orderSplits) body.order_splits = orderSplits;

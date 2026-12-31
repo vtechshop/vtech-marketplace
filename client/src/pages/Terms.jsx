@@ -181,16 +181,31 @@ const SECTIONS = [
           </li>
         </List>
         <P>
-          The platform charges a fee on sales, and money a seller earns from a delivered order is
-          held for a period before it becomes payable. The fee, the holding period and the other
-          rules for selling are set out in the <Link to="/seller-terms">Seller Terms</Link>, which
-          a seller accepts when applying. Earnings are reduced if an order is later cancelled or
-          refunded, and payouts are made to the bank account the seller has registered.
+          There is no commission on product sales: the platform currently charges sellers a 0%
+          product-sale commission, and does not take a percentage of the price of the products they
+          sell. Customers pay for products online through the platform&rsquo;s payment gateway,
+          Cashfree. Using Cashfree&rsquo;s Easy Split service, each seller&rsquo;s share of a
+          payment — the price of its goods after its share of any discount, plus the tax and the
+          delivery charge for its part of the order — is allocated by Cashfree directly to that
+          seller. If a buyer was referred by an affiliate, the affiliate&rsquo;s commission on that
+          order is deducted from the seller&rsquo;s share and paid to the affiliate.
+          Payment-gateway processing charges on product sales are borne by the respective seller.
+          Apart from any affiliate commission, which the platform receives only to pay it to the
+          affiliate, the platform does not receive, hold or pay out the money for sellers&rsquo;
+          product sales. A refund on a seller&rsquo;s order is taken from that seller&rsquo;s share.
+          These and the other rules for selling are set out in the{' '}
+          <Link to="/seller-terms">Seller Terms</Link>, which a seller accepts when applying.
+        </P>
+        <P>
+          Any annual platform fee for sellers is separate from the payments customers make for
+          products. Where such a fee applies, it is billed to the seller separately, on the terms
+          notified to the seller, and it is not part of, or deducted from, a customer&rsquo;s
+          payment for products.
         </P>
         <P>
           Advertising on the platform — sponsored product campaigns and sponsored placements won
-          at auction — is optional, is charged separately, and is subject to our review of what is
-          shown.
+          at auction — is optional, is charged separately from product sales and from any annual
+          platform fee, and is subject to our review of what is shown.
         </P>
       </>
     ),
@@ -325,9 +340,11 @@ const SECTIONS = [
           <Link to="/return-replacement-policy">Return &amp; Replacement Policy</Link>.
         </P>
         <P>
-          <Term>Refunds.</Term> Refunds are sent by the platform through the payment provider.
-          Cancelling a paid order in a way that qualifies for a refund starts the refund
-          automatically; any other refund is started once the platform approves it. The amount is
+          <Term>Refunds.</Term> Each seller is responsible for refunds of the products it sells,
+          subject to applicable law and the payment provider&rsquo;s rules. The platform sends
+          refunds of online payments through the payment provider. Cancelling a paid order in a way
+          that qualifies for a refund starts the refund automatically; any other refund is started
+          once the seller has agreed to it, or once a dispute ends with a refund. The amount is
           sent back to the method used to pay, and is complete when the provider confirms it. When
           a refund is started, and how long it usually takes to reach you, are set out in the{' '}
           <Link to="/refund-policy">Refund Policy</Link>. For an order paid in

@@ -100,12 +100,18 @@ describe('the policies state the owner’s figures', () => {
     expect(page).toContain('banks usually credit it within 5–7 business days');
   });
 
-  it('Seller Terms: a 0% product commission, the affiliate commission stated apart, and a 7-day hold', () => {
+  it('Seller Terms: a 0% product commission, the affiliate commission stated apart, and the Cashfree Easy Split flow with no hold', () => {
     expect(SELLER_TERMS.commissionPercent).toBe(0);
     expect(text(SELLER_TERMS_SECTIONS)).toContain('"0%"');
     expect(text(SELLER_TERMS_SECTIONS)).not.toContain('10%');
     expect(text(SELLER_TERMS_SECTIONS)).toContain('It is paid to the affiliate, not kept by the platform.');
-    expect(text(SELLER_TERMS_SECTIONS)).toContain('"7 days"');
+    const terms = text(SELLER_TERMS_SECTIONS);
+    expect(terms).toContain('Using Cashfree’s Easy Split service');
+    expect(terms).toContain('the platform does not receive, hold or pay out the money for your product sales');
+    expect(terms).toContain('plus the tax and the delivery charge for your part of the order');
+    expect(terms).toContain('processing charges on the payments for your sales are borne by you');
+    // The old hold-then-payout model is gone.
+    expect(terms).not.toMatch(/payable|payout|on hold|held until|holding period/i);
   });
 
   it('the deletion request is written out to the support address', () => {

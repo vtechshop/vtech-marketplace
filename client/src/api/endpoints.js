@@ -298,6 +298,13 @@ export const ENDPOINTS = Object.freeze({
     payAdBooking: (id) => `/vendor/ad-bookings/${id}/payments`,
     adBookingPayments: (id) => `/vendor/ad-bookings/${id}/payments`,
     adPaymentById: (id) => `/vendor/ad-bookings/payments/${id}`,
+
+    // The annual platform fee: the seller's state, paying it and the history.
+    // No amount is ever sent: the server reads it from its settings.
+    platformFee: '/vendor/platform-fee',
+    payPlatformFee: '/vendor/platform-fee/payments',
+    platformFeePayment: (id) => `/vendor/platform-fee/payments/${id}`,
+    verifyPlatformFeePayment: (id) => `/vendor/platform-fee/payments/${id}/verify`,
     adBookingContent: (id) => `/vendor/ad-bookings/${id}/content`,
     submitAdContent: (id) => `/vendor/ad-bookings/${id}/content/submit`,
 
@@ -409,6 +416,18 @@ export const ENDPOINTS = Object.freeze({
 
   admin: {
     sellers: '/admin/sellers',
+    // The annual vendor platform fee.
+    platformFee: {
+      settings: '/admin/platform-fee/settings',
+      sellers: '/admin/platform-fee/sellers',
+      seller: (id) => `/admin/platform-fee/sellers/${id}`,
+      waive: (id) => `/admin/platform-fee/sellers/${id}/waive`,
+      extend: (id) => `/admin/platform-fee/sellers/${id}/extend`,
+      firstDue: (id) => `/admin/platform-fee/sellers/${id}/first-due`,
+      payments: '/admin/platform-fee/payments',
+      refund: (id) => `/admin/platform-fee/payments/${id}/refund`,
+      revenue: '/admin/platform-fee/revenue',
+    },
     verificationQueue: '/admin/sellers/verifications',
     /** Read-only. PAN masked; the signature only as a short-lived preview. */
     sellerBilling: (sellerId) => `/admin/sellers/${sellerId}/billing`,

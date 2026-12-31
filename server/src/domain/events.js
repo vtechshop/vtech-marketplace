@@ -230,6 +230,17 @@ export const DOMAIN_EVENTS = Object.freeze({
   SPACE_AUCTION_CLOSING_SOON: 'space.auction_closing_soon',
   SPACE_AUCTION_LOST: 'space.auction_lost',
   SPACE_PAYMENT_RECEIVED: 'space.payment_received',
+
+  /**
+   * Annual vendor platform fee. PAID is emitted only after the transaction that
+   * extended the period committed. REMINDER, GRACE and LAPSED come from the
+   * housekeeping sweep; their notifications are keyed by the due date, so a
+   * sweep that runs every hour still sends each one once.
+   */
+  PLATFORM_FEE_PAID: 'platformFee.paid',
+  PLATFORM_FEE_REMINDER: 'platformFee.reminder',
+  PLATFORM_FEE_GRACE: 'platformFee.grace',
+  PLATFORM_FEE_LAPSED: 'platformFee.lapsed',
 });
 
 export const DOMAIN_EVENT_VALUES = Object.freeze(Object.values(DOMAIN_EVENTS));
