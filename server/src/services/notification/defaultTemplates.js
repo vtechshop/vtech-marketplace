@@ -99,6 +99,11 @@ export const DEFAULT_TEMPLATES = Object.freeze({
     'Your category request',
   ),
   PRODUCT_APPROVED: inApp('Product approved', '{{productName}} is now live and visible to buyers.'),
+  PRODUCT_HELD_FOR_REVIEW: both(
+    'Product waiting for an admin check',
+    '{{productName}} needs an admin check before it goes live. {{reasons}} An admin will approve it or tell you what to change. To fix something now, withdraw it to draft, correct it and submit it again.',
+    'A product is waiting for an admin check',
+  ),
   PRODUCT_REJECTED: both(
     'Product not approved',
     'We could not publish {{productName}}. {{reason}}',
@@ -511,6 +516,10 @@ export const DEFAULT_TEMPLATES = Object.freeze({
   ADMIN_REPLACEMENT_REQUESTED: inApp(
     'A replacement was requested',
     'Replacement request {{requestNumber}} was raised on order {{orderNumber}}, citing {{reason}}.',
+  ),
+  ADMIN_PRODUCT_AWAITING_REVIEW: inApp(
+    'A product is awaiting approval',
+    '{{productName}} from {{businessName}} is waiting for approval.',
   ),
   ADMIN_CATEGORY_AWAITING_REVIEW: inApp(
     'A category is awaiting approval',

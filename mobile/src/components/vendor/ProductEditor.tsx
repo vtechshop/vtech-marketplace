@@ -33,6 +33,7 @@ import {
   useWithdrawProduct,
   type ReadinessIssue,
   type SellerProductSuspension,
+  type SellerProductReviewHold,
   type SellerCategory,
   type SellerProduct,
 } from '../../features/vendor/sellerProducts';
@@ -154,6 +155,7 @@ export function ProductEditor({ productId }: { productId?: string }) {
       product={detail.data.product}
       readiness={detail.data.readiness ?? []}
       suspension={detail.data.suspension ?? null}
+      reviewHold={detail.data.reviewHold ?? null}
       categoryQuery={categoryQuery}
       refreshing={detail.isRefetching}
       onRefresh={() => void detail.refetch()}
@@ -489,6 +491,7 @@ function EditView({
   product,
   readiness,
   suspension,
+  reviewHold,
   categoryQuery,
   refreshing,
   onRefresh,
@@ -496,6 +499,7 @@ function EditView({
   product: SellerProduct;
   readiness: ReadinessIssue[];
   suspension: SellerProductSuspension | null;
+  reviewHold: SellerProductReviewHold | null;
   categoryQuery: CategoryQuery;
   refreshing: boolean;
   onRefresh: () => void;
@@ -508,6 +512,7 @@ function EditView({
   const returnsToReview = LIVE_STATUSES.includes(product.status);
   const submittable = SUBMITTABLE_STATUSES.includes(product.status);
   const underReview = product.status === 'PENDING_REVIEW';
+  const holdReasons = underReview && reviewHold?.status !== 'CHECKING' ? (reviewHold?.reasons ?? []) : [];
 
   return (
     <KeyboardScreen style={styles.page}>
@@ -544,11 +549,29 @@ function EditView({
         </View>
 
         {!editable ? (
-          <Alert tone="info" testID="product-locked">
-            <AppText variant="small" color={colors.inkSoft}>
-              {underReview
-                ? 'This product is with our review team. Withdraw it to draft to make changes.'
-                : 'This product is archived and can no longer be edited.'}
+          <Alert
+            tone={holdReasons.length > 0 ? 'warning' : 'info'}
+            title={underReview ? (reviewHold?.status === 'CHECKING' ? 'Being checked' : 'Waiting for an admin check') : undefined}
+            testID="product-locked"
+          >
+            {underReview && holdReasons.length > 0 ? (
+              <View testID="product-review-hold-reasons" style={{ gap: spacing.xs }}>
+                <AppText variant="small" color={colors.inkSoft} style={{ fontWeight: '600' }}>
+                  What the check noticed:
+                </AppText>
+                {holdReasons.map((reason) => (
+                  <AppText key={reason.code} variant="small" color={colors.inkSoft}>
+                    {`\u2022 ${reason.label}`}
+                  </AppText>
+                ))}
+              </View>
+            ) : null}
+            <AppText variant="small" color={colors.inkSoft} testID={underReview ? 'product-review-hold' : undefined}>
+              {!underReview
+                ? 'This product is archived and can no longer be edited.'
+                : reviewHold?.status === 'CHECKING'
+                  ? 'This product is being checked automatically. If everything looks right it goes live by itself; otherwise an admin checks it. Withdraw it to draft to make changes.'
+                  : 'An admin will approve it or tell you what to change. To fix something now, withdraw it to draft, correct it and submit it again.'}
             </AppText>
             {underReview ? (
               <View style={{ marginTop: spacing.sm }}>

@@ -120,6 +120,7 @@ export function VendorProductEditor() {
       product={data.product}
       readiness={data.readiness}
       suspension={data.suspension ?? null}
+      reviewHold={data.reviewHold ?? null}
       categories={categories ?? []}
       categoryQuery={categoryQuery}
     />
@@ -358,7 +359,7 @@ function CreateForm({ categories, categoryQuery, onCreated }) {
 
 /* -------------------------------------------------------------------------- */
 
-function EditView({ product, readiness, suspension, categories, categoryQuery }) {
+function EditView({ product, readiness, suspension, reviewHold, categories, categoryQuery }) {
   const submitProduct = useSubmitProduct();
   const editable = !LOCKED_STATUSES.includes(product.status);
   const returnsToReview = LIVE_STATUSES.includes(product.status);
@@ -391,13 +392,11 @@ function EditView({ product, readiness, suspension, categories, categoryQuery })
         )}
       </header>
 
-      {!editable && (
-        <Alert tone="info">
-          {product.status === 'PENDING_REVIEW'
-            ? 'This product is with our review team. Withdraw it to draft to make changes.'
-            : 'This product is archived and can no longer be edited.'}
-        </Alert>
+      {!editable && product.status !== 'PENDING_REVIEW' && (
+        <Alert tone="info">This product is archived and can no longer be edited.</Alert>
       )}
+
+      {product.status === 'PENDING_REVIEW' && <ReviewHoldNotice hold={reviewHold} />}
 
       {product.status === 'SUSPENDED' && (
         <div data-testid="product-suspended-notice">
@@ -1096,3 +1095,42 @@ function TierEditor({ tiers, setTiers, editable, moq }) {
 }
 
 export default VendorProductEditor;
+
+/**
+ * A product waiting for review: still being checked automatically, or waiting
+ * for an administrator — with, in plain words, what the automatic check
+ * noticed. The wording comes from the server, the same on the website and app.
+ */
+function ReviewHoldNotice({ hold }) {
+  if (hold?.status === 'CHECKING') {
+    return (
+      <div data-testid="product-review-hold" data-status="CHECKING">
+        <Alert tone="info" title="Being checked">
+          This product is being checked automatically. If everything looks right it goes live by
+          itself; otherwise an admin checks it. Withdraw it to draft to make changes.
+        </Alert>
+      </div>
+    );
+  }
+  const reasons = hold?.reasons ?? [];
+  return (
+    <div data-testid="product-review-hold" data-status="WAITING_FOR_ADMIN">
+      <Alert tone={reasons.length > 0 ? 'warning' : 'info'} title="Waiting for an admin check">
+        {reasons.length > 0 && (
+          <>
+            <p className="font-medium">What the check noticed:</p>
+            <ul className="mt-1 list-inside list-disc text-sm" data-testid="product-review-hold-reasons">
+              {reasons.map((reason) => (
+                <li key={reason.code}>{reason.label}</li>
+              ))}
+            </ul>
+          </>
+        )}
+        <p className={reasons.length > 0 ? 'mt-2' : undefined}>
+          An admin will approve it or tell you what to change. To fix something now, withdraw it to
+          draft, correct it and submit it again.
+        </p>
+      </Alert>
+    </div>
+  );
+}

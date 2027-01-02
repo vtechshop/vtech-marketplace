@@ -9,6 +9,7 @@ import PlatformSetting, { SETTINGS_KEY } from '../models/PlatformSetting.js';
 import AiReviewUsage from '../models/AiReviewUsage.js';
 import { AUDIT_ACTIONS } from '../models/AuditLog.js';
 import { recordAudit } from './auditLog.service.js';
+import { DOMAIN_EVENTS, emit } from '../domain/events.js';
 import { PRODUCT_STATUS } from '../constants/status.js';
 import {
   AI_IMAGE_FLAGS,
@@ -782,6 +783,9 @@ async function processOne(review, reviewer, clock) {
             });
           }
         }
+        // Still waiting after all that: the seller and the administrators are
+        // told (the subscriber does nothing for a product that went live).
+        await announceHold(done);
       }
       return 'completed';
     }
@@ -849,8 +853,24 @@ async function retryOrFail(review, { outcome, finishedAt, latencyMs, imageContex
       provider: failed.provider,
       imageReview: { status: imageReview.status, notCheckedCode: imageReview.notCheckedCode },
     });
+    await announceHold(failed);
   }
   return 'failed';
+}
+
+/**
+ * The review is over and the product still waits for an administrator. Never
+ * throws: a notice that could not be sent must not undo the review.
+ */
+async function announceHold(review) {
+  try {
+    await emit(DOMAIN_EVENTS.PRODUCT_HELD_FOR_REVIEW, { productId: String(review.product), reviewId: String(review._id) });
+  } catch (error) {
+    logger.warn('Product hold notice could not be sent', {
+      reviewId: String(review._id),
+      code: error?.code ?? error?.name ?? 'UNKNOWN',
+    });
+  }
 }
 
 /**

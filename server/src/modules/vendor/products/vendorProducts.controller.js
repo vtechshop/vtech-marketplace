@@ -3,6 +3,7 @@ import { sendSuccess, sendCreated, sendPaginated } from '../../../utils/ApiRespo
 import ApiError from '../../../utils/ApiError.js';
 import Product from '../../../models/Product.js';
 import productService from '../../../services/product.service.js';
+import { holdForSeller } from '../../../services/productReviewHold.service.js';
 import { uploadAsset, deleteAsset, FOLDERS, VISIBILITY } from '../../../config/storage.js';
 
 /**
@@ -51,6 +52,7 @@ export const listMyProducts = asyncHandler(async (req, res) => {
 export const getMyProduct = asyncHandler(async (req, res) => {
   // Ownership asserted inside the service; a foreign id answers 404.
   const product = await productService.getForSeller(req.validated.params.productId, req.sellerId);
+  const document = await productService.getDocumentForSeller(req.validated.params.productId, req.sellerId);
 
   return sendSuccess(res, {
     message: 'Product fetched',
@@ -60,9 +62,10 @@ export const getMyProduct = asyncHandler(async (req, res) => {
       suspension: product.status === 'SUSPENDED'
         ? await productService.latestSuspension(req.validated.params.productId)
         : null,
-      readiness: productService.validateForSubmission(
-        await productService.getDocumentForSeller(req.validated.params.productId, req.sellerId),
-      ),
+      // While it waits for review: still being checked, or waiting for an
+      // administrator and, in plain words, what the automatic check noticed.
+      reviewHold: await holdForSeller(document),
+      readiness: productService.validateForSubmission(document),
     },
   });
 });
