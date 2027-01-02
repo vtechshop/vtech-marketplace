@@ -308,6 +308,17 @@ export const NOTIFICATION_TYPES = Object.freeze({
     variables: ['productName'],
     link: (data) => `/vendor/products/${data.productId}`,
   },
+  /**
+   * The AI review did not let the product go live by itself; it waits for an
+   * administrator. Carries the plain reasons (owner's decision, 2027-01-02).
+   */
+  PRODUCT_HELD_FOR_REVIEW: {
+    category: C.CATALOG,
+    audience: R.VENDOR,
+    channels: [IN_APP, EMAIL],
+    variables: ['productName', 'reasons'],
+    link: (data) => `/vendor/products/${data.productId}`,
+  },
   PRODUCT_REJECTED: {
     category: C.CATALOG,
     audience: R.VENDOR,
@@ -951,6 +962,14 @@ export const NOTIFICATION_TYPES = Object.freeze({
     channels: [IN_APP],
     variables: ['businessName'],
     link: () => '/admin/sellers',
+  },
+  /** A submitted product waits for approval: the AI review held it, or none ran. */
+  ADMIN_PRODUCT_AWAITING_REVIEW: {
+    category: C.ADMIN_OPS,
+    audience: R.ADMIN,
+    channels: [IN_APP],
+    variables: ['productName', 'businessName'],
+    link: () => '/admin/products',
   },
   ADMIN_CATEGORY_AWAITING_REVIEW: {
     category: C.ADMIN_OPS,

@@ -19,6 +19,8 @@ import RFQ from '../models/RFQ.js';
 import Quotation from '../models/Quotation.js';
 import QuotationVersion from '../models/QuotationVersion.js';
 import Product from '../models/Product.js';
+import ProductAiReview from '../models/ProductAiReview.js';
+import { holdKeyFor, holdReasonsFor, holdReasonsText } from './productReviewHold.service.js';
 import Conversation from '../models/Conversation.js';
 import SponsoredCampaign from '../models/SponsoredCampaign.js';
 import logger from '../config/logger.js';
@@ -643,6 +645,47 @@ export function registerNotificationSubscribers() {
         });
       }),
     ),
+
+    /**
+     * A submitted product waits for an administrator: the AI review did not
+     * let it through, or none ran. The seller hears why (only when a review
+     * ran); the administrators hear that the queue grew. One notice each per
+     * submission — the key is the product's current content.
+     */
+    on(DOMAIN_EVENTS.PRODUCT_HELD_FOR_REVIEW, async ({ productId, reviewId = null }) => {
+      const product = await Product.findById(productId).catch(() => null);
+      if (!product || product.status !== 'PENDING_REVIEW') return;
+
+      const key = holdKeyFor(product);
+      const seller = await sellerUser(product.seller);
+
+      if (reviewId && seller?.user) {
+        const review = await ProductAiReview.findById(reviewId).lean().catch(() => null);
+        if (review && String(review.product) === String(product._id)) {
+          await notify({
+            type: 'PRODUCT_HELD_FOR_REVIEW',
+            recipientId: seller.user,
+            recipientType: RECIPIENT_TYPE.VENDOR,
+            scope: 'productHold',
+            scopeId: key,
+            sourceEvent: DOMAIN_EVENTS.PRODUCT_HELD_FOR_REVIEW,
+            data: {
+              productName: product.name,
+              reasons: holdReasonsText(holdReasonsFor(review)),
+              productId: product._id.toString(),
+            },
+          });
+        }
+      }
+
+      await notifyAdmins({
+        type: 'ADMIN_PRODUCT_AWAITING_REVIEW',
+        scope: 'productHold',
+        scopeId: key,
+        sourceEvent: DOMAIN_EVENTS.PRODUCT_HELD_FOR_REVIEW,
+        data: { productName: product.name, businessName: seller?.businessName ?? 'A seller' },
+      });
+    }),
 
     /* ---- A seller's category request ----------------------------------- */
 

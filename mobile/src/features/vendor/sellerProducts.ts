@@ -93,6 +93,17 @@ export interface SellerProductSuspension {
   at: string;
 }
 
+/**
+ * A product waiting for review (`reviewHold` on the product detail): still
+ * being checked automatically, or waiting for an administrator, with the
+ * server's plain-words reasons — the same wording the website shows.
+ */
+export interface SellerProductReviewHold {
+  status: 'CHECKING' | 'WAITING_FOR_ADMIN';
+  reasons: { code: string; label: string }[];
+  checkedAt: string | null;
+}
+
 /** One thing standing between a product and review — `validateForSubmission`. */
 export interface ReadinessIssue {
   field: string;
@@ -386,7 +397,12 @@ export function useSellerProduct(productId: string | undefined) {
     queryKey: sellerProductKeys.detail(productId ?? ''),
     enabled: Boolean(productId),
     queryFn: ({ signal }) =>
-      api.get<{ product: SellerProduct; readiness: ReadinessIssue[]; suspension?: SellerProductSuspension | null }>(
+      api.get<{
+        product: SellerProduct;
+        readiness: ReadinessIssue[];
+        suspension?: SellerProductSuspension | null;
+        reviewHold?: SellerProductReviewHold | null;
+      }>(
         PATHS.productById(productId!),
         { signal },
       ),

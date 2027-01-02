@@ -1527,7 +1527,11 @@ export async function submitForApproval(productId, sellerId, { req } = {}) {
 
   // An ADVISORY AI review for the administrator, when one is configured. It
   // never throws and never changes the product; the response is unchanged.
-  await productAiReview.enqueueReview(productId, { req });
+  const review = await productAiReview.enqueueReview(productId, { req });
+
+  // No review will run (none configured, or it could not be queued): the
+  // product waits for an administrator from now, so they are told now.
+  if (!review) await emit(DOMAIN_EVENTS.PRODUCT_HELD_FOR_REVIEW, { productId: String(productId), reviewId: null });
 
   return submitted;
 }

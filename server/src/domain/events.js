@@ -109,6 +109,11 @@ export const DOMAIN_EVENTS = Object.freeze({
   PRODUCT_SUSPENDED: 'product.suspended',
   // An administrator put a suspended listing back on sale.
   PRODUCT_REINSTATED: 'product.reinstated',
+  /**
+   * A submitted product was NOT let through by the AI review (or no review ran)
+   * and waits for an administrator. Payload: { productId, reviewId | null }.
+   */
+  PRODUCT_HELD_FOR_REVIEW: 'product.held_for_review',
   /** A seller asked for a new category; it waits for an administrator. */
   CATEGORY_REQUESTED: 'category.requested',
   CATEGORY_APPROVED: 'category.approved',
